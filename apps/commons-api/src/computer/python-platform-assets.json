@@ -2,7 +2,7 @@
   {
     "architecture": "x86_64",
     "type": "libc",
-    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u4_amd64.deb",
+    "url": "https://snapshot.debian.org/file/27904cc1b58dd79f0768ba6aa6dd993edc411b97",
     "size": 2846580,
     "sha256": "967aa62605721081c3eb2a17650611a792aa802d76a6511d1840242623d204c9"
   },
@@ -37,7 +37,7 @@
   {
     "architecture": "aarch64",
     "type": "libc",
-    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u4_arm64.deb",
+    "url": "https://snapshot.debian.org/file/6ee536e6a461ca319776fac983202946f4d3dce8",
     "size": 2483572,
     "sha256": "8784eda966b189c777a384dac5ce009e8fc9b52d006926c5a013e7fa8aa688cc"
   },
