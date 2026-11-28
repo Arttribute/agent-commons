@@ -8,7 +8,8 @@ on:
     paths:
       - apps/commons-api/**
       - packages/commons-agent-core/**
-      - infra/aws/**
+      - infra/aws/ecs-express-service.yml
+      - infra/aws/set-express-alarm-threshold.sh
       - buildspec.aws.yml
       - package.json
       - pnpm-lock.yaml
