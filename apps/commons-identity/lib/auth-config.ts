@@ -1,5 +1,5 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { APIError, createEmailVerificationToken } from "better-auth/api";
+import { APIError, createAuthMiddleware, createEmailVerificationToken } from "better-auth/api";
 import { bearer, deviceAuthorization, jwt } from "better-auth/plugins";
 import bcrypt from "bcryptjs";
 import { decodeJwt } from "jose";
@@ -7,6 +7,21 @@ import { CLIENT_IP_HEADER } from "@/lib/client-ip";
 import { createCommonsId } from "@/lib/ids";
 import { PLATFORM_SCOPES } from "@/lib/platform-api";
 import { enqueueSignupCredits, signupCreditDelivery } from "@/lib/signup-credits";
+import { INVALID_DISPLAY_NAME } from "@/src/auth-errors";
+
+function displayName(value: unknown) {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  if (
+    !name ||
+    name.length > 120 ||
+    /https?:\/\/|oauth_query\s*=/i.test(name) ||
+    /[\u0000-\u001f\u007f]/.test(name)
+  ) {
+    return null;
+  }
+  return name;
+}
 
 const AUTH_SESSION_VERSION = (
   process.env.COMMONS_AUTH_SESSION_VERSION ?? "v2"
@@ -169,6 +184,15 @@ export function commonsAuthOptions(database: unknown) {
     // Production otherwise sends OAuth errors to "/?error=...", a page that
     // ignores them and whose "Sign in" link restarts the same failing flow.
     onAPIError: { errorURL: `${baseURL}/sign-in` },
+    hooks: {
+      before: createAuthMiddleware(async (context) => {
+        const isNameChange = context.path === "/update-user" && context.body?.name !== undefined;
+        if (context.path !== "/sign-up/email" && !isNameChange) return;
+        const name = displayName(context.body?.name);
+        if (!name) throw new APIError("BAD_REQUEST", INVALID_DISPLAY_NAME);
+        return { context: { body: { ...context.body, name } } };
+      }),
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
@@ -338,6 +362,11 @@ export function commonsAuthOptions(database: unknown) {
       },
       user: {
         create: {
+          // An identity provider can omit the name. Preserve the existing
+          // empty-name fallback while keeping provider URLs out of profiles.
+          before: async (user: { name: string }) => ({
+            data: { name: displayName(user.name) ?? "" },
+          }),
           after: async (user: { id: string; name: string; email: string; createdAt: Date }) => {
             const db = database as QueryableDatabase;
             const client = db.connect ? await db.connect() : null;

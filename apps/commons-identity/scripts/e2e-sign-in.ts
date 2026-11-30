@@ -385,6 +385,23 @@ await journey("sign-up from the app, verify, and land back in the app", async ()
   assert((await userRow("app-signup@example.com"))?.emailVerified, "email is not verified");
 });
 
+await journey("sign-up rejects a login URL as a display name", async () => {
+  const go = browser();
+  const email = "invalid-display-name@example.com";
+  const name = `New message :${APP}/login?oauth_query=example`;
+  const form = new URLSearchParams({
+    app: "agent-commons", oauth_query: await appOAuthQuery(), return_to: returnTo,
+    name, email, password: "app-password-123",
+  });
+  const back = location(await go(`${IDENTITY}/native/sign-up/email`, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form,
+  }));
+  assert(back.origin === APP && /name.*without a link/i.test(back.searchParams.get("authError") ?? ""),
+    "invalid display name did not return a helpful error");
+  assert(!await userRow(email), "an account was created with a login URL as its name");
+  assert(sentTo(email).length === 0, "invalid sign-up sent a verification email");
+});
+
 await journey("wrong password from the app returns a readable error", async () => {
   const go = browser();
   const back = location(await go(`${IDENTITY}/native/sign-in/email`, {
