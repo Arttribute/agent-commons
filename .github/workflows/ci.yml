@@ -74,6 +74,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test AWS build planning
+        run: node --test infra/aws/deploy-scope.test.mjs
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
