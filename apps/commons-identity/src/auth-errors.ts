@@ -1,3 +1,8 @@
+export const INVALID_DISPLAY_NAME = {
+  code: "INVALID_DISPLAY_NAME",
+  message: "Enter a name up to 120 characters without a link.",
+};
+
 // What to tell a person when signing in fails. Keys are Better Auth error codes
 // and OAuth callback errors, which arrive as `?error=` or in an error body.
 const MESSAGES: Record<string, string> = {
@@ -8,6 +13,7 @@ const MESSAGES: Record<string, string> = {
   USER_ALREADY_EXISTS:
     "There's already an account with this email. Sign in instead, or reset your password.",
   PASSWORD_TOO_SHORT: "Use a password with at least 8 characters.",
+  [INVALID_DISPLAY_NAME.code]: INVALID_DISPLAY_NAME.message,
   INVALID_TOKEN: "This link has expired or was already used. Request a new one.",
   access_denied: "Google sign-in was cancelled. Try again when you're ready.",
   account_not_linked:
