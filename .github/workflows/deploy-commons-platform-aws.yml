@@ -5,29 +5,51 @@ on:
     branches:
       - main
       - staging
-    paths:
-      - apps/commons-api-gateway/**
-      - apps/commons-identity/**
-      - infra/aws/api-platform-*.yml
-      - buildspec.api-platform.yml
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .dockerignore
-      - .github/workflows/deploy-commons-platform-aws.yml
   workflow_dispatch:
-
-concurrency:
-  # Keep platform canaries separate from API canaries under the shared quota.
-  group: deploy-agent-commons-aws-${{ github.ref_name }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  plan:
+    name: Check AWS build inputs
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.scope.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BEFORE" || true
+          fi
+          deploy=$(node infra/aws/deploy-scope.mjs plan platform "$BEFORE" HEAD)
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          if [[ "$deploy" == false ]]; then
+            echo "This push leaves the AWS build inputs unchanged."
+          fi
+
   deploy:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      # Share capacity between API and platform canaries. An unrelated push
+      # should neither occupy this queue nor replace a pending deployment.
+      group: deploy-agent-commons-aws-${{ github.ref_name }}
+      queue: max
     name: Build and deploy platform in AWS
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
@@ -43,7 +65,12 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Package source
-        run: git archive --format=zip --output=source.zip HEAD
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            git archive --format=zip --output=source.zip HEAD
+          else
+            node infra/aws/deploy-scope.mjs archive platform HEAD source.zip
+          fi
 
       - name: Upload source to AWS
         id: source
