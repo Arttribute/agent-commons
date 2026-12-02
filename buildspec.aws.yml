@@ -158,7 +158,23 @@ phases:
         # The managed alarm may not exist on the first deployment.
         infra/aws/set-express-alarm-threshold.sh "$SERVICE_NAME" 100 || true
         (while sleep 20; do infra/aws/set-express-alarm-threshold.sh "$SERVICE_NAME" 100 || true; done) & ALARM_GUARD_PID=$!
-        if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then SEARCH_SHARED_KEY=$(openssl rand -hex 32); else SEARCH_SHARED_KEY=""; fi
+        SEARCH_SHARED_KEY=""
+        if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then
+          # Search and API deploy in separate waves. Reuse the live key so the
+          # existing API tasks can authenticate to the new search tasks.
+          SEARCH_SERVICE_ARN=$(aws ecs describe-services --region "$AWS_REGION" \
+            --cluster default --services "agent-commons-search-${ENVIRONMENT}" \
+            --query 'services[?status==`ACTIVE`].serviceArn | [0]' --output text)
+          if [ "$SEARCH_SERVICE_ARN" = "None" ]; then
+            SEARCH_SHARED_KEY=$(openssl rand -hex 32)
+          else
+            SEARCH_SHARED_KEY=$(aws ecs describe-express-gateway-service --region "$AWS_REGION" \
+              --service-arn "$SEARCH_SERVICE_ARN" --output json \
+              --query 'service.activeConfigurations[].primaryContainer.environment[?name==`SEARXNG_API_KEY`].value | []' \
+              | jq -er '[.[] | select(type == "string" and length > 0)] | unique |
+                if length == 1 then .[0] else error("Search deployment has no single active shared key") end')
+          fi
+        fi
         ARCADE_CONNECTOR_ENABLED=$(aws secretsmanager get-secret-value --secret-id "$RUNTIME_SECRET_ARN" --query SecretString --output text --region "$AWS_REGION" \
           | jq -r 'if (.AGENT_COMMONS_SERVICE_CLIENT_ID // "") != "" and (.AGENT_COMMONS_SERVICE_CLIENT_SECRET // "") != "" then "true" else "false" end')
         echo "Arcade connector enabled: $ARCADE_CONNECTOR_ENABLED"
