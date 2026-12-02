@@ -21,6 +21,14 @@ phases:
       - MAX_TASKS="${MAX_TASKS:-4}"
       - if [ -z "${WEB_SEARCH_PROVIDER:-}" ]; then WEB_SEARCH_PROVIDER=searxng; fi
       - export WEB_SEARCH_PROVIDER
+      - |
+        SEARCH_CPU_ARCHITECTURE="${SEARCH_CPU_ARCHITECTURE:-X86_64}"
+        case "$SEARCH_CPU_ARCHITECTURE" in
+          X86_64) SEARCH_BUILD_PLATFORM=linux/amd64 ;;
+          ARM64) SEARCH_BUILD_PLATFORM=linux/arm64 ;;
+          *) echo "Unsupported search architecture: $SEARCH_CPU_ARCHITECTURE" >&2; exit 1 ;;
+        esac
+        export SEARCH_CPU_ARCHITECTURE SEARCH_BUILD_PLATFORM
       - if [ -z "${APP_ORIGIN:-}" ]; then if [ "$ENVIRONMENT" = "production" ]; then APP_ORIGIN=https://www.agentcommons.io; else APP_ORIGIN=https://staging.agentcommons.io; fi; fi
       - export APP_ORIGIN
       - export PUPPETEER_SKIP_DOWNLOAD=true
@@ -90,7 +98,7 @@ phases:
           docker push "$IMAGE_URI"
         fi
       # ECR scans the API image while the search image builds and pushes.
-      - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker build --platform linux/amd64 -f infra/searxng/Dockerfile -t "$SEARCH_IMAGE_URI" infra/searxng; fi
+      - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker build --platform "$SEARCH_BUILD_PLATFORM" -f infra/searxng/Dockerfile -t "$SEARCH_IMAGE_URI" infra/searxng; fi
       - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker push "$SEARCH_IMAGE_URI"; fi
       - |
         scan_status=""
@@ -205,6 +213,7 @@ phases:
           DistributedRateLimitEnabled="${DISTRIBUTED_RATE_LIMIT_ENABLED:-true}" \
           WebSearchProvider="${WEB_SEARCH_PROVIDER:-none}" \
           SearchImageUri="$SEARCH_IMAGE_URI" \
+          SearchCpuArchitecture="$SEARCH_CPU_ARCHITECTURE" \
           SearchSharedKey="$SEARCH_SHARED_KEY" \
           SearxngSearchCostUsdPerCall="${SEARXNG_SEARCH_COST_USD_PER_CALL:-0}" \
           BraveSearchCostUsdPerCall="${BRAVE_SEARCH_COST_USD_PER_CALL:-0.005}" \

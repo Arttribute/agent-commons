@@ -4,5 +4,5 @@ USER root
 
 COPY --chown=977:977 settings.yml /etc/searxng/settings.yml
 COPY --chown=977:977 auth_middleware.py /usr/local/searxng/auth_middleware.py
-RUN mv /usr/local/searxng/entrypoint.sh /usr/local/searxng/entrypoint.original.sh
-COPY --chmod=755 entrypoint.sh /usr/local/searxng/entrypoint.sh
+COPY --chmod=755 entrypoint.sh /usr/local/searxng/commons-entrypoint.sh
+ENTRYPOINT ["/usr/local/searxng/commons-entrypoint.sh"]

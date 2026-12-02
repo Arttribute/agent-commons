@@ -254,6 +254,7 @@ Resources:
                 Action:
                   - logs:CreateLogGroup
                   - logs:CreateLogStream
+                  - logs:DescribeLogGroups
                   - logs:PutLogEvents
                   - ecr:GetAuthorizationToken
                   - cloudformation:DescribeStacks
@@ -270,6 +271,7 @@ Resources:
                   - cloudwatch:SetAlarmState
                   - ecs:CreateCluster
                   - ecs:RegisterTaskDefinition
+                  - ecs:DescribeTaskDefinition
                   - ecs:CreateExpressGatewayService
                   - ecs:UpdateExpressGatewayService
                   - ecs:DeleteExpressGatewayService
@@ -282,6 +284,14 @@ Resources:
                   - ecs:TagResource
                   - ecs:UntagResource
                 Resource: "*"
+              - Effect: Allow
+                Action: ecs:DeregisterTaskDefinition
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/agent-commons-search-${Environment}-arm64:*
+              - Effect: Allow
+                Action:
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/ecs/agent-commons/search-${Environment}:*
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref ApiRuntimeSecret
