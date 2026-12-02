@@ -254,7 +254,6 @@ Resources:
                 Action:
                   - logs:CreateLogGroup
                   - logs:CreateLogStream
-                  - logs:DescribeLogGroups
                   - logs:PutLogEvents
                   - ecr:GetAuthorizationToken
                   - cloudformation:DescribeStacks
@@ -285,14 +284,6 @@ Resources:
                   - ecs:UntagResource
                 Resource: "*"
               - Effect: Allow
-                Action: ecs:DeregisterTaskDefinition
-                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/agent-commons-search-${Environment}-arm64:*
-              - Effect: Allow
-                Action:
-                  - logs:DeleteLogGroup
-                  - logs:PutRetentionPolicy
-                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/ecs/agent-commons/search-${Environment}:*
-              - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref ApiRuntimeSecret
               - Effect: Allow
@@ -321,6 +312,15 @@ Resources:
                   - !GetAtt TaskExecutionRole.Arn
                   - !GetAtt ApiTaskRole.Arn
                   - !GetAtt InfrastructureRole.Arn
+              - Effect: Allow
+                Action: iam:GetRole
+                Resource: !GetAtt TaskExecutionRole.Arn
+
+  SearchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/ecs/agent-commons/search-${Environment}
+      RetentionInDays: 7
 
   ApiBuildProject:
     Type: AWS::CodeBuild::Project

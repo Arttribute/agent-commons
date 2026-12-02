@@ -237,16 +237,11 @@ Conditions:
   IsArcadeConnectorEnabled: !Equals [!Ref ArcadeConnectorEnabled, "true"]
 
 Resources:
-  SearchLogGroup:
-    Type: AWS::Logs::LogGroup
-    Condition: IsArmSearch
-    Properties:
-      LogGroupName: !Sub /aws/ecs/agent-commons/search-${Environment}
-      RetentionInDays: 7
-
   SearchArmTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Condition: IsArmSearch
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Family: !Sub agent-commons-search-${Environment}-arm64
       RequiresCompatibilities: [FARGATE]
@@ -273,7 +268,7 @@ Resources:
           LogConfiguration:
             LogDriver: awslogs
             Options:
-              awslogs-group: !Ref SearchLogGroup
+              awslogs-group: !Sub /aws/ecs/agent-commons/search-${Environment}
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: ecs
 
