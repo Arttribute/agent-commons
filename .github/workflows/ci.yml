@@ -375,17 +375,20 @@ jobs:
       - name: Install pinned video tools for real recording checks
         timeout-minutes: 6
         run: |
-          # Static build linked from ffmpeg.org, pinned to an immutable release and SHA-256.
+          # Use a numbered static release rather than a rotating daily build.
           ffmpeg_ci_dir="$RUNNER_TEMP/ffmpeg-ci"
           mkdir -p "$ffmpeg_ci_dir"
-          curl --fail --location --retry 1 --connect-timeout 20 --max-time 120 \
-            'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-17-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-gpl-9.0.tar.xz' \
-            --output "$ffmpeg_ci_dir/tools.tar.xz"
-          printf '0c1ec0e063d2eae94b6eca4f47e65a3267d3b0081769c5f26e5adc0d95210ed1  %s\n' "$ffmpeg_ci_dir/tools.tar.xz" | sha256sum --check -
-          tar -xJf "$ffmpeg_ci_dir/tools.tar.xz" --strip-components=1 -C "$ffmpeg_ci_dir"
-          echo "$ffmpeg_ci_dir/bin" >> "$GITHUB_PATH"
-          "$ffmpeg_ci_dir/bin/ffmpeg" -version
-          "$ffmpeg_ci_dir/bin/ffprobe" -version
+          for tool in ffmpeg ffprobe; do
+            curl --fail --location --retry 1 --connect-timeout 20 --max-time 120 \
+              "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/${tool}-linux-x64" \
+              --output "$ffmpeg_ci_dir/$tool"
+          done
+          printf 'ed652b2f32e0851d1946894fb8333f5b677c1b2ce6b9d187910a67f8b99da028  %s\na339171d90f7482b2db02234e261b9e00d51526391f87fa633d5da7b98a28cf4  %s\n' \
+            "$ffmpeg_ci_dir/ffmpeg" "$ffmpeg_ci_dir/ffprobe" | sha256sum --check -
+          chmod +x "$ffmpeg_ci_dir/ffmpeg" "$ffmpeg_ci_dir/ffprobe"
+          echo "$ffmpeg_ci_dir" >> "$GITHUB_PATH"
+          "$ffmpeg_ci_dir/ffmpeg" -version
+          "$ffmpeg_ci_dir/ffprobe" -version
 
       - name: Build API and test session context, model and Python contracts
         run: |
@@ -393,7 +396,7 @@ jobs:
           node apps/commons-desktop/scripts/cloud-python-alpine-reliability.mjs
           pnpm --filter commons-api build
           pnpm --filter commons-api exec jest --runInBand src/modules/auth/rate-limit.guard.spec.ts src/agent/optional-context.spec.ts src/agent/live-turn-steering.spec.ts src/agent/tool-image-context.spec.ts src/agent/blocking-model-callbacks.spec.ts src/agent/run-stream.registry.spec.ts src/agent/run-stream.registry.shared.spec.ts
-          pnpm --filter commons-api exec jest --runInBand src/modules/auth/dto/api-key.dto.spec.ts
+          pnpm --filter commons-api exec jest --runInBand src/modules/auth/dto/api-key.dto.spec.ts src/memory/memory.controller.spec.ts
           NODE_OPTIONS='--experimental-vm-modules --max-old-space-size=4096' pnpm --filter commons-api exec jest --runInBand src/session/session-model-inheritance.spec.ts src/task/task-execution.service.spec.ts src/agent/run-stream.registry.integration.spec.ts
           node apps/commons-api/scripts/video-sampling-reliability.mjs
           node apps/commons-api/scripts/copilot-runtime-reliability.mjs

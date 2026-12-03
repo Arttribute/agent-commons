@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -34,11 +35,13 @@ export interface OwnerResourceOptions {
   /**
    * Which schema table to look up.
    */
-  table: 'agent' | 'task' | 'workflow' | 'tool' | 'wallet';
+  table: 'agent' | 'task' | 'workflow' | 'tool' | 'wallet' | 'memory';
   /**
    * Route param name holding the resource ID (default: same as table + 'Id', e.g. 'agentId')
    */
   idParam?: string;
+  /** Body field holding the resource ID for routes without an ID parameter. */
+  idBody?: string;
 }
 
 /**
@@ -113,7 +116,11 @@ export class OwnerGuard implements CanActivate {
 
     // Resolve resource ID from route params
     const idParam = opts.idParam ?? `${opts.table}Id`;
-    const resourceId = req.params[idParam];
+    const resourceId = opts.idBody ? req.body?.[opts.idBody] : req.params[idParam];
+
+    if (opts.idBody && (typeof resourceId !== 'string' || !resourceId.trim())) {
+      throw new BadRequestException(`${opts.idBody} is required`);
+    }
 
     if (!resourceId) return true; // No ID in params (e.g. POST /agents) — let through
 
@@ -143,7 +150,7 @@ export class OwnerGuard implements CanActivate {
     // granted agents:read. The calling service remains responsible for
     // enforcing any end-user ownership constraint on the result.
     if (
-      opts.table === 'agent' &&
+      (opts.table === 'agent' || opts.table === 'memory') &&
       principal?.principalType === 'service' &&
       isRead &&
       principal.scopes?.includes('agents:read')
@@ -152,7 +159,7 @@ export class OwnerGuard implements CanActivate {
     }
 
     if (
-      opts.table === 'agent' &&
+      (opts.table === 'agent' || opts.table === 'memory') &&
       principal?.principalType === 'service' &&
       !isRead &&
       principal.scopes?.includes('agents:write')
@@ -216,6 +223,19 @@ export class OwnerGuard implements CanActivate {
           ownerUserId: row.ownerUserId,
           workspaceId: row.workspaceId,
           legacyOwner: row.owner,
+        };
+      }
+      case 'memory': {
+        if (!UUID_PATTERN.test(id)) return null;
+        const row = await this.db.query.agentMemory.findFirst({
+          where: (memory) => eq(memory.memoryId, id),
+          with: { agent: { columns: { ownerUserId: true, workspaceId: true, owner: true } } },
+        });
+        if (!row?.agent) return null;
+        return {
+          ownerUserId: row.agent.ownerUserId,
+          workspaceId: row.agent.workspaceId,
+          legacyOwner: row.agent.owner,
         };
       }
       case 'task': {

@@ -21,6 +21,14 @@ phases:
       - MAX_TASKS="${MAX_TASKS:-4}"
       - if [ -z "${WEB_SEARCH_PROVIDER:-}" ]; then WEB_SEARCH_PROVIDER=searxng; fi
       - export WEB_SEARCH_PROVIDER
+      - |
+        SEARCH_CPU_ARCHITECTURE="${SEARCH_CPU_ARCHITECTURE:-X86_64}"
+        case "$SEARCH_CPU_ARCHITECTURE" in
+          X86_64) SEARCH_BUILD_PLATFORM=linux/amd64 ;;
+          ARM64) SEARCH_BUILD_PLATFORM=linux/arm64 ;;
+          *) echo "Unsupported search architecture: $SEARCH_CPU_ARCHITECTURE" >&2; exit 1 ;;
+        esac
+        export SEARCH_CPU_ARCHITECTURE SEARCH_BUILD_PLATFORM
       - if [ -z "${APP_ORIGIN:-}" ]; then if [ "$ENVIRONMENT" = "production" ]; then APP_ORIGIN=https://www.agentcommons.io; else APP_ORIGIN=https://staging.agentcommons.io; fi; fi
       - export APP_ORIGIN
       - export PUPPETEER_SKIP_DOWNLOAD=true
@@ -90,7 +98,7 @@ phases:
           docker push "$IMAGE_URI"
         fi
       # ECR scans the API image while the search image builds and pushes.
-      - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker build --platform linux/amd64 -f infra/searxng/Dockerfile -t "$SEARCH_IMAGE_URI" infra/searxng; fi
+      - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker build --platform "$SEARCH_BUILD_PLATFORM" -f infra/searxng/Dockerfile -t "$SEARCH_IMAGE_URI" infra/searxng; fi
       - if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then docker push "$SEARCH_IMAGE_URI"; fi
       - |
         scan_status=""
@@ -150,7 +158,23 @@ phases:
         # The managed alarm may not exist on the first deployment.
         infra/aws/set-express-alarm-threshold.sh "$SERVICE_NAME" 100 || true
         (while sleep 20; do infra/aws/set-express-alarm-threshold.sh "$SERVICE_NAME" 100 || true; done) & ALARM_GUARD_PID=$!
-        if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then SEARCH_SHARED_KEY=$(openssl rand -hex 32); else SEARCH_SHARED_KEY=""; fi
+        SEARCH_SHARED_KEY=""
+        if [ "$WEB_SEARCH_PROVIDER" = "searxng" ]; then
+          # Search and API deploy in separate waves. Reuse the live key so the
+          # existing API tasks can authenticate to the new search tasks.
+          SEARCH_SERVICE_ARN=$(aws ecs describe-services --region "$AWS_REGION" \
+            --cluster default --services "agent-commons-search-${ENVIRONMENT}" \
+            --query 'services[?status==`ACTIVE`].serviceArn | [0]' --output text)
+          if [ "$SEARCH_SERVICE_ARN" = "None" ]; then
+            SEARCH_SHARED_KEY=$(openssl rand -hex 32)
+          else
+            SEARCH_SHARED_KEY=$(aws ecs describe-express-gateway-service --region "$AWS_REGION" \
+              --service-arn "$SEARCH_SERVICE_ARN" --output json \
+              --query 'service.activeConfigurations[].primaryContainer.environment[?name==`SEARXNG_API_KEY`].value | []' \
+              | jq -er '[.[] | select(type == "string" and length > 0)] | unique |
+                if length == 1 then .[0] else error("Search deployment has no single active shared key") end')
+          fi
+        fi
         ARCADE_CONNECTOR_ENABLED=$(aws secretsmanager get-secret-value --secret-id "$RUNTIME_SECRET_ARN" --query SecretString --output text --region "$AWS_REGION" \
           | jq -r 'if (.AGENT_COMMONS_SERVICE_CLIENT_ID // "") != "" and (.AGENT_COMMONS_SERVICE_CLIENT_SECRET // "") != "" then "true" else "false" end')
         echo "Arcade connector enabled: $ARCADE_CONNECTOR_ENABLED"
@@ -205,6 +229,7 @@ phases:
           DistributedRateLimitEnabled="${DISTRIBUTED_RATE_LIMIT_ENABLED:-true}" \
           WebSearchProvider="${WEB_SEARCH_PROVIDER:-none}" \
           SearchImageUri="$SEARCH_IMAGE_URI" \
+          SearchCpuArchitecture="$SEARCH_CPU_ARCHITECTURE" \
           SearchSharedKey="$SEARCH_SHARED_KEY" \
           SearxngSearchCostUsdPerCall="${SEARXNG_SEARCH_COST_USD_PER_CALL:-0}" \
           BraveSearchCostUsdPerCall="${BRAVE_SEARCH_COST_USD_PER_CALL:-0.005}" \

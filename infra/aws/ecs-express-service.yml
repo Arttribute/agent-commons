@@ -158,6 +158,11 @@ Parameters:
     Type: String
     Default: ""
     Description: Authenticated SearXNG image; required when WebSearchProvider is searxng.
+  SearchCpuArchitecture:
+    Type: String
+    Default: X86_64
+    AllowedValues: [X86_64, ARM64]
+    Description: CPU architecture of the SearXNG image.
   SearchSharedKey:
     Type: String
     Default: ""
@@ -225,29 +230,70 @@ Conditions:
   IsBytePlusMediaEnabled: !Equals [!Ref BytePlusMediaEnabled, "true"]
   IsBraveSearch: !Equals [!Ref WebSearchProvider, brave]
   IsSearxngSearch: !Equals [!Ref WebSearchProvider, searxng]
+  IsArmSearch: !And
+    - !Condition IsSearxngSearch
+    - !Equals [!Ref SearchCpuArchitecture, ARM64]
   IsProvenanceKitEnabled: !Equals [!Ref ProvenanceKitExportEnabled, "true"]
   IsArcadeConnectorEnabled: !Equals [!Ref ArcadeConnectorEnabled, "true"]
 
 Resources:
+  SearchArmTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Condition: IsArmSearch
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Family: !Sub agent-commons-search-${Environment}-arm64
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: ARM64
+      Cpu: "256"
+      Memory: "512"
+      ContainerDefinitions:
+        - Name: Main
+          Essential: true
+          Image: !Ref SearchImageUri
+          PortMappings:
+            - ContainerPort: 8080
+              Name: main-8080-tcp
+              Protocol: tcp
+          Environment:
+            - Name: SEARXNG_API_KEY
+              Value: !Ref SearchSharedKey
+            - Name: SEARXNG_SECRET
+              Value: !Ref SearchSharedKey
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Sub /aws/ecs/agent-commons/search-${Environment}
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
   SearchService:
     Type: AWS::ECS::ExpressGatewayService
     Condition: IsSearxngSearch
     Properties:
       ServiceName: !Sub agent-commons-search-${Environment}
       Cluster: default
-      ExecutionRoleArn: !Ref ExecutionRoleArn
+      ExecutionRoleArn: !If [IsArmSearch, !Ref "AWS::NoValue", !Ref ExecutionRoleArn]
       InfrastructureRoleArn: !Ref InfrastructureRoleArn
-      Cpu: "256"
-      Memory: "512"
+      Cpu: !If [IsArmSearch, !Ref "AWS::NoValue", "256"]
+      Memory: !If [IsArmSearch, !Ref "AWS::NoValue", "512"]
       HealthCheckPath: /healthz
-      PrimaryContainer:
-        Image: !Ref SearchImageUri
-        ContainerPort: 8080
-        Environment:
-          - Name: SEARXNG_API_KEY
-            Value: !Ref SearchSharedKey
-          - Name: SEARXNG_SECRET
-            Value: !Ref SearchSharedKey
+      TaskDefinitionArn: !If [IsArmSearch, !Ref SearchArmTaskDefinition, !Ref "AWS::NoValue"]
+      PrimaryContainer: !If
+        - IsArmSearch
+        - !Ref AWS::NoValue
+        - Image: !Ref SearchImageUri
+          ContainerPort: 8080
+          Environment:
+            - Name: SEARXNG_API_KEY
+              Value: !Ref SearchSharedKey
+            - Name: SEARXNG_SECRET
+              Value: !Ref SearchSharedKey
       ScalingTarget:
         MinTaskCount: 1
         MaxTaskCount: 1

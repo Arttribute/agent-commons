@@ -270,6 +270,7 @@ Resources:
                   - cloudwatch:SetAlarmState
                   - ecs:CreateCluster
                   - ecs:RegisterTaskDefinition
+                  - ecs:DescribeTaskDefinition
                   - ecs:CreateExpressGatewayService
                   - ecs:UpdateExpressGatewayService
                   - ecs:DeleteExpressGatewayService
@@ -311,6 +312,15 @@ Resources:
                   - !GetAtt TaskExecutionRole.Arn
                   - !GetAtt ApiTaskRole.Arn
                   - !GetAtt InfrastructureRole.Arn
+              - Effect: Allow
+                Action: iam:GetRole
+                Resource: !GetAtt TaskExecutionRole.Arn
+
+  SearchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/ecs/agent-commons/search-${Environment}
+      RetentionInDays: 7
 
   ApiBuildProject:
     Type: AWS::CodeBuild::Project
