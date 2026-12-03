@@ -14,29 +14,67 @@ import {
   UseGuards,
   Version,
 } from '@nestjs/common';
+import { IsArray, IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 import { MemoryService, MemoryType } from './memory.service';
 import { OwnerGuard, OwnerOnly } from '~/modules/auth';
 
-class CreateMemoryDto {
+const memoryTypes = ['episodic', 'semantic', 'procedural'];
+
+export class CreateMemoryDto {
+  @IsString()
+  @IsNotEmpty()
   agentId!: string;
+  @IsOptional()
+  @IsUUID()
   sessionId?: string;
+  @IsOptional()
+  @IsIn(memoryTypes)
   memoryType?: MemoryType;
+  @IsString()
+  @IsNotEmpty()
   content!: string;
+  @IsString()
+  @IsNotEmpty()
   summary!: string;
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   importanceScore?: number;
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   tags?: string[];
 }
 
-class UpdateMemoryDto {
+export class UpdateMemoryDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   content?: string;
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   summary?: string;
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
   importanceScore?: number;
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   tags?: string[];
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
+  @IsOptional()
+  @IsIn(memoryTypes)
   memoryType?: MemoryType;
 }
 
 @Controller('memory')
+@UseGuards(OwnerGuard)
 export class MemoryController {
   constructor(private memoryService: MemoryService) {}
 
@@ -90,6 +128,7 @@ export class MemoryController {
   /** GET /v1/memory/agents/:agentId/stats */
   @Get('agents/:agentId/stats')
   @Version('1')
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
   async stats(@Param('agentId') agentId: string) {
     const data = await this.memoryService.getStats(agentId);
     return { data };
@@ -98,6 +137,7 @@ export class MemoryController {
   /** GET /v1/memory/agents/:agentId/retrieve?q=<query> */
   @Get('agents/:agentId/retrieve')
   @Version('1')
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
   async retrieve(
     @Param('agentId') agentId: string,
     @Query('q') query: string,
@@ -114,6 +154,7 @@ export class MemoryController {
   /** GET /v1/memory/:memoryId */
   @Get(':memoryId')
   @Version('1')
+  @OwnerOnly({ table: 'memory', idParam: 'memoryId' })
   async getOne(@Param('memoryId') memoryId: string) {
     const data = await this.memoryService.getMemory(memoryId);
     if (!data) throw new NotFoundException('Memory not found');
@@ -123,10 +164,11 @@ export class MemoryController {
   /** POST /v1/memory — manually create a memory */
   @Post()
   @Version('1')
+  @OwnerOnly({ table: 'agent', idBody: 'agentId' })
   async create(@Body() dto: CreateMemoryDto) {
     const data = await this.memoryService.createMemory({
       agentId: dto.agentId,
-      sessionId: dto.sessionId as any,
+      sessionId: dto.sessionId,
       memoryType: dto.memoryType ?? 'semantic',
       content: dto.content,
       summary: dto.summary,
@@ -141,6 +183,7 @@ export class MemoryController {
   /** PATCH /v1/memory/:memoryId */
   @Patch(':memoryId')
   @Version('1')
+  @OwnerOnly({ table: 'memory', idParam: 'memoryId' })
   async update(
     @Param('memoryId') memoryId: string,
     @Body() dto: UpdateMemoryDto,
@@ -154,6 +197,7 @@ export class MemoryController {
   @Delete(':memoryId')
   @Version('1')
   @HttpCode(204)
+  @OwnerOnly({ table: 'memory', idParam: 'memoryId' })
   async remove(@Param('memoryId') memoryId: string): Promise<void> {
     await this.memoryService.deleteMemory(memoryId);
   }
