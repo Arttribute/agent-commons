@@ -74,6 +74,8 @@ describe('UsageService', () => {
       } as any);
       const input = { principalId: 'usr_free', agentId: 'agent-1', traceId: 'default-model', provider: 'openai', modelId: 'gpt-5.5', isByok: false };
       await expect(free.authorizeAgentRun(input)).resolves.toMatchObject({ reservationId: 'reservation-1' });
+      await expect(free.authorizeAgentRun({ ...input, modelId: 'gpt-6.2-sol' })).resolves.toMatchObject({ reservationId: 'reservation-1' });
+      expect(credits.reserve).toHaveBeenCalledWith(expect.objectContaining({ principalId: 'usr_free', purpose: 'agent_run' }));
       expect(credits.reserve).toHaveBeenCalledWith(expect.objectContaining({ principalId: 'usr_free' }));
       await expect(free.authorizeAgentRun({ ...input, modelId: 'gpt-5.4' })).rejects.toMatchObject({ status: 402 });
     });

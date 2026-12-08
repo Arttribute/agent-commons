@@ -63,6 +63,18 @@ describe('media model registry', () => {
     expect(getMediaModel('openai', 'openai:image:gpt-image-2').modelId).toBe('gpt-image-2');
   });
 
+  it('offers Image 2.6 generation and reference edits without raising the platform default', () => {
+    expect(DEFAULT_OPENAI_IMAGE_MODEL).toBe('gpt-image-2.5-flare');
+    for (const id of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']) {
+      const model = getMediaModel('openai', `openai:image:${id}`);
+      expect(model.operations).toEqual(['generate', 'transform']);
+      expect(model.maxInputs).toBe(16);
+      expect(isMediaModelPriceConfigured(model)).toBe(true);
+      expect(estimateMediaCost(model, 'Game character', { quality: 'medium', aspectRatio: '1:1' })).toBe(0.06);
+      expect(model.pricing.settlement).toBe('provider_usage');
+    }
+  });
+
   it('keeps legacy Sora models visibly time-bounded and priced per second', () => {
     const model = getMediaModel('openai', 'openai:video:sora-2-pro');
 
