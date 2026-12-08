@@ -6,7 +6,7 @@ import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit';
 import { EntitlementsService } from '~/billing/entitlements.service';
-import { DEFAULT_MODEL_ID, getModelInfo, HOSTED_FREE_MAX_ESTIMATED_TOKENS } from '~/modules/model-provider/model-registry';
+import { CREDIT_FUNDED_DEFAULT_MODELS, getModelInfo, HOSTED_FREE_MAX_ESTIMATED_TOKENS } from '~/modules/model-provider/model-registry';
 
 type InsertUsageEvent = InferInsertModel<typeof schema.usageEvent>;
 
@@ -60,8 +60,8 @@ export class UsageService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    // Every plan may use the platform default, subject to the credit checks.
-    const isPlatformDefault = input.provider === 'openai' && input.modelId === DEFAULT_MODEL_ID;
+    // Every plan may use a supported app default, subject to normal credit checks.
+    const isPlatformDefault = input.provider === 'openai' && CREDIT_FUNDED_DEFAULT_MODELS.includes(input.modelId);
     if (model && !isPlatformDefault && !applicationAllowsModel(input.applicationModelAccess, input.provider, input.modelId) && !entitlements.modelTiers.includes(model.tier)) {
       throw new HttpException(
         {
