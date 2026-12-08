@@ -34,6 +34,8 @@ const usagePrice = (unit: MediaModelDescriptor['pricing']['unit'], usd: number, 
 
 const openaiModels: MediaModelDescriptor[] = [
   ...[
+    ['gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst', 'Detailed image generation and precise reference-based editing.', ['OpenAI', 'current', 'precise edits', 'transparent PNG']],
+    ['gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 'Fast image generation and editing.', ['OpenAI', 'current', 'edits', 'transparent PNG']],
     ['gpt-image-2.5-flare', 'GPT Image 2.5 Flare', 'Fast, high-quality everyday image generation and editing.', ['OpenAI', 'current', 'default', 'edits', 'transparent PNG']],
     ['gpt-image-2.5-sunburst', 'GPT Image 2.5 Sunburst', 'Precise image editing and high-quality generation.', ['OpenAI', 'current', 'precise edits', 'transparent PNG']],
     ['gpt-image-2', 'GPT Image 2', 'Previous-generation OpenAI image generation and reference-based editing.', ['OpenAI', 'edits', 'transparent PNG']],

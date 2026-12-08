@@ -2,7 +2,7 @@ import { getMediaModel } from '../media-model.registry';
 import { OpenAIMediaProvider } from './openai-media.provider';
 
 describe('current OpenAI image provider', () => {
-  it.each(['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'])('sends %s unchanged and settles reported input/output usage', async (id) => {
+  it.each(['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])('sends %s unchanged and settles reported input/output usage', async (id) => {
     const bytes = Buffer.from('actual provider image bytes');
     const response = { data: [{ b64_json: bytes.toString('base64') }], usage: { input_tokens: 120, input_tokens_details: { text_tokens: 100, image_tokens: 20 }, output_tokens: 1000 } };
     const client = { images: { generate: jest.fn().mockResolvedValue(response), edit: jest.fn().mockResolvedValue(response) } };
