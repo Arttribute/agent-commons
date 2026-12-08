@@ -1,6 +1,9 @@
 import { ModelProviderName } from './model-provider.interface';
 
 export const DEFAULT_MODEL_ID = 'gpt-5.5';
+// Apps can move to the less expensive Sol default without requiring a plan
+// upgrade. Both defaults still require and settle ordinary usage credits.
+export const CREDIT_FUNDED_DEFAULT_MODELS: readonly string[] = [DEFAULT_MODEL_ID, 'gpt-6.2-sol'];
 
 export const HOSTED_FREE_MODEL_ID = 'Qwen/Qwen3-1.7B-FP8';
 // Reserve context headroom for tool schemas and tokenizer estimation error.
