@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import {
@@ -37,7 +37,22 @@ export class EntitlementsService {
     const cached = this.cache.get(principalId);
     if (cached && cached.expires > Date.now()) return cached.plan;
 
-    const plan = await this.resolvePlan(principalId);
+    const [basePlan, override] = await Promise.all([
+      this.resolvePlan(principalId),
+      this.db.query.agentRunLimitOverride.findFirst({
+        where: eq(schema.agentRunLimitOverride.principalId, principalId),
+      }),
+    ]);
+    // Clone the plan so an account exception never mutates the shared catalog.
+    const plan = override
+      ? {
+          ...basePlan,
+          entitlements: {
+            ...basePlan.entitlements,
+            maxConcurrentRuns: override.maxConcurrentRuns,
+          },
+        }
+      : basePlan;
     this.cache.set(principalId, { plan, expires: Date.now() + this.ttlMs });
     return plan;
   }

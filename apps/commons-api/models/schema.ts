@@ -3788,6 +3788,17 @@ export const apiRateLimitBucket = pgTable(
 
 /* ─────────────────────────  BILLING  ───────────────────────── */
 
+// Operations-managed account exception. Does not change the subscription,
+// model access, credit balance, or computer allowance.
+export const agentRunLimitOverride = pgTable('agent_run_limit_override', {
+  principalId: text('principal_id').primaryKey(),
+  maxConcurrentRuns: integer('max_concurrent_runs').notNull(),
+  reason: text('reason').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .default(sql`timezone('utc', now())`)
+    .notNull(),
+});
+
 // A principal's Stripe customer link. One customer per principal.
 export const billingCustomer = pgTable(
   'billing_customer',
