@@ -24,5 +24,6 @@ The exception grants no credits, model access, computers, or provider capacity.
 Credit debits and provider rate limits continue to apply. The separately hosted
 Commons Free inference service retains its own capacity limits.
 
-Delete the principal's row to restore its subscription allowance. The API role
-has read access only; browsers and ordinary authenticated users cannot edit it.
+Delete the principal's row to restore its subscription allowance. There is no
+public mutation endpoint; browsers and ordinary authenticated users cannot edit
+the exception. Database owners retain their normal operational privileges.
