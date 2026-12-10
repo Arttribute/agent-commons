@@ -15,7 +15,30 @@ export function createGatewayApp() {
   const counters = new Map<string, { minute: number; count: number }>();
 
   const securityHeaders = secureHeaders();
-  app.use("*", (c, next) => {
+  app.use("*", async (c, next) => {
+    // The upload ticket is the sole authority for this one endpoint. Browsers
+    // send no cookies or bearer tokens, so Arcade and other Commons clients
+    // can upload large originals directly rather than through a web function.
+    if (c.req.path === "/v1/files/upload-direct") {
+      if (c.req.method !== "POST" && c.req.method !== "OPTIONS")
+        return c.json({ error: "Method not allowed" }, 405);
+      const headers = () => {
+        c.header("access-control-allow-origin", "*");
+        c.header("access-control-allow-methods", "POST, OPTIONS");
+        c.header("access-control-allow-headers", "content-type");
+        c.header("access-control-allow-credentials", undefined);
+        c.header("cross-origin-resource-policy", "cross-origin");
+        c.header("cache-control", "no-store");
+      };
+      if (c.req.method === "OPTIONS") {
+        headers();
+        return c.body(null, 204);
+      }
+      await securityHeaders(c, next);
+      // Replace upstream CORS even on invalid/expired ticket responses.
+      headers();
+      return;
+    }
     if (/^\/v1\/project-pages\/[^/]+\/chat$/.test(c.req.path)) {
       c.header("access-control-allow-origin", "*");
       c.header("access-control-allow-methods", "POST, OPTIONS");
@@ -108,6 +131,7 @@ export function createGatewayApp() {
     url.search = incoming.search;
     const headers =
       isPluginFrame ||
+      targetPath === "/v1/files/upload-direct" ||
       /^\/v1\/project-pages\/[^/]+(?:\/chat)?$/.test(targetPath)
         ? publicAssetRequestHeaders(c.req.raw.headers)
         : new Headers(c.req.raw.headers);
