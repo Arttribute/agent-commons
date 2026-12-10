@@ -125,10 +125,7 @@ const desktopCors = await app.request(
     },
   },
 );
-if (
-  desktopCors.headers.get("access-control-allow-origin") !==
-  "http://localhost:3100"
-)
+if (desktopCors.headers.get("access-control-allow-origin") !== "*")
   failures.push(
     "Desktop Cloud upload preflight must allow the loopback app origin",
   );
@@ -182,6 +179,89 @@ if (
 globalThis.fetch = nativeFetch;
 delete process.env.COMMONS_IDENTITY_PLATFORM_URL;
 delete process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
+
+for (const origin of [
+  "https://arcade.agentcommons.io",
+  "https://other-client.example",
+]) {
+  const preflight = await app.request("/v1/files/upload-direct", {
+    method: "OPTIONS",
+    headers: {
+      origin,
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  if (
+    preflight.status !== 204 ||
+    preflight.headers.get("access-control-allow-origin") !== "*" ||
+    preflight.headers.has("access-control-allow-credentials")
+  )
+    failures.push(
+      "Ticket upload preflight must allow credential-free Commons clients",
+    );
+}
+process.env.AGENT_COMMONS_INTERNAL_URL = "https://upstream.invalid";
+globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+  const forwarded = new Headers(init.headers);
+  for (const name of [
+    "authorization",
+    "cookie",
+    "x-owner-id",
+    "x-initiator",
+    "x-commons-signature",
+  ])
+    if (forwarded.has(name)) failures.push(`Ticket upload leaked ${name}`);
+  if (forwarded.get("content-type") !== "multipart/form-data; boundary=test")
+    failures.push("Ticket upload lost its multipart content type");
+  return Response.json(
+    { message: "Invalid upload ticket" },
+    {
+      status: 403,
+      headers: {
+        "access-control-allow-origin": "https://www.agentcommons.io",
+        "access-control-allow-credentials": "true",
+      },
+    },
+  );
+}) as typeof fetch;
+const invalidTicket = await app.request(
+  "/v1/files/upload-direct?ticket=invalid",
+  {
+    method: "POST",
+    headers: {
+      origin: "https://arcade.agentcommons.io",
+      "content-type": "multipart/form-data; boundary=test",
+      cookie: "private=secret",
+      "x-owner-id": "spoofed",
+      "x-initiator": "spoofed",
+      "x-commons-signature": "spoofed",
+      authorization: "Bearer ignored",
+    },
+    body: "test body",
+  },
+);
+if (
+  invalidTicket.status !== 403 ||
+  invalidTicket.headers.get("access-control-allow-origin") !== "*" ||
+  invalidTicket.headers.has("access-control-allow-credentials") ||
+  invalidTicket.headers.get("cache-control") !== "no-store"
+)
+  failures.push(
+    "Ticket upload must preserve rejection and replace upstream credentialed CORS",
+  );
+await expectStatus(
+  "Upload ticket creation remains authenticated",
+  app.request("/v1/files/upload-ticket", { method: "POST" }),
+  401,
+);
+await expectStatus(
+  "Direct upload is POST-only",
+  app.request("/v1/files/upload-direct"),
+  405,
+);
+globalThis.fetch = nativeFetch;
+delete process.env.AGENT_COMMONS_INTERNAL_URL;
 
 const previewResponse = await app.request("/v1/previews/example-project/");
 if (previewResponse.headers.has("x-frame-options")) {
