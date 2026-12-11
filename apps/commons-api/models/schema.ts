@@ -3799,6 +3799,14 @@ export const agentRunLimitOverride = pgTable('agent_run_limit_override', {
     .notNull(),
 });
 
+export const agentComputerAccessGrant = pgTable('agent_computer_access_grant', {
+  principalId: text('principal_id').primaryKey(),
+  reason: text('reason').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
 // A principal's Stripe customer link. One customer per principal.
 export const billingCustomer = pgTable(
   'billing_customer',

@@ -12,10 +12,8 @@ import {
 } from './plan-catalog';
 
 /**
- * Resolves a principal's current plan + entitlements from their subscription
- * row. This is the single authority for what paid features a caller may use —
- * feature flags never gate billing. Cached briefly to avoid a DB hit on every
- * gate check.
+ * Resolves a principal's plan and effective entitlements from their
+ * subscription and account grants. Cached briefly for repeated gate checks.
  */
 @Injectable()
 export class EntitlementsService {
@@ -37,22 +35,31 @@ export class EntitlementsService {
     const cached = this.cache.get(principalId);
     if (cached && cached.expires > Date.now()) return cached.plan;
 
-    const [basePlan, override] = await Promise.all([
+    const [basePlan, runLimit, computerGrant] = await Promise.all([
       this.resolvePlan(principalId),
       this.db.query.agentRunLimitOverride.findFirst({
         where: eq(schema.agentRunLimitOverride.principalId, principalId),
       }),
+      this.db.query.agentComputerAccessGrant.findFirst({
+        columns: { principalId: true },
+        where: eq(schema.agentComputerAccessGrant.principalId, principalId),
+      }),
     ]);
-    // Clone the plan so an account exception never mutates the shared catalog.
-    const plan = override
-      ? {
-          ...basePlan,
-          entitlements: {
-            ...basePlan.entitlements,
-            maxConcurrentRuns: override.maxConcurrentRuns,
-          },
-        }
-      : basePlan;
+    let plan = basePlan;
+    const needsComputerAccess =
+      computerGrant && !basePlan.entitlements.computerUse;
+    if (runLimit || needsComputerAccess) {
+      const entitlements = { ...basePlan.entitlements };
+      if (runLimit) entitlements.maxConcurrentRuns = runLimit.maxConcurrentRuns;
+      if (needsComputerAccess) {
+        const builder = PLANS.plus.entitlements;
+        entitlements.computerUse = builder.computerUse;
+        entitlements.allowedProfiles = [...builder.allowedProfiles];
+        entitlements.maxComputerAgents = builder.maxComputerAgents;
+        entitlements.maxConcurrentComputers = builder.maxConcurrentComputers;
+      }
+      plan = { ...basePlan, entitlements };
+    }
     this.cache.set(principalId, { plan, expires: Date.now() + this.ttlMs });
     return plan;
   }
