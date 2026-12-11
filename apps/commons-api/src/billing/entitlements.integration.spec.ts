@@ -5,11 +5,12 @@ import { randomUUID } from 'node:crypto';
 import * as schema from '#/models/schema';
 import { CreditService } from '~/credit/credit.service';
 import { EntitlementsService } from './entitlements.service';
+import { PLANS } from './plan-catalog';
 
 jest.setTimeout(60_000);
 const url = process.env.REFERRAL_TEST_DATABASE_URL;
 (url ? describe : describe.skip)(
-  'account run allowance against PostgreSQL',
+  'account entitlements against PostgreSQL',
   () => {
     const namespace = `run_limit_test_${randomUUID().replace(/-/g, '')}`;
     let client: ReturnType<typeof postgres>;
@@ -37,6 +38,7 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
       await migrate('migrations/versioned/010_credit_system_hardening.sql');
       await migrate('migrations/versioned/002_billing.sql');
       await migrate('migrations/versioned/050_agent_run_limit_override.sql');
+      await migrate('migrations/versioned/051_agent_computer_access_grant.sql');
       const db = drizzle(client, { schema }) as any;
       credits = new CreditService(db);
       entitlements = new EntitlementsService(db);
@@ -92,6 +94,36 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
       await expect(client`insert into agent_run_limit_override (principal_id,max_concurrent_runs,reason)
       values ('usr_invalid',0,'Invalid zero limit')`).rejects.toMatchObject({
         code: '23514',
+      });
+    });
+
+    it('grants entry-level computer access to one account independently of its run limit and plan', async () => {
+      const principalId = 'usr_with_computer';
+      await client`insert into agent_run_limit_override (principal_id, max_concurrent_runs, reason)
+        values (${principalId}, 6, 'Approved run allowance')`;
+      await client`insert into agent_computer_access_grant (principal_id, reason)
+        values (${principalId}, 'Approved computer access')`;
+
+      expect(await entitlements.getPlan(principalId)).toEqual({
+        ...PLANS.free,
+        entitlements: {
+          ...PLANS.free.entitlements,
+          computerUse: true,
+          allowedProfiles: ['starter', 'standard'],
+          maxComputerAgents: 1,
+          maxConcurrentComputers: 1,
+          maxConcurrentRuns: 6,
+        },
+      });
+      expect(await entitlements.getPlan('usr_without_computer')).toEqual(
+        PLANS.free,
+      );
+
+      await client`delete from agent_computer_access_grant where principal_id = ${principalId}`;
+      entitlements.invalidate(principalId);
+      expect(await entitlements.getEntitlements(principalId)).toEqual({
+        ...PLANS.free.entitlements,
+        maxConcurrentRuns: 6,
       });
     });
   },

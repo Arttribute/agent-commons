@@ -14,6 +14,9 @@ function makeDb(
       agentRunLimitOverride: {
         findFirst: jest.fn().mockResolvedValue(override),
       },
+      agentComputerAccessGrant: {
+        findFirst: jest.fn().mockResolvedValue(undefined),
+      },
     },
   } as any;
 }
@@ -86,6 +89,7 @@ describe('EntitlementsService', () => {
     await svc.getPlan('user-1');
     expect(db.query.subscription.findMany).toHaveBeenCalledTimes(1);
     expect(db.query.agentRunLimitOverride.findFirst).toHaveBeenCalledTimes(1);
+    expect(db.query.agentComputerAccessGrant.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('applies a 50-run account exception without granting paid features or mutating the catalog', async () => {
@@ -118,6 +122,15 @@ describe('EntitlementsService', () => {
     db.query.agentRunLimitOverride.findFirst.mockResolvedValue(undefined);
     svc.invalidate('usr_camp');
     expect((await svc.getEntitlements('usr_camp')).maxConcurrentRuns).toBe(8);
+  });
+
+  it('keeps the computer entitlements of a subscribed account with a grant', async () => {
+    const db = makeDb([{ planKey: 'pro', status: 'active' }]);
+    db.query.agentComputerAccessGrant.findFirst.mockResolvedValue({
+      principalId: 'usr_granted',
+    });
+    const svc = new EntitlementsService(db);
+    expect(await svc.getPlan('usr_granted')).toEqual(PLANS.pro);
   });
 
   it('exposes the expected plan set', () => {
