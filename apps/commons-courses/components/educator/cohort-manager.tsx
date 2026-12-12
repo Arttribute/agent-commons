@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CourseCohort } from "@/lib/course-cohorts";
+import { Button } from "@/components/ui/button";
 import { CohortShowcaseEditor } from "./cohort-showcase-editor";
 
 export function CohortManager({
@@ -115,15 +116,15 @@ export function CohortManager({
         ))}
       </div>
       {!editing && !adding && (
-        <button
-          className="rounded-lg bg-foreground px-4 py-2 text-sm text-background"
+        <Button
+          variant="primary"
           onClick={() => {
             setShowcase(undefined);
             setAdding(true);
           }}
         >
           Add cohort
-        </button>
+        </Button>
       )}
       {(editing || adding) && (
         <form
@@ -338,12 +339,9 @@ export function CohortManager({
           </details>
           <CohortShowcaseEditor value={showcase} onChange={setShowcase} />
           <div className="flex gap-4">
-            <button
-              disabled={busy}
-              className="rounded-lg bg-foreground px-4 py-2 text-sm text-background"
-            >
+            <Button type="submit" disabled={busy} variant="primary">
               {busy ? "Saving…" : "Save cohort"}
-            </button>
+            </Button>
             <button
               type="button"
               disabled={busy}
