@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { CohortFilter } from "@/components/educator/cohort-filter";
+import { cohortPaymentFilter, resolveCohort } from "@/lib/course-cohorts";
 import { redirect } from "next/navigation";
 import { CreditCard } from "lucide-react";
 import { requireEducatorCourse } from "@/lib/educator-auth";
@@ -10,15 +12,22 @@ import { EmptyState, StatStrip } from "@/components/ui/surface";
 
 export default async function CoursePaymentsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ cohort?: string }>;
 }) {
   const { slug } = await params;
   const result = await requireEducatorCourse(slug);
   if (result.error) redirect("/educator");
 
+  const query = (await searchParams).cohort;
+  const selected =
+    query === "all" ? undefined : query || result.course.activeCohortId;
+  const filter = cohortPaymentFilter(result.course, selected);
+  const cohort = selected ? resolveCohort(result.course, selected) : null;
   const [payments, ledger] = await Promise.all([
-    Payment.find({ courseId: result.course._id })
+    Payment.find({ courseId: result.course._id, ...filter })
       .populate("userId", "name email")
       .sort({ createdAt: -1 })
       .lean(),
@@ -26,7 +35,14 @@ export default async function CoursePaymentsPage({
       .sort({ createdAt: -1 })
       .lean(),
   ]);
-  const currency = result.course.currency;
+  const filteredLedger = selected
+    ? ledger.filter((entry) =>
+        payments.some(
+          (payment) => String(payment._id) === String(entry.paymentId),
+        ),
+      )
+    : ledger;
+  const currency = cohort?.currency || result.course.currency;
   const completed = payments.filter(
     (payment) => payment.status === "completed",
   );
@@ -56,12 +72,13 @@ export default async function CoursePaymentsPage({
       provider: payment.provider,
       status: payment.status,
       date: payment.createdAt ? new Date(payment.createdAt).toISOString() : "",
+      cohort: payment.metadata?.registration?.cohortTitle,
       registration: payment.metadata?.registration
         ? JSON.parse(JSON.stringify(payment.metadata.registration))
         : undefined,
     };
   });
-  const entries = ledger.map((entry) => ({
+  const entries = filteredLedger.map((entry) => ({
     id: String(entry._id),
     type: String(entry.type).replace(/_/g, " "),
     gross: formatMoney(entry.grossAmount, entry.currency),
@@ -72,9 +89,13 @@ export default async function CoursePaymentsPage({
   return (
     <div>
       <CourseSectionHeader section="sales" />
+      <CohortFilter cohorts={result.course.cohorts || []} selected={selected} />
       {result.course.registration?.enabled && (
         <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
-          <Link className="underline" href={"/register/" + slug}>
+          <Link
+            className="underline"
+            href={"/register/" + slug + (selected ? "?cohort=" + selected : "")}
+          >
             Open registration page
           </Link>
           <span>
@@ -88,7 +109,14 @@ export default async function CoursePaymentsPage({
                 (n, p) => n + Number(p.metadata.registration.quantity),
                 0,
               )}{" "}
-            / {result.course.maxEnrollments || "Unlimited"} places confirmed
+            /{" "}
+            {cohort?.capacity ||
+              (selected
+                ? "Unlimited"
+                : result.course.cohorts?.length
+                  ? "All cohorts"
+                  : result.course.maxEnrollments || "Unlimited")}{" "}
+            places confirmed
           </span>
         </div>
       )}

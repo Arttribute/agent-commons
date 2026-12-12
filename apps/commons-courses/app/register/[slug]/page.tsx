@@ -7,7 +7,10 @@ import { programmeMetadata } from "@/lib/programme-metadata";
 import { registrationPage, shareForRegistration } from "@/lib/programme-share";
 type Props = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ reference?: string | string[] }>;
+  searchParams: Promise<{
+    reference?: string | string[];
+    cohort?: string | string[];
+  }>;
 };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const event = await registrationPage((await params).slug);
@@ -27,10 +30,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 export default async function Page({ params, searchParams }: Props) {
-  const event = await registrationPage((await params).slug);
-  if (!event) notFound();
-  const candidate = (await searchParams).reference;
+  const query = await searchParams;
+  const candidate = query.reference;
   const reference = Array.isArray(candidate) ? candidate[0] : candidate;
+  const cohortId = Array.isArray(query.cohort) ? query.cohort[0] : query.cohort;
+  const event = await registrationPage(
+    (await params).slug,
+    cohortId,
+    reference,
+  );
+  if (!event) notFound();
   return (
     <EventRegistrationExperience
       event={event}

@@ -16,6 +16,8 @@ export type RegistrationField = {
 };
 export type PublicEvent = {
   slug: string;
+  cohortId?: string;
+  cohortTitle?: string;
   status: string;
   title: string;
   registrationHeading?: string;
@@ -127,13 +129,19 @@ export function EventRegistration({
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const r = await fetch(root + path, {
-      method: body === undefined ? "GET" : "POST",
-      cache: "no-store",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "omit",
-    });
+    const r = await fetch(
+      root +
+        path +
+        (event.cohortId ? `?cohort=${encodeURIComponent(event.cohortId)}` : ""),
+      {
+        method: body === undefined ? "GET" : "POST",
+        cache: "no-store",
+        headers:
+          body === undefined ? {} : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: "omit",
+      },
+    );
     const j = await r.json();
     if (!r.ok)
       throw new Error(
@@ -174,7 +182,7 @@ export function EventRegistration({
       active.current = false;
       if (timer) clearTimeout(timer);
     };
-  }, [reference, root]);
+  }, [reference, root, event.cohortId]);
   const participantValue = (
     index: number,
     field: string,
