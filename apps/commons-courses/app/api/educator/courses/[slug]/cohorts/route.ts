@@ -33,7 +33,7 @@ export async function POST(
         course.activeCohortId = body.id;
       } else {
         const parsed = cohortSchema.parse(body.cohort);
-        if (parsed.currency !== course.currency.toUpperCase())
+        if (parsed.currency !== (course.currency || "USD").toUpperCase())
           throw new Error(
             "Use the course currency for every cohort so sales totals stay consistent",
           );

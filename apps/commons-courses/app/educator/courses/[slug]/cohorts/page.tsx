@@ -18,7 +18,7 @@ export default async function Page({
         slug={slug}
         cohorts={JSON.parse(JSON.stringify(result.course.cohorts || []))}
         activeId={result.course.activeCohortId}
-        currency={result.course.currency}
+        currency={result.course.currency || "USD"}
       />
     </>
   );
