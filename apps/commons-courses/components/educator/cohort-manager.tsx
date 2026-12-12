@@ -3,16 +3,19 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CourseCohort } from "@/lib/course-cohorts";
+import { Button } from "@/components/ui/button";
 import { CohortShowcaseEditor } from "./cohort-showcase-editor";
 
 export function CohortManager({
   slug,
   cohorts,
   activeId,
+  currency,
 }: {
   slug: string;
   cohorts: CourseCohort[];
   activeId?: string;
+  currency: string;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<CourseCohort | null>(null);
@@ -113,15 +116,15 @@ export function CohortManager({
         ))}
       </div>
       {!editing && !adding && (
-        <button
-          className="rounded-lg bg-foreground px-4 py-2 text-sm text-background"
+        <Button
+          variant="primary"
           onClick={() => {
             setShowcase(undefined);
             setAdding(true);
           }}
         >
           Add cohort
-        </button>
+        </Button>
       )}
       {(editing || adding) && (
         <form
@@ -212,7 +215,7 @@ export function CohortManager({
               ["when", "Public dates and times", editing?.when, "text"],
               ["location", "Venue", editing?.location, "text"],
               ["price", "Fee per participant", editing?.price ?? 0, "number"],
-              ["currency", "Currency", editing?.currency || "KES", "text"],
+              ["currency", "Course currency", currency, "text"],
               [
                 "capacity",
                 "Places (blank for unlimited)",
@@ -239,7 +242,7 @@ export function CohortManager({
                       ? "[a-z0-9][a-z0-9-]{1,62}[a-z0-9]"
                       : undefined
                   }
-                  readOnly={name === "id" && !!editing}
+                  readOnly={name === "currency" || (name === "id" && !!editing)}
                   required={name !== "location" && name !== "capacity"}
                   defaultValue={value ?? ""}
                 />
@@ -336,12 +339,9 @@ export function CohortManager({
           </details>
           <CohortShowcaseEditor value={showcase} onChange={setShowcase} />
           <div className="flex gap-4">
-            <button
-              disabled={busy}
-              className="rounded-lg bg-foreground px-4 py-2 text-sm text-background"
-            >
+            <Button type="submit" disabled={busy} variant="primary">
               {busy ? "Saving…" : "Save cohort"}
-            </button>
+            </Button>
             <button
               type="button"
               disabled={busy}

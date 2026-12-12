@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import Course from "@/models/Course";
 import Enrollment from "@/models/Enrollment";
+import Payment from "@/models/Payment";
 import { requireEducatorCourse } from "@/lib/educator-auth";
 import {
   cohortSchema,
@@ -32,6 +33,10 @@ export async function POST(
         course.activeCohortId = body.id;
       } else {
         const parsed = cohortSchema.parse(body.cohort);
+        if (parsed.currency !== (course.currency || "USD").toUpperCase())
+          throw new Error(
+            "Use the course currency for every cohort so sales totals stay consistent",
+          );
         const existing = course.cohorts?.find(
           (c: CourseCohort) => c.id === parsed.id,
         );
@@ -41,7 +46,14 @@ export async function POST(
           throw new Error("Choose a unique cohort ID");
         const cohorts: CourseCohort[] = [...(course.cohorts || [])];
         // Preserve legacy bookings before enabling the first dated cohort.
-        if (!cohorts.length) {
+        const needsLegacy =
+          !cohorts.length &&
+          (course.registration?.enabled ||
+            (await Enrollment.exists({ courseId: course._id }).session(
+              session,
+            )) ||
+            (await Payment.exists({ courseId: course._id }).session(session)));
+        if (needsLegacy) {
           if (parsed.id === "previous-dates")
             throw new Error("That cohort ID is reserved");
           const dates = (course.sessionDates || [])
@@ -118,8 +130,12 @@ export async function POST(
         course.maxEnrollments = featured.capacity ?? undefined;
         course.startDate = new Date(featured.startDate);
         course.nextSessionDate = new Date(featured.startDate);
+        if (featured.summary) course.description = featured.summary;
         course.registration = {
+          agreementText:
+            "I agree to register for this programme and its booking terms.",
           ...course.registration,
+          enabled: true,
           when: featured.when,
           location: featured.location,
           terms: featured.terms,
