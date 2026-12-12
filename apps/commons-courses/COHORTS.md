@@ -25,3 +25,5 @@ const { data } = await response.json();
 ```
 
 This endpoint returns only explicitly published showcase fields. It supports public GET requests across origins so a custom programme page can retain its own layout. The course and cohort remain the source of truth. Parent booking data and unpublished work are not included.
+
+Hosted Commons pages run with network access disabled. To feature the linked course's showcase inside such a page, send a `commons-page:showcase` message to `pageContext().hostOrigin`, with `id`, `nonce` from `pageContext()` and an optional `cohortId`. The host validates the iframe, origin and nonce, reads the published showcase, and replies with `commons-page:showcase-reply` carrying the same `id` and `nonce` and the public `data` (or null). Listen for replies only from the parent window and the expected host origin. Retry briefly while the host hydrates. This bridge is read-only and always resolves the course from the host's registration link, never a child-supplied URL or credential.
