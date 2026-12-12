@@ -6,6 +6,7 @@ import { getCourseStartStatus } from "@/lib/course-schedule";
 import Course from "@/models/Course";
 import type { ICourse } from "@/models/Course";
 import Enrollment from "@/models/Enrollment";
+import { publicCourseData } from "@/lib/public-course-data";
 
 type PublicCourse = {
   _id: unknown;
@@ -55,15 +56,8 @@ export async function GET(
     const startStatus = getCourseStartStatus(
       course.startDate as Date | undefined,
     );
-    // Promo rules and collaborator contacts belong to the educator API.
-    const {
-      accessProgram: _codes,
-      collaborators: _staff,
-      registrationRevision: _revision,
-      ...publicCourse
-    } = course;
     return NextResponse.json({
-      ...publicCourse,
+      ...publicCourseData(course),
       hasStarted: startStatus.started,
       startDateLabel: startStatus.label,
     });
