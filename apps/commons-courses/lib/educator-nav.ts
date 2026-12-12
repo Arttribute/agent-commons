@@ -141,11 +141,12 @@ export const courseSections: CourseSection[] = [
     label: "Learners",
     icon: GraduationCap,
     href: "students",
-    segments: ["students", "certificates"],
+    segments: ["students", "cohorts", "certificates"],
     group: "audience",
     purpose: "enrolled learners, progress, payment, access and completion certificates",
     views: [
       { label: "Learners", href: "students", purpose: "enrolled learners, progress, payment and access" },
+      { label: "Cohorts", href: "cohorts", purpose: "dated cohorts, places, prices and discount codes" },
       { label: "Certificates", href: "certificates", purpose: "prepare PDF certificates, review recipients, and send to award completion and email learners" },
     ],
   },

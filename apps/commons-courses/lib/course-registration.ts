@@ -30,6 +30,11 @@ import Course from "@/models/Course";
 import Payment from "@/models/Payment";
 import User from "@/models/User";
 import Enrollment from "@/models/Enrollment";
+import {
+  courseForCohort,
+  cohortPaymentFilter,
+  paymentCohortId,
+} from "@/lib/course-cohorts";
 
 const nowISO = () => new Date().toISOString();
 export function registrationConfig(course: any) {
@@ -37,6 +42,8 @@ export function registrationConfig(course: any) {
     throw new RegistrationError("Registration not found", 404);
   return eventConfigSchema.parse({
     ...course.registration,
+    cohortId: course.cohortId,
+    cohortTitle: course.cohortTitle,
     summary: course.description,
     theme: {
       ...course.registration.theme,
@@ -68,12 +75,13 @@ async function load(slug: string, session?: ClientSession) {
   return course!;
 }
 async function occupied(
-  courseId: unknown,
+  course: any,
   session?: ClientSession,
   exclude?: string,
 ) {
   return Payment.find({
-    courseId,
+    courseId: course._id,
+    $and: [cohortPaymentFilter(course, course.cohortId)],
     ...(exclude ? { providerReference: { $ne: exclude } } : {}),
     $or: [
       { status: "completed", "metadata.registration.status": "confirmed" },
@@ -87,10 +95,25 @@ async function occupied(
     .session(session || null)
     .lean();
 }
-export async function publicRegistration(slug: string): Promise<PublicEvent> {
-  const course = await load(slug),
+export async function publicRegistration(
+  slug: string,
+  cohortId?: string | null,
+  reference?: string,
+): Promise<PublicEvent> {
+  const base = await load(slug);
+  if (reference) {
+    parse(referenceSchema, reference);
+    const payment = await Payment.findOne({
+      courseId: base._id,
+      providerReference: reference,
+    });
+    if (!payment?.metadata?.registration)
+      throw new RegistrationError("Booking not found", 404);
+    cohortId = paymentCohortId(base, payment);
+  }
+  const course = courseForCohort(base, cohortId),
     config = registrationConfig(course);
-  const holds = await occupied(course._id);
+  const holds = await occupied(course);
   const used = holds.reduce(
     (n, p) => n + Number(p.metadata?.registration?.quantity || 0),
     0,
@@ -144,13 +167,19 @@ function price(course: any, quantity: number, code: string, holds: any[]) {
     );
   return result;
 }
-export async function quoteRegistration(slug: string, input: any) {
-  const course = await load(slug),
+export async function quoteRegistration(
+  slug: string,
+  input: any,
+  cohortId?: string | null,
+) {
+  const course = courseForCohort(await load(slug), cohortId),
     code = String(input?.code || "")
       .trim()
       .toUpperCase();
   if (code.length > 32) throw new RegistrationError("Please check the code");
-  const p = price(course, input?.quantity, code, await occupied(course._id));
+  if (course.registration?.status !== "open")
+    throw new RegistrationError("Registration is closed", 409);
+  const p = price(course, input?.quantity, code, await occupied(course));
   return {
     amountMinor: Math.round(p.finalAmount * 100),
     originalAmountMinor: Math.round(p.originalAmount * 100),
@@ -202,11 +231,15 @@ export function registrationReceipt(payment: any) {
       : null,
   };
 }
-export async function startRegistration(slug: string, input: unknown) {
+export async function startRegistration(
+  slug: string,
+  input: unknown,
+  cohortId?: string | null,
+) {
   await connectDB();
   let payment: any;
   await mongoose.connection.transaction(async (session) => {
-    const course = await load(slug, session),
+    const course = courseForCohort(await load(slug, session), cohortId),
       config = registrationConfig(course);
     // A write to the course serializes seat/coupon allocation across all its checkouts.
     await Course.updateOne(
@@ -220,7 +253,10 @@ export async function startRegistration(slug: string, input: unknown) {
       "metadata.registration.idempotencyKey": valid.idempotencyKey,
     }).session(session);
     if (payment) {
-      if (payment.metadata.registration.hash !== valid.hash)
+      if (
+        payment.metadata.registration.hash !== valid.hash ||
+        paymentCohortId(course, payment) !== course.cohortId
+      )
         throw new RegistrationError(
           "This booking changed. Please start again",
           409,
@@ -229,7 +265,7 @@ export async function startRegistration(slug: string, input: unknown) {
     }
     if (course.registration?.status !== "open")
       throw new RegistrationError("Registration is closed", 409);
-    const holds = await occupied(course._id, session),
+    const holds = await occupied(course, session),
       qty = valid.participants.length;
     const used = holds.reduce(
       (n, p) => n + Number(p.metadata?.registration?.quantity || 0),
@@ -293,6 +329,13 @@ export async function startRegistration(slug: string, input: unknown) {
             userId: String(user!._id),
             accessLevel: "full",
             registration: {
+              cohortId: course.cohortId,
+              cohortTitle: course.cohortTitle,
+              programme: {
+                title: course.title,
+                when: config.when,
+                location: config.location,
+              },
               status: "pending",
               idempotencyKey: valid.idempotencyKey,
               hash: valid.hash,
@@ -368,6 +411,7 @@ export async function startRegistration(slug: string, input: unknown) {
         courseSlug: slug,
         purpose: "course_registration",
         registration: true,
+        cohortId: r.cohortId,
         accessCode: payment.accessCode,
       },
     });
@@ -422,11 +466,12 @@ export async function completeRegistration(
       result = { fulfilled: false, reason: "missing_payment_context" };
       return;
     }
-    const course = await Course.findById(payment.courseId).session(session);
-    if (!course) {
+    const base = await Course.findById(payment.courseId).session(session);
+    if (!base) {
       result = { fulfilled: false, reason: "missing_course" };
       return;
     }
+    const course = courseForCohort(base, paymentCohortId(base, payment));
     await Course.updateOne(
       { _id: course._id },
       { $inc: { registrationRevision: 1 } },
@@ -447,7 +492,7 @@ export async function completeRegistration(
         "This payment requires Paystack verification",
       );
     const config = registrationConfig(course),
-      holds = await occupied(course._id, session, reference);
+      holds = await occupied(course, session, reference);
     const occupiedPlaces = holds.reduce(
       (n, p) => n + Number(p.metadata?.registration?.quantity || 0),
       0,
@@ -525,11 +570,15 @@ export async function completeRegistration(
             accessCode: payment.accessCode,
           },
           $inc: { paidAmount: payment.amount },
+          ...(course.cohortId
+            ? { $addToSet: { cohortIds: course.cohortId } }
+            : {}),
         },
         { upsert: true, session },
       );
       await recordAccessProgramConversion({
         courseId: String(course._id),
+        cohortId: course.cohortId,
         accessCode: payment.accessCode,
         accessCodeType: payment.accessCodeType,
         affiliateCode: payment.affiliateCode,

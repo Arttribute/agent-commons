@@ -11,10 +11,14 @@ import {
 
 // Metadata and page rendering share the same public registration lookup.
 export const registrationPage = cache(
-  async (slug: string): Promise<PublicEvent | null> => {
+  async (
+    slug: string,
+    cohortId?: string,
+    reference?: string,
+  ): Promise<PublicEvent | null> => {
     if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)) return null;
     try {
-      return await publicRegistration(slug);
+      return await publicRegistration(slug, cohortId, reference);
     } catch (error) {
       if (error instanceof RegistrationError && error.status === 404)
         return null;

@@ -76,6 +76,7 @@ const Ledger = require("../models/PayoutLedger.ts").default;
 const Enrollment = require("../models/Enrollment.ts").default;
 const User = require("../models/User.ts").default;
 const { fulfillCompletedPayment } = require("../lib/payment-fulfillment.ts");
+const { publicShowcase } = require("../lib/course-showcase.ts");
 let counter = 0;
 async function course(overrides = {}) {
   counter++;
@@ -150,6 +151,254 @@ const verified = (ref, extras = {}) => ({
   id: crypto.randomUUID(),
   channel: "card",
   ...extras,
+});
+test("cohorts isolate fees, capacity, codes and receipt dates for a returning parent", async () => {
+  const legacy = {
+    id: "first-cohort",
+    title: "First camp",
+    status: "open",
+    startDate: "2099-12-09T06:30:00.000Z",
+    endDate: "2099-12-11T09:30:00.000Z",
+    timezone: "Africa/Nairobi",
+    when: "9–11 December",
+    location: "First venue",
+    price: 8000,
+    currency: "KES",
+    capacity: 1,
+    summary: "First camp",
+    terms: "First terms",
+    accessProgram: {
+      discounts: [
+        {
+          id: "old",
+          code: "TEAM10",
+          active: true,
+          amountType: "fixed",
+          amount: 7990,
+          maxRedemptions: 5,
+          redeemedCount: 0,
+        },
+      ],
+    },
+  };
+  const next = {
+    ...legacy,
+    id: "second-cohort",
+    title: "Second camp",
+    when: "17–18 December",
+    price: 6500,
+    accessProgram: {},
+  };
+  const c = await course({
+    cohorts: [legacy, next],
+    activeCohortId: next.id,
+    legacyCohortId: legacy.id,
+  });
+  const oldBody = input(),
+    old = await startRegistration(c.slug, oldBody, legacy.id);
+  assert.equal((await publicRegistration(c.slug)).amountMinor, 650000);
+  assert.equal((await publicRegistration(c.slug)).available, 1);
+  assert.equal((await publicRegistration(c.slug, legacy.id)).available, 0);
+  await assert.rejects(
+    quoteRegistration(c.slug, { quantity: 1, code: "TEAM10" }),
+    /unavailable/,
+  );
+  await assert.rejects(startRegistration(c.slug, oldBody, next.id), /changed/);
+  await assert.rejects(
+    publicRegistration(c.slug, "missing-cohort"),
+    /not found/,
+  );
+  const latest = await startRegistration(c.slug, input(""), next.id);
+  assert.equal(latest.amountMinor, 650000);
+  await assert.rejects(
+    startRegistration(c.slug, input(""), next.id),
+    /enough places/,
+  );
+  await completeRegistration(old.reference, verified(old.reference));
+  await completeRegistration(
+    latest.reference,
+    verified(latest.reference, { amount: 650000 }),
+  );
+  const oldPayment = await Payment.findOne({
+    providerReference: old.reference,
+  });
+  const newPayment = await Payment.findOne({
+    providerReference: latest.reference,
+  });
+  assert.equal(oldPayment.metadata.receipt.snapshot.when, "9–11 December");
+  assert.equal(newPayment.metadata.receipt.snapshot.when, "17–18 December");
+  assert.equal(
+    (await publicRegistration(c.slug, undefined, old.reference)).cohortId,
+    legacy.id,
+  );
+  const enrollment = await Enrollment.findOne({ courseId: c._id });
+  assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 1);
+  assert.deepEqual(
+    [...enrollment.cohortIds].sort(),
+    [legacy.id, next.id].sort(),
+  );
+});
+test("cohort discount counters are independent and atomic", async () => {
+  const c = await course({
+    cohorts: [
+      {
+        id: "camp-cohort",
+        title: "Camp",
+        status: "open",
+        startDate: "2099-12-17T06:30:00.000Z",
+        endDate: "2099-12-18T09:30:00.000Z",
+        timezone: "Africa/Nairobi",
+        when: "17–18 December",
+        location: "Nairobi",
+        price: 6500,
+        currency: "KES",
+        capacity: 30,
+        summary: "Camp",
+        terms: "",
+        accessProgram: {
+          discounts: [
+            {
+              id: "family",
+              code: "FAMILY15",
+              active: true,
+              amountType: "percent",
+              amount: 15,
+              maxRedemptions: 1,
+              redeemedCount: 0,
+            },
+          ],
+        },
+      },
+    ],
+    activeCohortId: "camp-cohort",
+  });
+  const booking = await startRegistration(c.slug, {
+    ...input(""),
+    discountCode: "FAMILY15",
+  });
+  assert.equal(booking.amountMinor, 552500);
+  await assert.rejects(
+    startRegistration(c.slug, { ...input(""), discountCode: "FAMILY15" }),
+    /in use/,
+  );
+  await completeRegistration(
+    booking.reference,
+    verified(booking.reference, { amount: 552500 }),
+  );
+  const saved = await Course.findById(c._id);
+  assert.equal(saved.cohorts[0].accessProgram.discounts[0].redeemedCount, 1);
+  assert.equal(saved.accessProgram.discounts[0].redeemedCount, 0);
+  await assert.rejects(
+    quoteRegistration(c.slug, { quantity: 1, code: "FAMILY15" }),
+    /unavailable/,
+  );
+});
+test("public showcases expose only approved team projects from their cohort", async () => {
+  const showcase = {
+    published: true,
+    title: "Our games",
+    summary: "Made at camp",
+    items: [
+      {
+        id: "team-one",
+        title: "Team game",
+        team: "Team One",
+        description: "A flying game",
+        kind: "game",
+        url: "https://arcade.example/games/one",
+        privateContact: "must-not-appear@example.invalid",
+      },
+    ],
+  };
+  const shared = {
+    startDate: "2099-12-09T06:30:00.000Z",
+    endDate: "2099-12-11T09:30:00.000Z",
+    timezone: "Africa/Nairobi",
+    when: "First dates",
+    location: "Nairobi",
+    price: 8000,
+    currency: "KES",
+    capacity: 30,
+    summary: "",
+    terms: "",
+  };
+  const c = await course({
+    cohorts: [
+      {
+        ...shared,
+        id: "cohort-first",
+        title: "First",
+        status: "completed",
+        showcase,
+        accessProgram: { secret: "not-public" },
+      },
+      {
+        ...shared,
+        id: "cohort-next",
+        title: "Next",
+        status: "open",
+        showcase: { ...showcase, published: false },
+      },
+    ],
+    activeCohortId: "cohort-next",
+  });
+  const result = await publicShowcase(c.slug);
+  assert.equal(result.cohortId, "cohort-first");
+  assert.equal(result.cohorts.length, 1);
+  assert(!JSON.stringify(result).includes("privateContact"));
+  assert(!JSON.stringify(result).includes("accessProgram"));
+  await assert.rejects(publicShowcase(c.slug, "cohort-next"), /not found/);
+});
+test("a fresh course can open cohort registration without an empty legacy cohort", async () => {
+  const c = await course({ registration: undefined });
+  stubs["@/lib/educator-auth"] = {
+    requireEducatorCourse: async () => ({
+      course: await Course.findById(c._id),
+      session: { role: "admin" },
+    }),
+  };
+  const {
+    POST,
+  } = require("../app/api/educator/courses/[slug]/cohorts/route.ts");
+  const cohort = {
+    id: "fresh-cohort",
+    title: "Fresh dates",
+    status: "open",
+    startDate: "2099-12-17T06:30:00.000Z",
+    endDate: "2099-12-18T09:30:00.000Z",
+    timezone: "Africa/Nairobi",
+    when: "Two mornings",
+    location: "Nairobi",
+    price: 6500,
+    currency: "KES",
+    capacity: 30,
+    summary: "Make something",
+    terms: "Our programme terms",
+  };
+  const request = (value) =>
+    new Request("https://commonlab.example.invalid/api/cohorts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(value),
+    });
+  const response = await POST(request({ action: "create", cohort }), {
+    params: Promise.resolve({ slug: c.slug }),
+  });
+  assert.equal(response.status, 200, await response.text());
+  const saved = await Course.findById(c._id);
+  assert.equal(saved.cohorts.length, 1);
+  assert.equal(saved.legacyCohortId, undefined);
+  assert.equal((await publicRegistration(c.slug)).amountMinor, 650000);
+  const otherCurrency = await POST(
+    request({
+      action: "create",
+      cohort: { ...cohort, id: "usd-cohort", currency: "USD" },
+    }),
+    { params: Promise.resolve({ slug: c.slug }) },
+  );
+  assert.equal(otherCurrency.status, 400);
+  assert.match((await otherCurrency.json()).error, /course currency/);
+  delete stubs["@/lib/educator-auth"];
 });
 test.before(async () => {
   assert(

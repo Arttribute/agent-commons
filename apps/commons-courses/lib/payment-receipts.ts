@@ -9,6 +9,7 @@ import {
 import Payment from "@/models/Payment";
 import Course from "@/models/Course";
 import User from "@/models/User";
+import { courseForCohort, paymentCohortId } from "@/lib/course-cohorts";
 
 export const receiptUrl = (token: string) =>
   new URL("/receipts/" + token, getAppBaseUrl()).href;
@@ -26,10 +27,14 @@ export async function ensurePaymentReceipt(paymentId: string) {
     return null;
   const course = await Course.findById(payment.courseId);
   if (!payment.metadata?.receipt?.token) {
+    const event = course
+      ? courseForCohort(course, paymentCohortId(course, payment))
+      : null;
+    const programme = payment.metadata?.registration?.programme;
     const snapshot = {
       programme: payment.metadata?.courseTitle || course?.title || "Programme",
-      when: course?.registration?.when || "",
-      location: course?.registration?.location || "",
+      when: programme?.when || event?.registration?.when || "",
+      location: programme?.location || event?.registration?.location || "",
       quantity: payment.metadata?.registration?.quantity || 1,
       paidAt:
         payment.metadata?.registration?.paidAt ||
