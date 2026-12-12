@@ -1,5 +1,11 @@
 # @agent-commons/ui
 
+## 0.7.1
+
+### Patch Changes
+
+- 83c17d9: Keep registration requests bound to the selected programme cohort.
+
 ## 0.7.0
 
 ### Minor Changes
