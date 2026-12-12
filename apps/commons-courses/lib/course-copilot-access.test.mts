@@ -121,6 +121,7 @@ test("educator resource reads enforce managed course and resource ownership and 
   const body = "Source document\n".repeat(2000);
   const ctx = { user: { id: "educator", role: "educator" } };
   const mocks = {
+    "@/lib/educator-programme-tools": { programmeToolCatalog: [] },
     "@/lib/educator-auth": {
       buildManagedCoursesFilter: () => ({ "educator.userId": "educator" }),
     },

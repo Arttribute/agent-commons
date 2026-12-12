@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { programmeToolCatalog, runProgrammeTool } from "@/lib/educator-programme-tools";
+import { applyProgrammeOperation } from "@/lib/educator-programme-operations";
 import { Types } from "mongoose";
 import type { CommonsClient } from "@agent-commons/sdk";
 import type { CopilotUser } from "@/lib/educator-copilot-agent";
@@ -157,6 +159,7 @@ const skillPathProperties = {
 };
 
 export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
+  ...programmeToolCatalog,
   {
     name: "list_courses",
     description:
@@ -914,6 +917,7 @@ async function runTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  if (programmeToolCatalog.some((tool) => tool.name === name)) return runProgrammeTool(ctx, name, args);
   switch (name) {
     case "list_courses":
       return toolListCourses(ctx);
@@ -2561,6 +2565,18 @@ export async function applyEducatorCopilotAction({
       status: "blocked",
       result: "This action is outside the copilot's allowed permissions.",
     };
+  }
+
+  if (action.type === "programme_operation") {
+    try {
+      const result = await applyProgrammeOperation(user, action.operation, action.id);
+      const output = result as { message: string; links?: Record<string, unknown> };
+      const links = Object.entries(output.links || {}).filter(([, value]) => typeof value === "string" && /^https?:\/\//.test(value as string))
+        .map(([label, value]) => `- [${label}](${value})`);
+      return { ...action, status: "applied", result: [output.message, ...links].join("\n") };
+    } catch (error) {
+      return { ...action, status: "failed", result: error instanceof Error ? error.message : "Programme operation failed" };
+    }
   }
 
   if (action.type === "update_experience_world") {

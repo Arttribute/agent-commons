@@ -34,6 +34,16 @@ export type CopilotTurnResult = {
 };
 
 const TOOL_LABELS: Record<string, string> = {
+  get_programme: "Reading programme and cohorts",
+  get_programme_bookings: "Checking registrations and payments",
+  create_programme: "Preparing programme draft",
+  configure_programme: "Preparing programme changes",
+  send_programme_receipt: "Preparing receipt email",
+  invite_programme_collaborator: "Preparing collaborator invitation",
+  get_programme_pages: "Reading programme pages",
+  programme_page: "Preparing programme page",
+  programme_files: "Organising programme files",
+  get_programme_capabilities: "Checking connected production tools",
   list_courses: "Checking your courses",
   get_course: "Reading course structure",
   list_experiences: "Finding immersive experiences",
@@ -96,7 +106,7 @@ export async function buildWorkspaceSnapshot({
           role: user.role,
         });
   const courses = await Course.find(filter)
-    .select("_id title slug published courseType modules updatedAt")
+    .select("_id title slug published courseType modules updatedAt activeCohortId cohorts")
     .sort({ updatedAt: -1 })
     .limit(40)
     .lean();
@@ -159,7 +169,7 @@ export async function buildWorkspaceSnapshot({
   lines.push(
     `Action mode: ${actionMode.toUpperCase()} — ${
       actionMode === "auto"
-        ? "safe write tools apply immediately; sensitive operations stay impossible."
+        ? "course content tools apply immediately; programme operations queue a concrete approval."
         : "write tools queue proposals the educator must approve; say so when you use them."
     }`
   );
@@ -172,6 +182,10 @@ export async function buildWorkspaceSnapshot({
   for (const course of courses) {
     const modules = (course.modules as Array<{ lessons?: unknown[] }>) || [];
     const lessonCount = modules.reduce((sum, mod) => sum + (mod.lessons?.length || 0), 0);
+    if (course.cohorts?.length) {
+      const active = course.cohorts.find((c: { id: string }) => c.id === course.activeCohortId);
+      lines.push(`  Cohorts: ${course.cohorts.length}; featured: ${active ? `${active.id}, ${active.when}, ${active.currency} ${active.price}, ${active.status}` : "none"}. Read get_programme before operations.`);
+    }
     lines.push(
       `- "${course.title}" | slug: ${course.slug} | ${course.published ? "published" : "draft"} | ${
         studentsByCourse.get(String(course._id)) || 0
