@@ -8,6 +8,7 @@ import {
 } from "@/lib/course-registration";
 import { RegistrationError } from "@/lib/registration-policy";
 import { connectDB } from "@/lib/db";
+import { publicShowcase } from "@/lib/course-showcase";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,6 +18,7 @@ async function handle(req: NextRequest, context: Context) {
   try {
     const { slug, action = [] } = await context.params;
     const path = action.join("/");
+    const cohortId = req.nextUrl.searchParams.get("cohort");
     await connectDB();
     const mongo = (await import("mongoose")).default;
     const counters = mongo.connection.db!.collection(
@@ -46,7 +48,10 @@ async function handle(req: NextRequest, context: Context) {
     if (Number(count?.count) > limit)
       throw new RegistrationError("Please wait a minute and try again", 429);
     let data;
-    if (req.method === "GET" && !path) data = await publicRegistration(slug);
+    if (req.method === "GET" && !path)
+      data = await publicRegistration(slug, cohortId);
+    else if (req.method === "GET" && path === "showcase")
+      data = await publicShowcase(slug, cohortId);
     else if (
       req.method === "GET" &&
       action.length === 2 &&
@@ -75,8 +80,8 @@ async function handle(req: NextRequest, context: Context) {
       }
       data =
         path === "quote"
-          ? await quoteRegistration(slug, body)
-          : await startRegistration(slug, body);
+          ? await quoteRegistration(slug, body, cohortId)
+          : await startRegistration(slug, body, cohortId);
     } else throw new RegistrationError("Page not found", 404);
     return NextResponse.json(
       { data },
@@ -84,6 +89,7 @@ async function handle(req: NextRequest, context: Context) {
         headers: {
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
+          ...(req.method === "GET" && path === "showcase" ? { "Access-Control-Allow-Origin": "*" } : {}),
         },
       },
     );

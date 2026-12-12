@@ -199,6 +199,7 @@ export function priceCourseAccess(params: {
 
 export async function recordAccessProgramConversion(params: {
   courseId: string;
+  cohortId?: string;
   accessCode?: string;
   accessCodeType?: AccessCodeKind;
   affiliateCode?: string;
@@ -206,15 +207,19 @@ export async function recordAccessProgramConversion(params: {
 }) {
   const updates: Record<string, number> = {};
   const arrayFilters: Record<string, string | undefined>[] = [];
+  const prefix = params.cohortId
+    ? "cohorts.$[cohort].accessProgram"
+    : "accessProgram";
+  if (params.cohortId) arrayFilters.push({ "cohort.id": params.cohortId });
   if (params.accessCode && params.accessCodeType) {
     const field = getAccessProgramField(params.accessCodeType);
-    updates[`accessProgram.${field}.$[access].redeemedCount`] = 1;
+    updates[`${prefix}.${field}.$[access].redeemedCount`] = 1;
     arrayFilters.push({
       [getAccessProgramMatchField(params.accessCodeType)]: params.accessCode,
     });
   }
   if (params.affiliateCode) {
-    updates["accessProgram.affiliates.$[affiliate].conversions"] = 1;
+    updates[`${prefix}.affiliates.$[affiliate].conversions`] = 1;
     arrayFilters.push({ "affiliate.code": params.affiliateCode });
   }
   if (Object.keys(updates).length === 0) return;

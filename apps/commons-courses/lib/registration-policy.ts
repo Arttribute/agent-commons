@@ -25,6 +25,8 @@ export const eventConfigSchema = z
   .object({
     registrationHeading: z.string().trim().max(80).default("Register"),
     title: z.string().trim().min(2).max(120),
+    cohortId: z.string().optional(),
+    cohortTitle: z.string().optional(),
     summary: z.string().trim().max(600).default(""),
     when: z.string().trim().max(200).default(""),
     location: z.string().trim().max(200).default(""),
@@ -150,6 +152,7 @@ export function checkoutInput(config: EventConfig, input: unknown) {
         terms: config.terms,
         amount: config.amountMinor,
         currency: config.currency,
+        cohortId: config.cohortId,
       }),
     )
     .digest("hex");

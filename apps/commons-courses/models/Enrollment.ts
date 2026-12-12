@@ -3,6 +3,7 @@ import mongoose, { Schema, Document } from "mongoose";
 export interface IEnrollment extends Document {
   userId: mongoose.Types.ObjectId;
   courseId: mongoose.Types.ObjectId;
+  cohortIds?: string[];
   status: "active" | "completed" | "cancelled";
   accessLevel: "full" | "partial";
   paymentStatus: "free" | "paid" | "partial" | "overdue";
@@ -47,6 +48,7 @@ const EnrollmentSchema = new Schema<IEnrollment>(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     courseId: { type: Schema.Types.ObjectId, ref: "Course", required: true },
+    cohortIds: { type: [String], default: [] },
     status: {
       type: String,
       enum: ["active", "completed", "cancelled"],
@@ -65,7 +67,14 @@ const EnrollmentSchema = new Schema<IEnrollment>(
     paymentId: String,
     accessSource: {
       type: String,
-      enum: ["free", "payment", "discount", "early_payment", "scholarship", "pass"],
+      enum: [
+        "free",
+        "payment",
+        "discount",
+        "early_payment",
+        "scholarship",
+        "pass",
+      ],
     },
     accessCode: String,
     affiliateCode: String,
@@ -108,7 +117,7 @@ const EnrollmentSchema = new Schema<IEnrollment>(
       default: [],
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 EnrollmentSchema.index({ userId: 1, courseId: 1 }, { unique: true });

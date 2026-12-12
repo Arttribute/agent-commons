@@ -8,6 +8,7 @@ type Transaction = {
   id: string;
   name: string;
   reference: string;
+  cohort?: string;
   codes: string;
   amount: string;
   discount: string;
@@ -90,6 +91,7 @@ export function PaymentsTabs({
   function exportCSV() {
     const rows = [
       [
+        "Cohort",
         "Parent / registrant",
         "Email",
         "Phone",
@@ -102,6 +104,7 @@ export function PaymentsTabs({
         "Codes",
       ],
       ...transactions.map((t) => [
+        t.cohort || "",
         t.registration?.contact.name || t.name,
         t.registration?.contact.email || "",
         t.registration?.contact.phone || "",
@@ -158,6 +161,9 @@ export function PaymentsTabs({
                 ✕
               </button>
             </div>
+            {selected.cohort && (
+              <p className="mt-2 text-sm font-medium">{selected.cohort}</p>
+            )}
             <p className="mt-2 text-sm">
               {selected.registration?.contact.email || selected.email}
               <br />
