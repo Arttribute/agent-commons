@@ -349,6 +349,57 @@ test("public showcases expose only approved team projects from their cohort", as
   assert(!JSON.stringify(result).includes("accessProgram"));
   await assert.rejects(publicShowcase(c.slug, "cohort-next"), /not found/);
 });
+test("a fresh course can open cohort registration without an empty legacy cohort", async () => {
+  const c = await course({ registration: undefined });
+  stubs["@/lib/educator-auth"] = {
+    requireEducatorCourse: async () => ({
+      course: await Course.findById(c._id),
+      session: { role: "admin" },
+    }),
+  };
+  const {
+    POST,
+  } = require("../app/api/educator/courses/[slug]/cohorts/route.ts");
+  const cohort = {
+    id: "fresh-cohort",
+    title: "Fresh dates",
+    status: "open",
+    startDate: "2099-12-17T06:30:00.000Z",
+    endDate: "2099-12-18T09:30:00.000Z",
+    timezone: "Africa/Nairobi",
+    when: "Two mornings",
+    location: "Nairobi",
+    price: 6500,
+    currency: "KES",
+    capacity: 30,
+    summary: "Make something",
+    terms: "Our programme terms",
+  };
+  const request = (value) =>
+    new Request("https://commonlab.example.invalid/api/cohorts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(value),
+    });
+  const response = await POST(request({ action: "create", cohort }), {
+    params: Promise.resolve({ slug: c.slug }),
+  });
+  assert.equal(response.status, 200, await response.text());
+  const saved = await Course.findById(c._id);
+  assert.equal(saved.cohorts.length, 1);
+  assert.equal(saved.legacyCohortId, undefined);
+  assert.equal((await publicRegistration(c.slug)).amountMinor, 650000);
+  const otherCurrency = await POST(
+    request({
+      action: "create",
+      cohort: { ...cohort, id: "usd-cohort", currency: "USD" },
+    }),
+    { params: Promise.resolve({ slug: c.slug }) },
+  );
+  assert.equal(otherCurrency.status, 400);
+  assert.match((await otherCurrency.json()).error, /course currency/);
+  delete stubs["@/lib/educator-auth"];
+});
 test.before(async () => {
   assert(
     process.env.MONGODB_TEST_URI,
