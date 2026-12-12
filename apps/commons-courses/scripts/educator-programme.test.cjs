@@ -838,3 +838,47 @@ test("programme files retain existing ownership checks and survive future progra
     /Sign in with Commons/,
   );
 });
+
+test("public course list and detail cannot expose educator workspace or cohort offers", async () => {
+  const c = await course({
+    programmeWorkspace: {
+      driveFolderUrl: "https://drive.google.com/internal",
+      resources: [{ name: "Private organiser file" }],
+    },
+    cohorts: [
+      {
+        ...cohort(),
+        accessProgram: { discounts: [{ code: "PRIVATE_FAMILY25" }] },
+        showcase: { published: false, title: "Private draft" },
+      },
+    ],
+  });
+  const detail = require("../app/api/courses/[slug]/route.ts").GET;
+  const list = require("../app/api/courses/route.ts").GET;
+  const response = await detail(
+    new NextRequest("https://commonlab.example.invalid/api/courses/" + c.slug),
+    { params: Promise.resolve({ slug: c.slug }) },
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.price, 8000);
+  assert.equal("programmeWorkspace" in body, false);
+  assert.equal("cohorts" in body, false);
+  const catalogue = await list(),
+    items = await catalogue.json();
+  assert.equal(catalogue.status, 200);
+  assert.ok(items.some((item) => item.slug === c.slug));
+  for (const data of [body, items])
+    for (const secret of [
+      "PRIVATE_FAMILY25",
+      "Private organiser file",
+      "https://drive.google.com/internal",
+      "Private draft",
+    ])
+      assert.ok(!JSON.stringify(data).includes(secret));
+  assert.equal(
+    (await operations.readProgramme(user(owner), c.slug)).workspace.resources[0]
+      .name,
+    "Private organiser file",
+  );
+});
