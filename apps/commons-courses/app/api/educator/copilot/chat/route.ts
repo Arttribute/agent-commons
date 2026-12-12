@@ -17,6 +17,7 @@ import EducatorCopilotSession, {
   type IEducatorCopilotSession,
 } from "@/models/EducatorCopilotSession";
 import User from "@/models/User";
+import { appendEducatorCopilotMessage } from "@/lib/educator-copilot-session-store";
 import type {
   EducatorCopilotAttachment,
   EducatorCopilotPageContext,
@@ -48,13 +49,16 @@ export async function POST(req: NextRequest) {
       ? `Please read the ${files.length} attached file(s) and tell me what they contain.`
       : "");
   if (!content) {
-    return NextResponse.json({ error: "message is required." }, { status: 400 });
+    return NextResponse.json(
+      { error: "message is required." },
+      { status: 400 },
+    );
   }
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > maxTotalBytes) {
     return NextResponse.json(
       { error: "Uploaded files must be smaller than 50 MB total." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -73,13 +77,8 @@ export async function POST(req: NextRequest) {
   };
 
   const connection = await ensureEducatorCopilotProfile(user);
-  const {
-    profile,
-    client,
-    agentReady,
-    principalId,
-    platformAccessToken,
-  } = connection;
+  const { profile, client, agentReady, principalId, platformAccessToken } =
+    connection;
   const actionMode = profile.actionMode || "manual";
 
   let session: IEducatorCopilotSession | null = body.sessionId
@@ -126,10 +125,16 @@ export async function POST(req: NextRequest) {
   // Extract text locally (powers the read_attachment tool) and upload the raw
   // files to Agent Commons so the run itself can read them natively.
   const materials = await Promise.all(
-    files.map((file) => extractMaterial(file, { maxTextChars, includeImageData: false }))
+    files.map((file) =>
+      extractMaterial(file, { maxTextChars, includeImageData: false }),
+    ),
   );
   const uploadedFiles =
-    client && agentReady && profile.agentId && principalId && platformAccessToken
+    client &&
+    agentReady &&
+    profile.agentId &&
+    principalId &&
+    platformAccessToken
       ? await uploadEducatorCopilotFiles(files, {
           accessToken: platformAccessToken,
           principalId,
@@ -162,37 +167,50 @@ export async function POST(req: NextRequest) {
       textPreview: material.text.slice(0, 400),
       fileId: agentFileIds[index],
       status: agentFileIds[index] ? "uploaded" : "extracted",
-    })
+    }),
   );
 
   const priorConversation = !hadAgentSession
-    ? (session.messages as Array<{ role: "user" | "assistant"; content: string }>).map(
-        (message) => ({ role: message.role, content: message.content })
-      )
+    ? (
+        session.messages as Array<{
+          role: "user" | "assistant";
+          content: string;
+        }>
+      ).map((message) => ({ role: message.role, content: message.content }))
     : undefined;
 
-  session.messages.push({
-    id: randomUUID(),
-    role: "user",
-    content,
-    createdAt: now,
-    attachments: attachmentSummary,
-    actions: [],
-    activity: [],
-  });
-  session.actionMode = actionMode;
-  session.currentPath = body.pageContext?.path;
-  session.pageContext = body.pageContext;
-  session.markModified("messages");
-  session.markModified("materials");
-  await session.save();
+  session = await appendEducatorCopilotMessage(
+    String(session._id),
+    user.id,
+    {
+      id: randomUUID(),
+      role: "user",
+      content,
+      createdAt: now,
+      attachments: attachmentSummary,
+      actions: [],
+      activity: [],
+    },
+    {
+      actionMode,
+      currentPath: body.pageContext?.path,
+      pageContext: body.pageContext,
+      materials: session.materials,
+      agentId: session.agentId,
+      agentSessionId: session.agentSessionId,
+    },
+  );
 
   const isFirstTurn =
     session.messages.filter((message) => message.role === "user").length === 1;
 
-  const runTurn = async (onEvent: (event: CopilotStreamEvent) => void | Promise<void>) => {
+  const runTurn = async (
+    onEvent: (event: CopilotStreamEvent) => void | Promise<void>,
+  ) => {
     if (!client || !agentReady || !profile.agentId) {
-      const reply = connection.connectionMessage || copilotConnectionFallback(connection.connectionStatus);
+      const reply =
+        connection.connectionMessage ||
+        copilotConnectionFallback(connection.connectionStatus);
       await onEvent({ type: "token", content: reply });
       return {
         reply,
@@ -230,12 +248,16 @@ export async function POST(req: NextRequest) {
       actions: turn.actions as never[],
       activity: turn.activity as never[],
     };
-    session!.messages.push(assistantMessage);
-    if (session!.title === "New copilot session" || isFirstTurn) {
-      session!.title = turn.sessionTitle || content.slice(0, 80);
-    }
-    session!.markModified("messages");
-    await session!.save();
+    const patch =
+      session!.title === "New copilot session" || isFirstTurn
+        ? { title: turn.sessionTitle || content.slice(0, 80) }
+        : {};
+    session = await appendEducatorCopilotMessage(
+      String(session!._id),
+      user.id,
+      assistantMessage,
+      patch,
+    );
     return assistantMessage;
   };
 
@@ -245,14 +267,19 @@ export async function POST(req: NextRequest) {
       async start(controller) {
         const send = (event: Record<string, unknown>) => {
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+            );
           } catch {
             // Stream already closed by the client.
           }
         };
         try {
           if (files.length) {
-            send({ type: "status", content: `Reading ${files.length} attached file(s)` });
+            send({
+              type: "status",
+              content: `Reading ${files.length} attached file(s)`,
+            });
           }
           const turn = await runTurn((event) => {
             send(event as unknown as Record<string, unknown>);
@@ -267,7 +294,9 @@ export async function POST(req: NextRequest) {
           send({
             type: "error",
             message:
-              error instanceof Error ? error.message : "The copilot could not respond.",
+              error instanceof Error
+                ? error.message
+                : "The copilot could not respond.",
           });
         } finally {
           try {
@@ -292,7 +321,7 @@ export async function POST(req: NextRequest) {
   const turn = await runTurn(() => {});
   const assistantMessage = await persistAssistantTurn(turn);
   return NextResponse.json({
-    session: serializeSession(session),
+    session: serializeSession(session!),
     message: assistantMessage,
   });
 }
