@@ -173,6 +173,18 @@ export interface ICourse extends Document {
   /** Optional branded programme registration. Price and codes use this course. */
   registration?: Record<string, any>;
   registrationRevision?: number;
+  programmeWorkspace?: {
+    projectId?: string;
+    pageId?: string;
+    driveFolderUrl?: string;
+    resources?: Array<{
+      fileId: string;
+      name: string;
+      audience: string;
+      role: string;
+      cohortId?: string;
+    }>;
+  };
   cohorts?: import("@/lib/course-cohorts").CourseCohort[];
   activeCohortId?: string;
   legacyCohortId?: string;
@@ -807,6 +819,7 @@ const CourseSchema = new Schema<ICourse>(
     maxEnrollments: Number,
     registration: { type: Schema.Types.Mixed },
     registrationRevision: { type: Number, default: 0 },
+    programmeWorkspace: { type: Schema.Types.Mixed },
     cohorts: { type: [Schema.Types.Mixed], default: undefined },
     activeCohortId: { type: String },
     legacyCohortId: { type: String },

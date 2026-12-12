@@ -891,6 +891,15 @@ function ActionCard({
   onDecision: (action: EducatorCopilotAction, decision: "approve" | "reject") => void;
 }) {
   const done = ["applied", "rejected", "blocked", "failed"].includes(action.status);
+  if (done && action.type === "programme_operation") {
+    return (
+      <details className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+        <summary className="cursor-pointer font-medium">{action.label}: {action.status}</summary>
+        {action.result ? <RichTextRenderer value={action.result} className="mt-2 text-xs leading-5" /> : null}
+        <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap">{action.preview}</pre>
+      </details>
+    );
+  }
   const pendingLabel =
     pendingDecision === "approve" ? "Applying…" : pendingDecision === "reject" ? "Rejecting…" : null;
   return (
@@ -925,7 +934,7 @@ function ActionCard({
         >
           {pendingLabel || action.status}
         </span>
-        {!done ? (
+        {!done && action.status !== "applying" ? (
           <>
             <button
               type="button"

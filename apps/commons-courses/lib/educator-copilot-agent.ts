@@ -5,6 +5,7 @@ import { platformServiceToken } from "@/lib/platform-service-token";
 import {
   EDUCATOR_COPILOT_PEDAGOGY,
   EDUCATOR_COPILOT_SAFETY,
+  EDUCATOR_PROGRAMME_PLAYBOOK,
 } from "@/lib/educator-copilot-policy";
 import EducatorCopilotPreference, {
   type IEducatorCopilotPreference,
@@ -147,8 +148,11 @@ export function buildCopilotInstructions({
 
     "Pedagogy standards for any content you draft:\n" + EDUCATOR_COPILOT_PEDAGOGY,
 
-    "Hard safety rules (these actions are not available to you at all — do not claim you did them):\n" +
+    EDUCATOR_PROGRAMME_PLAYBOOK,
+
+    "Authorization and data rules:\n" +
       EDUCATOR_COPILOT_SAFETY,
+  EDUCATOR_PROGRAMME_PLAYBOOK,
 
     customInstructions?.trim()
       ? `Educator's personal instructions for you:\n${customInstructions.trim()}`

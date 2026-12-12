@@ -1,5 +1,6 @@
 import type { ExperienceDocument } from "@/types/experience";
 import type { SkillChallenge, SkillPack } from "@/types/skills";
+import type { ProgrammeOperation } from "@/lib/educator-programme-schema";
 import type {
   LiveActivity,
   LiveSessionAccess,
@@ -12,6 +13,7 @@ export type EducatorCopilotActionMode = "manual" | "auto";
 
 export type EducatorCopilotActionStatus =
   | "proposed"
+  | "applying"
   | "applied"
   | "rejected"
   | "blocked"
@@ -20,6 +22,7 @@ export type EducatorCopilotActionStatus =
 export type EducatorCopilotActionSafety =
   | "client_safe"
   | "content_write"
+  | "programme_write"
   | "sensitive_blocked";
 
 type ActionBase = {
@@ -66,6 +69,7 @@ export type EducatorCopilotLiveSessionDraft = {
 };
 
 export type EducatorCopilotAction =
+  | (ActionBase & { type: "programme_operation"; operation: ProgrammeOperation })
   | (ActionBase & {
       type: "navigate";
       href: string;

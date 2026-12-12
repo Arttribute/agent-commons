@@ -141,7 +141,7 @@ jobs:
             if docker exec commonlab-registration-mongo mongosh --quiet --eval 'if(!db.hello().isWritablePrimary)quit(1)' >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' node --test apps/commons-courses/scripts/course-registration.test.cjs
+          MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' node --test apps/commons-courses/scripts/course-registration.test.cjs apps/commons-courses/scripts/educator-programme.test.cjs
 
       # The gateway fronts every /v1/* request and decides what is reachable
       # without a credential, but nothing here used to exercise it — a broken
