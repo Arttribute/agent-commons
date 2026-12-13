@@ -123,6 +123,9 @@ stubs["@/lib/educator-copilot-tools"] = {
 const {
   POST: decide,
 } = require("../app/api/educator/copilot/actions/route.ts");
+const {
+  POST: saveCohort,
+} = require("../app/api/educator/courses/[slug]/cohorts/route.ts");
 const { NextRequest } = require("next/server");
 let owner,
   outsider,
@@ -370,6 +373,39 @@ test("offer edits preserve usage, require an explicit cohort and reject impossib
       },
     ]),
     /100/,
+  );
+});
+test("the cohort editor can save a discount when the showcase is null", async () => {
+  const next = { ...cohort("dec-next", 6500), showcase: null };
+  const c = await course({ cohorts: [cohort(), next] });
+  const response = await saveCohort(
+    new NextRequest(
+      `https://commonlab.example.invalid/api/educator/courses/${c.slug}/cohorts`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          action: "update",
+          cohort: next,
+          showcase: next.showcase,
+          accessProgram: {
+            discounts: [{ code: "CAMP23", amountType: "percent", amount: 23 }],
+          },
+        }),
+      },
+    ),
+    { params: Promise.resolve({ slug: c.slug }) },
+  );
+  assert.deepEqual(await response.json(), { success: true });
+  assert.equal(response.status, 200);
+
+  const { quoteRegistration } = require("../lib/course-registration.ts");
+  const discount = { quantity: 1, code: "CAMP23" };
+  const quote = await quoteRegistration(c.slug, discount, next.id);
+  assert.equal(quote.amountMinor, 500500);
+  assert.equal(quote.discountCode, "CAMP23");
+  await assert.rejects(
+    quoteRegistration(c.slug, discount, "dec-first"),
+    /unavailable/,
   );
 });
 test("changed programme and invalid batches cannot overwrite newer work", async () => {
