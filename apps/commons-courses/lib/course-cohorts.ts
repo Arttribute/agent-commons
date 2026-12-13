@@ -52,7 +52,7 @@ export const cohortSchema = z
   .refine((v) => v.endDate >= v.startDate, "End must follow start");
 export type CourseCohort = z.infer<typeof cohortSchema> & {
   accessProgram?: Record<string, any>;
-  showcase?: z.infer<typeof showcaseSchema>;
+  showcase?: z.infer<typeof showcaseSchema> | null;
 };
 
 // Enrollment remains the shared curriculum entitlement. Bookings, capacity,

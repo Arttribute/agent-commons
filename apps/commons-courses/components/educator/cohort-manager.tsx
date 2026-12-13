@@ -22,7 +22,8 @@ export function CohortManager({
   const [adding, setAdding] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [showcase, setShowcase] = useState<CourseCohort["showcase"]>();
+  const [showcase, setShowcase] =
+    useState<NonNullable<CourseCohort["showcase"]>>();
   async function save(body: unknown) {
     setBusy(true);
     setError("");
@@ -82,7 +83,7 @@ export function CohortManager({
                   disabled={busy}
                   onClick={() => {
                     setEditing(c);
-                    setShowcase(c.showcase);
+                    setShowcase(c.showcase ?? undefined);
                     setAdding(false);
                   }}
                 >
