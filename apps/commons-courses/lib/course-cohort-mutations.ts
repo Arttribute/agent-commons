@@ -74,9 +74,9 @@ export async function applyCourseCohortMutation(
     const next = {
       ...parsed,
       showcase:
-        body.showcase !== undefined
-          ? showcaseSchema.parse(body.showcase)
-          : existing?.showcase,
+        body.showcase == null
+          ? existing?.showcase
+          : showcaseSchema.parse(body.showcase),
       accessProgram: body.accessProgram
         ? normalizeAccessProgramInput(body.accessProgram)
         : existing?.accessProgram || {},
