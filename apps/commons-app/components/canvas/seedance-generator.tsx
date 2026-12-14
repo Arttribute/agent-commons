@@ -296,162 +296,172 @@ export function SeedanceGenerator({
             </p>
           ) : (
             <form onSubmit={submit} className="flex min-h-0 flex-col">
-              <fieldset
-                disabled={busy}
-                className="min-w-0 space-y-4 overflow-y-auto px-6 py-4"
-              >
-                <div className="space-y-1.5">
-                  <Label htmlFor="seedance-model">Model</Label>
-                  <select
-                    id="seedance-model"
-                    className={selectClass}
-                    value={modelKey}
-                    onChange={(event) => {
-                      const next = models.find(
-                        (entry) => entry.modelKey === event.target.value,
-                      )!;
-                      setModelKey(next.modelKey);
-                      setSettings({});
-                      setReferences((items) =>
-                        items
-                          .filter((item) =>
-                            next.inputKinds.some((kind) => kind === item.kind),
-                          )
-                          .slice(0, next.maxInputs),
-                      );
-                    }}
-                  >
-                    {models.map((entry) => (
-                      <option key={entry.modelKey} value={entry.modelKey}>
-                        {entry.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="seedance-prompt">Prompt</Label>
-                  <Textarea
-                    id="seedance-prompt"
-                    value={prompt}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    required
-                    maxLength={40000}
-                    rows={3}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {model.settings.map((field) => {
-                    const useAdaptive =
-                      field.key === "aspectRatio" && adaptiveFrameRatio;
-                    const value = useAdaptive
-                      ? "adaptive"
-                      : (settings[field.key] ?? field.default);
-                    const showHelp =
-                      field.help &&
-                      (field.key !== "aspectRatio" || useAdaptive) &&
-                      (field.key !== "resolution" ||
-                        value === "1080p" ||
-                        value === "4k");
-                    const update = (next: string | boolean) =>
-                      setSettings((current) => ({
-                        ...current,
-                        [field.key]: next,
-                      }));
-                    const id = `seedance-setting-${field.key}`;
-                    if (field.type === "boolean")
+              <div className="min-h-0 overflow-y-auto px-6 py-4">
+                <fieldset disabled={busy} className="min-w-0 space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="seedance-model">Model</Label>
+                    <select
+                      id="seedance-model"
+                      className={selectClass}
+                      value={modelKey}
+                      onChange={(event) => {
+                        const next = models.find(
+                          (entry) => entry.modelKey === event.target.value,
+                        )!;
+                        setModelKey(next.modelKey);
+                        setSettings({});
+                        setReferences((items) =>
+                          items
+                            .filter((item) =>
+                              next.inputKinds.some(
+                                (kind) => kind === item.kind,
+                              ),
+                            )
+                            .slice(0, next.maxInputs),
+                        );
+                      }}
+                    >
+                      {models.map((entry) => (
+                        <option key={entry.modelKey} value={entry.modelKey}>
+                          {entry.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="seedance-prompt">Prompt</Label>
+                    <Textarea
+                      id="seedance-prompt"
+                      value={prompt}
+                      onChange={(event) => setPrompt(event.target.value)}
+                      required
+                      maxLength={40000}
+                      rows={3}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {model.settings.map((field) => {
+                      const useAdaptive =
+                        field.key === "aspectRatio" && adaptiveFrameRatio;
+                      const value = useAdaptive
+                        ? "adaptive"
+                        : (settings[field.key] ?? field.default);
+                      const showHelp =
+                        field.help &&
+                        (field.key !== "aspectRatio" || useAdaptive) &&
+                        (field.key !== "resolution" ||
+                          value === "1080p" ||
+                          value === "4k");
+                      const update = (next: string | boolean) =>
+                        setSettings((current) => ({
+                          ...current,
+                          [field.key]: next,
+                        }));
+                      const id = `seedance-setting-${field.key}`;
+                      if (field.type === "boolean")
+                        return (
+                          <label
+                            key={field.key}
+                            className="flex items-center gap-2 self-start text-sm"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={value === true}
+                              onChange={(event) => update(event.target.checked)}
+                            />
+                            {field.label}
+                          </label>
+                        );
                       return (
-                        <label
+                        <div
+                          className={
+                            field.key === "referenceMode"
+                              ? "col-span-2 space-y-1.5 sm:col-span-1"
+                              : "space-y-1.5"
+                          }
                           key={field.key}
-                          className="flex items-center gap-2 self-start text-sm"
                         >
-                          <input
-                            type="checkbox"
-                            checked={value === true}
-                            onChange={(event) => update(event.target.checked)}
-                          />
-                          {field.label}
-                        </label>
-                      );
-                    return (
-                      <div className="space-y-1.5" key={field.key}>
-                        <Label htmlFor={id}>{field.label}</Label>
-                        <select
-                          id={id}
-                          className={selectClass}
-                          disabled={useAdaptive}
-                          value={String(value ?? "")}
-                          onChange={(event) => update(event.target.value)}
-                          aria-describedby={showHelp ? `${id}-help` : undefined}
-                        >
-                          {field.options?.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                        {showHelp && (
-                          <p
-                            id={`${id}-help`}
-                            className="text-xs text-muted-foreground"
+                          <Label htmlFor={id}>{field.label}</Label>
+                          <select
+                            id={id}
+                            className={selectClass}
+                            disabled={useAdaptive}
+                            value={String(value ?? "")}
+                            onChange={(event) => update(event.target.value)}
+                            aria-describedby={
+                              showHelp ? `${id}-help` : undefined
+                            }
                           >
-                            {field.help}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="space-y-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setPickerOpen(true)}
-                    disabled={maximumReferences <= 0}
-                  >
-                    Add Library references
-                  </Button>
-                  {references.length > 0 && (
-                    <>
-                      <ul
-                        className="max-h-24 space-y-1 overflow-y-auto text-sm"
-                        aria-label="Selected references"
-                      >
-                        {references.map((item, index) => (
-                          <li
-                            key={item.itemId}
-                            className="flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate">
-                              {index + 1}. {item.name}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 shrink-0"
-                              aria-label={`Remove ${item.name}`}
-                              onClick={() =>
-                                setReferences((current) =>
-                                  current.filter(
-                                    (entry) => entry.itemId !== item.itemId,
-                                  ),
-                                )
-                              }
+                            {field.options?.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                          {showHelp && (
+                            <p
+                              id={`${id}-help`}
+                              className="text-xs text-muted-foreground"
                             >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="text-xs text-muted-foreground">
-                        Selected files are shared with BytePlus for this
-                        generation.
-                      </p>
-                    </>
-                  )}
-                </div>
-              </fieldset>
+                              {field.help}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="space-y-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setPickerOpen(true)}
+                      disabled={maximumReferences <= 0}
+                    >
+                      Add Library references
+                    </Button>
+                    {references.length > 0 && (
+                      <>
+                        <ul
+                          className="max-h-24 space-y-1 overflow-y-auto text-sm"
+                          aria-label="Selected references"
+                        >
+                          {references.map((item, index) => (
+                            <li
+                              key={item.itemId}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span className="truncate">
+                                {index + 1}. {item.name}
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 shrink-0"
+                                aria-label={`Remove ${item.name}`}
+                                onClick={() =>
+                                  setReferences((current) =>
+                                    current.filter(
+                                      (entry) => entry.itemId !== item.itemId,
+                                    ),
+                                  )
+                                }
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-xs text-muted-foreground">
+                          Selected files are shared with BytePlus for this
+                          generation.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </fieldset>
+              </div>
               <div className="shrink-0 space-y-2 border-t border-border px-6 py-4">
                 {error && (
                   <p className="text-sm text-destructive" role="alert">
