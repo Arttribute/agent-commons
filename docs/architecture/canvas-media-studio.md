@@ -1,10 +1,9 @@
 # Canvas media studio
 
 Canvas is Agent Commons' provider-neutral workspace for generating, analysing,
-annotating, transforming, and composing media. Its canonical route is
-`/studio/canvas/[artifactId]`. `/studio/canvas` is the creation entry point: a
-user can upload, select an existing private Library artifact, or generate new
-media from the same searchable model catalog. Chat artifacts, uploads, agent
+annotating, transforming, and composing media. The Library at `/library`
+holds uploads and generated artifacts. Opening `/library/[itemId]` brings
+that artifact into Canvas. Chat artifacts, uploads, agent
 outputs, and future custom apps therefore share one access and provenance
 boundary.
 
@@ -71,6 +70,23 @@ are also present but unavailable until a positive operator override is
 supplied. This makes catalog expansion safe: an adapter can expose capability
 metadata before it is allowed to create billable usage.
 
+## Seedance video
+
+In the cloud Library, **Generate video** opens Seedance. Seedance 2.5 Flash
+is the default at 720p. Seedance 2.5 offers up to 4K. Both accept a prompt and
+optional image, video, or audio references from the Library. Select two
+images in order with **First and last frames** to set the clip boundaries.
+
+The Library shows the credit authorization before submitting a job and
+continues checking its progress after the dialog closes. A finished video
+opens in Canvas. Agents can also select Seedance from `listMediaModels` and
+use it with `generateMedia`.
+
+Video references affect the token rate and total token usage. Commons quotes
+against the maximum total reference duration for the selected model and
+settles against ModelArk's reported tokens when the job finishes.
+[ModelArk pricing](https://docs.byteplus.com/en/docs/modelark/model-pricing)
+
 ## Private input handling
 
 Canvas authorizes every selected Library item before processing. Google receives
@@ -108,7 +124,6 @@ Public tariff gaps are fail-closed. Configure overrides as JSON keyed by
 
 ```bash
 KLING_MEDIA_PRICE_USD_JSON='{"kling:image:kling-image-o1":0.08}'
-BYTEPLUS_MEDIA_PRICE_USD_JSON='{"byteplus:video:dreamina-seedance-2-5-260628":7}'
 ```
 
 ## Runtime configuration
@@ -128,6 +143,12 @@ definition from referencing a missing Secrets Manager JSON member.
 Use test/sandbox provider accounts and Stripe test mode on staging. Never copy
 production provider credentials into a pull request, build log, Vercel variable,
 or browser bundle.
+
+For a staging Seedance smoke test, add a staging ModelArk key to the API
+runtime secret, activate the models in ModelArk, and set
+`BYTEPLUS_MEDIA_ENABLED=true` on the staging CodeBuild project. After the API
+deploys, generate a four-second Flash clip from a text prompt in the Library
+and check that it plays in Canvas and settles its credit authorization.
 
 ## Provenance and revisions
 

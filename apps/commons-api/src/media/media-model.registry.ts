@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { MediaModelDescriptor, MediaSettingField } from './media.types';
+import { estimateSeedanceTokens, SEEDANCE_MODELS } from './seedance';
 
 const GOOGLE_PRICING = 'https://ai.google.dev/gemini-api/docs/pricing';
 const KLING_PRICING = 'https://kling.ai/document-api/productBilling/billingMethod';
@@ -22,13 +23,6 @@ const GOOGLE_IMAGE_SETTINGS: MediaSettingField[] = [
 ];
 const GOOGLE_VIDEO_SETTINGS: MediaSettingField[] = [aspect(options(['16:9', '9:16'])), duration([4, 6, 8], 8), resolution(['720p', '1080p', '4k'], '720p')];
 const KLING_VIDEO_SETTINGS: MediaSettingField[] = [aspect(options(['16:9', '9:16', '1:1'])), duration([5, 10, 15], 5), resolution(['720p', '1080p', '4k'], '1080p'), nativeAudio];
-const SEEDANCE_SETTINGS: MediaSettingField[] = [
-  aspect(options(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])), duration([4, 5, 8, 10, 12], 5), resolution(['480p', '720p', '1080p', '4k'], '720p'),
-  { key: 'fps', label: 'Frame rate', type: 'select', default: '24', options: options(['24']) },
-  { key: 'generateAudio', label: 'Generate audio', type: 'boolean', default: true },
-  { key: 'cameraFixed', label: 'Fixed camera', type: 'boolean', default: false },
-];
-
 const fixedPrice = (unit: MediaModelDescriptor['pricing']['unit'], usd: number, note: string, sourceUrl: string, extra: Partial<MediaModelDescriptor['pricing']> = {}): MediaModelDescriptor['pricing'] => ({ unit, usd, note, sourceUrl, settlement: 'catalog', ...extra });
 const usagePrice = (unit: MediaModelDescriptor['pricing']['unit'], usd: number, note: string, sourceUrl: string, extra: Partial<MediaModelDescriptor['pricing']> = {}): MediaModelDescriptor['pricing'] => ({ unit, usd, note, sourceUrl, settlement: 'provider_usage', ...extra });
 
@@ -160,26 +154,8 @@ const seedreamModels: MediaModelDescriptor[] = [
   badges: [`up to ${(sizes as string[]).at(-1)}`],
 }));
 
-const seedanceModels: MediaModelDescriptor[] = [
-  ['dreamina-seedance-2-5-260628', 'Seedance 2.5', 'Latest multimodal video generation and transformation.', 'frontier', 0, true],
-  ['dreamina-seedance-2-0-260128', 'Seedance 2.0', 'Multimodal video with images, video, audio, and synchronized output.', 'frontier', 7, false],
-  ['dreamina-seedance-2-0-fast-260128', 'Seedance 2.0 Fast', 'Faster multimodal video generation.', 'fast', 5.6, false],
-  ['dreamina-seedance-2-0-mini-260615', 'Seedance 2.0 Mini', 'Cost-efficient multimodal video generation.', 'fast', 3.5, false],
-  ['seedance-1-5-pro-251215', 'Seedance 1.5 Pro', 'High-quality video with optional generated audio.', 'standard', 2.4, false],
-  ['seedance-1-0-pro-250528', 'Seedance 1.0 Pro', 'Professional silent video generation.', 'standard', 2.5, false],
-  ['seedance-1-0-pro-fast-251015', 'Seedance 1.0 Pro Fast', 'Fast, economical silent video generation.', 'fast', 1, false],
-].map(([modelId, displayName, description, tier, usd, requiresOverride]) => ({
-  modelKey: `byteplus:video:${modelId}`, provider: 'byteplus', modelId: String(modelId), displayName: String(displayName), description: String(description), kind: 'video' as const,
-  operations: ['generate', 'transform'] as ('generate' | 'transform')[], inputKinds: ['image', 'video', 'audio'] as ('image' | 'video' | 'audio')[], maxInputs: String(modelId).includes('2-') ? 12 : 1,
-  tier: tier as MediaModelDescriptor['tier'], async: true, settings: SEEDANCE_SETTINGS,
-  pricing: usagePrice('million_video_tokens', Number(usd), 'per 1M successfully generated video tokens; final charge uses provider completion_tokens', BYTEPLUS_PRICING, {
-    requiresOverride: Boolean(requiresOverride), variants: String(modelId).includes('2-0') ? { standard: Number(usd), video_input: Number(usd) * 0.61 } : undefined,
-  }),
-  badges: ['usage reconciled', ...(String(modelId).includes('2-') ? ['multimodal'] : [])],
-}));
-
 /** A provider-neutral catalog drives Canvas, agent tools, workflows, pricing, and provenance. */
-export const MEDIA_MODEL_REGISTRY: MediaModelDescriptor[] = [...openaiModels, ...googleModels, ...klingVideoModels, ...klingImageModels, ...seedreamModels, ...seedanceModels];
+export const MEDIA_MODEL_REGISTRY: MediaModelDescriptor[] = [...openaiModels, ...googleModels, ...klingVideoModels, ...klingImageModels, ...seedreamModels, ...SEEDANCE_MODELS];
 
 export function getMediaModel(provider: string, selector: string, kind?: string) {
   const byKey = MEDIA_MODEL_REGISTRY.find((entry) => entry.provider === provider && entry.modelKey === selector);
@@ -205,9 +181,7 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return NaN;
   if (model.pricing.unit === 'second') return unitPrice * clampNumber(settings.durationSeconds, 1, 30, 5);
   if (model.pricing.unit === 'million_video_tokens') {
-    const [width, height] = videoDimensions(String(settings.resolution ?? '720p'), String(settings.aspectRatio ?? '16:9'));
-    const outputTokens = (width * height * clampNumber(settings.fps, 1, 120, 24) * clampNumber(settings.durationSeconds, 1, 60, 5)) / 1024;
-    return (outputTokens / 1_000_000) * unitPrice;
+    return (estimateSeedanceTokens(model, settings, inputKinds) * unitPrice) / 1_000_000;
   }
   if (model.pricing.unit === 'audio_token') {
     const seconds = Math.max(1, prompt.length / 15);
@@ -236,7 +210,7 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
 export function actualMediaCostFromUsage(model: MediaModelDescriptor, providerUsage: Record<string, unknown> | undefined, fallback: number) {
   const completionTokens = Number(providerUsage?.completionTokens);
   const unitPrice = Number(providerUsage?.unitPriceUsd ?? model.pricing.usd);
-  if (model.pricing.unit === 'million_video_tokens' && completionTokens > 0 && unitPrice > 0) return (completionTokens / 1_000_000) * unitPrice;
+  if (model.pricing.unit === 'million_video_tokens' && Number.isFinite(completionTokens) && completionTokens > 0 && Number.isFinite(unitPrice) && unitPrice > 0) return (completionTokens * unitPrice) / 1_000_000;
   return fallback;
 }
 
@@ -247,7 +221,12 @@ export function mediaUnitPrice(model: MediaModelDescriptor, settings: Record<str
 function selectUnitPrice(model: MediaModelDescriptor, settings: Record<string, unknown>, inputKinds: string[]) {
   const variants = model.pricing.variants;
   if (!variants) return model.pricing.usd;
-  if (model.pricing.unit === 'million_video_tokens') return inputKinds.includes('video') ? variants.video_input ?? model.pricing.usd : variants.standard ?? model.pricing.usd;
+  if (model.pricing.unit === 'million_video_tokens') {
+    const resolution = String(settings.resolution ?? '720p').toLowerCase();
+    return inputKinds.includes('video')
+      ? variants[`${resolution}:video_input`] ?? variants.video_input ?? model.pricing.usd
+      : variants[resolution] ?? model.pricing.usd;
+  }
   if (model.pricing.unit === 'second') {
     const resolution = String(settings.resolution ?? '1080p').toLowerCase();
     const audio = Boolean(settings.nativeAudio ?? false) ? 'audio' : 'silent';
@@ -267,13 +246,6 @@ function safePriceOverride(json: string | undefined, ...keys: string[]) {
     }
   } catch { /* invalid policy is treated as unavailable */ }
   return NaN;
-}
-
-function videoDimensions(resolutionName: string, ratio: string): [number, number] {
-  const long = resolutionName === '4k' ? 3840 : resolutionName === '1080p' ? 1920 : resolutionName === '480p' ? 854 : 1280;
-  const short = resolutionName === '4k' ? 2160 : resolutionName === '1080p' ? 1080 : resolutionName === '480p' ? 480 : 720;
-  const [left, right] = ratio.split(':').map(Number);
-  return !Number.isFinite(left) || !Number.isFinite(right) || left >= right ? [long, short] : [short, long];
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number) {

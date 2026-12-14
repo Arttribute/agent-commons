@@ -7,15 +7,22 @@ import {
   MEDIA_MODEL_REGISTRY,
   mediaUnitPrice,
 } from './media-model.registry';
+import { seedanceReferenceRoles } from './seedance';
 
 describe('media model registry', () => {
   const originalKlingOverride = process.env.KLING_MEDIA_PRICE_USD_JSON;
+  const originalBytePlusOverride = process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
 
   afterEach(() => {
     if (originalKlingOverride === undefined) {
       delete process.env.KLING_MEDIA_PRICE_USD_JSON;
     } else {
       process.env.KLING_MEDIA_PRICE_USD_JSON = originalKlingOverride;
+    }
+    if (originalBytePlusOverride === undefined) {
+      delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    } else {
+      process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON = originalBytePlusOverride;
     }
   });
 
@@ -129,6 +136,31 @@ describe('media model registry', () => {
         99,
       ),
     ).toBe(1.75);
+  });
+
+  it('quotes Seedance 2.5 and Flash from their published ModelArk rates', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const full = getMediaModel('byteplus', 'dreamina-seedance-2-5-260628');
+    const flash = getMediaModel('byteplus', 'dreamina-seedance-2-5-flash-261115');
+
+    expect(isMediaModelPriceConfigured(full)).toBe(true);
+    expect(isMediaModelPriceConfigured(flash)).toBe(true);
+    expect(estimateMediaCost(full, 'Make a clip', {})).toBeCloseTo(1.1556);
+    expect(estimateMediaCost(flash, 'Make a clip', {})).toBeCloseTo(0.756);
+    expect(estimateMediaCost(full, 'Make a clip', { resolution: '1080p' })).toBeCloseTo(2.8431);
+    expect(estimateMediaCost(full, 'Use this clip', { resolution: '1080p' }, ['video'])).toBeCloseTo(11.907);
+    expect(flash.settings.find((field) => field.key === 'resolution')?.options?.map((option) => option.value)).toEqual(['480p', '720p']);
+  });
+
+  it('validates Seedance reference modes and model-specific input limits', () => {
+    const flash = getMediaModel('byteplus', 'dreamina-seedance-2-5-flash-261115');
+    const old = getMediaModel('byteplus', 'dreamina-seedance-2-0-260128');
+    expect(seedanceReferenceRoles(flash, {}, ['image'])).toEqual(['first_frame']);
+    expect(seedanceReferenceRoles(flash, { referenceMode: 'reference' }, ['image'])).toEqual(['reference_image']);
+    expect(seedanceReferenceRoles(flash, {}, ['audio'])).toEqual(['reference_audio']);
+    expect(() => seedanceReferenceRoles(old, {}, ['audio'])).toThrow('requires an image or video');
+    expect(() => seedanceReferenceRoles(flash, { referenceMode: 'first_last' }, ['image', 'video'])).toThrow('exactly two images');
+    expect(() => seedanceReferenceRoles(flash, {}, Array(6).fill('video'))).toThrow('at most 5 video');
   });
 
   it('keeps price-gated models unavailable until an explicit override exists', () => {

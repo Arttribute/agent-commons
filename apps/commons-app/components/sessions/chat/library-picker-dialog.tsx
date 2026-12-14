@@ -34,11 +34,15 @@ export function LibraryPickerDialog({
   onOpenChange,
   attachedFileIds,
   onAdd,
+  allowedKinds,
+  maxSelection,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   attachedFileIds: string[];
   onAdd: (items: LibraryPickerItem[]) => void;
+  allowedKinds?: readonly string[];
+  maxSelection?: number;
 }) {
   const [items, setItems] = useState<LibraryPickerItem[]>([]);
   const [query, setQuery] = useState("");
@@ -51,6 +55,9 @@ export function LibraryPickerDialog({
     () => new Set(attachedFileIds),
     [attachedFileIds],
   );
+  const matchingItems = allowedKinds
+    ? items.filter((item) => allowedKinds.includes(item.kind))
+    : items;
 
   useEffect(() => {
     if (!open) {
@@ -103,7 +110,7 @@ export function LibraryPickerDialog({
     setSelectedItems((current) => {
       const next = new Map(current);
       if (next.has(item.itemId)) next.delete(item.itemId);
-      else next.set(item.itemId, item);
+      else if (maxSelection === undefined || next.size < maxSelection) next.set(item.itemId, item);
       return next;
     });
   }
@@ -151,11 +158,11 @@ export function LibraryPickerDialog({
                 </p>
                 <p className="text-xs text-muted-foreground">{error}</p>
               </div>
-            ) : items.length === 0 ? (
+            ) : matchingItems.length === 0 ? (
               <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center">
                 <LibraryBig className="h-8 w-8 text-muted-foreground/50" />
                 <p className="text-sm font-medium text-foreground">
-                  {query ? "No matching files" : "Your Library is empty"}
+                  {query || allowedKinds ? "No matching files" : "Your Library is empty"}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {query
@@ -165,24 +172,25 @@ export function LibraryPickerDialog({
               </div>
             ) : (
               <div className="space-y-1">
-                {items.map((item) => {
+                {matchingItems.map((item) => {
                   const attached = attachedIds.has(item.itemId);
                   const unavailable = !isAvailable(item);
                   const selected = selectedItems.has(item.itemId);
+                  const limitReached = !selected && maxSelection !== undefined && selectedItems.size >= maxSelection;
+                  const disabled = attached || unavailable || limitReached;
                   return (
                     <button
                       key={item.itemId}
                       type="button"
                       onClick={() => toggle(item)}
-                      disabled={attached || unavailable}
+                      disabled={disabled}
                       aria-pressed={selected}
                       className={cn(
                         "flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors",
                         selected
                           ? "border-indigo-200 bg-indigo-50"
                           : "hover:bg-muted/70",
-                        (attached || unavailable) &&
-                          "cursor-not-allowed opacity-55",
+                        disabled && "cursor-not-allowed opacity-55",
                       )}
                     >
                       {item.previewUrl && item.mimeType.startsWith("image/") ? (
