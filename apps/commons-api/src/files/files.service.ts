@@ -142,6 +142,14 @@ type LoadedPresentationImage = {
   height: number;
 };
 
+type ProcessingFileRequest = {
+  fileId: string;
+  ownerId?: string;
+  workspaceId?: string | null;
+  agentId?: string;
+  sessionId?: string;
+};
+
 const execFileAsync = promisify(execFile);
 
 export type PdfTextReplacement = {
@@ -329,13 +337,17 @@ export class FilesService {
    * principal; this method reuses the same Library authorization path as agent
    * reads and never returns a public URL.
    */
-  async loadOriginalForProcessing(input: {
-    fileId: string;
-    ownerId?: string;
-    workspaceId?: string | null;
-    agentId?: string;
-    sessionId?: string;
-  }) {
+  async loadOriginalForProcessing(input: ProcessingFileRequest) {
+    const { reference, original } = await this.resolveOriginalForProcessing(input);
+    return { ...reference, buffer: await this.downloadBlobBuffer(original) };
+  }
+
+  async loadOriginalReferenceForProcessing(input: ProcessingFileRequest) {
+    const { reference } = await this.resolveOriginalForProcessing(input);
+    return reference;
+  }
+
+  private async resolveOriginalForProcessing(input: ProcessingFileRequest) {
     const file = await this.getFileOrThrow(input.fileId);
     await this.assertCanAccess(file, {
       ownerId: input.ownerId,
@@ -349,7 +361,7 @@ export class FilesService {
     if (!original) {
       throw new NotFoundException(`The original bytes for ${file.name} are unavailable`);
     }
-    return {
+    const reference = {
       itemId: file.itemId,
       name: file.name,
       mimeType: file.mimeType,
@@ -361,8 +373,8 @@ export class FilesService {
         original.storageBucket,
         original.storagePath,
       ),
-      buffer: await this.downloadBlobBuffer(original),
     };
+    return { reference, original };
   }
 
   async createSpreadsheetFile(input: {

@@ -82,6 +82,8 @@ export interface MediaProviderAdapter {
 }
 
 export type CreateMediaGenerationInput = {
+  /** Client-generated UUID used to retry a submission without creating another job. */
+  requestId?: string;
   projectId?: string;
   provider?: string;
   /** Preferred stable catalog identifier; modelId remains accepted for older clients. */
