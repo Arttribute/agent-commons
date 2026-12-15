@@ -87,6 +87,28 @@ against the maximum total reference duration for the selected model and
 settles against ModelArk's reported tokens when the job finishes.
 [ModelArk pricing](https://docs.byteplus.com/en/docs/modelark/model-pricing)
 
+## Seedream images
+
+Seedream 5.5 generates and edits images with optional transparency and a
+16:9 UHD preset. Seedream 5.0 Flash provides flat-rate image generation and
+reference-based edits. Select a Seedream model in Canvas or use
+`listMediaModels` and `generateMedia` from an agent. Seedream 5.5 and 5.0 Pro
+settle using the returned image dimensions and the model's per-reference fees.
+[ModelArk pricing](https://docs.byteplus.com/en/docs/modelark/model-pricing)
+
+## ModelArk chat
+
+In Agent Studio, select **BytePlus ModelArk** for a native agent to use
+DeepSeek V4.1 Flash, DeepSeek V4.1 Flash Economy, DeepSeek V4 Pro, or Dola Seed
+2.1 Turbo. Agent Commons manages the key and settles the model's token usage
+in Commons credits. The models support tool calls and streaming.
+
+The AWS API uses the environment's `BYTEPLUS_ARK_API_KEY` runtime secret for
+both chat and media. The CodeBuild environment variable
+`BYTEPLUS_MEDIA_ENABLED=true` injects that key on deploy. Activate the models
+in ModelArk before enabling the key in an environment.
+[Model activation](https://docs.byteplus.com/en/docs/modelark/activation-management)
+
 ## Private input handling
 
 Canvas authorizes every selected Library item before processing. Google receives

@@ -176,6 +176,7 @@ function ProfileSection({ walletAddress, local }: { walletAddress: string; local
 interface ModelInfo {
   modelId: string;
   provider: string;
+  displayName?: string;
   name?: string;
   contextWindow?: number;
   costPer1kInputTokens?: number;
@@ -264,7 +265,7 @@ function ModelDefaultsSection() {
             <SelectContent>
               {providers.map((p) => (
                 <SelectItem key={p} value={p}>
-                  {p}
+                  {p === "byteplus" ? "BytePlus ModelArk" : p}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -283,7 +284,7 @@ function ModelDefaultsSection() {
             <SelectContent>
               {filteredModels.map((m) => (
                 <SelectItem key={m.modelId} value={m.modelId}>
-                  <span>{m.name ?? m.modelId}</span>
+                  <span>{m.displayName ?? m.name ?? m.modelId}</span>
                   {m.contextWindow && (
                     <span className="ml-2 text-xs text-muted-foreground">
                       {(m.contextWindow / 1000).toFixed(0)}k ctx

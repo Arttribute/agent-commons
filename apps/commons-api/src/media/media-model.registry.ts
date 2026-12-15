@@ -4,8 +4,11 @@ import { estimateSeedanceTokens, SEEDANCE_MODELS } from './seedance';
 
 const GOOGLE_PRICING = 'https://ai.google.dev/gemini-api/docs/pricing';
 const KLING_PRICING = 'https://kling.ai/document-api/productBilling/billingMethod';
-const BYTEPLUS_PRICING = 'https://docs.byteplus.com/docs/ModelArk/1099320';
+const BYTEPLUS_PRICING = 'https://docs.byteplus.com/en/docs/modelark/model-pricing';
 export const DEFAULT_OPENAI_IMAGE_MODEL = 'gpt-image-2.5-flare';
+export const SEEDREAM_55_MODEL_ID = 'dola-seedream-5-5-261028';
+const SEEDREAM_50_PRO_MODEL_ID = 'dola-seedream-5-0-pro-260628';
+const SEEDREAM_50_FLASH_MODEL_ID = 'dola-seedream-5-0-flash-260915';
 
 const OPENAI_PRICING = 'https://developers.openai.com/api/docs/pricing';
 const OPENAI_SORA_DOCS = 'https://developers.openai.com/api/reference/typescript/resources/videos/methods/create';
@@ -141,18 +144,46 @@ const klingImageModels: MediaModelDescriptor[] = [
   pricing: fixedPrice('image', 0, 'Provider tariff must be configured before use', KLING_PRICING, { requiresOverride: true }), badges: ['up to 4K'],
 }));
 
-const seedreamModels: MediaModelDescriptor[] = [
-  ['dola-seedream-5-0-pro-260628', 'Seedream 5.0 Pro', 'High-precision editing with spatial marks and coordinates.', 'frontier', 0.045, ['1K', '2K']],
-  ['seedream-5-0-lite-260128', 'Seedream 5.0 Lite', 'Fast generation, multi-reference fusion, and image sequences.', 'fast', 0.035, ['2K', '3K', '4K']],
-  ['seedream-4-5-251128', 'Seedream 4.5', 'High-quality text-to-image and multi-image reference generation.', 'standard', 0.04, ['2K', '4K']],
-  ['seedream-4-0-250828', 'Seedream 4.0', 'Flexible image creation and editing up to 4K.', 'standard', 0.03, ['1K', '2K', '4K']],
-].map(([modelId, displayName, description, tier, usd, sizes]) => ({
-  modelKey: `byteplus:image:${modelId}`, provider: 'byteplus', modelId: String(modelId), displayName: String(displayName), description: String(description), kind: 'image' as const,
-  operations: ['generate', 'transform'] as ('generate' | 'transform')[], inputKinds: ['image'] as ('image')[], maxInputs: 14, tier: tier as MediaModelDescriptor['tier'], async: false,
-  settings: [aspect(ASPECT_RATIOS.filter((value) => value.value !== 'auto')), { key: 'imageSize', label: 'Resolution', type: 'select' as const, default: (sizes as string[])[0], options: options(sizes as string[]) }],
-  pricing: fixedPrice('image', Number(usd), 'per successfully generated image', BYTEPLUS_PRICING, String(modelId).includes('pro') ? { variants: { standard: 0.045, high_pixels: 0.09 } } : {}),
-  badges: [`up to ${(sizes as string[]).at(-1)}`],
-}));
+const seedreamModels: MediaModelDescriptor[] = ([
+  [SEEDREAM_55_MODEL_ID, 'Seedream 5.5', 'Image generation and reference-based editing with native transparency and up to 4K output.', 'frontier', 0.02, ['1K', '1.5K', '2K', '4K'], 10],
+  [SEEDREAM_50_FLASH_MODEL_ID, 'Seedream 5.0 Flash', 'Fast, economical image generation and reference-based editing.', 'fast', 0.018, ['1K', '1.5K', '2K'], 10],
+  [SEEDREAM_50_PRO_MODEL_ID, 'Seedream 5.0 Pro', 'High-precision editing with spatial marks and coordinates.', 'frontier', 0.045, ['1K', '1.5K', '2K'], 10],
+  ['seedream-5-0-lite-260128', 'Seedream 5.0 Lite', 'Fast generation and multi-reference fusion.', 'fast', 0.035, ['2K', '3K', '4K'], 14],
+  ['seedream-4-5-251128', 'Seedream 4.5', 'High-quality text-to-image and multi-image reference generation.', 'standard', 0.04, ['2K', '4K'], 14],
+  ['seedream-4-0-250828', 'Seedream 4.0', 'Flexible image creation and editing up to 4K.', 'standard', 0.03, ['1K', '2K', '4K'], 14],
+] as const).map(([modelId, displayName, description, tier, usd, sizes, maxInputs]) => {
+  const seedream55 = modelId === SEEDREAM_55_MODEL_ID;
+  const aspectOptions = seedream55 || modelId === SEEDREAM_50_FLASH_MODEL_ID
+    ? ASPECT_RATIOS
+    : ASPECT_RATIOS.filter((value) => value.value !== 'auto');
+  const settings: MediaSettingField[] = [
+    aspect(aspectOptions),
+    {
+      key: 'imageSize', label: 'Resolution', type: 'select', default: sizes[0],
+      options: sizes.map((value) => ({ value, label: seedream55 && value === '4K' ? '4K UHD (16:9)' : value })),
+    },
+  ];
+  if (seedream55 || modelId === SEEDREAM_50_PRO_MODEL_ID || modelId === SEEDREAM_50_FLASH_MODEL_ID) {
+    settings.push({
+      key: 'background', label: 'Background', type: 'select', default: seedream55 ? 'auto' : 'opaque',
+      options: options(seedream55 ? ['auto', 'opaque', 'transparent'] : ['opaque', 'transparent']),
+    });
+  }
+  const pricing = seedream55
+    ? usagePrice('image', usd, 'Output image price varies by pixel count. Each reference image costs $0.008.', BYTEPLUS_PRICING, {
+        variants: { '2k': 0.035, '4k': 0.079, input_image: 0.008 },
+      })
+    : modelId === SEEDREAM_50_PRO_MODEL_ID
+      ? usagePrice('image', usd, 'Output image price varies by pixel count. References after the first cost $0.003 each.', BYTEPLUS_PRICING, {
+          variants: { '2k': 0.09, input_image: 0.003 },
+        })
+      : fixedPrice('image', usd, 'per successfully generated image', BYTEPLUS_PRICING);
+  return {
+    modelKey: `byteplus:image:${modelId}`, provider: 'byteplus', modelId, displayName, description, kind: 'image',
+    operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs, tier, async: false, settings, pricing,
+    badges: [`up to ${sizes.at(-1)}`, ...(seedream55 ? ['transparent PNG'] : [])],
+  };
+});
 
 /** A provider-neutral catalog drives Canvas, agent tools, workflows, pricing, and provenance. */
 export const MEDIA_MODEL_REGISTRY: MediaModelDescriptor[] = [...openaiModels, ...googleModels, ...klingVideoModels, ...klingImageModels, ...seedreamModels, ...SEEDANCE_MODELS];
@@ -200,11 +231,35 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
       return override ?? model.pricing.variants?.[`${quality}:${size}`] ?? unitPrice;
     }
     const size = String(settings.imageSize ?? settings.resolution ?? '1K').toLowerCase();
-    if (model.modelId === 'dola-seedream-5-0-pro-260628' && size === '2k') return (override ?? model.pricing.variants?.high_pixels ?? unitPrice) + Math.max(0, inputKinds.length - 1) * 0.003;
+    if (model.provider === 'byteplus') return seedreamImagePrice(model, settings, inputKinds.length).totalUsd;
     const multiplier = model.provider === 'google' ? size === '0.5k' ? 0.67 : size === '2k' ? 1.5 : size === '4k' ? 2.25 : 1 : 1;
     return unitPrice * multiplier;
   }
   return unitPrice;
+}
+
+export function seedreamImagePrice(
+  model: MediaModelDescriptor,
+  settings: Record<string, unknown>,
+  inputCount: number,
+  outputSize?: string,
+) {
+  const variants = model.pricing.variants;
+  const resolution = String(settings.imageSize ?? model.settings.find((field) => field.key === 'imageSize')?.default ?? '2K').toLowerCase();
+  const dimensions = /^(\d+)x(\d+)$/.exec(outputSize ?? '');
+  const pixels = dimensions ? Number(dimensions[1]) * Number(dimensions[2]) : 0;
+  const usesSize = Boolean(pixels && variants?.['2k']);
+  // ModelArk prices these tiers by actual output pixels, including a 5% side-length tolerance.
+  let tier = resolution;
+  if (usesSize) {
+    const lowerTierMax = model.modelId === SEEDREAM_50_PRO_MODEL_ID ? 2_610_000 : (1536 * 1.05) ** 2;
+    tier = pixels > lowerTierMax ? '2k' : '1.5k';
+    if (variants?.['4k'] && pixels > (2048 * 1.05) ** 2) tier = '4k';
+  }
+  const outputUsd = mediaPriceOverride(model) ?? variants?.[tier] ?? model.pricing.usd;
+  const paidReferences = model.modelId === SEEDREAM_50_PRO_MODEL_ID ? Math.max(0, inputCount - 1) : inputCount;
+  const inputUsd = paidReferences * (variants?.input_image ?? 0);
+  return { outputUsd, inputUsd, totalUsd: outputUsd + inputUsd, usesSize };
 }
 
 export function actualMediaCostFromUsage(model: MediaModelDescriptor, providerUsage: Record<string, unknown> | undefined, fallback: number) {

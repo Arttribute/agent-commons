@@ -4,6 +4,7 @@ export type ModelProvider =
   | "openai"
   | "anthropic"
   | "google"
+  | "byteplus"
   | "mistral"
   | "groq"
   | "ollama"

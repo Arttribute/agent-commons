@@ -209,8 +209,8 @@ export class MediaService {
     const selector = input.modelKey ?? input.modelId;
     if (!selector) throw new BadRequestException('A media model is required.');
     const model = getMediaModel(resolveProvider(input), selector);
-    if (isSeedanceModel(model) && !this.byteplus.isConfigured()) {
-      throw new ServiceUnavailableException('Seedance is not configured in this environment.');
+    if (model.provider === 'byteplus' && !this.byteplus.isConfigured()) {
+      throw new ServiceUnavailableException('BytePlus ModelArk is not configured in this environment.');
     }
     return model;
   }
@@ -379,7 +379,7 @@ export class MediaService {
             .where(eq(schema.mediaGenerationJob.jobId, job.jobId));
         },
       };
-      const output = isSeedanceModel(model)
+      const output = model.provider === 'byteplus'
         ? await this.byteplus.generate({
             ...generation,
             inputs: await Promise.all(fileRequests.map((file) => this.files.loadOriginalReferenceForProcessing(file))),

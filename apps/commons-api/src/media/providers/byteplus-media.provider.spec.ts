@@ -46,7 +46,7 @@ function reference(
   };
 }
 
-describe('BytePlus Seedance video generation', () => {
+describe('BytePlus media generation', () => {
   const provider = new BytePlusMediaProvider();
 
   beforeEach(() => {
@@ -61,6 +61,79 @@ describe('BytePlus Seedance video generation', () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it('requests Seedream 5.5 at UHD with PNG transparency and settles at the returned dimensions', async () => {
+    const model = getMediaModel('byteplus', 'dola-seedream-5-5-261028');
+    const image = reference('image', 'reference.png', 'image/png');
+    const bytes = Buffer.from('returned image bytes');
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        data: [
+          {
+            b64_json: bytes.toString('base64'),
+            size: '2048x2048',
+            output_format: 'png',
+            background: 'transparent',
+          },
+        ],
+      }),
+    );
+
+    const output = await provider.generate({
+      model,
+      prompt: 'A single flower.',
+      operation: 'transform',
+      inputs: [image],
+      settings: {
+        imageSize: '4K',
+        aspectRatio: '1:1',
+        background: 'transparent',
+      },
+    });
+
+    expect(submittedBody()).toMatchObject({
+      model: model.modelId,
+      prompt: 'A single flower.',
+      size: '3840x2160',
+      image: [image.url],
+      output_format: 'png',
+      background: 'transparent',
+      response_format: 'b64_json',
+    });
+    expect(output.buffer).toEqual(bytes);
+    expect(output.mimeType).toBe('image/png');
+    expect(output.billing?.actualCostUsd).toBeCloseTo(0.043);
+    expect(output.billing?.source).toBe('provider_usage');
+  });
+
+  it.each([
+    ['dola-seedream-5-0-flash-260915', 'png', 0.018],
+    ['seedream-4-5-251128', undefined, 0.04],
+  ])(
+    'uses the supported format and aspect ratio for %s',
+    async (modelId, format, cost) => {
+      const model = getMediaModel('byteplus', modelId);
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ data: [{ b64_json: 'YWJj' }] }),
+      );
+      const output = await provider.generate({
+        model,
+        prompt: 'A single flower.',
+        operation: 'generate',
+        inputs: [],
+        settings: { imageSize: '2K', aspectRatio: '16:9' },
+      });
+
+      expect(submittedBody()).toMatchObject({
+        model: modelId,
+        prompt: 'A single flower.\nUse a 16:9 aspect ratio.',
+        size: '2K',
+      });
+      expect(submittedBody().output_format).toBe(format);
+      expect(output.mimeType).toBe(format ? 'image/png' : 'image/jpeg');
+      expect(output.billing?.actualCostUsd).toBeCloseTo(cost);
+    },
+  );
 
   it('submits text and explicit Flash settings, then downloads and bills for the result', async () => {
     taskResult();

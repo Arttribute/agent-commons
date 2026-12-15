@@ -24,14 +24,9 @@ import {
 } from "@/components/billing/upgrade-dialog";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { useModelCatalog, type ModelCatalogEntry } from "@/hooks/use-model-catalog";
 import type { AgentRuntimeType } from "@/types/agent";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
-
-interface RegistryModel {
-  provider: string;
-  modelId: string;
-  displayName?: string;
-}
 
 const FALLBACK_PROVIDERS = [
   "openai",
@@ -65,7 +60,9 @@ export default function CreateAgentPage() {
   const { entitlements } = useEntitlements();
   const userAddress = authState.walletAddress?.toLowerCase();
 
-  const [models, setModels] = useState<RegistryModel[]>([]);
+  const cloudModels = useModelCatalog(!local);
+  const [localModels, setLocalModels] = useState<ModelCatalogEntry[]>([]);
+  const models = local ? localModels : cloudModels;
   const [form, setForm] = useState({
     name: "",
     avatar: "",
@@ -87,7 +84,7 @@ export default function CreateAgentPage() {
         window.agentCommonsLocal?.getState(),
         window.agentCommonsLocal?.listModels(),
       ]).then(([state, available]) => {
-        setModels((available ?? []).map((modelId) => ({ provider: "ollama", modelId })));
+        setLocalModels((available ?? []).map((modelId) => ({ provider: "ollama", modelId })));
         setForm((current) => ({
           ...current,
           modelProvider: "ollama",
@@ -95,26 +92,15 @@ export default function CreateAgentPage() {
           runtimeType: "native",
         }));
       }).catch(() => undefined);
-      return;
     }
-    fetch("/api/models")
-      .then((r) => r.json())
-      .then((d) => {
-        const raw = Array.isArray(d?.data) ? d.data : [];
-        setModels(
-          raw.filter(
-            (m: Partial<RegistryModel>) =>
-              typeof m.modelId === "string" && typeof m.provider === "string",
-          ),
-        );
-      })
-      .catch(() => {});
   }, [local]);
 
   const providers = useMemo(() => {
-    const fromRegistry = models.map((m) => m.provider);
+    const fromRegistry = models
+      .filter((model) => model.provider !== "byteplus" || form.runtimeType === "native")
+      .map((model) => model.provider);
     return local ? ["ollama"] : [...new Set([...FALLBACK_PROVIDERS, ...fromRegistry])];
-  }, [models, local]);
+  }, [models, local, form.runtimeType]);
 
   const providerModels = useMemo(
     () => models.filter((m) => m.provider === form.modelProvider),
@@ -142,7 +128,13 @@ export default function CreateAgentPage() {
       });
       return;
     }
-    setForm((current) => ({ ...current, runtimeType }));
+    setForm((current) => ({
+      ...current,
+      runtimeType,
+      ...(runtimeType !== "native" && current.modelProvider === "byteplus"
+        ? { modelProvider: "openai", modelId: "" }
+        : {}),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -315,7 +307,9 @@ export default function CreateAgentPage() {
                   setForm((f) => ({
                     ...f,
                     modelProvider: value,
-                    modelId: "",
+                    modelId: value === "byteplus"
+                      ? models.find((model) => model.provider === value)?.modelId ?? ""
+                      : "",
                     customModelId: "",
                   }))
                 }
@@ -326,7 +320,7 @@ export default function CreateAgentPage() {
                 <SelectContent>
                   {providers.map((provider) => (
                     <SelectItem key={provider} value={provider}>
-                      {provider}
+                      {provider === "byteplus" ? "BytePlus ModelArk" : provider}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -349,7 +343,9 @@ export default function CreateAgentPage() {
                       {model.displayName || model.modelId}
                     </SelectItem>
                   ))}
-                  <SelectItem value={CUSTOM_MODEL}>Type a model ID…</SelectItem>
+                  {form.modelProvider !== "byteplus" && (
+                    <SelectItem value={CUSTOM_MODEL}>Type a model ID…</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>

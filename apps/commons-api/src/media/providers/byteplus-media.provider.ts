@@ -5,10 +5,13 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { safeFetch } from '~/utils/safe-fetch';
+import { modelArkApiKey, modelArkBaseUrl } from '~/utils/modelark';
 import {
   actualMediaCostFromUsage,
   estimateMediaCost,
   mediaUnitPrice,
+  seedreamImagePrice,
+  SEEDREAM_55_MODEL_ID,
 } from '../media-model.registry';
 import type {
   MediaGenerateRequest,
@@ -18,7 +21,6 @@ import type {
 } from '../media.types';
 import { seedanceReferenceRoles, seedanceVideoParameters } from '../seedance';
 
-const DEFAULT_BASE_URL = 'https://ark.ap-southeast.bytepluses.com/api/v3';
 const VIDEO_TASKS_PATH = '/contents/generations/tasks';
 
 type BytePlusAsset = Omit<MediaInputAsset, 'buffer'> & { buffer?: Buffer };
@@ -35,7 +37,7 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
   }
 
   isConfigured() {
-    return Boolean(apiKey());
+    return Boolean(modelArkApiKey());
   }
 
   async generate(input: BytePlusRequest): Promise<MediaProviderOutput> {
@@ -43,44 +45,78 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
   }
 
   private async image(input: BytePlusRequest): Promise<MediaProviderOutput> {
+    const modelId = input.model.modelId;
+    const seedream55 = modelId === SEEDREAM_55_MODEL_ID;
+    const requestedFormat =
+      seedream55 || modelId.includes('5-0') ? 'png' : undefined;
+    const background = input.settings.background ??
+      input.model.settings.find((field) => field.key === 'background')?.default;
+    const resolution = String(
+      input.settings.imageSize ??
+        input.model.settings.find((field) => field.key === 'imageSize')
+          ?.default ??
+        '2K',
+    );
+    const isUhd = seedream55 && resolution === '4K';
+    const aspectRatio = input.settings.aspectRatio;
+    const prompt =
+      aspectRatio && aspectRatio !== 'auto' && !isUhd
+        ? `${input.prompt}\nUse a ${String(aspectRatio)} aspect ratio.`
+        : input.prompt;
     const payload = await this.request('/images/generations', {
       method: 'POST',
       body: JSON.stringify({
-        model: input.model.modelId,
-        prompt: input.prompt,
+        model: modelId,
+        prompt,
         ...(input.inputs.length ? { image: input.inputs.map(dataUrl) } : {}),
-        size: String(input.settings.imageSize ?? '2K'),
-        output_format: input.model.modelId.includes('5-0') ? 'png' : 'jpeg',
+        size: isUhd ? '3840x2160' : resolution,
+        ...(requestedFormat ? { output_format: requestedFormat } : {}),
+        ...(background ? { background } : {}),
         response_format: 'b64_json',
         watermark: false,
       }),
     });
-    const encoded = payload?.data?.[0]?.b64_json;
+    const image = payload?.data?.[0];
+    const encoded = image?.b64_json;
     if (!encoded)
       throw new BadGatewayException('ModelArk returned no generated image.');
-    const mimeType = input.model.modelId.includes('5-0')
-      ? 'image/png'
-      : 'image/jpeg';
-    const inputKinds = input.inputs.map((asset) => asset.kind);
-    const actualCostUsd = estimateMediaCost(
+    const outputFormat =
+      image.output_format === 'png' || image.output_format === 'jpeg'
+        ? image.output_format
+        : (requestedFormat ?? 'jpeg');
+    const mimeType = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
+    const size = typeof image.size === 'string' ? image.size : undefined;
+    const price = seedreamImagePrice(
       input.model,
-      input.prompt,
       input.settings,
-      inputKinds,
+      input.inputs.length,
+      size,
     );
+    const providerUsage = {
+      ...safeUsage(payload.usage),
+      generatedImages: 1,
+      inputImages: input.inputs.length,
+      outputSize: size,
+      inputCostUsd: price.inputUsd,
+    };
     return {
       buffer: Buffer.from(encoded, 'base64'),
       mimeType,
       extension: mimeType === 'image/png' ? 'png' : 'jpg',
       providerOperationId: payload.id ?? payload.created?.toString(),
-      metadata: { requestId: payload.id, usage: payload.usage },
+      metadata: {
+        requestId: payload.id,
+        usage: providerUsage,
+        size,
+        background: image.background,
+      },
       billing: {
-        actualCostUsd,
+        actualCostUsd: price.totalUsd,
         quantity: 1,
         unit: 'image',
-        unitPriceUsd: actualCostUsd,
-        source: 'catalog',
-        providerUsage: { ...safeUsage(payload.usage), generatedImages: 1 },
+        unitPriceUsd: price.outputUsd,
+        source: price.usesSize ? 'provider_usage' : 'catalog',
+        providerUsage,
       },
     };
   }
@@ -200,10 +236,8 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
   }
 
   private async request(path: string, init: RequestInit = {}) {
-    const baseUrl = (
-      process.env.BYTEPLUS_ARK_API_BASE_URL ?? DEFAULT_BASE_URL
-    ).replace(/\/$/, '');
-    const key = apiKey();
+    const baseUrl = modelArkBaseUrl();
+    const key = modelArkApiKey();
     if (!key)
       throw new ServiceUnavailableException(
         'BytePlus ModelArk media generation is not configured on this environment.',
@@ -226,12 +260,6 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
       );
     return payload;
   }
-}
-
-function apiKey() {
-  return (
-    process.env.BYTEPLUS_ARK_API_KEY?.trim() || process.env.ARK_API_KEY?.trim()
-  );
 }
 
 function dataUrl(asset: BytePlusAsset) {

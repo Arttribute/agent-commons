@@ -76,6 +76,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentSkills } from "@/hooks/use-skills";
 import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useAgentWallet, useWalletActivity } from "@/hooks/use-wallet";
 import { walletNetwork } from "@/lib/wallet-networks";
 import { cn } from "@/lib/utils";
@@ -237,6 +238,9 @@ export function SetupView({
     runtimeType === "openclaw" || runtimeType === "hermes";
   const initialForm = useMemo(() => formFromAgent(agent), [agent]);
   const [form, setForm] = useState(initialForm);
+  const modelCatalog = useModelCatalog(mode !== "private-local" && runtimeType === "native" && show("model"));
+  const modelArkModels = modelCatalog.filter((model) => model.provider === "byteplus");
+  const usesModelArk = form.modelProvider === "byteplus";
   const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
 
   useEffect(() => {
@@ -607,9 +611,14 @@ export function SetupView({
                 <Select
                   value={form.modelProvider}
                   disabled={!isOwner}
-                  onValueChange={(value) =>
-                    setForm((f) => ({ ...f, modelProvider: value }))
-                  }
+                  onValueChange={(value) => setForm((f) => ({
+                    ...f,
+                    modelProvider: value,
+                    modelId: value === "byteplus"
+                      ? modelArkModels[0]?.modelId ?? ""
+                      : f.modelProvider === "byteplus" ? "" : f.modelId,
+                    ...(value === "byteplus" ? { modelApiKey: "", modelBaseUrl: "" } : {}),
+                  }))}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -626,20 +635,43 @@ export function SetupView({
                           {provider}
                         </SelectItem>
                       ))}
+                    {(modelArkModels.length > 0 || usesModelArk) && (
+                      <SelectItem value="byteplus">BytePlus ModelArk</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label>Model ID</Label>
-                <Input
+                <Label>{usesModelArk ? "Model" : "Model ID"}</Label>
+                {usesModelArk ? (
+                  <Select
+                    value={form.modelId}
+                    disabled={!isOwner}
+                    onValueChange={(modelId) => setForm((f) => ({ ...f, modelId }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select model" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {form.modelId && !modelArkModels.some((model) => model.modelId === form.modelId) && (
+                        <SelectItem value={form.modelId} disabled>{form.modelId}</SelectItem>
+                      )}
+                      {modelArkModels.map((model) => (
+                        <SelectItem key={model.modelId} value={model.modelId}>
+                          {model.displayName || model.modelId}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : <Input
                   value={form.modelId}
                   disabled={!isOwner}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, modelId: e.target.value }))
                   }
-                />
+                />}
               </div>
-              <div className="grid gap-1.5 md:col-span-2">
+              {!usesModelArk && <div className="grid gap-1.5 md:col-span-2">
                 <Label className="flex items-center gap-1.5">
                   Provider API key
                   <InfoHint label="About provider keys">Optional. Without a key the agent uses Agent Commons credentials when they exist for this provider.</InfoHint>
@@ -655,7 +687,7 @@ export function SetupView({
                   }
                 />
 
-              </div>
+              </div>}
               {!isManagedRuntime && (
                 <button
                   type="button"
@@ -667,7 +699,7 @@ export function SetupView({
                   Advanced settings
                 </button>
               )}
-              {!isManagedRuntime && showAdvanced && (
+              {!isManagedRuntime && showAdvanced && !usesModelArk && (
                 <div className="grid gap-1.5 md:col-span-2">
                   <Label>Base URL</Label>
                   <Input
@@ -689,7 +721,7 @@ export function SetupView({
                       "presencePenalty",
                       "frequencyPenalty",
                     ] as const
-                  ).map((field) => (
+                  ).filter((field) => !usesModelArk || (field !== "presencePenalty" && field !== "frequencyPenalty")).map((field) => (
                     <div key={field} className="grid gap-1.5">
                       <Label className="capitalize">
                         {field.replace(/([A-Z])/g, " $1")}
