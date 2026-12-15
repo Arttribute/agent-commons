@@ -3,6 +3,16 @@ import { useState, useEffect, useCallback } from "react";
 import type { Agent, CreateAgentParams } from "@agent-commons/sdk";
 import type { LocalAgent, LocalState } from "@agent-commons/desktop-contract";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { normalizePrincipalId } from "@/lib/principal-id";
+import { createWorkspaceList, useWorkspaceList, WorkspaceListError } from "./use-workspace-list";
+
+const agentLists = createWorkspaceList<Agent>();
+const AGENTS_CHANGED = "commons-agents-changed";
+
+export function notifyAgentsChanged() {
+  agentLists.invalidate();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(AGENTS_CHANGED));
+}
 
 function fromLocalAgent(agent: LocalAgent, state: LocalState): Agent {
   return {
@@ -21,51 +31,30 @@ function fromLocalAgent(agent: LocalAgent, state: LocalState): Agent {
 
 export function useAgents(owner?: string) {
   const { mode } = useWorkspaceMode();
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    if (!owner) return;
-    setLoading(true);
-    setError(null);
-    try {
-      if (mode === "private-local") {
-        const bridge = window.agentCommonsLocal;
-        if (!bridge) throw new Error("The local Desktop provider is unavailable.");
-        const state = await bridge.getState();
-        setAgents(state.agents.map((agent) => fromLocalAgent(agent, state)));
-        return;
-      }
-      const res = await fetch(`/api/agents?owner=${encodeURIComponent(owner)}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Failed to load agents");
-      setAgents(data.data ?? []);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoadedOwner(owner);
-      setLoading(false);
+  const principal = normalizePrincipalId(owner);
+  const read = useCallback(async () => {
+    if (mode === "private-local") {
+      const state = await window.agentCommonsLocal?.getState();
+      if (!state) throw new Error("The local Desktop provider is unavailable.");
+      return state.agents.map((agent) => fromLocalAgent(agent, state));
     }
-  }, [owner, mode]);
+    const res = await fetch(`/api/agents?owner=${encodeURIComponent(principal)}`);
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new WorkspaceListError(data?.error || "Failed to load agents", res.status);
+    return Array.isArray(data?.data) ? data.data as Agent[] : [];
+  }, [mode, principal]);
+  const { data: agents, loading, error, refresh, setData } = useWorkspaceList(
+    agentLists, principal ? `${mode}:${principal}` : undefined, read, AGENTS_CHANGED,
+  );
 
-  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (mode !== "private-local") return;
+    if (mode !== "private-local" || !principal) return;
     return window.agentCommonsLocal?.onEvent((event) => {
-      if (event.type === "state") setAgents(event.state.agents.map((agent) => fromLocalAgent(agent, event.state)));
+      if (event.type === "state") setData(event.state.agents.map((agent) => fromLocalAgent(agent, event.state)));
     });
-  }, [mode]);
+  }, [mode, principal, setData]);
 
-  return {
-    agents,
-    // Effects run after paint, so `loading` alone briefly reported false for a
-    // new owner and exposed the empty state. Treat unresolved keys as loading.
-    loading: Boolean(owner) && (loading || loadedOwner !== owner),
-    error,
-    refresh: load,
-  };
+  return { agents, loading, error, refresh };
 }
 
 export function useAgent(agentId: string | undefined) {
@@ -138,6 +127,7 @@ export function useCreateAgent() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to create agent");
+      notifyAgentsChanged();
       return data.data ?? null;
     } catch (err: any) {
       setError(err.message);

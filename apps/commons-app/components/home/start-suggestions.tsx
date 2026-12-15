@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { createWorkspaceList, useWorkspaceList, WorkspaceListError } from "@/hooks/use-workspace-list";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { getBrandIcon } from "@/lib/brand-icons";
@@ -50,87 +51,85 @@ function writeCache(user: string, value: Cached) {
   }
 }
 
-/**
- * What to suggest under the /new composer: written from recent chats for
- * returning people, and from Agent Commons' capabilities for new ones.
- */
+const connectedAppLists = createWorkspaceList<string>();
+const suggestionRequests = new Map<string, { signature: string; request: Promise<StartSuggestion[]> }>();
+
+async function readConnectedApps() {
+  const response = await fetch("/api/connected-apps", { cache: "no-store" });
+  if (!response.ok) throw new WorkspaceListError("Could not load connected apps", response.status);
+  const payload = await response.json();
+  const list = Array.isArray(payload?.apps) ? payload.apps : [];
+  return list.flatMap((app: { connected?: boolean; name?: string }) =>
+    app?.connected && typeof app.name === "string" ? [app.name] : [],
+  );
+}
+
+function requestSuggestions(owner: string, signature: string, apps: string[]) {
+  const pending = suggestionRequests.get(owner);
+  if (pending?.signature === signature) return pending.request;
+  const request = fetch("/api/sessions/suggestions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ connectedApps: apps }),
+  }).then(async (response) => {
+    if (!response.ok) throw new Error("Suggestions unavailable");
+    const payload = await response.json();
+    const items = normalizeSuggestions(payload?.data ?? payload);
+    if (items.length && suggestionRequests.get(owner)?.request === request) {
+      writeCache(owner, { signature, at: Date.now(), items });
+    }
+    return items;
+  }).finally(() => {
+    if (suggestionRequests.get(owner)?.request === request) suggestionRequests.delete(owner);
+  });
+  suggestionRequests.set(owner, { signature, request });
+  return request;
+}
+
+/** Keep suggestions usable while recent chats and personalized ideas load. */
 export function useStartSuggestions({
   userAddress,
   sessions,
   sessionsLoading,
 }: {
   userAddress: string;
-  sessions: Array<{ sessionId: string; title?: string | null; updatedAt?: string }>;
+  sessions: Array<{ sessionId: string; agentId: string; title?: string | null; updatedAt?: string | null }>;
   sessionsLoading: boolean;
 }) {
   const { mode } = useWorkspaceMode();
-  const cloud = mode === "cloud";
-  const [apps, setApps] = useState<string[] | null>(cloud ? null : []);
-  const [items, setItems] = useState<StartSuggestion[] | null>(null);
+  const owner = mode === "cloud" ? userAddress : "";
+  const { data: apps, refreshing: appsLoading } = useWorkspaceList(
+    connectedAppLists, owner || undefined, readConnectedApps,
+  );
+  const [saved, setSaved] = useState<{ owner: string; items: StartSuggestion[] }>();
+  const [today, setToday] = useState(() => new Date(2000, 0, 1, 12));
+  useEffect(() => { setToday(new Date()); }, []);
+  useEffect(() => {
+    if (owner) setSaved({ owner, items: readCache(owner)?.items ?? [] });
+  }, [owner]);
+
+  const signature = useMemo(
+    () => JSON.stringify([sessions.slice(0, 25).map(({ sessionId, updatedAt }) => [sessionId, updatedAt]), apps]),
+    [sessions, apps],
+  );
 
   useEffect(() => {
-    if (!cloud || !userAddress) {
-      setApps([]);
-      return;
+    if (!owner || sessionsLoading || appsLoading || !sessions.length) return;
+    const cached = readCache(owner);
+    if (cached?.signature === signature && Date.now() - cached.at < FRESH_MS) return;
+    let active = true;
+    void requestSuggestions(owner, signature, apps).then((items) => {
+      if (active && items.length) setSaved({ owner, items });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [apps, appsLoading, owner, sessions.length, sessionsLoading, signature]);
+
+  return useMemo(() => {
+    if (owner && saved?.owner === owner && saved.items.length && (sessionsLoading || sessions.length)) {
+      return saved.items;
     }
-    let cancelled = false;
-    fetch("/api/connected-apps", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload) => {
-        if (cancelled) return;
-        const list = Array.isArray(payload?.apps) ? payload.apps : [];
-        setApps(list.filter((app: any) => app?.connected && typeof app.name === "string").map((app: any) => app.name as string));
-      })
-      .catch(() => !cancelled && setApps([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [cloud, userAddress]);
-
-  const signature = JSON.stringify([sessions.slice(0, 25).map((session) => [session.sessionId, session.updatedAt]), apps]);
-
-  useEffect(() => {
-    if (!userAddress || sessionsLoading || apps === null) return;
-    if (!sessions.length) {
-      setItems(capabilitySuggestions(apps));
-      return;
-    }
-    if (!cloud) {
-      setItems(fallbackSuggestions(sessions, apps));
-      return;
-    }
-    const cached = readCache(userAddress);
-    if (cached?.items.length) setItems(cached.items);
-    if (cached && cached.signature === signature && Date.now() - cached.at < FRESH_MS) return;
-
-    let cancelled = false;
-    fetch("/api/sessions/suggestions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ connectedApps: apps }),
-    })
-      .then(async (response) => {
-        const payload = await response.json().catch(() => null);
-        if (!response.ok) throw new Error("Suggestions unavailable");
-        return normalizeSuggestions(payload?.data ?? payload);
-      })
-      .then((next) => {
-        if (cancelled) return;
-        if (!next.length) throw new Error("No suggestions");
-        setItems(next);
-        writeCache(userAddress, { signature, at: Date.now(), items: next });
-      })
-      .catch(() => {
-        if (!cancelled && !cached?.items.length) setItems(fallbackSuggestions(sessions, apps));
-      });
-    return () => {
-      cancelled = true;
-    };
-    // `sessions` is summarized by `signature`; refetch only when that changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userAddress, sessionsLoading, apps, cloud, signature]);
-
-  return { items, loading: items === null };
+    return sessions.length ? fallbackSuggestions(sessions, apps, today) : capabilitySuggestions(apps, today);
+  }, [apps, owner, saved, sessions, sessionsLoading, today]);
 }
 
 const KIND_ICONS: Record<SuggestionKind, LucideIcon> = {
@@ -163,38 +162,22 @@ type SuggestionAgent = { agentId: string; name: string; avatar?: string | null }
  */
 export function StartSuggestionList({
   items,
-  loading,
   agents = [],
   onPick,
   className,
 }: {
-  items: StartSuggestion[] | null;
-  loading: boolean;
+  items: StartSuggestion[];
   agents?: SuggestionAgent[];
   onPick: (item: StartSuggestion) => void;
   className?: string;
 }) {
   const router = useRouter();
-  const rows = useMemo(() => items ?? [], [items]);
   const agentById = useMemo(() => new Map(agents.map((agent) => [agent.agentId, agent])), [agents]);
 
-  if (loading) {
-    return (
-      <div className={className} aria-hidden="true">
-        {[0.7, 0.55, 0.62].map((width, index) => (
-          <div key={index} className="flex items-center gap-3 px-3 py-2.5">
-            <span className="h-5 w-5 animate-pulse rounded-full bg-muted" />
-            <span className="h-3.5 animate-pulse rounded bg-muted" style={{ width: `${width * 100}%` }} />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (!rows.length) return null;
 
   return (
     <ul className={className} aria-label="Suggestions">
-      {rows.map((item) => {
+      {items.map((item) => {
         const agent = item.agentId ? agentById.get(item.agentId) : undefined;
         const brand = item.app ? getBrandIcon(item.app) : null;
         const row = (
