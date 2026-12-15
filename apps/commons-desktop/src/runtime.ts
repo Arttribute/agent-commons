@@ -52,8 +52,9 @@ import { libraryTextResult, localChatHistory, localTurnAttachments, prepareLocal
 import { isLocalConversationOnlyRequest, isLocalFolderInventoryRequest, localPromptAgent, localTaskGuidance } from "./local-prompt";
 import { requestLocalModel } from "./local-model-transport";
 import { normalizeLocalCommand } from "./local-command";
-import { DEFAULT_LOCAL_MODEL, LocalStore } from "./store";
-import { LocalModelManager } from "./local-model";
+import { LocalStore } from "./store";
+import { findInstalledModel, LocalModelManager, OLLAMA_ORIGIN } from "./local-model";
+import { assertReviewedModelDigest } from "./reviewed-model-digests";
 import { LocalImageManager } from "./local-image";
 import { LocalVoiceManager, LOCAL_VOICES } from "./local-voice";
 import { LocalStorageLayout } from "./local-storage-layout";
@@ -327,7 +328,7 @@ export class PrivateLocalRuntime {
     });
     this.modelManager = new LocalModelManager(
       join(sharedResourcesDirectory, "private-local", "workspace"),
-      this.store.get().settings.defaultModel || DEFAULT_LOCAL_MODEL,
+      join(sharedResourcesDirectory, "private-local", "local-ai"),
       (model) => this.emit({ type: "model", model }),
     );
     this.imageManager = new LocalImageManager(this.layout.root, (status) => this.emit({ type: "image-model", status }), join(sharedResourcesDirectory, "private-local", "workspace"));
@@ -406,7 +407,7 @@ export class PrivateLocalRuntime {
 
   prepareLocalModel() {
     this.warmupAllowed = true;
-    if (this.store.get().settings.ollamaUrl !== "http://127.0.0.1:11434") return Promise.resolve();
+    if (this.store.get().settings.ollamaUrl !== OLLAMA_ORIGIN) return Promise.resolve();
     return this.modelManager.prepare(this.store.get().settings.defaultModel).then(() => { if (this.warmupAllowed && !this.lifecycle.signal.aborted) this.warmAgent(this.warmAgentId); });
   }
 
@@ -757,14 +758,8 @@ export class PrivateLocalRuntime {
   }
 
   async listModels(url?: string) {
-    const state = this.store.get();
-    const response = await fetch(`${ensureLoopback(url ?? state.settings.ollamaUrl)}/api/tags`, {
-      redirect: "error",
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!response.ok) throw new Error(`Local model server returned ${response.status}`);
-    const payload = (await response.json()) as { models?: Array<{ name?: string; model?: string }> };
-    return (payload.models ?? []).map((model) => model.name ?? model.model ?? "").filter(Boolean);
+    const endpoint = ensureLoopback(url ?? this.store.get().settings.ollamaUrl);
+    return (await this.modelManager.listModels(endpoint)).map((model) => model.name);
   }
 
   downloadModel(name: string): Promise<void> {
@@ -778,33 +773,7 @@ export class PrivateLocalRuntime {
       const endpoint = ensureLoopback(this.store.get().settings.ollamaUrl);
       publish("Connecting to model registry", 0, false);
       try {
-        const response = await fetch(`${endpoint}/api/pull`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: model, stream: true }), signal: AbortSignal.timeout(60 * 60_000) });
-        if (!response.ok || !response.body) throw new Error(`Model server returned ${response.status}: ${(await response.text()).slice(0, 300)}`);
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let complete = false;
-        const accept = (line: string) => {
-          if (!line.trim()) return;
-          const item = JSON.parse(line) as { status?: string; completed?: number; total?: number; error?: string };
-          if (item.error) throw new Error(item.error);
-          const progress = item.total && item.completed !== undefined ? Math.min(1, item.completed / item.total) : undefined;
-          if (item.status === "success") complete = true;
-          publish(item.status || "Downloading", progress, false);
-        };
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let newline = buffer.indexOf("\n");
-          while (newline !== -1) {
-            accept(buffer.slice(0, newline));
-            buffer = buffer.slice(newline + 1);
-            newline = buffer.indexOf("\n");
-          }
-        }
-        accept(buffer + decoder.decode());
-        if (!complete) throw new Error("The model download ended before Ollama confirmed it was ready.");
+        await this.modelManager.pullModel(endpoint, model, (status, progress) => publish(status, progress, false));
         publish("Ready", 1, true);
       } catch (error) {
         publish("Download failed", undefined, true, error instanceof Error ? error.message : String(error));
@@ -1054,19 +1023,21 @@ export class PrivateLocalRuntime {
     if (!agent) throw new Error("Choose a local agent first");
     if (!input.prompt.trim()) throw new Error("Message is empty");
     const directNameRequest = assistantIdentityRequestKind(input.prompt) === "name";
-    let available: string[] = directNameRequest ? [] : await this.listModels().catch(() => []);
-    if (!available.length && !directNameRequest && state.settings.ollamaUrl === "http://127.0.0.1:11434") {
-      await this.prepareLocalModel();
-      available = await this.listModels();
+    const explicitModel = agent.model?.trim();
+    const selectedModel = explicitModel || state.settings.defaultModel;
+    if (!directNameRequest) {
+      const endpoint = ensureLoopback(state.settings.ollamaUrl);
+      const available = await this.modelManager.listModels(endpoint);
+      let installed = findInstalledModel(available, selectedModel);
+      const isCopilot = agent.id === "local-copilot" || agent.id === "commons-local" || agent.name === "Commons Copilot";
+      if (!installed && endpoint === OLLAMA_ORIGIN && selectedModel === state.settings.defaultModel && (isCopilot || !available.length)) {
+        installed = await this.modelManager.prepare(selectedModel);
+      }
+      if (!installed) {
+        throw new Error(`The model ${selectedModel} is not installed on the configured model server. Choose or download it in General settings.`);
+      }
+      if (endpoint === OLLAMA_ORIGIN) assertReviewedModelDigest(selectedModel, installed.digest);
     }
-    const preferredModel = agent.model?.trim() || state.settings.defaultModel;
-    const isCopilot = agent.id === "local-copilot" || agent.id === "commons-local" || agent.name === "Commons Copilot";
-    if (!directNameRequest && isCopilot && preferredModel === state.settings.defaultModel &&
-        !available.includes(preferredModel) && state.settings.ollamaUrl === "http://127.0.0.1:11434") {
-      await this.downloadModel(preferredModel);
-      available = await this.listModels();
-    }
-    if (!available.length && !directNameRequest) throw new Error("No model is available at the configured local model server. Check the Local model server address in Settings.");
     const canvasRequest = canvasContextRequest(input.uiContext);
     const canvasSnapshot = canvasRequest ? this.canvas.context(canvasRequest) : undefined;
     const attachmentIds = [...new Set([...(input.attachmentIds ?? []), ...(canvasSnapshot ? canvasSnapshot.itemIds : [])])];
@@ -1076,17 +1047,6 @@ export class PrivateLocalRuntime {
       return { id: item.id, name: item.name, mimeType: item.mimeType, sizeBytes: existsSync(item.path) ? statSync(item.path).size : undefined };
     });
     if (input.projectId && !state.projects?.some((project) => project.id === input.projectId)) throw new Error("Local project not found");
-    const explicitModel = agent.model?.trim();
-    if (explicitModel && !available.some((name) => name === explicitModel || name === `${explicitModel}:latest`) && !directNameRequest) {
-      throw new Error(`The model ${explicitModel} is not installed on this computer. Choose an installed model in Private settings.`);
-    }
-    const selectedModel = explicitModel || state.settings.defaultModel;
-    if (!directNameRequest && !available.some((name) => name === selectedModel || name === `${selectedModel}:latest`)) {
-      throw new Error(`The model ${selectedModel} is not installed on this computer. Choose or download it in Private settings.`);
-    }
-    if (!directNameRequest && state.settings.ollamaUrl === "http://127.0.0.1:11434") {
-      await this.modelManager.verifyInstalledModel(selectedModel);
-    }
     const runningAgent = { ...agent, model: selectedModel };
 
     const timestamp = now();
