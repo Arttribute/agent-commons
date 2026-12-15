@@ -36,6 +36,7 @@ export function StudioAgentLauncher({
   projectPicker = false,
   requestedAgent,
   loading = false,
+  retryAgents,
 }: {
   agents: LauncherAgent[];
   userAddress: string;
@@ -52,6 +53,7 @@ export function StudioAgentLauncher({
   requestedAgent?: { agentId: string; key: number } | null;
   /** Agents are still loading: the picker shows a placeholder until one is chosen. */
   loading?: boolean;
+  retryAgents?: () => Promise<void>;
 }) {
   const router = useRouter();
   const { setInputText } = useAgentContext();
@@ -68,38 +70,21 @@ export function StudioAgentLauncher({
     [agents, preferredAgentId],
   );
 
-  const [selectedAgentId, setSelectedAgentId] = useState<string>("");
-  const manualPickRef = useRef(false);
-  const seededRef = useRef(false);
-
-  // A project's usual agent wins until the person picks another one.
-  useEffect(() => {
-    if (manualPickRef.current || !preferredAgentId) return;
-    if (agents.some((agent) => agent.agentId === preferredAgentId)) setSelectedAgentId(preferredAgentId);
-  }, [agents, preferredAgentId]);
-
-  // Choose the default once the agents have loaded, so the picker never shows
-  // one agent and then switches to another.
-  useEffect(() => {
-    if (seededRef.current || manualPickRef.current || loading || !defaultAgentId) return;
-    seededRef.current = true;
-    setSelectedAgentId(defaultAgentId);
-  }, [loading, defaultAgentId]);
+  const [pickedAgentId, setPickedAgentId] = useState("");
+  const selectedAgentId = agents.some((agent) => agent.agentId === pickedAgentId) ? pickedAgentId : defaultAgentId;
 
   const appliedRequestRef = useRef<number | null>(null);
   useEffect(() => {
     if (!requestedAgent || appliedRequestRef.current === requestedAgent.key) return;
     if (!agents.some((agent) => agent.agentId === requestedAgent.agentId)) return;
     appliedRequestRef.current = requestedAgent.key;
-    manualPickRef.current = true;
-    setSelectedAgentId(requestedAgent.agentId);
+    setPickedAgentId(requestedAgent.agentId);
     onAgentChange?.(requestedAgent.agentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedAgent?.key, agents]);
 
   const handleSelect = (id: string) => {
-    manualPickRef.current = true;
-    setSelectedAgentId(id);
+    setPickedAgentId(id);
     onAgentChange?.(id);
   };
 
@@ -155,13 +140,13 @@ export function StudioAgentLauncher({
             : "Ask an agent anything…")
         }
         footerLeft={
-          !selectedAgent ? (
+          !selectedAgent && loading ? (
             <span className="flex h-[30px] w-36 items-center gap-2 rounded-full border border-border py-[3px] pl-[3px] pr-2.5">
               <span className="h-[22px] w-[22px] shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" aria-hidden="true" />
               <span className="h-2.5 flex-1 animate-pulse rounded-full bg-muted motion-reduce:animate-none" aria-hidden="true" />
               <span className="sr-only">Loading agents</span>
             </span>
-          ) : (
+          ) : selectedAgent ? (
             <AgentSidebarSwitcher
               compact
               current={{
@@ -178,6 +163,12 @@ export function StudioAgentLauncher({
               }))}
               onSelect={handleSelect}
             />
+          ) : retryAgents ? (
+            <button type="button" className="h-8 rounded-full border border-border px-3 text-xs text-muted-foreground hover:bg-muted" onClick={() => void retryAgents()}>
+              Retry loading agents
+            </button>
+          ) : (
+            <span className="px-2 text-xs text-muted-foreground">No agents available</span>
           )
         }
       />

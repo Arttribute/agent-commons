@@ -116,7 +116,7 @@ export function DashboardSideBar({ username }: { username: string }) {
             <div key={i} className="h-8 animate-pulse rounded-md bg-muted" style={{ opacity: 1 - i * 0.15 }} />
           ))}
         </div>
-      ) : error ? (
+      ) : error && !sessions.length ? (
         <button
           type="button"
           className="mx-2 my-3 rounded-md border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"

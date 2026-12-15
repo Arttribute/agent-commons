@@ -230,6 +230,8 @@ export default function ChatInputBox({
   const [knowledgeSpaceIds, setKnowledgeSpaceIds] = useState<string[]>([]);
   const [knowledgeMode, setKnowledgeMode] = useState<"auto" | "selected" | "off">("auto");
   const [knowledgeLoading, setKnowledgeLoading] = useState(false);
+  const [knowledgeRequested, setKnowledgeRequested] = useState(false);
+  const needsKnowledge = !isLaunchMode || knowledgeRequested || knowledgeSpaceIds.length > 0;
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>("auto");
   const [provenance, setProvenance] = useState<ProvenancePreferences>({
@@ -245,7 +247,7 @@ export default function ChatInputBox({
   }, []);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !needsKnowledge) return;
     let cancelled = false;
     setKnowledgeLoading(true);
     if (local) {
@@ -259,7 +261,7 @@ export default function ChatInputBox({
         }));
         setKnowledgeSpaces(spaces);
         setKnowledgeSpaceIds((current) => current.filter((id) => spaces.some((space) => space.spaceId === id)));
-      }).finally(() => { if (!cancelled) setKnowledgeLoading(false); });
+      }).catch(() => undefined).finally(() => { if (!cancelled) setKnowledgeLoading(false); });
       return () => { cancelled = true; };
     }
     fetch("/api/knowledge", { cache: "no-store" })
@@ -274,13 +276,14 @@ export default function ChatInputBox({
           ),
         );
       })
+      .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setKnowledgeLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [isLaunchMode, userId, local]);
+  }, [needsKnowledge, userId, local]);
 
   const updateProvenance = (next: ProvenancePreferences) => {
     setProvenance(next);
@@ -1172,7 +1175,12 @@ export default function ChatInputBox({
           Choose from Library
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuSub>
+        <DropdownMenuSub onOpenChange={(open) => {
+          if (open && !needsKnowledge) {
+            setKnowledgeLoading(true);
+            setKnowledgeRequested(true);
+          }
+        }}>
           <DropdownMenuSubTrigger>
             <Brain className="mr-2 h-4 w-4" />
             Reference Knowledge

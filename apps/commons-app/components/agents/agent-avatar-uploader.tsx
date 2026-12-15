@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyAgentsChanged } from "@/hooks/use-agents";
+
 import { useRef, useState } from "react";
 import { Camera, Loader2 } from "lucide-react";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
@@ -93,6 +95,7 @@ export default function AgentAvatarUploader({
       if (!res.ok || !data?.data?.avatar) {
         throw new Error(data?.message || data?.error || "Upload failed");
       }
+      notifyAgentsChanged();
       onUploaded(data.data.avatar as string, data.data);
     } catch (e: any) {
       setError(e?.message || "Upload failed");

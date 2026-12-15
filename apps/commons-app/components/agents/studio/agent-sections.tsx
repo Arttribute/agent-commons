@@ -75,6 +75,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentSkills } from "@/hooks/use-skills";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
 import { useAgentWallet, useWalletActivity } from "@/hooks/use-wallet";
 import { walletNetwork } from "@/lib/wallet-networks";
 import { cn } from "@/lib/utils";
@@ -299,6 +300,7 @@ export function SetupView({
       });
       const data = await res.json();
       if (res.ok && data.data) {
+        notifyAgentsChanged();
         onSaved(data.data as CommonAgent);
         setForm((current) => ({ ...current, modelApiKey: "" }));
         if (isManagedRuntime && modelChanged) {

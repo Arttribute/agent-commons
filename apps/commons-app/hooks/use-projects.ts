@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
+import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { normalizePrincipalId } from "@/lib/principal-id";
+import { createWorkspaceList, useWorkspaceList, WorkspaceListError } from "./use-workspace-list";
 
 export type ProjectSummary = {
   projectId: string;
@@ -52,9 +55,11 @@ export type ProjectInput = Partial<
 >;
 
 const CHANGED = "commons-projects-changed";
+const projectLists = createWorkspaceList<ProjectSummary>();
 
 /** Tells every project list and sidebar to reload. */
 export function notifyProjectsChanged() {
+  projectLists.invalidate();
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(CHANGED));
 }
 
@@ -62,7 +67,7 @@ async function readJson(response: Response) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = payload?.message ?? payload?.error;
-    throw new Error(Array.isArray(message) ? message.join(", ") : message || "Project request failed");
+    throw new WorkspaceListError(Array.isArray(message) ? message.join(", ") : message || "Project request failed", response.status);
   }
   return payload?.data;
 }
@@ -114,39 +119,18 @@ export const projectsApi = {
 /** Projects for the current workspace mode, refreshed when any view changes one. */
 export function useProjects(enabled = true) {
   const { mode } = useWorkspaceMode();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    if (!enabled) return;
-    try {
-      setError(null);
-      setProjects(await projectsApi.list());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load projects");
-    } finally {
-      setLoading(false);
-    }
-  }, [enabled]);
+  const { authState } = useAuth();
+  const owner = normalizePrincipalId(authState.userId);
+  const { data: projects, loading, error, refresh, setData: setProjects } = useWorkspaceList(
+    projectLists, enabled && owner ? `${mode}:${owner}` : undefined, projectsApi.list, CHANGED,
+  );
 
   useEffect(() => {
-    setLoading(enabled);
-    void refresh();
-  }, [refresh, mode, enabled]);
-
-  useEffect(() => {
-    const onChange = () => void refresh();
-    window.addEventListener(CHANGED, onChange);
-    return () => window.removeEventListener(CHANGED, onChange);
-  }, [refresh]);
-
-  useEffect(() => {
-    if (mode !== "private-local") return;
+    if (!enabled || mode !== "private-local") return;
     return window.agentCommonsLocal?.onEvent((event) => {
       if (event.type === "state") void refresh();
     });
-  }, [mode, refresh]);
+  }, [enabled, mode, refresh]);
 
   return { projects, loading, error, refresh, setProjects };
 }

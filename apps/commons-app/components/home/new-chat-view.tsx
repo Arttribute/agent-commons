@@ -23,10 +23,10 @@ import { StartSuggestionList, useStartSuggestions } from "./start-suggestions";
 export function NewChatView({ userAddress: userOverride }: { userAddress?: string } = {}) {
   const { authState } = useAuth();
   const userAddress = userOverride ?? normalizePrincipalId(authState.walletAddress);
-  const { agents, loading: agentsLoading } = useAgents(userAddress || undefined);
-  const { sessions, isLoading: sessionsLoading } = useUserSessions(userAddress);
+  const { agents, loading: agentsLoading, error: agentsError, refresh: refreshAgents } = useAgents(userAddress || undefined);
+  const { sessions, isLoading: sessionsLoading, isRefreshing: sessionsRefreshing } = useUserSessions(userAddress);
   const runs = useSessionRuns(sessions);
-  const suggestions = useStartSuggestions({ userAddress, sessions, sessionsLoading });
+  const suggestions = useStartSuggestions({ userAddress, sessions, sessionsLoading: sessionsLoading || sessionsRefreshing });
   const { setInputText } = useAgentContext();
   // Picking a suggestion switches the composer to its agent and fills it in.
   const [requestedAgent, setRequestedAgent] = useState<{ agentId: string; key: number } | null>(null);
@@ -45,7 +45,7 @@ export function NewChatView({ userAddress: userOverride }: { userAddress?: strin
 
   const launcherAgents = useMemo(
     () =>
-      agents.map((agent: any) => ({
+      agents.map((agent) => ({
         agentId: agent.agentId,
         name: agent.name,
         avatar: agent.avatar,
@@ -55,7 +55,7 @@ export function NewChatView({ userAddress: userOverride }: { userAddress?: strin
     [agents],
   );
   const menuAgents = useMemo(
-    () => agents.map((agent: any) => ({ agentId: agent.agentId, name: agent.name, avatar: agent.avatar })),
+    () => agents.map((agent) => ({ agentId: agent.agentId, name: agent.name, avatar: agent.avatar })),
     [agents],
   );
 
@@ -76,12 +76,12 @@ export function NewChatView({ userAddress: userOverride }: { userAddress?: strin
             <div className="text-center md:mb-6">
               <LauncherGreeting />
             </div>
-            <StartSuggestionList items={suggestions.items} loading={suggestions.loading} agents={menuAgents} onPick={pickSuggestion} className="mt-6 md:hidden" />
+            <StartSuggestionList items={suggestions} agents={menuAgents} onPick={pickSuggestion} className="mt-6 md:hidden" />
           </div>
           <div className="shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-0">
-            <StudioAgentLauncher agents={launcherAgents} loading={agentsLoading} userAddress={userAddress} hideStarters projectPicker requestedAgent={requestedAgent} />
+            <StudioAgentLauncher agents={launcherAgents} loading={agentsLoading} retryAgents={agentsError ? refreshAgents : undefined} userAddress={userAddress} hideStarters projectPicker requestedAgent={requestedAgent} />
           </div>
-          <StartSuggestionList items={suggestions.items} loading={suggestions.loading} agents={menuAgents} onPick={pickSuggestion} className="mt-3 hidden md:block" />
+          <StartSuggestionList items={suggestions} agents={menuAgents} onPick={pickSuggestion} className="mt-3 hidden md:block" />
         </div>
       </div>
     </div>

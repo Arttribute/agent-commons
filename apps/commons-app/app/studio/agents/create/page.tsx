@@ -23,6 +23,7 @@ import {
   type UpgradePrompt,
 } from "@/components/billing/upgrade-dialog";
 import { useEntitlements } from "@/hooks/use-entitlements";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
 import type { AgentRuntimeType } from "@/types/agent";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 
@@ -201,6 +202,7 @@ export default function CreateAgentPage() {
         );
       }
       const agentId = data?.data?.agentId;
+      notifyAgentsChanged();
       router.push(agentId ? `/studio/agents/${agentId}` : "/studio/agents");
     } catch (cause) {
       setError(
