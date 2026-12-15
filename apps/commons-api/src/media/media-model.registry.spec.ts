@@ -43,6 +43,18 @@ describe('media model registry', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('does not offer the retired Seedance 1.5 Pro model', () => {
+    const modelId = 'seedance-1-5-pro-251215';
+    const modelKey = `byteplus:video:${modelId}`;
+    expect(MEDIA_MODEL_REGISTRY.some((model) => model.modelId === modelId)).toBe(false);
+    expect(() => getMediaModel('byteplus', modelKey, 'video')).toThrow(
+      'Unsupported or ambiguous',
+    );
+    expect(() => getMediaModel('byteplus', modelId, 'video')).toThrow(
+      'Unsupported or ambiguous',
+    );
+  });
+
   it('quotes GPT Image 2 from the selected quality and aspect ratio', () => {
     const model = getMediaModel('openai', 'openai:image:gpt-image-2');
 
