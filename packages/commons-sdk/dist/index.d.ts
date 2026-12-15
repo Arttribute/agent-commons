@@ -1,4 +1,4 @@
-type ModelProvider = "openai" | "anthropic" | "google" | "mistral" | "groq" | "ollama" | "openrouter" | "xai" | "custom" | "hosted-free";
+type ModelProvider = "openai" | "anthropic" | "google" | "byteplus" | "mistral" | "groq" | "ollama" | "openrouter" | "xai" | "custom" | "hosted-free";
 interface ModelConfig {
     provider: ModelProvider;
     modelId: string;

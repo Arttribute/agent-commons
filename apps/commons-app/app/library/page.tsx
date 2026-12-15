@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DashboardSideBar } from "@/components/layout/dashboard-side-bar";
 import { PageTitle } from "@/components/layout/page-header";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
+import { SeedanceGenerator } from "@/components/canvas/seedance-generator";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { normalizePrincipalId } from "@/lib/principal-id";
@@ -323,6 +324,7 @@ export default function LibraryPage() {
                   }}
                 />
                 <CommonsAppsBar />
+                {!local && userAddress && <SeedanceGenerator key={userAddress} principalId={userAddress} onGenerated={load} />}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button

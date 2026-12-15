@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.9.0
+
+### Minor Changes
+
+- ecbf291: Add BytePlus ModelArk to the supported chat model providers.
+
 ## 0.8.0
 
 ### Minor Changes

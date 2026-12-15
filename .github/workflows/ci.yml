@@ -164,8 +164,8 @@ jobs:
       # Better Auth rate limits per client address. Identity sits behind
       # CloudFront and a load balancer, and an unresolved address puts every
       # caller in one shared bucket that 429s token minting platform-wide.
-      - name: Test premium models and trusted application plan access
-        run: NODE_OPTIONS=--experimental-vm-modules pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/modules/model-provider/model-registry.spec.ts src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/application-model-access.spec.ts src/modules/model-provider/providers/openai.provider.spec.ts src/modules/usage/usage.service.spec.ts
+      - name: Test model providers, pricing, and trusted application plan access
+        run: NODE_OPTIONS=--experimental-vm-modules pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/modules/model-provider/model-registry.spec.ts src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/application-model-access.spec.ts src/modules/model-provider/providers/openai.provider.spec.ts src/modules/model-provider/providers/byteplus.provider.spec.ts src/modules/usage/usage.service.spec.ts
 
       - name: Test identity client address resolution and signup credit retries
         run: node --experimental-strip-types --test apps/commons-identity/lib/client-ip.test.mjs apps/commons-identity/lib/signup-credits.test.mjs
@@ -192,7 +192,7 @@ jobs:
         run: node --experimental-vm-modules --test apps/commons-app/lib/agents-proxy.test.mjs
 
       - name: Test workspace navigation and new chat suggestions
-        run: node --experimental-strip-types --test apps/commons-app/lib/workspace-routes.test.mjs apps/commons-app/lib/start-suggestions.test.mjs apps/commons-app/lib/message-preview.test.mjs apps/commons-app/lib/short-time.test.mjs
+        run: node --experimental-strip-types --test apps/commons-app/lib/workspace-routes.test.mjs apps/commons-app/lib/start-suggestions.test.mjs apps/commons-app/lib/workspace-list.test.mjs apps/commons-app/lib/message-preview.test.mjs apps/commons-app/lib/short-time.test.mjs
 
       # GPT-5 and later reply with content blocks through the Responses API.
       # The chat must render their text; an array once crashed the whole page.
@@ -402,4 +402,4 @@ jobs:
           node apps/commons-api/scripts/copilot-runtime-reliability.mjs
           pnpm --filter commons-api exec jest --runInBand src/computer/resource-upgrade-policy.spec.ts src/computer/resource-upgrade.service.spec.ts src/computer/computer-upgrade.controller.spec.ts src/computer/compute-metering.service.spec.ts
           node apps/commons-api/scripts/google-tool-transport.mjs
-          pnpm --filter commons-api exec jest --runInBand src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/providers/google.provider.spec.ts src/tool/tools/python-analysis.spec.ts src/media/media-model.registry.spec.ts src/media/providers/openai-media.provider.spec.ts src/computer/computer-file-writes.spec.ts src/computer/computer.service.spec.ts src/agent/model-tool-selection.spec.ts src/agent/computed-artifact-completion.spec.ts src/agent/tool-request-timeout.spec.ts src/agent/agent-tools.controller.spec.ts src/files/video-sampling.spec.ts src/audio/audio.service.spec.ts src/oauth/oauth-flow.service.spec.ts src/oauth/oauth-provider.service.spec.ts src/oauth/oauth.controller.spec.ts src/oauth/managed-mcp.service.spec.ts src/tool/connected-apps.controller.spec.ts src/tool/desktop-search.controller.spec.ts src/tool/tool-invocation.service.spec.ts src/tool/digitax-key-request.spec.ts src/media/canvas-context.spec.ts src/media/canvas-viewed-revision.spec.ts
+          pnpm --filter commons-api exec jest --runInBand src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/providers/google.provider.spec.ts src/tool/tools/python-analysis.spec.ts src/media/media-model.registry.spec.ts src/media/providers src/computer/computer-file-writes.spec.ts src/computer/computer.service.spec.ts src/agent/model-tool-selection.spec.ts src/agent/computed-artifact-completion.spec.ts src/agent/tool-request-timeout.spec.ts src/agent/agent-tools.controller.spec.ts src/files/video-sampling.spec.ts src/audio/audio.service.spec.ts src/oauth/oauth-flow.service.spec.ts src/oauth/oauth-provider.service.spec.ts src/oauth/oauth.controller.spec.ts src/oauth/managed-mcp.service.spec.ts src/tool/connected-apps.controller.spec.ts src/tool/desktop-search.controller.spec.ts src/tool/tool-invocation.service.spec.ts src/tool/digitax-key-request.spec.ts src/media/canvas-context.spec.ts src/media/canvas-viewed-revision.spec.ts

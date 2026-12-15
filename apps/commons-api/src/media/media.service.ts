@@ -1,9 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { and, eq } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import * as schema from '#/models/schema';
@@ -22,8 +25,11 @@ import { BytePlusMediaProvider } from './providers/byteplus-media.provider';
 import { GoogleMediaProvider } from './providers/google-media.provider';
 import { KlingMediaProvider } from './providers/kling-media.provider';
 import { OpenAIMediaProvider } from './providers/openai-media.provider';
+import { isSeedanceModel } from './seedance';
 import type {
   CreateMediaGenerationInput,
+  MediaGenerateRequest,
+  MediaModelDescriptor,
   MediaPrincipal,
   MediaProviderAdapter,
 } from './media.types';
@@ -51,7 +57,7 @@ export class MediaService {
       process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY,
     );
     const klingConfigured = Boolean(process.env.KLING_ACCESS_KEY && process.env.KLING_SECRET_KEY);
-    const byteplusConfigured = Boolean(process.env.BYTEPLUS_ARK_API_KEY ?? process.env.ARK_API_KEY);
+    const byteplusConfigured = this.byteplus.isConfigured();
     const openaiConfigured = Boolean(process.env.OPENAI_API_KEY);
     const configured: Record<string, boolean> = {
       google: googleConfigured,
@@ -104,12 +110,14 @@ export class MediaService {
   }
 
   async quote(input: CreateMediaGenerationInput, principal: MediaPrincipal) {
-    const provider = resolveProvider(input);
-    const selector = input.modelKey ?? input.modelId;
-    if (!selector) throw new BadRequestException('A media model is required.');
-    const model = getMediaModel(provider, selector);
-    const settings = normalizeSettings(model.settings, input.settings ?? {});
-    const inputKinds = await this.resolveInputKinds(input.inputItemIds ?? [], principal, model);
+    const model = this.resolveModel(input);
+    const settings = normalizeSettings(model, input.settings ?? {});
+    const itemIds = uniqueItemIds(input.inputItemIds);
+    if (input.projectId && input.operation === 'transform' && !itemIds.length) {
+      const project = await this.canvas.requireProject(input.projectId, principal, 'edit');
+      itemIds.push(project.activeItemId);
+    }
+    const inputKinds = await this.resolveInputKinds(itemIds, principal, model);
     const estimatedCostUsd = estimateMediaCost(model, input.prompt?.trim() ?? '', settings, inputKinds);
     const quote = this.usage.quoteCapability(`${model.kind}_generation`, estimatedCostUsd);
     return {
@@ -127,19 +135,19 @@ export class MediaService {
     principal: MediaPrincipal,
     options: { start?: boolean } = { start: true },
   ) {
-    const provider = resolveProvider(input);
-    const selector = input.modelKey ?? input.modelId;
-    if (!selector) throw new BadRequestException('A media model is required.');
-    const model = getMediaModel(provider, selector);
+    const model = this.resolveModel(input);
     const prompt = input.prompt?.trim();
     if (!prompt) throw new BadRequestException('A generation prompt is required.');
     if (prompt.length > 40_000) throw new BadRequestException('Prompt is too long.');
+    if (input.requestId !== undefined && !isUUID(input.requestId, '4')) {
+      throw new BadRequestException('Generation request ID must be a version 4 UUID.');
+    }
     const operation = input.operation ?? (input.inputItemIds?.length ? 'transform' : 'generate');
     if (!model.operations.includes(operation)) {
       throw new BadRequestException(`${model.displayName} does not support ${operation}.`);
     }
-    const settings = normalizeSettings(model.settings, input.settings ?? {});
-    let inputItemIds = [...new Set((input.inputItemIds ?? []).filter(Boolean))];
+    const settings = normalizeSettings(model, input.settings ?? {});
+    let inputItemIds = uniqueItemIds(input.inputItemIds);
     let project: typeof schema.canvasProject.$inferSelect | undefined;
     if (input.projectId) {
       project = await this.canvas.requireProject(input.projectId, principal, 'edit');
@@ -147,44 +155,76 @@ export class MediaService {
         inputItemIds = [project.activeItemId];
       }
     }
-    if (inputItemIds.length > model.maxInputs) {
-      throw new BadRequestException(
-        `${model.displayName} accepts at most ${model.maxInputs} input artifact(s).`,
-      );
-    }
     const inputKinds = await this.resolveInputKinds(inputItemIds, principal, model);
     const traceId = randomUUID();
     const estimatedCostUsd = estimateMediaCost(model, prompt, settings, inputKinds);
     const quote = this.usage.quoteCapability(`${model.kind}_generation`, estimatedCostUsd);
-    const [job] = await this.db
+    const submission = input.requestId
+      ? sha256(JSON.stringify({
+          modelKey: model.modelKey,
+          prompt,
+          operation,
+          projectId: project?.projectId,
+          workspaceId: principal.workspaceId ?? null,
+          inputItemIds,
+          settings,
+        }))
+      : undefined;
+    const [created] = await this.db
       .insert(schema.mediaGenerationJob)
       .values({
+        jobId: input.requestId,
         projectId: project?.projectId,
         ownerUserId: principal.principalId,
         workspaceId: principal.workspaceId ?? null,
         agentId: input.agentId,
         sessionId: input.sessionId,
         traceId,
-        provider,
+        provider: model.provider,
         modelId: model.modelId,
         mediaKind: model.kind,
         operation,
         prompt,
         inputItemIds,
-        request: { settings, toolCallId: input.toolCallId, modelKey: model.modelKey, inputKinds, quote },
+        request: { settings, toolCallId: input.toolCallId, modelKey: model.modelKey, inputKinds, quote, submission },
         estimatedCostUsd,
         billing: { quote, pricing: model.pricing, status: 'authorized_pending' },
       })
+      .onConflictDoNothing({ target: schema.mediaGenerationJob.jobId })
       .returning();
-    if (options.start !== false) this.kick(job.jobId);
+    const job = created ?? (input.requestId
+      ? await this.db.query.mediaGenerationJob.findFirst({
+          where: (table) => eq(table.jobId, input.requestId!),
+        })
+      : undefined);
+    if (!job || (!created && (!same(job.ownerUserId, principal.principalId) ||
+        (job.request as Record<string, unknown>)?.submission !== submission))) {
+      throw new ConflictException('Generation request ID is already in use.');
+    }
+    if (options.start !== false && job.status === 'queued') this.kick(job.jobId);
     return this.publicJob(job);
+  }
+
+  private resolveModel(input: CreateMediaGenerationInput) {
+    const selector = input.modelKey ?? input.modelId;
+    if (!selector) throw new BadRequestException('A media model is required.');
+    const model = getMediaModel(resolveProvider(input), selector);
+    if (model.provider === 'byteplus' && !this.byteplus.isConfigured()) {
+      throw new ServiceUnavailableException('BytePlus ModelArk is not configured in this environment.');
+    }
+    return model;
   }
 
   private async resolveInputKinds(
     itemIds: string[],
     principal: MediaPrincipal,
-    model: ReturnType<typeof getMediaModel>,
+    model: MediaModelDescriptor,
   ) {
+    if (itemIds.length > model.maxInputs) {
+      throw new BadRequestException(
+        `${model.displayName} accepts at most ${model.maxInputs} input artifact(s).`,
+      );
+    }
     const kinds: string[] = [];
     for (const itemId of itemIds) {
       const item = await this.library.get(itemId, {
@@ -268,8 +308,6 @@ export class MediaService {
     const request = (job.request ?? {}) as Record<string, any>;
     const settings = (request.settings ?? {}) as Record<string, unknown>;
     const inputKinds = Array.isArray(request.inputKinds) ? request.inputKinds.map(String) : [];
-    const model = getMediaModel(job.provider, String(request.modelKey ?? job.modelId), job.mediaKind);
-    const provider = this.provider(job.provider, job.modelId);
     const traceStarted = this.provenance.startRun({
       traceId: job.traceId!,
       sessionId: job.sessionId ?? undefined,
@@ -298,6 +336,8 @@ export class MediaService {
     let settledCostUsd = 0;
     const startedAt = Date.now();
     try {
+      const model = getMediaModel(job.provider, String(request.modelKey ?? job.modelId), job.mediaKind);
+      const provider = this.provider(job.provider, job.modelId);
       reservation = await this.usage.authorizeCapability({
         principalId: job.ownerUserId,
         capability: `${job.mediaKind}_generation`,
@@ -307,17 +347,13 @@ export class MediaService {
         sessionId: job.sessionId ?? undefined,
         metadata: { provider: job.provider, modelId: job.modelId, projectId: job.projectId },
       });
-      const assets = await Promise.all(
-        (job.inputItemIds ?? []).map((fileId) =>
-          this.files.loadOriginalForProcessing({
-            fileId,
-            ownerId: job.ownerUserId,
-            workspaceId: job.workspaceId,
-            agentId: job.agentId ?? undefined,
-            sessionId: job.sessionId ?? undefined,
-          }),
-        ),
-      );
+      const fileRequests = (job.inputItemIds ?? []).map((fileId) => ({
+        fileId,
+        ownerId: job.ownerUserId,
+        workspaceId: job.workspaceId,
+        agentId: job.agentId ?? undefined,
+        sessionId: job.sessionId ?? undefined,
+      }));
       this.provenance.recordEvent(job.traceId!, {
         category: 'model',
         eventType: 'media.generate',
@@ -331,11 +367,10 @@ export class MediaService {
           id: job.agentId ?? job.ownerUserId,
         },
       });
-      const output = await provider.generate({
+      const generation: Omit<MediaGenerateRequest, 'inputs'> = {
         model,
         prompt: job.prompt,
-        operation: job.operation as any,
-        inputs: assets,
+        operation: job.operation as MediaGenerateRequest['operation'],
         settings,
         onProgress: async (progress, providerOperationId) => {
           await this.db
@@ -343,7 +378,16 @@ export class MediaService {
             .set({ progress, providerOperationId, updatedAt: new Date() })
             .where(eq(schema.mediaGenerationJob.jobId, job.jobId));
         },
-      });
+      };
+      const output = model.provider === 'byteplus'
+        ? await this.byteplus.generate({
+            ...generation,
+            inputs: await Promise.all(fileRequests.map((file) => this.files.loadOriginalReferenceForProcessing(file))),
+          })
+        : await provider.generate({
+            ...generation,
+            inputs: await Promise.all(fileRequests.map((file) => this.files.loadOriginalForProcessing(file))),
+          });
       const actualCostUsd = output.billing?.actualCostUsd ?? job.estimatedCostUsd
         ?? estimateMediaCost(model, job.prompt, settings, inputKinds);
       settledCostUsd = actualCostUsd;
@@ -517,11 +561,15 @@ export class MediaService {
 }
 
 function normalizeSettings(
-  fields: Array<{ key: string; default?: string | number | boolean; options?: Array<{ value: string }> }>,
+  model: MediaModelDescriptor,
   provided: Record<string, unknown>,
 ) {
+  const fields = model.settings;
   const allowed = new Set(fields.map((field) => field.key));
-  const unknown = Object.keys(provided).filter((key) => !allowed.has(key));
+  const seedance = isSeedanceModel(model);
+  // Earlier Seedance settings included controls some model versions ignore.
+  const legacySeedanceKeys = ['fps', 'cameraFixed', 'generateAudio'];
+  const unknown = Object.keys(provided).filter((key) => !allowed.has(key) && !(seedance && legacySeedanceKeys.includes(key)));
   if (unknown.length) throw new BadRequestException(`Unsupported setting(s): ${unknown.join(', ')}`);
   const output: Record<string, unknown> = {};
   for (const field of fields) {
@@ -530,9 +578,21 @@ function normalizeSettings(
     if (field.options?.length && !field.options.some((option) => option.value === String(value))) {
       throw new BadRequestException(`Invalid ${field.key} setting.`);
     }
-    output[field.key] = value;
+    if (seedance && field.type === 'boolean') {
+      if (value !== true && value !== false && value !== 'true' && value !== 'false') {
+        throw new BadRequestException(`Invalid ${field.key} setting.`);
+      }
+      output[field.key] = value === true || value === 'true';
+    } else {
+      output[field.key] = value;
+    }
   }
   return output;
+}
+
+function uniqueItemIds(itemIds: string[] = []) {
+  if (!Array.isArray(itemIds)) throw new BadRequestException('Generation inputs must be a list of Library item IDs.');
+  return [...new Set(itemIds.filter(Boolean))];
 }
 
 function safeError(error: unknown) {

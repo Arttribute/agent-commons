@@ -227,6 +227,32 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     outputPricePer1kTokens: 0.00079,
     tier: 'fast',
   },
+  // ── BytePlus ModelArk ────────────────────────────────────────────────────
+  // Standard online tariffs. DeepSeek Flash entries use the published peak rate.
+  {
+    provider: 'byteplus', modelId: 'deepseek-v4-1-flash-261017', displayName: 'DeepSeek V4.1 Flash',
+    contextWindow: 1_024_000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.00030, cachedInputPricePer1kTokens: 0.000006, outputPricePer1kTokens: 0.00120,
+    tier: 'fast',
+  },
+  {
+    provider: 'byteplus', modelId: 'deepseek-v4-1-flash-economy-261017', displayName: 'DeepSeek V4.1 Flash Economy',
+    contextWindow: 1_024_000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.00024, cachedInputPricePer1kTokens: 0.000005, outputPricePer1kTokens: 0.00096,
+    tier: 'fast',
+  },
+  {
+    provider: 'byteplus', modelId: 'deepseek-v4-pro-ga-260813', displayName: 'DeepSeek V4 Pro',
+    contextWindow: 1_024_000, supportsTools: true, supportsStreaming: true, supportsVision: false,
+    inputPricePer1kTokens: 0.00132, cachedInputPricePer1kTokens: 0.000044, outputPricePer1kTokens: 0.00396,
+    tier: 'frontier',
+  },
+  {
+    provider: 'byteplus', modelId: 'dola-seed-2-1-turbo-260628', displayName: 'Dola Seed 2.1 Turbo',
+    contextWindow: 256_000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.00050, cachedInputPricePer1kTokens: 0.00010, outputPricePer1kTokens: 0.00250,
+    tier: 'standard',
+  },
   // ── Hosted free fallback ───────────────────────────────────────────────────
   {
     provider: 'hosted-free',

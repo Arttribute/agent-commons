@@ -38,6 +38,17 @@ describe('model registry billing', () => {
     ).toBeCloseTo(0.006, 10);
   });
 
+  it('prices ModelArk input, cached input, and output separately', () => {
+    expect(calculateCost('byteplus', 'deepseek-v4-1-flash-261017', 100_000, 1_000, 80_000))
+      .toBeCloseTo(0.00768, 8);
+    expect(calculateCost('byteplus', 'deepseek-v4-1-flash-economy-261017', 1_000, 1_000))
+      .toBeCloseTo(0.0012, 8);
+    expect(calculateCost('byteplus', 'deepseek-v4-pro-ga-260813', 1_000, 1_000))
+      .toBeCloseTo(0.00528, 8);
+    expect(calculateCost('byteplus', 'dola-seed-2-1-turbo-260628', 1_000, 1_000))
+      .toBeCloseTo(0.003, 8);
+  });
+
   it('never invents a zero price for an unknown managed model', () => {
     expect(getModelInfo('openai', 'not-configured')).toBeUndefined();
   });

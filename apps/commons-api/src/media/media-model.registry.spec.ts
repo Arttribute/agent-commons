@@ -7,15 +7,22 @@ import {
   MEDIA_MODEL_REGISTRY,
   mediaUnitPrice,
 } from './media-model.registry';
+import { seedanceReferenceRoles } from './seedance';
 
 describe('media model registry', () => {
   const originalKlingOverride = process.env.KLING_MEDIA_PRICE_USD_JSON;
+  const originalBytePlusOverride = process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
 
   afterEach(() => {
     if (originalKlingOverride === undefined) {
       delete process.env.KLING_MEDIA_PRICE_USD_JSON;
     } else {
       process.env.KLING_MEDIA_PRICE_USD_JSON = originalKlingOverride;
+    }
+    if (originalBytePlusOverride === undefined) {
+      delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    } else {
+      process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON = originalBytePlusOverride;
     }
   });
 
@@ -34,6 +41,18 @@ describe('media model registry', () => {
   it('contains only unique Commons model keys', () => {
     const keys = MEDIA_MODEL_REGISTRY.map((model) => model.modelKey);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('does not offer the retired Seedance 1.5 Pro model', () => {
+    const modelId = 'seedance-1-5-pro-251215';
+    const modelKey = `byteplus:video:${modelId}`;
+    expect(MEDIA_MODEL_REGISTRY.some((model) => model.modelId === modelId)).toBe(false);
+    expect(() => getMediaModel('byteplus', modelKey, 'video')).toThrow(
+      'Unsupported or ambiguous',
+    );
+    expect(() => getMediaModel('byteplus', modelId, 'video')).toThrow(
+      'Unsupported or ambiguous',
+    );
   });
 
   it('quotes GPT Image 2 from the selected quality and aspect ratio', () => {
@@ -129,6 +148,49 @@ describe('media model registry', () => {
         99,
       ),
     ).toBe(1.75);
+  });
+
+  it('quotes Seedance 2.5 and Flash from their published ModelArk rates', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const full = getMediaModel('byteplus', 'dreamina-seedance-2-5-260628');
+    const flash = getMediaModel('byteplus', 'dreamina-seedance-2-5-flash-261115');
+
+    expect(isMediaModelPriceConfigured(full)).toBe(true);
+    expect(isMediaModelPriceConfigured(flash)).toBe(true);
+    expect(estimateMediaCost(full, 'Make a clip', {})).toBeCloseTo(1.1556);
+    expect(estimateMediaCost(flash, 'Make a clip', {})).toBeCloseTo(0.756);
+    expect(estimateMediaCost(full, 'Make a clip', { resolution: '1080p' })).toBeCloseTo(2.8431);
+    expect(estimateMediaCost(full, 'Use this clip', { resolution: '1080p' }, ['video'])).toBeCloseTo(11.907);
+    expect(flash.settings.find((field) => field.key === 'resolution')?.options?.map((option) => option.value)).toEqual(['480p', '720p']);
+  });
+
+  it('validates Seedance reference modes and model-specific input limits', () => {
+    const flash = getMediaModel('byteplus', 'dreamina-seedance-2-5-flash-261115');
+    const old = getMediaModel('byteplus', 'dreamina-seedance-2-0-260128');
+    expect(seedanceReferenceRoles(flash, {}, ['image'])).toEqual(['first_frame']);
+    expect(seedanceReferenceRoles(flash, { referenceMode: 'reference' }, ['image'])).toEqual(['reference_image']);
+    expect(seedanceReferenceRoles(flash, {}, ['audio'])).toEqual(['reference_audio']);
+    expect(() => seedanceReferenceRoles(old, {}, ['audio'])).toThrow('requires an image or video');
+    expect(() => seedanceReferenceRoles(flash, { referenceMode: 'first_last' }, ['image', 'video'])).toThrow('exactly two images');
+    expect(() => seedanceReferenceRoles(flash, {}, Array(6).fill('video'))).toThrow('at most 5 video');
+  });
+
+  it('quotes Seedream 5.5 image tiers and reference charges', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const model = getMediaModel('byteplus', 'dola-seedream-5-5-261028');
+    expect(model.maxInputs).toBe(10);
+    expect(estimateMediaCost(model, 'Make a graphic', { imageSize: '1.5K' })).toBeCloseTo(0.02);
+    expect(estimateMediaCost(model, 'Edit these images', { imageSize: '2K' }, ['image', 'image'])).toBeCloseTo(0.051);
+    expect(estimateMediaCost(model, 'Make a graphic', { imageSize: '4K' })).toBeCloseTo(0.079);
+  });
+
+  it('quotes Flash at a flat output rate and bills Pro references after the first at every resolution', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const flash = getMediaModel('byteplus', 'dola-seedream-5-0-flash-260915');
+    const pro = getMediaModel('byteplus', 'dola-seedream-5-0-pro-260628');
+    expect(flash.maxInputs).toBe(10);
+    expect(estimateMediaCost(flash, 'Blend these images', { imageSize: '2K' }, ['image', 'image'])).toBeCloseTo(0.018);
+    expect(estimateMediaCost(pro, 'Blend these images', { imageSize: '1K' }, ['image', 'image'])).toBeCloseTo(0.048);
   });
 
   it('keeps price-gated models unavailable until an explicit override exists', () => {
