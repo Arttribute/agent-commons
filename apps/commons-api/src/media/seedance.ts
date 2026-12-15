@@ -113,17 +113,6 @@ const profiles: SeedanceProfile[] = [
     variants: { video_input: 2.1 },
   },
   {
-    id: 'seedance-1-5-pro-251215',
-    name: 'Seedance 1.5 Pro',
-    tier: 'standard',
-    description: 'Video generation with optional synchronized audio.',
-    resolutions: ALL_RESOLUTIONS.slice(0, 3),
-    seconds: [4, 12],
-    limits: FRAME_ONLY_LIMITS,
-    audio: true,
-    usd: 2.4,
-  },
-  {
     id: 'seedance-1-0-pro-250528',
     name: 'Seedance 1.0 Pro',
     tier: 'standard',

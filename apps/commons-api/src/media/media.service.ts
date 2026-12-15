@@ -308,8 +308,6 @@ export class MediaService {
     const request = (job.request ?? {}) as Record<string, any>;
     const settings = (request.settings ?? {}) as Record<string, unknown>;
     const inputKinds = Array.isArray(request.inputKinds) ? request.inputKinds.map(String) : [];
-    const model = getMediaModel(job.provider, String(request.modelKey ?? job.modelId), job.mediaKind);
-    const provider = this.provider(job.provider, job.modelId);
     const traceStarted = this.provenance.startRun({
       traceId: job.traceId!,
       sessionId: job.sessionId ?? undefined,
@@ -338,6 +336,8 @@ export class MediaService {
     let settledCostUsd = 0;
     const startedAt = Date.now();
     try {
+      const model = getMediaModel(job.provider, String(request.modelKey ?? job.modelId), job.mediaKind);
+      const provider = this.provider(job.provider, job.modelId);
       reservation = await this.usage.authorizeCapability({
         principalId: job.ownerUserId,
         capability: `${job.mediaKind}_generation`,
