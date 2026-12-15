@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { Public } from '../auth/public.decorator';
 import { MODEL_REGISTRY } from './model-registry';
+import { modelArkApiKey } from '~/utils/modelark';
 
 @Controller('v1/models')
 export class ModelProviderController {
@@ -27,7 +28,11 @@ export class ModelProviderController {
   async list() {
     const grouped: Record<string, typeof MODEL_REGISTRY> = {};
     const freeAvailable = await this.hostedFreeAvailable();
-    const available = MODEL_REGISTRY.filter((entry) => entry.provider !== 'hosted-free' || freeAvailable);
+    const byteplusAvailable = Boolean(modelArkApiKey());
+    const available = MODEL_REGISTRY.filter((entry) =>
+      (entry.provider !== 'hosted-free' || freeAvailable) &&
+      (entry.provider !== 'byteplus' || byteplusAvailable),
+    );
     for (const entry of available) {
       if (!grouped[entry.provider]) grouped[entry.provider] = [];
       grouped[entry.provider].push(entry);

@@ -2,6 +2,7 @@ export type ModelProviderName =
   | 'openai'
   | 'anthropic'
   | 'google'
+  | 'byteplus'
   | 'mistral'
   | 'groq'
   | 'ollama'

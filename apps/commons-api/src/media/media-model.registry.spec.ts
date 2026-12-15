@@ -163,6 +163,24 @@ describe('media model registry', () => {
     expect(() => seedanceReferenceRoles(flash, {}, Array(6).fill('video'))).toThrow('at most 5 video');
   });
 
+  it('quotes Seedream 5.5 image tiers and reference charges', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const model = getMediaModel('byteplus', 'dola-seedream-5-5-261028');
+    expect(model.maxInputs).toBe(10);
+    expect(estimateMediaCost(model, 'Make a graphic', { imageSize: '1.5K' })).toBeCloseTo(0.02);
+    expect(estimateMediaCost(model, 'Edit these images', { imageSize: '2K' }, ['image', 'image'])).toBeCloseTo(0.051);
+    expect(estimateMediaCost(model, 'Make a graphic', { imageSize: '4K' })).toBeCloseTo(0.079);
+  });
+
+  it('quotes Flash at a flat output rate and bills Pro references after the first at every resolution', () => {
+    delete process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
+    const flash = getMediaModel('byteplus', 'dola-seedream-5-0-flash-260915');
+    const pro = getMediaModel('byteplus', 'dola-seedream-5-0-pro-260628');
+    expect(flash.maxInputs).toBe(10);
+    expect(estimateMediaCost(flash, 'Blend these images', { imageSize: '2K' }, ['image', 'image'])).toBeCloseTo(0.018);
+    expect(estimateMediaCost(pro, 'Blend these images', { imageSize: '1K' }, ['image', 'image'])).toBeCloseTo(0.048);
+  });
+
   it('keeps price-gated models unavailable until an explicit override exists', () => {
     const model = getMediaModel('kling', 'kling:image:kling-image-o1');
     delete process.env.KLING_MEDIA_PRICE_USD_JSON;

@@ -29,6 +29,26 @@ describe('per-turn platform model selection', () => {
     ).toThrow();
     expect(() => factory.resolveRunModel(null)).toThrow();
   });
+  it('requires configured ModelArk chat and resolves it as a platform-billed model', () => {
+    const originalEnv = process.env;
+    const model = { provider: 'byteplus' as const, modelId: 'deepseek-v4-1-flash-261017' };
+    const agent = { ...model, apiKey: 'agent-key', baseUrl: 'https://agent.invalid', temperature: 0.5 };
+    try {
+      process.env = { ...originalEnv, BYTEPLUS_ARK_API_KEY: '', ARK_API_KEY: '' };
+      expect(() => factory.resolveRunModel(model)).toThrow('ModelArk is not configured');
+      expect(() => factory.resolveSessionModel(undefined, agent)).toThrow('ModelArk is not configured');
+      process.env.BYTEPLUS_ARK_API_KEY = 'fixture-key';
+      expect(factory.resolveRunModel(agent)).toEqual(model);
+      expect(factory.resolveSessionModel(undefined, agent)).toMatchObject({
+        ...model, temperature: 0.5, apiKey: undefined, baseUrl: undefined,
+      });
+      expect(factory.resolveSessionModel({ name: model.modelId, apiKey: 'session-key' }, agent)).toMatchObject({
+        ...model, apiKey: undefined, baseUrl: undefined,
+      });
+    } finally {
+      process.env = originalEnv;
+    }
+  });
   it('keeps the hosted free endpoint private and caps its output', () => {
     const previousUrl = process.env.HOSTED_FREE_MODEL_BASE_URL;
     const previousKey = process.env.HOSTED_FREE_MODEL_API_KEY;

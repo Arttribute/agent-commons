@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_ID, MODEL_REGISTRY } from './model-registry';
+import { DEFAULT_MODEL_ID, getModelInfo, MODEL_REGISTRY } from './model-registry';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { ModelConfig, ModelProviderName } from './model-provider.interface';
@@ -8,6 +8,8 @@ import { buildOllamaModel } from './providers/ollama.provider';
 import { buildGoogleModel } from './providers/google.provider';
 import { buildGroqModel } from './providers/groq.provider';
 import { buildMistralModel } from './providers/mistral.provider';
+import { buildBytePlusModel } from './providers/byteplus.provider';
+import { modelArkApiKey } from '~/utils/modelark';
 
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   provider: 'openai',
@@ -40,6 +42,8 @@ export class ModelProviderFactory {
         return buildOpenAIModel(resolved);
       case 'hosted-free':
         return buildOpenAIModel({ ...resolved, maxTokens: Math.min(resolved.maxTokens ?? 2048, 2048) });
+      case 'byteplus':
+        return buildBytePlusModel(resolved);
       case 'anthropic':
         return buildAnthropicModel(resolved);
       case 'google':
@@ -75,7 +79,7 @@ export class ModelProviderFactory {
     agentConfig?: Partial<ModelConfig>,
   ): ModelConfig {
     if (!sessionModel || sessionModel.source === "agent") {
-      return { ...DEFAULT_MODEL_CONFIG, ...agentConfig };
+      return this.platformConfig({ ...DEFAULT_MODEL_CONFIG, ...agentConfig });
     }
 
     // Support legacy format: { name: 'gpt-4o' }
@@ -86,7 +90,7 @@ export class ModelProviderFactory {
     const modelId =
       sessionModel.modelId ?? sessionModel.name ?? DEFAULT_MODEL_CONFIG.modelId;
 
-    return {
+    return this.platformConfig({
       provider,
       modelId,
       apiKey: sessionModel.apiKey ?? (provider === agentConfig?.provider ? agentConfig?.apiKey : undefined),
@@ -101,7 +105,14 @@ export class ModelProviderFactory {
       reasoningEffort:
         sessionModel.reasoningEffort ?? agentConfig?.reasoningEffort,
       verbosity: sessionModel.verbosity ?? agentConfig?.verbosity,
-    };
+    });
+  }
+
+  private platformConfig(config: ModelConfig): ModelConfig {
+    if (config.provider !== 'byteplus') return config;
+    this.resolveRunModel(config);
+    // Use the runtime key and ordinary platform credit authorization.
+    return { ...config, apiKey: undefined, baseUrl: undefined };
   }
 
   /** A per-turn platform model must never inherit a different provider's BYOK credentials. */
@@ -122,6 +133,9 @@ export class ModelProviderFactory {
     if (model.provider === 'hosted-free' && (!process.env.HOSTED_FREE_MODEL_BASE_URL || !process.env.HOSTED_FREE_MODEL_API_KEY)) {
       throw new BadRequestException('The Commons Free model is not available yet.');
     }
+    if (model.provider === 'byteplus' && !modelArkApiKey()) {
+      throw new BadRequestException('BytePlus ModelArk is not configured in this environment.');
+    }
     return { provider: model.provider, modelId: model.modelId, ...(model.provider === 'hosted-free' ? { maxTokens: 2048 } : {}) };
   }
 
@@ -137,6 +151,7 @@ export class ModelProviderFactory {
     )
       return 'openai';
     if (name.startsWith('grok-')) return 'xai';
+    if (getModelInfo('byteplus', name)) return 'byteplus';
     if (name.startsWith('claude-')) return 'anthropic';
     if (name.startsWith('gemini-')) return 'google';
     if (name.startsWith('mistral-') || name.startsWith('mixtral-'))
