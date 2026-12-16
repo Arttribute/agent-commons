@@ -23,6 +23,7 @@ import { levelText } from "@/lib/code-lab/assistance";
 
 export function CoachComposer({
   work,
+  design,
   level,
   ceiling,
   choose,
@@ -37,6 +38,7 @@ export function CoachComposer({
   expanded,
 }: {
   work: Work;
+  design: boolean;
   level: Assistance;
   ceiling: Assistance;
   choose: (level: Assistance) => void;
@@ -53,14 +55,16 @@ export function CoachComposer({
   const input = useRef<HTMLTextAreaElement>(null);
   const board = boards[work.project.board];
   const hardware = board.pins.length > 0;
-  const subject = hardware
-    ? "circuit"
-    : work.project.board === "notebook"
-      ? "notebook"
-      : "code";
+  const subject = design
+    ? "3D model"
+    : hardware
+      ? "circuit"
+      : work.project.board === "notebook"
+        ? "notebook"
+        : "code";
   const topics = [
     { label: "Step " + (work.step + 1), icon: BookOpen },
-    { label: board.file, icon: FileCode2 },
+    { label: design ? "3D model" : board.file, icon: FileCode2 },
     ...(hardware ? [{ label: "Circuit wiring", icon: Cable }] : []),
     ...(output
       ? [

@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   BookOpen,
+  Box,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -48,9 +49,13 @@ import {
 } from "@/lib/code-lab/wiring";
 import { runProject } from "@/lib/code-lab/runner";
 import { Button } from "@/components/ui/button";
-import { Circuit, Palette, download } from "./circuit";
+import { Circuit, Palette, ModelStudio, download, partsCSV } from "./circuit";
 import { Monitor, Editor } from "./editor";
-import { Notebook } from "./notebook";
+import { Notebook, type NotebookControls } from "./notebook";
+import type { ModelControls } from "./model-studio";
+import { notebookFile } from "@/lib/code-lab/notebook";
+import { classChanges, type Recipient } from "@/lib/code-lab/commands";
+import { allowedLevel, type Proposal } from "@/lib/code-lab/assistance";
 import { Classroom, classroom, ClassroomAccessError } from "./classroom";
 import { Coach, type Dock } from "./coach";
 import { CopilotAvatar } from "@/components/copilot/copilot-chrome";
@@ -72,9 +77,11 @@ function readLocal(lesson: Lesson) {
 export function CodeLab({
   lesson,
   workspaceId,
+  start3D,
 }: {
   lesson?: Lesson;
   workspaceId?: string;
+  start3D?: boolean;
 }) {
   const [room, setRoom] = useState<Room>();
   const [initial, setInitial] = useState<Work>();
@@ -157,6 +164,7 @@ export function CodeLab({
     <Workbench
       key={room?.id ?? lesson?.id}
       initial={initial}
+      start3D={start3D ?? Boolean(initial.project.model)}
       lesson={lesson}
       room={room}
       reload={load}
@@ -167,12 +175,14 @@ export function CodeLab({
 
 function Workbench({
   initial,
+  start3D,
   lesson,
   room,
   reload,
   issue,
 }: {
   initial: Work;
+  start3D: boolean;
   lesson?: Lesson;
   room?: Room;
   reload: () => Promise<void>;
@@ -185,7 +195,15 @@ function Workbench({
   const [left, setLeft] = useState(true),
     [right, setRight] = useState(true);
   const [dock, setDock] = useState<Dock>("compact");
-  const [target, focusOn] = useState("");
+  const [target, setTarget] = useState("");
+  const [review, setReview] = useState<Recipient>();
+  function focusOn(label: string) {
+    setReview(undefined);
+    setTarget(label);
+  }
+  const modelControls = useRef<ModelControls>(null);
+  const notebookControls = useRef<NotebookControls>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const savedPanels = useRef({ left: true, right: true, dock });
   const focus = !left && !right;
   function toggleFocus() {
@@ -201,6 +219,7 @@ function Workbench({
     }
   }
   const [tab, setTab] = useState("Guide");
+  const [mode, setMode] = useState(start3D ? "3D" : "Circuit");
   const [panel, setPanel] = useState("Lab");
   const [selected, select] = useState(-1);
   const [output, setOutput] = useState("");
@@ -226,6 +245,7 @@ function Workbench({
   const { project } = draft;
   const { board, components } = project;
   const notebook = board === "notebook";
+  const modeling = board === "model";
   const hardware = boards[board].pins.length > 0;
   const title = room?.title ?? lesson!.title;
   const steps = room?.settings.steps ?? lesson!.steps;
@@ -236,6 +256,10 @@ function Workbench({
     guided ? room.settings.step : draft.step,
   );
   const work = { ...draft, step };
+  const latestDraft = useRef(draft);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
   const paused = Boolean(issue || (!room?.manages && room?.settings.paused));
   const ceiling = room?.ceiling ?? "run";
   const chatOpen = ceiling !== "off" && dock !== "closed" && dock !== "compact";
@@ -324,7 +348,7 @@ function Workbench({
         (w, i) =>
           w.from === project.wires?.[i].from && w.to === project.wires[i].to,
       );
-    if ((!notebook && !layoutOnly) || replace) {
+    if ((!notebook && !modeling && !layoutOnly) || replace) {
       stop();
       setLevels([]);
       setTime(0);
@@ -362,6 +386,11 @@ function Workbench({
     setLevels([]);
     setTime(0);
     setInfo("");
+    if (modeling) {
+      setPanel("Lab");
+      setActive(true);
+      return;
+    }
     if (notebook) {
       setKernel((k) => ({ key: k.key + 1, run: true }));
       return;
@@ -439,7 +468,7 @@ function Workbench({
       );
       if (
         candidate.board !== board ||
-        (notebook && !file.name.endsWith(".json"))
+        ((notebook || modeling) && !file.name.endsWith(".json"))
       )
         throw Error();
       if (
@@ -465,11 +494,160 @@ function Workbench({
     change(starter, true);
     setDraft((d) => ({ ...d, step: 0 }));
   }
+  async function applyProposal(proposal: Proposal, level: typeof ceiling) {
+    if (paused) throw Error("This lab is paused.");
+    // Re-check classroom access immediately before an approved action, including
+    // changes to live-session policy that do not increment the lab revision.
+    if (room) {
+      const current = await classroom<Room>(room.id);
+      if (latestDraft.current !== draft)
+        throw Error("Your project changed. Ask for a new suggestion.");
+      if (
+        current.revision !== room.revision ||
+        !current.canCoach ||
+        current.manages !== room.manages ||
+        allowedLevel(level, current.ceiling) !== level
+      ) {
+        await reload();
+        throw Error("Class settings changed. Ask for a new suggestion.");
+      }
+    }
+    const c = proposal.command;
+    if (!c) {
+      change(proposal.project, true);
+      if (
+        hardware &&
+        JSON.stringify(proposal.project.model) !== JSON.stringify(project.model)
+      )
+        setMode("3D");
+      setPanel("Lab");
+      if (window.innerWidth < 1024) setDock("closed");
+      if (proposal.run) run(proposal.project);
+      return;
+    }
+    if (c.type === "class" || c.type === "feedback" || c.type === "work") {
+      if (!room) throw Error("Open a classroom to do this.");
+      if (c.type === "class" && room.manages)
+        await classroom(room.id, {
+          type: "configure",
+          revision: room.revision,
+          settings: classChanges(room.settings, c, project),
+        });
+      else if (c.type === "feedback" && room.manages && proposal.recipient)
+        await classroom(room.id, {
+          type: "feedback",
+          id: proposal.recipient.id,
+          at: proposal.recipient.at,
+          text: c.text,
+        });
+      else if (c.type === "work" && !room.manages)
+        await classroom(room.id, {
+          type: "work",
+          work,
+          submit: c.name === "submit",
+          output: output.slice(-2000),
+        });
+      else throw Error("This action requires a different classroom role.");
+      await reload();
+      return;
+    }
+    if (c.type === "file") {
+      switch (c.name) {
+        case "import":
+          filePicker.current?.click();
+          return;
+        case "notebook":
+          download("model.ipynb", notebookFile(project.code));
+          return;
+        case "project":
+          download("commonlab-project.json", JSON.stringify(project, null, 2));
+          return;
+        case "code":
+          download(boards[board].file, project.code);
+          return;
+        case "parts":
+          download("parts.csv", partsCSV(project));
+          return;
+        default:
+          if (!modelControls.current)
+            throw Error("Switch to 3D to export this model.");
+          return modelControls.current.save(c.name);
+      }
+    }
+    if (c.type === "view") {
+      if (c.name === "Class" || c.name === "Guide") {
+        show(c.name);
+        return;
+      }
+      if (c.name === "Code") {
+        setRight(true);
+        setPanel(hardware ? "Code" : "Lab");
+      } else if (c.name === "Focus" || c.name === "Restore") {
+        if (focus !== (c.name === "Focus")) toggleFocus();
+      } else {
+        if (c.name !== "Lab") setMode(c.name);
+        setPanel("Lab");
+      }
+    }
+    if (c.type === "camera") {
+      if (!modelControls.current) throw Error("Switch to 3D first.");
+      modelControls.current.camera(c.name);
+    }
+    if (c.type === "step") {
+      setDraft((d) => ({ ...d, step: c.number - 1 }));
+      show("Guide");
+    }
+    if (c.type === "input") input(c.number - 1, c.value);
+    if (c.type === "cell") notebookControls.current?.run(c.number - 1);
+    if (c.type === "control") {
+      switch (c.name) {
+        case "clear":
+          setOutput("");
+          notebookControls.current?.clear();
+          break;
+        case "stop":
+          stop();
+          notebookControls.current?.stop();
+          break;
+        case "restart":
+          setOutput("");
+          setKernel((k) => ({ key: k.key + 1, run: false }));
+          break;
+        case "pause":
+        case "resume":
+          if (!active || !player.current) throw Error("Run the program first.");
+          player.current.pause(c.name === "pause");
+          setFrozen(c.name === "pause");
+          break;
+        case "mute":
+        case "unmute":
+          if (sound !== (c.name === "unmute")) toggleSound();
+          break;
+        case "reset":
+          change(starter, true);
+          setDraft((d) => ({ ...d, step: 0 }));
+          break;
+        case "undo":
+        case "redo":
+          if (!(c.name === "undo" ? history : future).length)
+            throw Error("Nothing to " + c.name + ".");
+          travel(c.name === "redo");
+          break;
+      }
+    }
+    if (window.innerWidth < 1024) setDock("closed");
+  }
   const tabs = [
     { label: "Guide", icon: BookOpen },
     ...(room ? [{ label: "Class", icon: GraduationCap }] : []),
   ];
-  const track = hardware ? "robotics" : notebook ? "models" : "coding";
+  const track = hardware
+    ? "robotics"
+    : modeling
+      ? "3D design"
+      : notebook
+        ? "models"
+        : "coding";
   return (
     <main className="code-lab flex h-dvh min-h-0 flex-col bg-white text-sm text-stone-900">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 px-3 py-2 sm:px-5">
@@ -501,7 +679,13 @@ function Workbench({
           </button>
         )}
         <span className="hidden items-center gap-1.5 rounded-md bg-[#ccf3ec] px-2 py-1 text-xs font-medium sm:flex">
-          {hardware ? <Cpu size={14} /> : <Code2 size={14} />}
+          {hardware ? (
+            <Cpu size={14} />
+          ) : modeling ? (
+            <Box size={14} />
+          ) : (
+            <Code2 size={14} />
+          )}
           {boards[board].name}
         </span>
         <div className="ml-auto flex items-center gap-1">
@@ -612,7 +796,10 @@ function Workbench({
           )}
           {!notebook && (
             <button
-              disabled={paused}
+              disabled={
+                paused ||
+                Boolean(modeling && !active && !project.model?.items.length)
+              }
               className={
                 "ml-1 inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-semibold " +
                 (active
@@ -626,7 +813,7 @@ function Workbench({
               ) : (
                 <Play size={13} fill="currentColor" />
               )}
-              {active ? "Stop" : "Run"}
+              {active ? "Stop" : modeling ? "Preview" : "Run"}
             </button>
           )}
         </div>
@@ -656,10 +843,14 @@ function Workbench({
                 : "Guide"
               : p === "Lab"
                 ? hardware
-                  ? "Circuit"
-                  : notebook
-                    ? "Notebook"
-                    : "Code"
+                  ? mode === "3D"
+                    ? "3D model"
+                    : "Circuit"
+                  : modeling
+                    ? "3D studio"
+                    : notebook
+                      ? "Notebook"
+                      : "Code"
                 : p}
           </button>
         ))}
@@ -796,7 +987,19 @@ function Workbench({
                   </button>
                 )}
               </details>
-              {hardware && (
+              {hardware && mode === "3D" && (
+                <button
+                  className="mt-4 flex items-center gap-2 border-t border-stone-200 pt-3 text-xs font-medium text-teal-800"
+                  onClick={() => {
+                    setMode("Circuit");
+                    setPanel("Lab");
+                  }}
+                >
+                  <Cpu size={15} />
+                  Edit circuit and parts
+                </button>
+              )}
+              {hardware && mode !== "3D" && (
                 <details open className="mt-4 border-t border-stone-200 pt-3">
                   <summary className="mb-2 cursor-pointer text-[13px] font-semibold">
                     Components{" "}
@@ -814,26 +1017,32 @@ function Workbench({
                   How this lab works
                 </summary>
                 <p className="mt-2">
-                  {hardware
-                    ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
-                    : ""}
-                  {board === "uno"
-                    ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
-                    : board === "javascript"
-                      ? "Use console.log to print. This worker has no page or network access."
-                      : "MicroPython runs in your browser. There is no pip or network access. " +
-                        (board === "pico"
-                          ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
-                          : "Numerical arrays are available in notebooks via ulab.")}
+                  {modeling
+                    ? "Select a shape on the grid or in the shape list. Drag a handle to move, rotate or resize. Turn on snapping for 1 mm movement and 15° rotations. Use Preview to try motion with sample signals. Save the editable model to bring it into a circuit."
+                    : hardware
+                      ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
+                      : ""}
+                  {modeling
+                    ? null
+                    : board === "uno"
+                      ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
+                      : board === "javascript"
+                        ? "Use console.log to print. This worker has no page or network access."
+                        : "MicroPython runs in your browser. There is no pip or network access. " +
+                          (board === "pico"
+                            ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
+                            : "Numerical arrays are available in notebooks via ulab.")}
                 </p>
-                <a
-                  className="underline"
-                  href="/code-runtime/licenses.txt"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  Runtime credits
-                </a>
+                {!modeling && (
+                  <a
+                    className="underline"
+                    href="/code-runtime/licenses.txt"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Runtime credits
+                  </a>
+                )}
               </details>
               <button
                 className="mt-3 text-xs text-stone-500 underline"
@@ -850,10 +1059,11 @@ function Workbench({
                 Import project
                 <input
                   className="sr-only"
+                  ref={filePicker}
                   type="file"
                   disabled={paused}
                   accept={
-                    notebook
+                    notebook || modeling
                       ? ".json"
                       : ".json,." + boards[board].file.split(".").pop()
                   }
@@ -871,6 +1081,15 @@ function Workbench({
                 work={work}
                 output={output}
                 reload={reload}
+                askReview={
+                  ceiling === "off"
+                    ? undefined
+                    : ({ id, at, name }) => {
+                        setReview({ id, at, name });
+                        setTarget("Submission · " + name);
+                        setDock("panel");
+                      }
+                }
                 note={(note) => setDraft((d) => ({ ...d, note }))}
                 load={(p) => {
                   change(p, true);
@@ -895,6 +1114,10 @@ function Workbench({
               paused={paused}
               focus={focus}
               toggleFocus={toggleFocus}
+              controls={modelControls}
+              mode={mode}
+              setMode={setMode}
+              frozen={frozen}
               ask={ceiling === "off" ? undefined : openCoach}
               project={project}
               values={levels}
@@ -906,7 +1129,26 @@ function Workbench({
           </fieldset>
         )}
         <div className="lab-tools">
-          {notebook ? (
+          {modeling ? (
+            <fieldset
+              disabled={paused}
+              className={
+                (panel === "Lab" ? "block" : "hidden") +
+                " min-w-0 min-h-0 flex-1 lg:block"
+              }
+            >
+              <ModelStudio
+                controls={modelControls}
+                project={project}
+                change={change}
+                values={levels}
+                active={active}
+                frozen={frozen}
+                paused={paused}
+                ask={ceiling === "off" ? undefined : openCoach}
+              />
+            </fieldset>
+          ) : notebook ? (
             <section
               className={
                 (panel === "Lab" ? "block" : "hidden") +
@@ -919,6 +1161,7 @@ function Workbench({
                 change={change}
                 report={setOutput}
                 paused={paused}
+                controls={notebookControls}
                 autoRun={kernel.run}
               />
             </section>
@@ -951,6 +1194,7 @@ function Workbench({
               id={room?.id}
               lesson={lesson?.id}
               title={title}
+              design={modeling || (hardware && mode === "3D")}
               work={work}
               output={output}
               ceiling={ceiling}
@@ -959,13 +1203,9 @@ function Workbench({
               setDock={setDock}
               target={target}
               focusOn={focusOn}
-              apply={(proposal) => {
-                if (paused) return;
-                change(proposal.project, true);
-                setPanel("Lab");
-                if (window.innerWidth < 1024) setDock("closed");
-                if (proposal.run) run(proposal.project);
-              }}
+              room={room}
+              review={review}
+              apply={applyProposal}
             />
           )}
         </div>
@@ -988,14 +1228,18 @@ function Workbench({
               ? board === "uno"
                 ? "Loading AVR GCC · compiling…"
                 : "Starting…"
-              : active
-                ? (frozen ? "Paused" : "Running") +
-                  " · " +
-                  time.toFixed(1) +
-                  "s"
-                : notebook
-                  ? "Notebook"
-                  : "Ready"}
+              : modeling
+                ? active
+                  ? "Preview · sample signals"
+                  : "3D studio · mm"
+                : active
+                  ? (frozen ? "Paused" : "Running") +
+                    " · " +
+                    time.toFixed(1) +
+                    "s"
+                  : notebook
+                    ? "Notebook"
+                    : "Ready"}
         </span>
         <span className="hidden sm:inline">{info}</span>
         {lesson ? (
@@ -1031,43 +1275,47 @@ function Workbench({
         <p className="mt-1 text-sm text-stone-500">
           Each lesson saves its own project in this browser.
         </p>
-        {["Robotics", "Model notebooks", "Code playgrounds"].map((group, i) => (
-          <section key={group} className="mt-5">
-            <h3 className="mb-2 text-sm font-semibold">{group}</h3>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {lessons
-                .filter(
-                  (item) =>
-                    (boards[item.starter.board].pins.length
-                      ? 0
-                      : item.starter.board === "notebook"
-                        ? 1
-                        : 2) === i,
-                )
-                .map((item) => (
-                  <Link
-                    key={item.id}
-                    href={"/labs?lesson=" + item.id}
-                    onClick={() => picker.current?.close()}
-                    className={
-                      "rounded-xl border p-3 hover:border-teal-600 " +
-                      (item.id === lesson?.id
-                        ? "border-teal-600 bg-teal-50"
-                        : "border-stone-200")
-                    }
-                  >
-                    <span className="mb-2 block text-[11px] text-teal-800">
-                      {boards[item.starter.board].name}
-                    </span>
-                    <strong>{item.title}</strong>
-                    <p className="mt-1 text-xs leading-4 text-stone-500">
-                      {item.goal}
-                    </p>
-                  </Link>
-                ))}
-            </div>
-          </section>
-        ))}
+        {["Robotics", "3D design", "Model notebooks", "Code playgrounds"].map(
+          (group, i) => (
+            <section key={group} className="mt-5">
+              <h3 className="mb-2 text-sm font-semibold">{group}</h3>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {lessons
+                  .filter(
+                    (item) =>
+                      (boards[item.starter.board].pins.length
+                        ? 0
+                        : item.starter.board === "model"
+                          ? 1
+                          : item.starter.board === "notebook"
+                            ? 2
+                            : 3) === i,
+                  )
+                  .map((item) => (
+                    <Link
+                      key={item.id}
+                      href={"/labs?lesson=" + item.id}
+                      onClick={() => picker.current?.close()}
+                      className={
+                        "rounded-xl border p-3 hover:border-teal-600 " +
+                        (item.id === lesson?.id
+                          ? "border-teal-600 bg-teal-50"
+                          : "border-stone-200")
+                      }
+                    >
+                      <span className="mb-2 block text-[11px] text-teal-800">
+                        {boards[item.starter.board].name}
+                      </span>
+                      <strong>{item.title}</strong>
+                      <p className="mt-1 text-xs leading-4 text-stone-500">
+                        {item.goal}
+                      </p>
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          ),
+        )}
       </dialog>
     </main>
   );

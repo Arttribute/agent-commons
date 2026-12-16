@@ -3,6 +3,8 @@ import { Check, Copy, Pause, Play, Save, Send } from "lucide-react";
 import { levelText } from "@/lib/code-lab/assistance";
 import {
   levels,
+  toolLabels,
+  type LabTool,
   parts,
   pinName,
   type Project,
@@ -43,9 +45,18 @@ type Props = {
   output: string;
   reload: () => Promise<void>;
   load: (p: Project) => void;
+  askReview?: (submission: Submission) => void;
   note: (s: string) => void;
 };
-export function Classroom({ room, work, output, reload, load, note }: Props) {
+export function Classroom({
+  room,
+  work,
+  output,
+  reload,
+  load,
+  note,
+  askReview,
+}: Props) {
   const { settings, manages } = room;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -184,6 +195,34 @@ export function Classroom({ room, work, output, reload, load, note }: Props) {
               ))}
             </select>
           </label>
+          <details className="rounded-lg border border-stone-200 p-2.5">
+            <summary className="cursor-pointer font-medium">
+              Learner copilot tools
+            </summary>
+            <p className="mt-1 text-[11px] leading-4 text-stone-500">
+              Set which actions learners may approve. Hints never change work.
+              Running code also requires Build and run.
+            </p>
+            {Object.entries(toolLabels).map(([key, label]) => (
+              <label
+                key={key}
+                className="mt-2 flex items-start gap-2 leading-4"
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-teal-700"
+                  disabled={busy}
+                  checked={settings.tools?.[key as LabTool] !== false}
+                  onChange={(e) =>
+                    void configure({
+                      tools: { ...settings.tools, [key]: e.target.checked },
+                    })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </details>
           <p className="text-stone-500">
             Course and live session restrictions still apply.
           </p>
@@ -300,9 +339,25 @@ export function Classroom({ room, work, output, reload, load, note }: Props) {
                     .join(" / ")}
                 </div>
               ))}
-              <pre className="max-h-60 overflow-auto rounded bg-stone-900 p-2 text-white">
-                {review.work.project.code}
-              </pre>
+              {review.work.project.model && (
+                <p>
+                  {review.work.project.model.name} ·{" "}
+                  {review.work.project.model.items.length} shapes
+                </p>
+              )}
+              {askReview && (
+                <button
+                  className="w-full rounded-lg bg-slate-950 px-2 py-2 text-xs font-medium text-white"
+                  onClick={() => askReview(review)}
+                >
+                  Review with copilot
+                </button>
+              )}
+              {review.work.project.code && (
+                <pre className="max-h-60 overflow-auto rounded bg-stone-900 p-2 text-white">
+                  {review.work.project.code}
+                </pre>
+              )}
               <p>Reported output</p>
               <pre className="max-h-24 overflow-auto">
                 {review.output || "No output"}

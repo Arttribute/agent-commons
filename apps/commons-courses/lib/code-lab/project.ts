@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelSchema } from "./model.ts";
 
 export const boards = {
   uno: {
@@ -17,6 +18,12 @@ export const boards = {
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
       21, 22, 26, 27, 28,
     ],
+  },
+  model: {
+    name: "3D studio",
+    language: "3D modeling",
+    file: "model.json",
+    pins: [],
   },
   notebook: {
     name: "Model notebook",
@@ -108,7 +115,7 @@ const component = z.object({
   value: z.number().int().min(0).max(400),
 });
 export type Component = z.infer<typeof component>;
-const block = z.object({
+export const block = z.object({
   action: z.enum([
     "high",
     "low",
@@ -232,7 +239,7 @@ export const colors = {
   pink: "#cf4284",
 };
 export const plane = { width: 720, height: 560 };
-const point = z.object({
+export const point = z.object({
   x: z.number().min(0).max(plane.width),
   y: z.number().min(0).max(plane.height),
 });
@@ -281,15 +288,18 @@ function validWiring(board: Board, components: Component[], wires: Wire[]) {
 }
 export const projectSchema = z
   .object({
-    board: z.enum(["uno", "pico", "python", "javascript", "notebook"]),
+    board: z.enum(["uno", "pico", "python", "javascript", "notebook", "model"]),
     components: z.array(component).max(maxParts),
     wires: z.array(wire).max(maxWires).optional(),
     boardAt: point.optional(),
+    model: modelSchema.optional(),
     code: z.string().max(24000),
     blocks: z.array(block).max(60).optional(),
   })
   .refine(
     (p) =>
+      (p.board !== "model" || (!!p.model && !p.code && !p.blocks)) &&
+      (!p.model || p.board === "model" || boards[p.board].pins.length > 0) &&
       (p.board !== "notebook" || p.code.split(/^# %%/m).length <= 41) &&
       (p.wires
         ? validWiring(p.board, p.components, p.wires)
@@ -309,14 +319,33 @@ export const workSchema = z.object({
 export type Work = z.infer<typeof workSchema>;
 export const levels = ["off", "hint", "build", "run"] as const;
 export type Assistance = (typeof levels)[number];
+export const toolLabels = {
+  code: "Code, blocks and notebook cells",
+  circuit: "Components and wiring",
+  design: "3D shapes, assemblies and motion",
+  controls: "Simulator controls and inputs",
+  navigation: "Lab views and independent steps",
+  files: "Import and export files",
+  work: "Save drafts and submit work",
+};
+export type LabTool = keyof typeof toolLabels;
+export const toolPolicy = z.record(
+  z.enum(Object.keys(toolLabels) as [LabTool, ...LabTool[]]),
+  z.boolean(),
+);
+export const lessonSteps = z
+  .array(z.string().trim().min(1).max(500))
+  .min(1)
+  .max(10);
 export const settingsSchema = z
   .object({
     starter: projectSchema,
-    steps: z.array(z.string().trim().min(1).max(500)).min(1).max(10),
+    steps: lessonSteps,
     pace: z.enum(["independent", "guided"]),
     step: z.number().int().min(0).max(9),
     paused: z.boolean(),
     ai: z.enum(levels),
+    tools: toolPolicy.optional(),
   })
   .refine((s) => s.step < s.steps.length);
 export type Settings = z.infer<typeof settingsSchema>;
