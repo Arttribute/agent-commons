@@ -1,3 +1,4 @@
+import type { Feed } from "@/lib/code-lab/guidance";
 import type { StudioDraft } from "@/lib/code-lab/studio-draft";
 import type { ExperienceDocument } from "@/types/experience";
 import type { SkillChallenge, SkillPack } from "@/types/skills";
@@ -37,6 +38,7 @@ type ActionBase = {
 };
 
 export type EducatorCopilotLessonDraft = {
+  feed?: Feed;
   title: string;
   duration?: string;
   description?: string;
@@ -164,6 +166,7 @@ export type EducatorCopilotAction =
     })
   | (ActionBase & {
       type: "update_live_session";
+      feed?: Feed;
       courseSlug: string;
       sessionId: string;
       baseVersion: number;

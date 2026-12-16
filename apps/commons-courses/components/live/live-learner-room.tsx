@@ -39,6 +39,7 @@ import {
 import { CourseAgentDrawer } from "@/components/course-agents/course-agent-drawer";
 import { StudyShell, type StudyStage } from "@/components/learning/study-shell";
 import { CourseMaterialViewer } from "@/components/course-material-viewer";
+import { Guidance } from "@/components/code-lab/guidance-panel";
 import { LearnerLabWorkspace } from "@/components/labs/learner-lab-workspace";
 import { cn } from "@/lib/utils";
 import { getCourseThemeStyle } from "@/lib/course-theme";
@@ -99,6 +100,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
   const [connection, setConnection] = useState<
     "connecting" | "synced" | "reconnecting" | "offline"
   >("connecting");
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
   const stateVersionRef = useRef(-1);
   const observedStateVersionRef = useRef(-1);
   const presentedActivityRef = useRef("");
@@ -241,6 +243,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
         parts: state.parts,
         settings: {
           ...current.settings,
+          feed: state.feed,
           learnerCopilot: state.learnerCopilot,
         },
         stateVersion: state.stateVersion,
@@ -499,6 +502,19 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
       <Centered message="This live session has ended. Your responses are saved with your course." />
     );
 
+  const tutorContext = {
+    page: "live_session",
+    liveSessionId: session.id,
+    activityId: activity?.id,
+    surface: viewedSurface?.activityId === activity?.id ? viewedSurface?.surface : undefined,
+    slide: viewedSlide?.activityId === activity?.id ? viewedSlide?.slide : undefined,
+    lab: viewedLab?.activityId === activity?.id ? viewedLab?.lab : undefined,
+    workbookDraft: activity && values[activity.id] !== undefined && (!response || !sameLiveResponseValue(values[activity.id], response.value)) ? values[activity.id] : undefined,
+    title: activity?.title || session.title,
+    visibleText: [activity?.prompt, activity?.instructions, activity?.successCriteria]
+      .filter(Boolean)
+      .join("\n"),
+  } as const;
   const structuredResponse = [
     "worksheet",
     "card_collection",
@@ -606,6 +622,17 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
             <Users className="h-3.5 w-3.5" />
             {session.participantCount}
           </span>
+          {session.settings.feed?.mode !== "tutor" || session.settings.learnerCopilot.enabled ? (
+            <Guidance
+              guide={guideSlot}
+              feed={session.settings.feed}
+              course={{
+                courseSlug: session.courseSlug,
+                context: tutorContext,
+                step: Math.max(0, (activityPosition ?? 1) - 1),
+              }}
+            />
+          ) : null}
           <button
             type="button"
             onClick={() => setWorkbookOpen(true)}
@@ -670,6 +697,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
           {notice ? (
             <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>
           ) : null}
+          <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
           <LearnerActivity
             activity={activity}
             learnerSeed={session.participant.id}
@@ -726,19 +754,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
           courseSlug={session.courseSlug}
           role="learner"
           aboveFooter={Boolean(paceNav)}
-          context={{
-            page: "live_session",
-            liveSessionId: session.id,
-            activityId: activity?.id,
-            surface: viewedSurface?.activityId === activity?.id ? viewedSurface?.surface : undefined,
-            slide: viewedSlide?.activityId === activity?.id ? viewedSlide?.slide : undefined,
-            lab: viewedLab?.activityId === activity?.id ? viewedLab?.lab : undefined,
-            workbookDraft: activity && values[activity.id] !== undefined && (!response || !sameLiveResponseValue(values[activity.id], response.value)) ? values[activity.id] : undefined,
-            title: activity?.title || session.title,
-            visibleText: [activity?.prompt, activity?.instructions, activity?.successCriteria]
-              .filter(Boolean)
-              .join("\n"),
-          }}
+          context={tutorContext}
         />
       ) : null}
     </main>

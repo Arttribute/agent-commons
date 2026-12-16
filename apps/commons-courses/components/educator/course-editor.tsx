@@ -1,5 +1,7 @@
 "use client";
 
+import { courseFeed } from "@/lib/code-lab/guidance";
+
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
@@ -223,6 +225,13 @@ export function CourseEditor({
 
   async function onSubmit(event?: FormEvent) {
     event?.preventDefault();
+    for (const section of course.modules) {
+      const invalid = section.lessons.find((lesson) => lesson.feed && !courseFeed(lesson.feed));
+      if (invalid) {
+        setError(`Check the learner feed link in Resources for ${invalid.title || "the untitled lesson"}.`);
+        return;
+      }
+    }
     if (!course.isFree && course.paymentProviders.length === 0) {
       setError("Choose at least one payment provider for a paid course.");
       return;

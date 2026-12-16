@@ -153,6 +153,7 @@ export type LiveSessionSettings = {
   allowLateJoin: boolean;
   showParticipantNames: boolean;
   showLeaderboard: boolean;
+  feed?: import("@/lib/code-lab/guidance").Feed;
   learnerCopilot: LiveLearnerCopilotPolicy;
 };
 
@@ -197,6 +198,7 @@ export type LiveSessionState = {
   currentPartId?: string;
   currentActivity?: LiveActivity;
   parts: LiveSessionPart[];
+  feed?: import("@/lib/code-lab/guidance").Feed;
   learnerCopilot: LiveLearnerCopilotPolicy;
   stateVersion: number;
   activityStatuses: Record<string, LiveActivityStatus>;

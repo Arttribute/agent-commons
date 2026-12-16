@@ -1,3 +1,4 @@
+import { courseFeed } from "./code-lab/guidance.ts";
 import { randomInt, randomUUID } from "crypto";
 import type {
   LiveActivity,
@@ -280,6 +281,7 @@ export function normalizeSessionPatch(
   if (body.settings && typeof body.settings === "object") {
     const settings = body.settings as Record<string, unknown>;
     patch.settings = {
+      feed: courseFeed(settings.feed),
       allowLateJoin: settings.allowLateJoin !== false,
       showParticipantNames: Boolean(settings.showParticipantNames),
       showLeaderboard: Boolean(settings.showLeaderboard),

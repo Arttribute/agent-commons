@@ -1,6 +1,14 @@
 # CommonLab code lab
 
-Open `/labs` and choose **Lessons**. Each public lesson keeps a working copy in this browser. For a shared device, export the project and reset the starter before leaving. Sign in with Commons for the copilot.
+Open [the studio](https://commonlab.agentcommons.io/labs) and choose **Templates** or **Lessons** in the toolbar. CommonLab provides the practice templates. Each keeps a separate working copy in this browser. On a shared device, export your work and reset the starter before leaving. Sign in with Commons to see course lessons and use the copilot.
+
+## Turn a practice project into a course lesson
+
+1. Open a template, then edit the circuit, model, drawing, notebook or code. In **Guide**, choose **Create lesson**. This action is available to managers of a course with an assigned educator.
+2. Pick a course and check the owner. The course educator owns the new lesson. CommonLab records who created it separately, including when a collaborator approves a copilot action. The original practice template stays available to everyone.
+3. Set the title, instructions, pace and maximum copilot assistance. Choose **Limit to live session participants** for a lab that should only open through a linked session.
+4. Choose **Create and open**. This copies the project, custom parts and language drafts. Personal notes and progress stay in the browser. Enrolled learners can open course labs once the course is published.
+5. In **Class**, edit the steps or set the lesson feed. To include the lab in the course outline, attach it to the relevant lesson in the course editor. Creating a studio lab on its own leaves the outline unchanged.
 
 ## Wire a circuit
 
@@ -10,6 +18,34 @@ Open `/labs` and choose **Lessons**. Each public lesson keeps a working copy in 
 - Try a mini breadboard. The five holes A–E in each numbered column are connected. F–J form a separate group. Hover to highlight a group.
 - Use the sidebar and Code toggles to make space. Expand the canvas to hide both panels, then restore them. The lesson, components and serial monitor also fold individually. Use the wheel or zoom controls for fine work. Drag empty space to pan.
 - The simulator follows terminal connections through resistors and breadboard strips. Check the console for open connections or conflicting signals. The model covers basic logic, sensor inputs and PWM. It does not calculate resistance, current or component damage. Motor control is virtual. Physical motors require a driver.
+
+## Bring a part to class
+
+In an Uno or Pico project, open **Guide → Components → Design part**. Choose a behavior, shape and color. Drag each terminal in the preview, or set its edge and slot in the table. Give the pins names learners will see on the canvas. Use the notes to explain how this part works. Choose **Save part** and drag the new item from the palette. Rotate, wire and test it like any other component.
+
+To share the palette, use **Class → Set as class starter**. New learners receive the project and existing learners can use the new parts without replacing their drafts. Each placed copy carries its own definition. Updating a design in your project updates its matching copies. Disconnect a wired terminal before changing its name or role, or give the design a new name and save a copy. Removing a palette entry leaves placed copies intact.
+
+For file exchange, use [the example part](../public/signal-light.part.json) and [the JSON Schema](../public/commonlab-part-v1.schema.json). Choose **Import** in Components to inspect a file before saving it. The designer applies the following rules in addition to checking the schema.
+
+- A version 1 file contains JSON data only, up to 16 KiB. A palette holds up to 24 designs and a circuit holds up to 16 placed components.
+- Each part has 2–16 terminals. Each terminal ID uses up to ten letters, digits, underscores, plus or minus signs. IDs must be unique ignoring case. Each edge has five slots, counted left to right or top to bottom. Two pins cannot occupy one slot.
+- The wire endpoint uses the zero-based component index and the pin ID, such as `2.IN`. The role tells the simulator how the pin behaves. Pins with the same role are linked inside the part. The designer checks required roles and detects incomplete circuits when you run.
+- Behaviors reuse the simulated LED, resistor, pushbutton, potentiometer, motor, buzzer, servo and Uno ultrasonic sensor. **Connector** allows up to eight independent groups. Each used group must contain at least two terminals. These models cover logic, basic PWM and supported sensor readings. A file cannot load code or add a new physical solver.
+
+## Choose a language
+
+Open **Code → Programming language**. Each language keeps an independent program in the project, including the Uno blocks when you leave C++. Switching retains wiring and restores the previous program for the selected language. The source download exports only the current language. Export the project for all drafts.
+
+| Workspace | Languages |
+| --- | --- |
+| Uno | Arduino C++ with blocks or text, MicroPython, JavaScript and TypeScript |
+| Pico | MicroPython, JavaScript and TypeScript |
+| Code playground | MicroPython, JavaScript and TypeScript |
+| Model notebooks | MicroPython with ulab |
+
+Only Uno C++ produces AVR firmware for the emulator. MicroPython uses simulated machine.Pin, ADC and PWM. JavaScript and TypeScript use virtual pins. Use digitalRead, digitalWrite, analogRead (0–1023), analogWrite (0–255), pwm(pin, duty, Hz) and await delay(ms). For example, `digitalWrite(13, HIGH)` powers a simulated D13 output. TypeScript loads its transpiler on demand and reports syntax errors. There is no full type checker. All three scripting languages run in isolated browser workers.
+
+See [Lesson feeds](live-guidance.md) for educator video and tutor controls.
 
 ## Run a class
 

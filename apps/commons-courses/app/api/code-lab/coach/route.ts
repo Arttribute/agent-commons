@@ -1,3 +1,10 @@
+import { paletteDefinitions } from "@/lib/code-lab/part-library";
+import {
+  choices,
+  languageOf,
+  languageHelp,
+  languageInfo,
+} from "@/lib/code-lab/languages";
 import { z } from "zod";
 import CodeLabWork from "@/models/CodeLabWork";
 import { auth } from "@/lib/auth";
@@ -27,6 +34,8 @@ const schema = z.object({
     .string()
     .regex(/^[\da-f]{24}$/i)
     .optional(),
+  tutoring: z.boolean().optional(),
+  sketching: z.boolean().optional(),
   level: z.enum(levels),
   lesson: z.string().max(64).optional(),
   review: z
@@ -59,6 +68,12 @@ export async function POST(req: Request) {
   if (access?.error) return access.error;
   if (access && !access.canCoach)
     return problem("The classroom copilot is unavailable.", 403);
+  if (
+    parsed.data.tutoring &&
+    ((access && access.settings.feed?.mode !== "tutor") ||
+      parsed.data.level !== "hint")
+  )
+    return problem("Live hints are off for this class.", 403);
   const level = allowedLevel(
     parsed.data.level,
     access?.ceiling ?? "run",
@@ -101,7 +116,11 @@ export async function POST(req: Request) {
   );
   const snapshot = {
     board: boards[board].name,
-    language: boards[board].language,
+    language: choices(board).length
+      ? languageInfo[languageOf(work.project)].name
+      : boards[board].language,
+    languageOptions: choices(board),
+    runtime: choices(board).length ? languageHelp(work.project) : undefined,
     brief: visible ? access?.workspace.instructions : undefined,
     step: visible ? steps[work.step] : undefined,
     stepNumber: work.step + 1,
@@ -127,8 +146,13 @@ export async function POST(req: Request) {
       : {}),
     ...(role === "learner" ? { permissions, pace: access?.settings.pace } : {}),
     components,
+    componentPalette: paletteDefinitions(
+      work.project,
+      access?.settings.starter,
+    ),
     blocks: work.project.blocks,
     boardAt: work.project.boardAt,
+    sketch: work.project.sketch,
     model: work.project.model,
     assemblyPieces:
       work.project.model &&
@@ -149,7 +173,17 @@ export async function POST(req: Request) {
     await connectDB();
     const reply = await runCourseAgent({
       agent,
-      codeLabInstructions: coachInstructions(level, board === "model", role),
+      codeLabInstructions:
+        coachInstructions(
+          level,
+          board === "model",
+          role,
+          board === "sketch" || parsed.data.sketching,
+        ) +
+        (parsed.data.tutoring
+          ? " You are providing a short live hint. Use the current project or latest output to give one specific observation and a next step or question in no more than 55 words. Return plain text suitable for speech. Never claim you can see the learner or their screen."
+          : ""),
+
       course: { title: access?.course.title ?? "CommonLab code lab" },
       courseId: access ? String(access.course._id) : "commonlab-code-lab",
       actor: {

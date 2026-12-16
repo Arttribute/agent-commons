@@ -1,6 +1,8 @@
+import { baseKind, type PartDefinition } from "./part-definition.ts";
 import { removeSignal } from "./model.ts";
 import {
   boards,
+  partName,
   parts,
   pinName,
   terminals,
@@ -19,11 +21,20 @@ export const powerPin = (board: Board) => (board === "pico" ? "3V3" : "5V");
 export function terminalName(key: string, list: Component[]) {
   const [id, port] = key.split(".");
   if (!port) return key;
-  const kind = list[Number(id)]?.kind;
-  const label =
-    kind === "led" ? (port === "A" ? "Anode (+)" : "Cathode (−)") : port;
+  const part = list[Number(id)];
+  const kind = part?.kind;
+  const pad = part?.definition?.terminals.find((t) => t.id === port);
+  const label = pad
+    ? pad.id === pad.role
+      ? pad.id
+      : pad.id + " (" + pad.role + ")"
+    : kind === "led"
+      ? port === "A"
+        ? "Anode (+)"
+        : "Cathode (−)"
+      : port;
   return (
-    (kind ? parts[kind].name : "Part") + " " + (Number(id) + 1) + " · " + label
+    (part ? partName(part) : "Part") + " " + (Number(id) + 1) + " · " + label
   );
 }
 export function wireColor(w: Wire): NonNullable<Wire["color"]> {
@@ -57,8 +68,14 @@ export function addPart(
   p: CircuitProject,
   kind: Kind,
   at?: Point,
+  definition?: PartDefinition,
 ): CircuitProject {
-  if (p.components.length >= maxParts) return p;
+  if (
+    p.components.length >= maxParts ||
+    (definition && baseKind(definition.behavior) !== kind) ||
+    (kind === "sonar" && p.board === "pico")
+  )
+    return p;
   const used = p.components.map(position);
   const options = Array.from({ length: 16 }, (_, i) => ({
     x: [405, 545, 654, 304][i % 4],
@@ -70,10 +87,11 @@ export function addPart(
     ) ?? { x: 460, y: 260 };
   const next: Component = {
     kind,
+    ...(definition ? { definition } : {}),
     pins: parts[kind].ports.map(() => null),
     value: kind === "dial" ? 50 : kind === "sonar" ? 100 : 0,
     ...placed(
-      kind === "breadboard"
+      kind === "breadboard" && !definition
         ? clampPoint(at ?? { x: 524, y: 414 }, 126)
         : clampPoint(target, kind === "sonar" ? 80 : 68),
     ),
@@ -210,6 +228,9 @@ export function removePart(p: CircuitProject, index: number): CircuitProject {
 
 // Terminal names are scoped to this project. Crossing wires are independent.
 // Each connected group shares a signal, including wires joined at a terminal.
+function roleKey(p: CircuitProject, i: number, role: string) {
+  return (p.components[i].definition ? "@" : "") + i + "." + role;
+}
 function network(p: CircuitProject) {
   const links = new Map<string, Set<string>>();
   function link(a: string, b: string) {
@@ -219,15 +240,18 @@ function network(p: CircuitProject) {
   for (const w of p.wires) link(w.from, w.to);
   for (const n of ["GND2", "GND3", "GND4"]) link("GND", n);
   p.components.forEach((part, i) => {
-    if (part.kind === "breadboard") {
+    if (part.definition) {
+      for (const t of part.definition.terminals)
+        link(i + "." + t.id, roleKey(p, i, t.role));
+    } else if (part.kind === "breadboard") {
       for (const strip of strips) {
         for (const port of strip.slice(1))
           link(i + "." + strip[0], i + "." + port);
       }
     }
     if (part.kind === "button") {
-      link(i + ".1A", i + ".1B");
-      link(i + ".2A", i + ".2B");
+      link(roleKey(p, i, "1A"), roleKey(p, i, "1B"));
+      link(roleKey(p, i, "2A"), roleKey(p, i, "2B"));
     }
   });
   const signals = new Map<string, number>(
@@ -250,8 +274,8 @@ function network(p: CircuitProject) {
   const jump = new Map<string, string>();
   p.components.forEach(({ kind }, i) => {
     if (kind === "resistor") {
-      jump.set(i + ".1", i + ".2");
-      jump.set(i + ".2", i + ".1");
+      jump.set(roleKey(p, i, "1"), roleKey(p, i, "2"));
+      jump.set(roleKey(p, i, "2"), roleKey(p, i, "1"));
     }
   });
   function source(start: string): number | null {
@@ -277,11 +301,15 @@ function network(p: CircuitProject) {
       ["1A", "2A"],
       ["2A", "1A"],
     ]) {
-      const port = i + "." + side,
-        feed = source(i + "." + other);
+      const port = roleKey(p, i, side),
+        feed = source(roleKey(p, i, other));
       if (source(port) !== null || feed === null) continue;
       const nodes = links.get(port);
-      if (!nodes || nodes.size < 3) continue;
+      if (
+        !nodes ||
+        ![...nodes].some((n) => !n.startsWith("@") && !n.startsWith(i + "."))
+      )
+        continue;
       for (const node of nodes)
         switched.set(node, part.value ? feed : feed === 31 ? 30 : 31);
     }
@@ -297,9 +325,9 @@ export function resolveCircuit(p: CircuitProject) {
   const { source, issue: conflict, switched } = network(p);
   let issue = conflict;
   const components = p.components.map((c, i) => {
-    const n = (t: string) => source(i + "." + t);
+    const n = (t: string) => source(roleKey(p, i, t));
     function fault(message: string) {
-      issue ||= parts[c.kind].name + " " + (i + 1) + " · " + message;
+      issue ||= partName(c) + " " + (i + 1) + " · " + message;
     }
     function gpio(t: string) {
       const a = n(t);
@@ -317,7 +345,10 @@ export function resolveCircuit(p: CircuitProject) {
         part.pins = [];
         break;
       case "button": {
-        if (switched.has(i + ".1A") || switched.has(i + ".2A")) {
+        if (
+          switched.has(roleKey(p, i, "1A")) ||
+          switched.has(roleKey(p, i, "2A"))
+        ) {
           part.pins = [];
           break;
         }
@@ -358,7 +389,11 @@ export function resolveCircuit(p: CircuitProject) {
           fault(
             "Connect " +
               terminalName(
-                i + "." + terminals[c.kind][loose],
+                i +
+                  "." +
+                  (c.definition?.terminals.find(
+                    (t) => t.role === terminals[c.kind][loose],
+                  )?.id ?? terminals[c.kind][loose]),
                 p.components,
               ).split(" · ")[1] +
               " to complete the circuit.",

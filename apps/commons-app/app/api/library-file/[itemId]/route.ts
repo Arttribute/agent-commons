@@ -5,20 +5,23 @@ import { requireCurrentCommonsUser } from "@/lib/current-user";
 type Context = { params: Promise<{ itemId: string }> };
 
 /**
- * Streams a Library file's bytes from the same origin. Viewers that read file
- * contents in the browser (the PDF text layer) need this because signed
- * storage URLs are cross-origin. Access is checked by the API's download
- * endpoint, which issues the signed URL.
+ * Streams Library originals and video thumbnails from the same origin.
+ * The API checks artifact access before issuing a signed storage URL.
  */
-export async function GET(_request: NextRequest, context: Context) {
+export async function GET(request: NextRequest, context: Context) {
   const { user, response } = await requireCurrentCommonsUser();
   if (!user) return response;
   const { itemId } = await context.params;
+  const videoThumbnail = request.nextUrl.searchParams.get("variant") === "video-thumbnail";
+  const resource = videoThumbnail ? "video-thumbnail" : "download";
   const signed = await proxyBackend(
-    `/v1/library/${encodeURIComponent(itemId)}/download`,
+    `/v1/library/${encodeURIComponent(itemId)}/${resource}`,
   );
   const payload = await signed.json().catch(() => null);
   const url = typeof payload?.url === "string" ? payload.url : payload?.data?.url;
+  if (videoThumbnail && signed.ok && !url) {
+    return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  }
   if (!signed.ok || typeof url !== "string" || !/^https:\/\//i.test(url)) {
     return Response.json(
       { message: payload?.message ?? "This file is not available" },
@@ -34,7 +37,7 @@ export async function GET(_request: NextRequest, context: Context) {
   }
   const headers = new Headers({
     "Content-Type": upstream.headers.get("content-type") ?? "application/octet-stream",
-    "Cache-Control": "private, max-age=300",
+    "Cache-Control": videoThumbnail ? "private, no-store" : "private, max-age=300",
     "X-Content-Type-Options": "nosniff",
   });
   const length = upstream.headers.get("content-length");

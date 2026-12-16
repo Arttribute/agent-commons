@@ -1,3 +1,6 @@
+import { feedSchema, type Feed } from "@/lib/code-lab/guidance";
+import { FeedEditor } from "./feed-editor";
+import { SketchPreview } from "./sketch-art";
 import { useState } from "react";
 import { Check, Copy, Pause, Play, Save, Send } from "lucide-react";
 import { levelText } from "@/lib/code-lab/assistance";
@@ -58,6 +61,7 @@ export function Classroom({
   askReview,
 }: Props) {
   const { settings, manages } = room;
+  const [feed, setFeed] = useState<Feed>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [review, setReview] = useState<Submission>();
@@ -195,6 +199,32 @@ export function Classroom({
               ))}
             </select>
           </label>
+          <details className="rounded-lg border border-stone-200 p-2.5">
+            <summary className="mb-2 cursor-pointer font-medium">
+              Lesson feed
+            </summary>
+            <FeedEditor
+              lab
+              canTutor={settings.ai !== "off"}
+              feed={feed ?? settings.feed}
+              change={setFeed}
+              disabled={busy}
+            />
+            <Button
+              size="sm"
+              disabled={
+                busy ||
+                !feed ||
+                !feedSchema.safeParse(feed).success ||
+                (feed.mode === "tutor" && settings.ai === "off")
+              }
+              onClick={() => {
+                if (feed) void configure({ feed });
+              }}
+            >
+              Save feed
+            </Button>
+          </details>
           <details className="rounded-lg border border-stone-200 p-2.5">
             <summary className="cursor-pointer font-medium">
               Learner copilot tools
@@ -339,6 +369,9 @@ export function Classroom({
                     .join(" / ")}
                 </div>
               ))}
+              {review.work.project.sketch && (
+                <SketchPreview items={review.work.project.sketch} />
+              )}
               {review.work.project.model && (
                 <p>
                   {review.work.project.model.name} ·{" "}

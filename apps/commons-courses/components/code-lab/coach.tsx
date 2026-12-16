@@ -40,6 +40,7 @@ type CoachProps = {
   id?: string;
   lesson?: string;
   title: string;
+  sketching: boolean;
   design: boolean;
   work: Work;
   output: string;
@@ -84,6 +85,7 @@ function LabChat({
   id,
   lesson,
   title,
+  sketching,
   design,
   work,
   output,
@@ -210,6 +212,7 @@ function LabChat({
           id,
           lesson,
           review,
+          sketching,
           work:
             design && !work.project.model
               ? {
@@ -274,41 +277,49 @@ function LabChat({
             ? ["Use this project as the class starter."]
             : []),
         ]
-      : design
+      : sketching
         ? [
-            "Guide me through this step.",
-            "Help me check the dimensions.",
+            "Help me plan this diagram.",
+            "What connection is missing?",
             ...(level === "build" || level === "run"
-              ? ["Suggest a small change to this model."]
+              ? ["Propose the next shape and arrow."]
               : []),
           ]
-        : [
-            "Guide me through this step.",
-            ...(output
-              ? ["Help me debug my last run."]
-              : hardware
-                ? ["Trace the connections in this circuit."]
-                : notebook
-                  ? ["Explain the training data."]
-                  : ["Walk me through the code."]),
-            ...(level === "run"
-              ? [
-                  hardware
-                    ? "Wire this circuit and run a test."
-                    : notebook
-                      ? "Run the notebook and help me compare results."
-                      : "Run a small test of my code.",
-                ]
-              : level === "build"
+        : design
+          ? [
+              "Guide me through this step.",
+              "Help me check the dimensions.",
+              ...(level === "build" || level === "run"
+                ? ["Suggest a small change to this model."]
+                : []),
+            ]
+          : [
+              "Guide me through this step.",
+              ...(output
+                ? ["Help me debug my last run."]
+                : hardware
+                  ? ["Trace the connections in this circuit."]
+                  : notebook
+                    ? ["Explain the training data."]
+                    : ["Walk me through the code."]),
+              ...(level === "run"
                 ? [
                     hardware
-                      ? "Help connect these parts."
+                      ? "Wire this circuit and run a test."
                       : notebook
-                        ? "Help me add a training cell."
-                        : "Help me write a test.",
+                        ? "Run the notebook and help me compare results."
+                        : "Run a small test of my code.",
                   ]
-                : []),
-          ];
+                : level === "build"
+                  ? [
+                      hardware
+                        ? "Help connect these parts."
+                        : notebook
+                          ? "Help me add a training cell."
+                          : "Help me write a test.",
+                    ]
+                  : []),
+            ];
   const signIn =
     "/auth/signin?callbackUrl=" +
     encodeURIComponent(id ? "/labs/" + id : "/labs?lesson=" + lesson);
@@ -451,7 +462,9 @@ function LabChat({
             <p className="text-xs leading-5 text-stone-500">
               Messages include this step, your{" "}
               {work.project.model || design ? "3D model, " : ""}
-              {work.project.board !== "model" ? "code, " : ""}
+              {work.project.board !== "model" && work.project.board !== "sketch"
+                ? "code, "
+                : ""}
               {hardware ? "wiring, " : ""}notes and recent output.
             </p>
             <button
@@ -508,13 +521,15 @@ function LabChat({
                 <h3 className="text-lg font-semibold tracking-tight text-slate-950">
                   {level === "off"
                     ? "Copilot is off"
-                    : design
-                      ? "What would you like to make?"
-                      : hardware
-                        ? "What are you building?"
-                        : notebook
-                          ? "What do you want to test?"
-                          : "What are you working on?"}
+                    : sketching
+                      ? "What would you like to sketch?"
+                      : design
+                        ? "What would you like to make?"
+                        : hardware
+                          ? "What are you building?"
+                          : notebook
+                            ? "What do you want to test?"
+                            : "What are you working on?"}
                 </h3>
                 <p className="mt-1.5 max-w-72 text-[13px] leading-5 text-stone-500">
                   {level === "off"
@@ -524,13 +539,15 @@ function LabChat({
                 {!signedIn ? (
                   <div className="mt-4 max-w-72 space-y-5">
                     <p className="text-[13px] leading-5 text-stone-600">
-                      {design
-                        ? "Learn how to place and size shapes, explore motion or review suggested changes."
-                        : hardware
-                          ? "Ask about a wire, check your code or review changes before a test run."
-                          : notebook
-                            ? "Ask about a cell, explore your training data or compare model results."
-                            : "Get a hint, check your code or review a test run."}
+                      {sketching
+                        ? "Plan a diagram or ask about a selection. Review any proposed edits before applying them."
+                        : design
+                          ? "Learn how to place and size shapes, explore motion or review suggested changes."
+                          : hardware
+                            ? "Ask about a wire, check your code or review changes before a test run."
+                            : notebook
+                              ? "Ask about a cell, explore your training data or compare model results."
+                              : "Get a hint, check your code or review a test run."}
                     </p>
                     {status === "loading" ? (
                       <LoaderCircle
@@ -658,13 +675,18 @@ function LabChat({
             {expanded && !chat.length && level !== "off" && (
               <p className="px-5 text-center text-[11px] leading-4 text-stone-500">
                 Copilot sees your step,{" "}
+                {work.project.sketch || sketching ? "sketch, " : ""}
                 {work.project.model || design ? "3D model, " : ""}
-                {work.project.board !== "model" ? "code, " : ""}
+                {work.project.board !== "model" &&
+                work.project.board !== "sketch"
+                  ? "code, "
+                  : ""}
                 {hardware ? "wiring, " : ""}notes and recent output.
               </p>
             )}
             <CoachComposer
               work={work}
+              sketching={sketching}
               design={design}
               level={level}
               ceiling={ceiling}

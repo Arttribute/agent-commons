@@ -26,6 +26,7 @@ declare module "next-auth" {
 }
 
 export interface CourseCardData {
+  educatorName?: string;
   _id: string;
   title: string;
   slug: string;

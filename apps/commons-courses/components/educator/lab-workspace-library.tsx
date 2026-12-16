@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { levelText } from "@/lib/code-lab/assistance";
 import { boards, levels } from "@/lib/code-lab/project";
+import { FeedEditor } from "@/components/code-lab/feed-editor";
+import { feedSchema, type Feed } from "@/lib/code-lab/guidance";
 import { lessons, lessonById } from "@/lib/code-lab/lessons";
 import {
   Cpu,
@@ -37,6 +39,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
   const [visibility, setVisibility] = useState<"course" | "live">("course");
   const [starterId, setStarterId] = useState("");
   const [guided, setGuided] = useState(true);
+  const [feed, setFeed] = useState<Feed>({ mode: "off" });
   const [ai, setAi] = useState("hint");
   const starter = lessonById(starterId);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -70,6 +73,14 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
       setNotice("Add a title, then choose a ZIP lab pack.");
       return;
     }
+    if (
+      starter &&
+      (!feedSchema.safeParse(feed).success ||
+        (feed.mode === "tutor" && ai === "off"))
+    ) {
+      setNotice("Check the lesson feed and copilot setting.");
+      return;
+    }
     setUploading(true);
     setNotice("");
     const form = new FormData();
@@ -77,6 +88,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
       form.append("starterId", starter.id);
       form.append("pace", guided ? "guided" : "independent");
       form.append("ai", String(ai));
+      form.append("feed", JSON.stringify(feed));
     } else if (file) form.append("archive", file);
     form.append("title", title);
     form.append("description", description);
@@ -97,6 +109,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
       setTitle("");
       setDescription("");
       setInstructions("");
+      setFeed({ mode: "off" });
       setCreating(false);
       if (starter) router.push("/labs/" + body.workspace.id);
       else select(body.workspace.id);
@@ -264,8 +277,8 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
           {starter && (
             <>
               <p className="text-sm text-muted-foreground">
-                {starter.goal} Edit the project and lesson steps after opening
-                the lab.
+                {starter.goal} This creates a separate lesson owned by the
+                course educator. Open it to edit the project and steps.
               </p>
               <Field label="Pacing">
                 <Select
@@ -287,6 +300,12 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
                   ))}
                 </Select>
               </Field>
+              <FeedEditor
+                feed={feed}
+                change={setFeed}
+                canTutor={ai !== "off"}
+                lab
+              />
             </>
           )}
           <Field label="Title">

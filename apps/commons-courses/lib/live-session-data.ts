@@ -153,6 +153,7 @@ function serializeBase(
     activities: session.activities || [],
     parts: session.parts || [],
     settings: {
+      feed: session.settings?.feed,
       allowLateJoin: session.settings?.allowLateJoin !== false,
       showParticipantNames: Boolean(session.settings?.showParticipantNames),
       showLeaderboard: Boolean(session.settings?.showLeaderboard),

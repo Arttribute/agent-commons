@@ -73,6 +73,12 @@ export class LibraryController {
     return this.library.download(itemId, principalFrom(req));
   }
 
+  @Get(':itemId/video-thumbnail')
+  @RateLimit({ limit: 120, windowMs: 60_000, keyStrategy: 'user' })
+  videoThumbnail(@Req() req: Request, @Param('itemId') itemId: string) {
+    return this.library.videoThumbnail(itemId, principalFrom(req));
+  }
+
   @Get(':itemId/preview')
   @RateLimit({ limit: 120, windowMs: 60_000, keyStrategy: 'user' })
   preview(@Req() req: Request, @Param('itemId') itemId: string) {

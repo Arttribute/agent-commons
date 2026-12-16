@@ -9,6 +9,7 @@ export type Lesson = {
   title: string;
   duration: string;
   description?: string;
+  feed?: import("@/lib/code-lab/guidance").Feed;
   assetUrl?: string;
   assetAlt?: string;
   labWorkspaceId?: string;

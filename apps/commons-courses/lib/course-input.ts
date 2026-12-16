@@ -1,3 +1,4 @@
+import { courseFeed } from "./code-lab/guidance.ts";
 import { eventConfigSchema } from "@/lib/registration-policy";
 import { normalizeCourseAgents } from "@/lib/course-agent-defaults";
 import { normalizeCourseTheme, type CourseTheme } from "@/lib/course-theme";
@@ -83,6 +84,7 @@ export type CourseInput = {
       title: string;
       duration: string;
       description?: string;
+      feed?: import("@/lib/code-lab/guidance").Feed;
       assetUrl?: string;
       assetAlt?: string;
       labWorkspaceId?: string;
@@ -674,6 +676,7 @@ export function normalizeCourseInput(input: CourseInput) {
               ...lesson,
               description:
                 sanitizeRichTextHtml(lesson.description) || undefined,
+              feed: courseFeed(lesson.feed),
               assetUrl: normalizeImageUrl(lesson.assetUrl),
               assetAlt: lesson.assetAlt?.trim() || undefined,
               labWorkspaceId: lesson.labWorkspaceId?.trim() || undefined,

@@ -1,8 +1,10 @@
+import { feedSchema } from "@/lib/code-lab/guidance";
 import { NextRequest, NextResponse } from "next/server";
 import { lessonById } from "@/lib/code-lab/lessons";
 import { z } from "zod";
 import { studioWorkspace } from "@/lib/code-lab/studio-draft";
-import { levels } from "@/lib/code-lab/project";
+import { missingEducator, studioOwnership } from "@/lib/code-lab/educator";
+import { levels, projectSchema } from "@/lib/code-lab/project";
 import { parseLabArchive } from "@/lib/lab-archive";
 import { serializeLabWorkspace } from "@/lib/lab-workspace-data";
 import { deleteLabFiles, uploadLabFile } from "@/lib/lab-workspace-storage";
@@ -45,22 +47,68 @@ export async function POST(
         { error: "Choose a code lab starter." },
         { status: 400 },
       );
+    let raw: unknown;
+    try {
+      raw = form.has("feed")
+        ? JSON.parse(String(form.get("feed")))
+        : { mode: "off" };
+    } catch {
+      raw = null;
+    }
+    const feed = feedSchema.safeParse(raw);
+    if (!feed.success)
+      return NextResponse.json(
+        { error: "Check the lesson feed." },
+        { status: 400 },
+      );
+    const ownership = await studioOwnership(
+      result.course,
+      result.session.userId,
+    );
+    if (!ownership)
+      return NextResponse.json({ error: missingEducator }, { status: 409 });
+    const draft = studioWorkspace({
+      starterId: lesson.id,
+      feed: feed.data,
+      title: String(form.get("title") || "")
+        .trim()
+        .slice(0, 140),
+      instructions: String(form.get("instructions") || "")
+        .trim()
+        .slice(0, 5000),
+      visibility: form.get("visibility") === "live" ? "live" : "course",
+      pace: form.get("pace") === "guided" ? "guided" : "independent",
+      ai: z.enum(levels).catch("off").parse(form.get("ai")),
+    });
+    if (form.has("project")) {
+      const input = form.get("project");
+      if (typeof input !== "string" || Buffer.byteLength(input) > 1024 * 1024)
+        return NextResponse.json(
+          { error: "Choose a project up to 1 MB." },
+          { status: 400 },
+        );
+      let project: unknown;
+      try {
+        project = JSON.parse(input);
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid project file." },
+          { status: 400 },
+        );
+      }
+      const parsed = projectSchema.safeParse(project);
+      if (!parsed.success || parsed.data.board !== lesson.starter.board)
+        return NextResponse.json(
+          { error: "Check the project and its board." },
+          { status: 400 },
+        );
+      draft.studio.starter = parsed.data;
+    }
     const workspace = await LabWorkspace.create({
       courseId: result.course._id,
       courseSlug: result.course.slug,
-      ownerUserId: result.session.userId,
-      ...studioWorkspace({
-        starterId: lesson.id,
-        title: String(form.get("title") || "")
-          .trim()
-          .slice(0, 140),
-        instructions: String(form.get("instructions") || "")
-          .trim()
-          .slice(0, 5000),
-        visibility: form.get("visibility") === "live" ? "live" : "course",
-        pace: form.get("pace") === "guided" ? "guided" : "independent",
-        ai: z.enum(levels).catch("off").parse(form.get("ai")),
-      }),
+      ...ownership,
+      ...draft,
     });
     return NextResponse.json(
       { workspace: serializeLabWorkspace(workspace, { educator: true }) },

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
 import ts from "typescript";
+import { courseFeed } from "./code-lab/guidance.ts";
 import { lessons } from "./code-lab/lessons.ts";
 import { levels, toolLabels } from "./code-lab/project.ts";
 import { studioDraft, studioWorkspace } from "./code-lab/studio-draft.ts";
@@ -121,6 +122,7 @@ test("course copilot agents are isolated by user, course, role and linked princi
 });
 
 const studioModules = {
+  "@/lib/code-lab/guidance": { courseFeed },
   "@/lib/code-lab/lessons": { lessons },
   "@/lib/code-lab/project": { levels, toolLabels },
   "@/lib/code-lab/studio-draft": { studioDraft, studioWorkspace },
@@ -222,10 +224,42 @@ test("educator resource reads enforce managed course and resource ownership and 
   );
 });
 
+test("lesson credits use the stored owner and never expose email addresses", async () => {
+  const { lessonOwnerNames } = load("./code-lab/educator.ts", {
+    "@/models/User": {
+      find: () => ({
+        select: () => ({
+          lean: async () => [
+            { _id: "former", name: "Original creator" },
+            { _id: "private", name: "learner@example.test" },
+          ],
+        }),
+      }),
+    },
+  });
+  const course = { educator: { userId: "current", name: "Course educator" } };
+  const names = await lessonOwnerNames([
+    { course, ownerId: "current" },
+    { course, ownerId: "former" },
+    { course, ownerId: "private" },
+  ]);
+  assert.equal(names.get("current"), "Course educator");
+  assert.equal(names.get("former"), "Original creator");
+  assert.equal(names.has("private"), false);
+});
+
 test("creating a course lab requires authorization both at proposal and approval", async () => {
   const actions: unknown[] = [];
-  const saved: ReturnType<typeof studioWorkspace>[] = [];
+  type Saved = ReturnType<typeof studioWorkspace> & { ownerUserId: string; createdByUserId: string };
+  const saved: Saved[] = [];
+  const educator = { userId: "cccccccccccccccccccccccc" };
   const user = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", role: "educator" };
+  const ownership = load("./code-lab/educator.ts", {
+    "@/models/User": {
+      exists: async (query: { _id: string; role: { $in: string[] } }) =>
+        query._id === "cccccccccccccccccccccccc" && query.role.$in.includes("educator"),
+    },
+  });
   const ctx = { user, actionMode: "manual", recordAction: (a: unknown) => actions.push(a) };
   const { executeEducatorCopilotTool, applyEducatorCopilotAction } = load(
     "./educator-copilot-tools.ts",
@@ -235,19 +269,20 @@ test("creating a course lab requires authorization both at proposal and approval
       "@/lib/educator-auth": {
         buildManagedCoursesFilter: ({ userId }: { userId: string }) => ({ owner: userId }),
       },
+      "@/lib/code-lab/educator": ownership,
       "@/models/Course": {
         findOne: async ({ owner, slug }: { owner: string; slug: string }) =>
-          owner === user.id && slug === "managed" ? { _id: "course", slug } : null,
+          owner === user.id && slug === "managed" ? { _id: "course", slug, educator } : null,
       },
       "@/models/LabWorkspace": {
-        create: async (lab: ReturnType<typeof studioWorkspace>) => {
+        create: async (lab: Saved) => {
           saved.push(lab);
           return { ...lab, _id: "lab" };
         },
       },
     },
   );
-  const draft = { starterId: "assemble", ai: "build", tools: { code: false } };
+  const draft = { starterId: "assemble", ai: "build", feed: { mode: "tutor" }, tools: { code: false } };
   const propose = async (courseSlug: string) =>
     JSON.parse(await executeEducatorCopilotTool(ctx, "create_studio_lab", { ...draft, courseSlug }));
   assert.ok((await propose("elsewhere")).error);
@@ -259,7 +294,61 @@ test("creating a course lab requires authorization both at proposal and approval
   assert.equal(saved.length, 0);
   assert.equal((await applyEducatorCopilotAction({ user, action })).status, "applied");
   assert.equal(saved.length, 1);
+  assert.equal(saved[0].ownerUserId, educator.userId);
+  assert.equal(saved[0].createdByUserId, user.id);
+  assert.equal(saved[0].starterId, "assemble");
+  educator.userId = "dddddddddddddddddddddddd";
+  assert.equal((await applyEducatorCopilotAction({ user, action })).status, "failed");
+  educator.userId = "";
+  assert.equal((await applyEducatorCopilotAction({ user, action })).status, "failed");
+  assert.equal(saved.length, 1);
   assert.equal(saved[0].studio.ai, "build");
+  assert.equal(saved[0].studio.feed?.mode, "tutor");
   assert.equal(saved[0].studio.tools?.code, false);
   assert.equal(saved[0].studio.starter.board, "model");
+});
+
+test("an approved live feed change leaves classroom permissions intact", async () => {
+  const user = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", role: "educator" };
+  const sessionId = "bbbbbbbbbbbbbbbbbbbbbbbb";
+  const settings = {
+    allowLateJoin: false,
+    showLeaderboard: true,
+    learnerCopilot: { enabled: false },
+    feed: { mode: "off" },
+  };
+  const session = {
+    _id: sessionId, courseId: "course", stateVersion: 2, settings,
+    markModified() {}, async save() {},
+  };
+  const actions: unknown[] = [];
+  const ctx = { user, actionMode: "manual", recordAction: (a: unknown) => actions.push(a) };
+  const { executeEducatorCopilotTool, applyEducatorCopilotAction } = load(
+    "./educator-copilot-tools.ts",
+    {
+      ...studioModules,
+      "@/lib/educator-programme-tools": { programmeToolCatalog: [] },
+      "@/lib/educator-auth": { buildManagedCoursesFilter: () => ({ owner: user.id }) },
+      "@/models/Course": {
+        findOne: async () => ({ _id: "course", slug: "managed" }),
+        exists: async () => true,
+      },
+      "@/models/LiveSession": { findById: async () => session },
+    },
+  );
+  const propose = (feed: unknown) =>
+    executeEducatorCopilotTool(ctx, "update_live_session", {
+      sessionId, baseVersion: 2, courseSlug: "managed", feed,
+    });
+  await propose({ mode: "live", url: "http://example.org/x.mp4" });
+  assert.equal(actions.length, 0);
+  const feed = { mode: "recording", url: "https://example.org/x.mp4" };
+  await propose(feed);
+  assert.equal(actions.length, 1);
+  assert.equal(settings.feed.mode, "off");
+  const expected = { ...settings, feed };
+  const result = await applyEducatorCopilotAction({ user, action: actions[0] });
+  assert.equal(result.status, "applied");
+  assert.deepEqual(session.settings, expected);
+  assert.equal(session.stateVersion, 3);
 });

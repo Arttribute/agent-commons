@@ -1,9 +1,19 @@
 "use client";
+import type { PartDefinition } from "@/lib/code-lab/part-definition";
+import { paletteDefinitions } from "@/lib/code-lab/part-library";
+import {
+  languageOf,
+  languageInfo,
+  languageHelp,
+  usesAVR,
+} from "@/lib/code-lab/languages";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   BookOpen,
+  PenLine,
+  ArrowLeft,
   Box,
   Check,
   ChevronDown,
@@ -50,18 +60,27 @@ import {
 import { runProject } from "@/lib/code-lab/runner";
 import { Button } from "@/components/ui/button";
 import { Circuit, Palette, ModelStudio, download, partsCSV } from "./circuit";
+import { Guidance } from "./guidance-panel";
+import { SketchBoard } from "./sketch-board";
+import { exportSketch } from "./sketch-art";
 import { Monitor, Editor } from "./editor";
 import { Notebook, type NotebookControls } from "./notebook";
 import type { ModelControls } from "./model-studio";
 import { notebookFile } from "@/lib/code-lab/notebook";
 import { classChanges, type Recipient } from "@/lib/code-lab/commands";
 import { allowedLevel, type Proposal } from "@/lib/code-lab/assistance";
+import {
+  useLessonLibrary,
+  CourseLessons,
+  CreateLesson,
+} from "./lesson-library";
 import { Classroom, classroom, ClassroomAccessError } from "./classroom";
 import { Coach, type Dock } from "./coach";
 import { CopilotAvatar } from "@/components/copilot/copilot-chrome";
 import "@agent-commons/ui/styles.css";
 import "./lab.css";
 
+const emptySketch: NonNullable<Project["sketch"]> = [];
 const storage = (lesson: Lesson) => "commonlab:code:v1:" + lesson.id;
 function readLocal(lesson: Lesson) {
   try {
@@ -152,7 +171,7 @@ export function CodeLab({
               Sign in to CommonLab
             </a>
             <Link className="block text-sm" href="/labs">
-              Explore public lessons
+              Explore practice templates
             </Link>
           </>
         ) : (
@@ -220,7 +239,12 @@ function Workbench({
   }
   const [tab, setTab] = useState("Guide");
   const [mode, setMode] = useState(start3D ? "3D" : "Circuit");
-  const [panel, setPanel] = useState("Lab");
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState(
+    room?.settings.feed?.placement === "guide" && !room.manages
+      ? "Help"
+      : "Lab",
+  );
   const [selected, select] = useState(-1);
   const [output, setOutput] = useState("");
   const [info, setInfo] = useState("");
@@ -241,15 +265,28 @@ function Workbench({
     tone: OscillatorNode;
     gain: GainNode;
   } | null>(null);
+  const library = useLessonLibrary();
   const picker = useRef<HTMLDialogElement>(null);
+  function openPicker() {
+    // Another class member may have published a lab since this tab opened.
+    if (library.directory) library.refresh();
+    picker.current?.showModal();
+  }
   const { project } = draft;
   const { board, components } = project;
   const notebook = board === "notebook";
   const modeling = board === "model";
+  const sketchOnly = board === "sketch";
+  const [planning, setPlanning] = useState(false);
+  const sketching = sketchOnly || planning;
   const hardware = boards[board].pins.length > 0;
   const title = room?.title ?? lesson!.title;
   const steps = room?.settings.steps ?? lesson!.steps;
   const starter = room?.settings.starter ?? lesson!.starter;
+  const definitions = paletteDefinitions(
+    project,
+    room && !room.manages ? starter : undefined,
+  );
   const guided = room?.settings.pace === "guided";
   const step = Math.min(
     steps.length - 1,
@@ -263,7 +300,7 @@ function Workbench({
   const paused = Boolean(issue || (!room?.manages && room?.settings.paused));
   const ceiling = room?.ceiling ?? "run";
   const chatOpen = ceiling !== "off" && dock !== "closed" && dock !== "compact";
-  const showLeft = left && !(chatOpen && hardware && right);
+  const showLeft = left && !(chatOpen && hardware && right && !sketching);
   function openCoach(subject?: string) {
     if (subject) focusOn(subject);
     setDock("panel");
@@ -332,23 +369,34 @@ function Workbench({
     void audio.current.context.resume();
     setSound(!sound);
   }
-  function change(next: Project, replace = false, record = true) {
+  function change(
+    next: Project,
+    replace = false,
+    record = true,
+    drawing = false,
+  ) {
     next = normalized(next);
     if (paused) return;
     const layoutOnly =
       hardware &&
+      languageOf(next) === languageOf(project) &&
       next.code === project.code &&
       next.components.length === components.length &&
       next.components.every(
         (c, i) =>
-          c.kind === components[i].kind && c.value === components[i].value,
+          c.kind === components[i].kind &&
+          c.value === components[i].value &&
+          c.definition === components[i].definition,
       ) &&
       next.wires?.length === project.wires?.length &&
       next.wires?.every(
         (w, i) =>
           w.from === project.wires?.[i].from && w.to === project.wires[i].to,
       );
-    if ((!notebook && !modeling && !layoutOnly) || replace) {
+    if (
+      (!notebook && !modeling && !layoutOnly && !drawing && !sketchOnly) ||
+      replace
+    ) {
       stop();
       setLevels([]);
       setTime(0);
@@ -437,9 +485,9 @@ function Workbench({
       }
     });
   }
-  function add(kind: Kind, at?: Point) {
+  function add(kind: Kind, at?: Point, definition?: PartDefinition) {
     if (paused || components.length >= maxParts) return;
-    change(addPart(withWiring(project), kind, at));
+    change(addPart(withWiring(project), kind, at, definition));
     select(components.length);
     setPanel("Lab");
   }
@@ -459,7 +507,7 @@ function Workbench({
   }
   async function importProject(file: File) {
     try {
-      if (file.size > 180000) throw Error();
+      if (file.size > 1000000) throw Error();
       const source = await file.text();
       const candidate = projectSchema.parse(
         file.name.endsWith(".json")
@@ -468,7 +516,7 @@ function Workbench({
       );
       if (
         candidate.board !== board ||
-        ((notebook || modeling) && !file.name.endsWith(".json"))
+        ((notebook || modeling || sketchOnly) && !file.name.endsWith(".json"))
       )
         throw Error();
       if (
@@ -486,9 +534,7 @@ function Workbench({
   }
   function reset() {
     if (
-      !window.confirm(
-        "Restore the starter code and parts? You can undo this change.",
-      )
+      !window.confirm("Restore the starter project? You can undo this change.")
     )
       return;
     change(starter, true);
@@ -514,7 +560,11 @@ function Workbench({
     }
     const c = proposal.command;
     if (!c) {
-      change(proposal.project, true);
+      const changedSketch =
+        JSON.stringify(proposal.project.sketch) !==
+        JSON.stringify(project.sketch);
+      if (changedSketch && !sketchOnly) setPlanning(true);
+      change(proposal.project, !changedSketch, true, changedSketch);
       if (
         hardware &&
         JSON.stringify(proposal.project.model) !== JSON.stringify(project.model)
@@ -559,11 +609,20 @@ function Workbench({
         case "notebook":
           download("model.ipynb", notebookFile(project.code));
           return;
+        case "svg":
+        case "png":
+        case "sketch":
+          return exportSketch(project.sketch ?? [], c.name);
         case "project":
           download("commonlab-project.json", JSON.stringify(project, null, 2));
           return;
         case "code":
-          download(boards[board].file, project.code);
+          download(
+            notebook
+              ? boards[board].file
+              : languageInfo[languageOf(project)].file,
+            project.code,
+          );
           return;
         case "parts":
           download("parts.csv", partsCSV(project));
@@ -579,6 +638,12 @@ function Workbench({
         show(c.name);
         return;
       }
+      if (c.name === "Sketch") {
+        setPlanning(true);
+        setPanel("Lab");
+        return;
+      }
+      setPlanning(false);
       if (c.name === "Code") {
         setRight(true);
         setPanel(hardware ? "Code" : "Lab");
@@ -641,13 +706,15 @@ function Workbench({
     { label: "Guide", icon: BookOpen },
     ...(room ? [{ label: "Class", icon: GraduationCap }] : []),
   ];
-  const track = hardware
-    ? "robotics"
-    : modeling
-      ? "3D design"
-      : notebook
-        ? "models"
-        : "coding";
+  const track = sketchOnly
+    ? "Sketching"
+    : hardware
+      ? "robotics"
+      : modeling
+        ? "3D design"
+        : notebook
+          ? "models"
+          : "coding";
   return (
     <main className="code-lab flex h-dvh min-h-0 flex-col bg-white text-sm text-stone-900">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 px-3 py-2 sm:px-5">
@@ -662,31 +729,35 @@ function Workbench({
           <span className="hidden xl:inline">CommonLab</span>
         </Link>
         <span className="h-6 w-px bg-stone-200" />
-        {room ? (
-          <h1 className="max-w-52 truncate font-semibold">{title}</h1>
-        ) : (
-          <button
-            onClick={() => picker.current?.showModal()}
-            className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-stone-100"
-            aria-label="Choose a lesson"
-          >
-            <BookOpen size={15} />
-            <span className="font-medium">Lessons</span>
-            <h1 className="ml-2 hidden max-w-60 truncate text-stone-600 md:block">
-              {title}
-            </h1>
-            <ChevronDown size={15} />
-          </button>
-        )}
+        <button
+          onClick={openPicker}
+          className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-stone-100"
+          aria-label="Choose a lesson"
+        >
+          <BookOpen size={15} />
+          <span className="font-medium">
+            {room || library.directory?.lessons.length
+              ? "Lessons"
+              : "Templates"}
+          </span>
+          <h1 className="ml-2 hidden max-w-60 truncate text-stone-600 md:block">
+            {title}
+          </h1>
+          <ChevronDown size={15} />
+        </button>
         <span className="hidden items-center gap-1.5 rounded-md bg-[#ccf3ec] px-2 py-1 text-xs font-medium sm:flex">
-          {hardware ? (
+          {sketchOnly ? (
+            <PenLine size={14} />
+          ) : hardware ? (
             <Cpu size={14} />
           ) : modeling ? (
             <Box size={14} />
           ) : (
             <Code2 size={14} />
           )}
-          {boards[board].name}
+          {board === "javascript" || board === "python"
+            ? languageInfo[languageOf(project)].name
+            : boards[board].name}
         </span>
         <div className="ml-auto flex items-center gap-1">
           <div className="hidden items-center gap-1 border-r border-stone-200 pr-2 lg:flex">
@@ -706,7 +777,7 @@ function Workbench({
                 <PanelLeftOpen size={16} />
               )}
             </button>
-            {hardware && (
+            {hardware && !sketching && (
               <button
                 className={
                   "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium " +
@@ -726,6 +797,45 @@ function Workbench({
               </button>
             )}
           </div>
+          <Guidance
+            guide={guideSlot}
+            showGuide={() => show("Guide")}
+            context={{
+              work,
+              lesson: lesson?.id,
+              room,
+              sketching,
+              output,
+              active,
+              error,
+            }}
+            openChat={() => openCoach()}
+          />
+          {!sketchOnly && (
+            <button
+              className={
+                "lab-tool flex items-center gap-1 " +
+                (sketching ? "bg-teal-50 text-teal-900" : "")
+              }
+              aria-label={sketching ? "Return to project" : "Open sketch"}
+              title={
+                sketching
+                  ? "Return to project"
+                  : "Sketch alongside this project"
+              }
+              aria-pressed={sketching}
+              onClick={() => {
+                setPlanning(!planning);
+                setPanel("Lab");
+                if (window.innerWidth < 1024) closeChat();
+              }}
+            >
+              {sketching ? <ArrowLeft size={16} /> : <PenLine size={16} />}
+              <span className="hidden xl:inline">
+                {sketching ? "Project" : "Sketch"}
+              </span>
+            </button>
+          )}
           {ceiling !== "off" && (
             <button
               aria-label="Copilot"
@@ -782,7 +892,7 @@ function Workbench({
               {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </button>
           )}
-          {active && board === "uno" && !loading && (
+          {active && usesAVR(project) && !loading && (
             <button
               className="lab-tool"
               aria-label={frozen ? "Resume" : "Pause"}
@@ -794,7 +904,7 @@ function Workbench({
               {frozen ? <Play size={15} /> : <Pause size={15} />}
             </button>
           )}
-          {!notebook && (
+          {!notebook && !sketchOnly && (!planning || active) && (
             <button
               disabled={
                 paused ||
@@ -825,35 +935,39 @@ function Workbench({
         </p>
       )}
       <div className="flex border-b border-stone-200 bg-white p-1 lg:hidden">
-        {["Help", "Lab", ...(hardware ? ["Code"] : [])].map((p) => (
-          <button
-            key={p}
-            onClick={() => {
-              closeChat();
-              setPanel(p);
-            }}
-            className={
-              "flex-1 rounded-lg px-2 py-1 text-sm " +
-              (!chatOpen && p === panel ? "bg-stone-900 text-white" : "")
-            }
-          >
-            {p === "Help"
-              ? hardware
-                ? "Guide & parts"
-                : "Guide"
-              : p === "Lab"
+        {["Help", "Lab", ...(hardware && !sketching ? ["Code"] : [])].map(
+          (p) => (
+            <button
+              key={p}
+              onClick={() => {
+                closeChat();
+                setPanel(p);
+              }}
+              className={
+                "flex-1 rounded-lg px-2 py-1 text-sm " +
+                (!chatOpen && p === panel ? "bg-stone-900 text-white" : "")
+              }
+            >
+              {p === "Help"
                 ? hardware
-                  ? mode === "3D"
-                    ? "3D model"
-                    : "Circuit"
-                  : modeling
-                    ? "3D studio"
-                    : notebook
-                      ? "Notebook"
-                      : "Code"
-                : p}
-          </button>
-        ))}
+                  ? "Guide & parts"
+                  : "Guide"
+                : p === "Lab"
+                  ? sketching
+                    ? "Sketch"
+                    : hardware
+                      ? mode === "3D"
+                        ? "3D model"
+                        : "Circuit"
+                      : modeling
+                        ? "3D studio"
+                        : notebook
+                          ? "Notebook"
+                          : "Code"
+                  : p}
+            </button>
+          ),
+        )}
       </div>
       {error && (
         <div
@@ -870,7 +984,7 @@ function Workbench({
         className={
           "lab-workspace flex min-h-0 flex-1" +
           (chatOpen ? " lab-chat-open" : "") +
-          (hardware && right ? " lab-with-code" : "")
+          (hardware && right && !sketching ? " lab-with-code" : "")
         }
       >
         <aside
@@ -904,21 +1018,38 @@ function Workbench({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <div hidden={tab !== "Guide"}>
+              <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
               <details open>
                 <summary className="mb-2 cursor-pointer text-[11px] font-semibold tracking-wide text-teal-700 uppercase">
                   {room
                     ? guided
                       ? "Educator guided"
                       : "Class practice"
-                    : "Self-guided"}{" "}
+                    : "Practice template"}{" "}
                   · {track}
                 </summary>
                 <h2 className="text-lg leading-6 font-semibold tracking-tight">
                   {title}
                 </h2>
+                {room && (
+                  <p className="mt-1 text-xs leading-5 text-teal-800">
+                    Owner · {room.ownerName}
+                    {room.ownedByMe ? " (you)" : ""}{" "}
+                    <span className="block text-stone-500">
+                      {room.courseTitle}
+                    </span>
+                  </p>
+                )}
                 <p className="mt-1 text-[13px] leading-5 text-stone-600 whitespace-pre-wrap">
                   {room?.instructions || lesson?.goal}
                 </p>
+                {lesson && library.directory && (
+                  <CreateLesson
+                    courses={library.directory.courses}
+                    lesson={lesson}
+                    project={project}
+                  />
+                )}
                 <div className="mt-3 rounded-xl bg-[#f4f5f2] p-3">
                   <div className="mb-2 flex gap-1">
                     {steps.map((_, i) => (
@@ -967,11 +1098,9 @@ function Workbench({
                       ) : (
                         <button
                           className="text-xs font-semibold"
-                          onClick={() =>
-                            room ? show("Class") : picker.current?.showModal()
-                          }
+                          onClick={() => (room ? show("Class") : openPicker())}
                         >
-                          {room ? "Visit class" : "More lessons"} →
+                          {room ? "Visit class" : "More templates"} →
                         </button>
                       )}
                     </div>
@@ -987,7 +1116,7 @@ function Workbench({
                   </button>
                 )}
               </details>
-              {hardware && mode === "3D" && (
+              {hardware && !sketching && mode === "3D" && (
                 <button
                   className="mt-4 flex items-center gap-2 border-t border-stone-200 pt-3 text-xs font-medium text-teal-800"
                   onClick={() => {
@@ -999,7 +1128,7 @@ function Workbench({
                   Edit circuit and parts
                 </button>
               )}
-              {hardware && mode !== "3D" && (
+              {hardware && !sketching && mode !== "3D" && (
                 <details open className="mt-4 border-t border-stone-200 pt-3">
                   <summary className="mb-2 cursor-pointer text-[13px] font-semibold">
                     Components{" "}
@@ -1008,7 +1137,14 @@ function Workbench({
                     </span>
                   </summary>
                   <fieldset disabled={paused}>
-                    <Palette project={project} add={add} />
+                    <Palette
+                      project={project}
+                      add={add}
+                      definitions={definitions}
+                      change={change}
+                      editable={!room || room.manages}
+                      classroom={!!room}
+                    />
                   </fieldset>
                 </details>
               )}
@@ -1017,23 +1153,20 @@ function Workbench({
                   How this lab works
                 </summary>
                 <p className="mt-2">
-                  {modeling
-                    ? "Select a shape on the grid or in the shape list. Drag a handle to move, rotate or resize. Turn on snapping for 1 mm movement and 15° rotations. Use Preview to try motion with sample signals. Save the editable model to bring it into a circuit."
-                    : hardware
-                      ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
-                      : ""}
-                  {modeling
+                  {sketching
+                    ? "Drag to draw. Select a shape to edit text or resize it. Drag an arrow between shapes to connect them. Hold Space to pan, scroll to zoom, or use the zoom buttons."
+                    : modeling
+                      ? "Select a shape on the grid or in the shape list. Drag a handle to move, rotate or resize. Turn on snapping for 1 mm movement and 15° rotations. Use Preview to try motion with sample signals. Save the editable model to bring it into a circuit."
+                      : hardware
+                        ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
+                        : ""}
+                  {modeling || sketching
                     ? null
-                    : board === "uno"
-                      ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
-                      : board === "javascript"
-                        ? "Use console.log to print. This worker has no page or network access."
-                        : "MicroPython runs in your browser. There is no pip or network access. " +
-                          (board === "pico"
-                            ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
-                            : "Numerical arrays are available in notebooks via ulab.")}
+                    : notebook
+                      ? "Use MicroPython and ulab for numerical arrays."
+                      : languageHelp(project)}
                 </p>
-                {!modeling && (
+                {!modeling && !sketching && (
                   <a
                     className="underline"
                     href="/code-runtime/licenses.txt"
@@ -1063,9 +1196,10 @@ function Workbench({
                   type="file"
                   disabled={paused}
                   accept={
-                    notebook || modeling
+                    notebook || modeling || sketchOnly
                       ? ".json"
-                      : ".json,." + boards[board].file.split(".").pop()
+                      : ".json,." +
+                        languageInfo[languageOf(project)].file.split(".").pop()
                   }
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1099,7 +1233,30 @@ function Workbench({
             )}
           </div>
         </aside>
-        {hardware && (
+        {sketching && (
+          <section
+            className={
+              (panel === "Lab" ? "block" : "hidden") +
+              " min-h-0 min-w-0 flex-1 lg:block"
+            }
+          >
+            <SketchBoard
+              paused={paused}
+              items={project.sketch ?? emptySketch}
+              change={(sketch) =>
+                change({ ...project, sketch }, false, true, true)
+              }
+              ask={ceiling === "off" ? undefined : openCoach}
+              undo={() => {
+                if (history.length) travel(false);
+              }}
+              redo={() => {
+                if (future.length) travel(true);
+              }}
+            />
+          </section>
+        )}
+        {hardware && !sketching && (
           <fieldset
             disabled={paused}
             className={
@@ -1110,6 +1267,7 @@ function Workbench({
             <Circuit
               key={kernel.key}
               add={add}
+              definitions={definitions}
               active={active}
               paused={paused}
               focus={focus}
@@ -1129,72 +1287,77 @@ function Workbench({
           </fieldset>
         )}
         <div className="lab-tools">
-          {modeling ? (
-            <fieldset
-              disabled={paused}
-              className={
-                (panel === "Lab" ? "block" : "hidden") +
-                " min-w-0 min-h-0 flex-1 lg:block"
-              }
-            >
-              <ModelStudio
-                controls={modelControls}
-                project={project}
-                change={change}
-                values={levels}
-                active={active}
-                frozen={frozen}
-                paused={paused}
-                ask={ceiling === "off" ? undefined : openCoach}
-              />
-            </fieldset>
-          ) : notebook ? (
-            <section
-              className={
-                (panel === "Lab" ? "block" : "hidden") +
-                " min-w-0 flex-1 lg:block"
-              }
-            >
-              <Notebook
-                key={kernel.key}
-                project={project}
-                change={change}
-                report={setOutput}
-                paused={paused}
-                controls={notebookControls}
-                autoRun={kernel.run}
-              />
-            </section>
-          ) : (
-            <fieldset
-              disabled={paused}
-              className={
-                ((hardware ? panel === "Code" : panel === "Lab")
-                  ? "flex"
-                  : "hidden") +
-                " lab-edit min-h-0 min-w-0 flex-col bg-[#18212a] " +
-                (hardware
-                  ? "w-full lg:w-[32%] lg:min-w-[330px] " +
-                    (right ? "lg:flex" : "lg:hidden")
-                  : "flex-1 lg:flex")
-              }
-            >
-              <Editor project={project} change={change} />
-              <Monitor
-                output={output}
-                error={error}
-                serial={hardware}
-                ask={ceiling === "off" ? undefined : openCoach}
-                clear={() => setOutput("")}
-              />
-            </fieldset>
+          {!sketchOnly && (
+            <div style={{ display: sketching ? "none" : "contents" }}>
+              {modeling ? (
+                <fieldset
+                  disabled={paused}
+                  className={
+                    (panel === "Lab" ? "block" : "hidden") +
+                    " min-w-0 min-h-0 flex-1 lg:block"
+                  }
+                >
+                  <ModelStudio
+                    controls={modelControls}
+                    project={project}
+                    change={change}
+                    values={levels}
+                    active={active}
+                    frozen={frozen}
+                    paused={paused}
+                    ask={ceiling === "off" ? undefined : openCoach}
+                  />
+                </fieldset>
+              ) : notebook ? (
+                <section
+                  className={
+                    (panel === "Lab" ? "block" : "hidden") +
+                    " min-w-0 flex-1 lg:block"
+                  }
+                >
+                  <Notebook
+                    key={kernel.key}
+                    project={project}
+                    change={change}
+                    report={setOutput}
+                    paused={paused}
+                    controls={notebookControls}
+                    autoRun={kernel.run}
+                  />
+                </section>
+              ) : (
+                <fieldset
+                  disabled={paused}
+                  className={
+                    ((hardware ? panel === "Code" : panel === "Lab")
+                      ? "flex"
+                      : "hidden") +
+                    " lab-edit min-h-0 min-w-0 flex-col bg-[#18212a] " +
+                    (hardware
+                      ? "w-full lg:w-[32%] lg:min-w-[330px] " +
+                        (right ? "lg:flex" : "lg:hidden")
+                      : "flex-1 lg:flex")
+                  }
+                >
+                  <Editor project={project} change={change} />
+                  <Monitor
+                    output={output}
+                    error={error}
+                    serial={hardware}
+                    ask={ceiling === "off" ? undefined : openCoach}
+                    clear={() => setOutput("")}
+                  />
+                </fieldset>
+              )}
+            </div>
           )}
           {ceiling !== "off" && (
             <Coach
               id={room?.id}
               lesson={lesson?.id}
               title={title}
-              design={modeling || (hardware && mode === "3D")}
+              sketching={sketching}
+              design={!sketching && (modeling || (hardware && mode === "3D"))}
               work={work}
               output={output}
               ceiling={ceiling}
@@ -1225,21 +1388,23 @@ function Workbench({
           {error
             ? "Check output"
             : loading
-              ? board === "uno"
+              ? usesAVR(project)
                 ? "Loading AVR GCC · compiling…"
                 : "Starting…"
-              : modeling
-                ? active
-                  ? "Preview · sample signals"
-                  : "3D studio · mm"
-                : active
-                  ? (frozen ? "Paused" : "Running") +
-                    " · " +
-                    time.toFixed(1) +
-                    "s"
-                  : notebook
-                    ? "Notebook"
-                    : "Ready"}
+              : sketching
+                ? "Sketch · " + (project.sketch?.length ?? 0) + " objects"
+                : modeling
+                  ? active
+                    ? "Preview · sample signals"
+                    : "3D studio · mm"
+                  : active
+                    ? (frozen ? "Paused" : "Running") +
+                      " · " +
+                      time.toFixed(1) +
+                      "s"
+                    : notebook
+                      ? "Notebook"
+                      : "Ready"}
         </span>
         <span className="hidden sm:inline">{info}</span>
         {lesson ? (
@@ -1264,7 +1429,7 @@ function Workbench({
         className="m-auto max-h-[90dvh] w-[min(92vw,760px)] rounded-2xl bg-white p-5 text-stone-900 shadow-2xl backdrop:bg-black/35"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Choose a lesson</h2>
+          <h2 className="text-xl font-semibold">Lessons &amp; templates</h2>
           <button
             aria-label="Close lessons"
             onClick={() => picker.current?.close()}
@@ -1272,50 +1437,64 @@ function Workbench({
             <X size={18} />
           </button>
         </div>
+        <CourseLessons
+          library={library}
+          currentId={room?.id}
+          returnTo={room ? "/labs/" + room.id : "/labs?lesson=" + lesson!.id}
+          close={() => picker.current?.close()}
+        />
+        <h3 className="mt-5 font-semibold">Practice templates</h3>
         <p className="mt-1 text-sm text-stone-500">
-          Each lesson saves its own project in this browser.
+          Built by CommonLab for self-guided practice. Your edits stay in this
+          browser.
         </p>
-        {["Robotics", "3D design", "Model notebooks", "Code playgrounds"].map(
-          (group, i) => (
-            <section key={group} className="mt-5">
-              <h3 className="mb-2 text-sm font-semibold">{group}</h3>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {lessons
-                  .filter(
-                    (item) =>
-                      (boards[item.starter.board].pins.length
-                        ? 0
-                        : item.starter.board === "model"
-                          ? 1
-                          : item.starter.board === "notebook"
-                            ? 2
+        {[
+          "Robotics",
+          "3D design",
+          "Model notebooks",
+          "Code playgrounds",
+          "Sketches & diagrams",
+        ].map((group, i) => (
+          <section key={group} className="mt-5">
+            <h3 className="mb-2 text-sm font-semibold">{group}</h3>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {lessons
+                .filter(
+                  (item) =>
+                    (boards[item.starter.board].pins.length
+                      ? 0
+                      : item.starter.board === "model"
+                        ? 1
+                        : item.starter.board === "notebook"
+                          ? 2
+                          : item.starter.board === "sketch"
+                            ? 4
                             : 3) === i,
-                  )
-                  .map((item) => (
-                    <Link
-                      key={item.id}
-                      href={"/labs?lesson=" + item.id}
-                      onClick={() => picker.current?.close()}
-                      className={
-                        "rounded-xl border p-3 hover:border-teal-600 " +
-                        (item.id === lesson?.id
-                          ? "border-teal-600 bg-teal-50"
-                          : "border-stone-200")
-                      }
-                    >
-                      <span className="mb-2 block text-[11px] text-teal-800">
-                        {boards[item.starter.board].name}
-                      </span>
-                      <strong>{item.title}</strong>
-                      <p className="mt-1 text-xs leading-4 text-stone-500">
-                        {item.goal}
-                      </p>
-                    </Link>
-                  ))}
-              </div>
-            </section>
-          ),
-        )}
+                )
+                .map((item) => (
+                  <Link
+                    key={item.id}
+                    href={"/labs?lesson=" + item.id}
+                    onClick={() => picker.current?.close()}
+                    className={
+                      "rounded-xl border p-3 hover:border-teal-600 " +
+                      (item.id === lesson?.id
+                        ? "border-teal-600 bg-teal-50"
+                        : "border-stone-200")
+                    }
+                  >
+                    <span className="mb-2 block text-[11px] text-teal-800">
+                      {boards[item.starter.board].name}
+                    </span>
+                    <strong>{item.title}</strong>
+                    <p className="mt-1 text-xs leading-4 text-stone-500">
+                      {item.goal}
+                    </p>
+                  </Link>
+                ))}
+            </div>
+          </section>
+        ))}
       </dialog>
     </main>
   );

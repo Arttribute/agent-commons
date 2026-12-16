@@ -27,7 +27,8 @@ import {
   parts,
   pinName,
   colors,
-  terminals,
+  terminalIds,
+  partName,
   strips,
   maxParts,
   maxWires,
@@ -48,6 +49,8 @@ import {
   wireColor,
   type CircuitProject,
 } from "@/lib/code-lab/wiring";
+import { PartSymbol, PartDesigner } from "./part-designer";
+import { baseKind, type PartDefinition } from "@/lib/code-lab/part-definition";
 import { HardwareDefs, PartArt, BoardArt } from "./hardware";
 import {
   boardCenter,
@@ -80,9 +83,17 @@ export function download(name: string, content: string) {
 export function Palette({
   project,
   add,
+  definitions,
+  change,
+  editable,
+  classroom,
 }: {
   project: Project;
-  add: (kind: Kind) => void;
+  definitions: PartDefinition[];
+  change: (p: Project) => void;
+  editable: boolean;
+  classroom: boolean;
+  add: (kind: Kind, at?: Point, definition?: PartDefinition) => void;
 }) {
   const [search, setSearch] = useState("");
   const matches = (Object.keys(parts) as Kind[]).filter(
@@ -105,6 +116,15 @@ export function Palette({
           onChange={(e) => setSearch(e.target.value)}
         />
       </label>
+      <PartDesigner
+        project={project}
+        definitions={definitions}
+        add={add}
+        editable={editable}
+        classroom={classroom}
+        change={change}
+        search={search}
+      />
       <div className="grid grid-cols-2 gap-1.5">
         {matches.map((kind) => (
           <button
@@ -135,11 +155,16 @@ export function Palette({
           </button>
         ))}
       </div>
-      {!matches.length && (
-        <p className="text-xs text-stone-500">
-          No matching parts for this board.
-        </p>
-      )}
+      {!matches.length &&
+        !definitions.some((d) =>
+          (d.name + " " + d.behavior)
+            .toLowerCase()
+            .includes(search.trim().toLowerCase()),
+        ) && (
+          <p className="text-xs text-stone-500">
+            No matching parts for this board.
+          </p>
+        )}
     </div>
   );
 }
@@ -225,7 +250,7 @@ function handlePoint(
 }
 
 function wiring({ components, wires }: CircuitProject, i: number) {
-  return terminals[components[i].kind]
+  return terminalIds(components[i])
     .map((t) => {
       const key = i + "." + t;
       const linked = wires
@@ -243,7 +268,7 @@ export function partsCSV(project: Project) {
   return [
     "Part,Terminals",
     ...circuit.components.map(
-      (c, i) => i + 1 + ". " + parts[c.kind].name + "," + wiring(circuit, i),
+      (c, i) => i + 1 + ". " + partName(c) + "," + wiring(circuit, i),
     ),
   ].join("\n");
 }
@@ -256,6 +281,7 @@ export function Circuit({
   change,
   input,
   add,
+  definitions,
   focus,
   toggleFocus,
   controls,
@@ -272,7 +298,8 @@ export function Circuit({
   selected: number;
   change: (p: Project) => void;
   input: (index: number, value: number) => void;
-  add: (k: Kind, p?: Point) => void;
+  definitions: PartDefinition[];
+  add: (k: Kind, p?: Point, definition?: PartDefinition) => void;
   focus: boolean;
   controls: React.Ref<ModelControls>;
   toggleFocus: () => void;
@@ -527,12 +554,12 @@ export function Circuit({
           ...placed(
             clampPoint(
               { x: o.x + dx, y: o.y + dy },
-              list[i].kind === "breadboard"
+              list[i].kind === "breadboard" && !list[i].definition
                 ? 126
                 : list[i].kind === "sonar"
                   ? 78
                   : 66,
-              list[i].kind === "breadboard" ? 126 : 66,
+              list[i].kind === "breadboard" && !list[i].definition ? 126 : 66,
             ),
           ),
         };
@@ -598,7 +625,10 @@ export function Circuit({
     : wire
       ? "Drag a segment or end. Double-click to add or remove a bend."
       : part
-        ? parts[part.kind].help
+        ? part.definition?.description ||
+          (part.definition?.behavior === "connector"
+            ? "Terminals with the same group are connected."
+            : parts[part.kind].help)
         : "Drag parts to move them. Connect two terminals to wire them.";
   const heading = mode === "Parts list";
   return (
@@ -657,7 +687,7 @@ export function Circuit({
           {components.map((c, i) => (
             <article key={i} className="border-t border-stone-200 py-3">
               <strong>
-                {i + 1}. {parts[c.kind].name}
+                {i + 1}. {partName(c)}
               </strong>
               <div className="mt-1 leading-5 text-stone-500">
                 {wiring(current, i)}
@@ -701,6 +731,18 @@ export function Circuit({
                 const k = e.dataTransfer.getData(
                   "application/x-commonlab-part",
                 );
+                const custom = definitions.find(
+                  (d) => k === "custom:" + d.name,
+                );
+                if (!paused && custom) {
+                  deselect();
+                  add(
+                    baseKind(custom.behavior),
+                    surfacePoint(e.currentTarget, e.clientX, e.clientY),
+                    custom,
+                  );
+                  return;
+                }
                 if (
                   !paused &&
                   Object.hasOwn(parts, k) &&
@@ -722,7 +764,7 @@ export function Circuit({
                 <BoardArt board={board} schematic={schematic} />
               </g>
               {components.map((c, i) => {
-                if (c.kind !== "breadboard") return null;
+                if (c.kind !== "breadboard" || c.definition) return null;
                 const pos = position(c, i);
                 return (
                   <g
@@ -791,7 +833,7 @@ export function Circuit({
                 );
               })}
               {components.map((c, i) => {
-                if (c.kind === "breadboard") return null;
+                if (c.kind === "breadboard" && !c.definition) return null;
                 const pos = position(c, i),
                   v = ["dial", "button"].includes(c.kind)
                     ? c.value
@@ -804,7 +846,19 @@ export function Circuit({
                     className="cursor-grab active:cursor-grabbing"
                   >
                     <g transform={"rotate(" + (c.rotation ?? 0) + ")"}>
-                      <PartArt kind={c.kind} value={v} schematic={schematic} />
+                      {c.definition ? (
+                        <PartSymbol
+                          part={c.definition}
+                          value={c.kind === "sonar" ? c.value : v}
+                          schematic={schematic}
+                        />
+                      ) : (
+                        <PartArt
+                          kind={c.kind}
+                          value={v}
+                          schematic={schematic}
+                        />
+                      )}
                     </g>
                     {(active || i === selected || schematic) && (
                       <text
@@ -814,11 +868,13 @@ export function Circuit({
                         paintOrder="stroke"
                         strokeWidth="5"
                         y={
-                          c.kind === "resistor" && !c.rotation
-                            ? -23
-                            : c.rotation
-                              ? -72
-                              : -54
+                          c.definition
+                            ? -74
+                            : c.kind === "resistor" && !c.rotation
+                              ? -23
+                              : c.rotation
+                                ? -72
+                                : -54
                         }
                         fontWeight="600"
                         fontSize="15"
@@ -850,6 +906,7 @@ export function Circuit({
                   boardPin = !s.id.includes("."),
                   bread =
                     !boardPin &&
+                    !components[Number(s.id.split(".")[0])]?.definition &&
                     components[Number(s.id.split(".")[0])]?.kind ===
                       "breadboard",
                   linked =
@@ -1055,7 +1112,7 @@ export function Circuit({
               </>
             ) : part ? (
               <>
-                <strong>{parts[part.kind].name}</strong>
+                <strong>{partName(part)}</strong>
                 <span className="text-stone-500">{serial(part, selected)}</span>
                 {ask && (
                   <button
@@ -1064,7 +1121,7 @@ export function Circuit({
                     className="lab-tool inline-flex items-center gap-1"
                     onClick={() =>
                       ask(
-                        parts[part.kind].name +
+                        partName(part) +
                           " " +
                           (selected + 1) +
                           " · " +
@@ -1138,9 +1195,13 @@ export function Circuit({
                 </button>
               ) : c.kind === "dial" || c.kind === "sonar" ? (
                 <label key={i} className="flex items-center gap-3 px-4 py-3">
-                  {c.kind === "dial" ? "Dial" : "Distance"}
+                  {c.definition?.name ??
+                    (c.kind === "dial" ? "Dial" : "Distance")}
                   <input
-                    aria-label={c.kind === "dial" ? "Dial" : "Distance"}
+                    aria-label={
+                      c.definition?.name ??
+                      (c.kind === "dial" ? "Dial" : "Distance")
+                    }
                     className="min-w-0 flex-1 accent-teal-700"
                     type="range"
                     value={c.value}

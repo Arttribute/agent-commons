@@ -23,6 +23,7 @@ const links = [
   { href: "/skills", label: "Skills" },
   { href: "/labs", label: "Code lab" },
   { href: "/labs?lesson=studio", label: "3D studio" },
+  { href: "/labs?lesson=sketch", label: "Sketch" },
 ];
 
 export function Nav() {

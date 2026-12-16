@@ -46,6 +46,9 @@ export function CourseCard({ course, enrolled }: CourseCardProps) {
       <div className="flex flex-1 flex-col p-5">
         <p className="mb-2 truncate text-xs capitalize text-slate-500">{meta.join(" · ")}</p>
         <h3 className="text-base font-medium leading-snug text-slate-950">{course.title}</h3>
+        {course.educatorName && (
+          <p className="mt-1 truncate text-xs text-slate-600">Educator · {course.educatorName}</p>
+        )}
         <p className="mt-1.5 line-clamp-2 flex-1 text-sm leading-6 text-slate-600">{course.tagline}</p>
         {startDateLabel ? <p className="mt-3 text-xs text-slate-500">Starts {startDateLabel}</p> : null}
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">

@@ -3,6 +3,7 @@
 import { use, useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Guidance } from "@/components/code-lab/guidance-panel";
 import { Nav } from "@/components/nav";
 import { AssignmentSubmissions } from "@/components/courses/assignment-submissions";
 import { AnalyticsTracker, useAnalytics } from "@/components/analytics/analytics-tracker";
@@ -35,6 +36,7 @@ interface LessonData {
   title: string;
   duration: string;
   description?: string;
+  feed?: import("@/lib/code-lab/guidance").Feed;
   assetUrl?: string;
   assetAlt?: string;
   labWorkspaceId?: string;
@@ -49,6 +51,7 @@ interface ModuleData {
 }
 
 interface CourseLearnData {
+  educator?: { name?: string };
   title: string;
   slug: string;
   currency?: string;
@@ -86,6 +89,7 @@ export default function LearnPage({ params }: Props) {
   const [hasStarted, setHasStarted] = useState(true);
   const [startDateLabel, setStartDateLabel] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contentTab, setContentTab] = useState<"lesson" | "assignment">("lesson");
   const track = useAnalytics();
@@ -403,6 +407,9 @@ export default function LearnPage({ params }: Props) {
           Course
         </Link>
         <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{course.title}</p>
+        {course.educator?.name && (
+          <p className="mt-1 truncate text-xs text-muted-foreground">Educator · {course.educator.name}</p>
+        )}
         <div className="mt-2 flex items-center gap-2">
           <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
             <span
@@ -464,6 +471,20 @@ export default function LearnPage({ params }: Props) {
     </>
   );
 
+  const tutorContext = {
+    page: "course.learn",
+    title: currentLesson?.title,
+    moduleIndex: moduleIdx,
+    lessonIndex: lessonIdx,
+    visibleText: [
+      currentModule?.title,
+      currentLesson?.title,
+      currentLesson?.description,
+      hasAssignment ? currentModule?.assignment : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  } as const;
   const stage = [];
   if (currentLesson.assetUrl) {
     stage.push({
@@ -502,20 +523,7 @@ export default function LearnPage({ params }: Props) {
         courseSlug={slug}
         role="learner"
         agents={course.agents}
-        context={{
-          page: "course.learn",
-          title: currentLesson?.title,
-          moduleIndex: moduleIdx,
-          lessonIndex: lessonIdx,
-          visibleText: [
-            currentModule?.title,
-            currentLesson?.title,
-            currentLesson?.description,
-            hasAssignment ? currentModule?.assignment : "",
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        }}
+        context={tutorContext}
       />
 
       <div className="flex min-h-0 flex-1 flex-col pt-16">
@@ -534,6 +542,12 @@ export default function LearnPage({ params }: Props) {
             </p>
             <h1 className="truncate text-sm font-medium">{currentLesson.title}</h1>
           </div>
+          <Guidance
+            guide={guideSlot}
+            key={moduleIdx + "-" + lessonIdx}
+            feed={currentLesson.feed}
+            course={{ courseSlug: slug, agents: course.agents, context: tutorContext, step: lessonIdx }}
+          />
           <Link
             href={`/courses/${slug}/materials`}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-stone-600 transition-colors hover:bg-muted"
@@ -614,6 +628,7 @@ export default function LearnPage({ params }: Props) {
             </div>
           }
         >
+          <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
           {contentTab === "assignment" && hasAssignment ? (
             <div>
               <RichTextRenderer value={currentModule.assignment || ""} />
