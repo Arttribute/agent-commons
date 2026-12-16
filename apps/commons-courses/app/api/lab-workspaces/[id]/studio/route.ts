@@ -1,3 +1,4 @@
+import { lessonOwnerNames } from "@/lib/code-lab/educator";
 import { isCall } from "@/lib/code-lab/guidance";
 import LabCall from "@/models/LabCall";
 import { z } from "zod";
@@ -63,11 +64,16 @@ export async function GET(request: Request, { params }: Context) {
       feedback: item.feedback,
     });
   }
+  const ownerId = String(workspace.ownerUserId);
+  const names = await lessonOwnerNames([{ course: access.course, ownerId }]);
   const room: Room = {
     id,
     title: workspace.title,
     instructions: workspace.instructions,
     courseSlug: access.course.slug,
+    courseTitle: access.course.title,
+    ownerName: names.get(ownerId) || "Course educator",
+    ownedByMe: ownerId === session.user.id,
     manages,
     settings,
     revision: workspace.revision,

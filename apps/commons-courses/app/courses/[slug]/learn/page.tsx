@@ -51,6 +51,7 @@ interface ModuleData {
 }
 
 interface CourseLearnData {
+  educator?: { name?: string };
   title: string;
   slug: string;
   currency?: string;
@@ -406,6 +407,9 @@ export default function LearnPage({ params }: Props) {
           Course
         </Link>
         <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{course.title}</p>
+        {course.educator?.name && (
+          <p className="mt-1 truncate text-xs text-muted-foreground">Educator · {course.educator.name}</p>
+        )}
         <div className="mt-2 flex items-center gap-2">
           <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
             <span

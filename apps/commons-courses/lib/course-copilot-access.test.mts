@@ -224,10 +224,42 @@ test("educator resource reads enforce managed course and resource ownership and 
   );
 });
 
+test("lesson credits use the stored owner and never expose email addresses", async () => {
+  const { lessonOwnerNames } = load("./code-lab/educator.ts", {
+    "@/models/User": {
+      find: () => ({
+        select: () => ({
+          lean: async () => [
+            { _id: "former", name: "Original creator" },
+            { _id: "private", name: "learner@example.test" },
+          ],
+        }),
+      }),
+    },
+  });
+  const course = { educator: { userId: "current", name: "Course educator" } };
+  const names = await lessonOwnerNames([
+    { course, ownerId: "current" },
+    { course, ownerId: "former" },
+    { course, ownerId: "private" },
+  ]);
+  assert.equal(names.get("current"), "Course educator");
+  assert.equal(names.get("former"), "Original creator");
+  assert.equal(names.has("private"), false);
+});
+
 test("creating a course lab requires authorization both at proposal and approval", async () => {
   const actions: unknown[] = [];
-  const saved: ReturnType<typeof studioWorkspace>[] = [];
+  type Saved = ReturnType<typeof studioWorkspace> & { ownerUserId: string; createdByUserId: string };
+  const saved: Saved[] = [];
+  const educator = { userId: "cccccccccccccccccccccccc" };
   const user = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", role: "educator" };
+  const ownership = load("./code-lab/educator.ts", {
+    "@/models/User": {
+      exists: async (query: { _id: string; role: { $in: string[] } }) =>
+        query._id === "cccccccccccccccccccccccc" && query.role.$in.includes("educator"),
+    },
+  });
   const ctx = { user, actionMode: "manual", recordAction: (a: unknown) => actions.push(a) };
   const { executeEducatorCopilotTool, applyEducatorCopilotAction } = load(
     "./educator-copilot-tools.ts",
@@ -237,12 +269,13 @@ test("creating a course lab requires authorization both at proposal and approval
       "@/lib/educator-auth": {
         buildManagedCoursesFilter: ({ userId }: { userId: string }) => ({ owner: userId }),
       },
+      "@/lib/code-lab/educator": ownership,
       "@/models/Course": {
         findOne: async ({ owner, slug }: { owner: string; slug: string }) =>
-          owner === user.id && slug === "managed" ? { _id: "course", slug } : null,
+          owner === user.id && slug === "managed" ? { _id: "course", slug, educator } : null,
       },
       "@/models/LabWorkspace": {
-        create: async (lab: ReturnType<typeof studioWorkspace>) => {
+        create: async (lab: Saved) => {
           saved.push(lab);
           return { ...lab, _id: "lab" };
         },
@@ -260,6 +293,14 @@ test("creating a course lab requires authorization both at proposal and approval
   assert.equal(denied.status, "failed");
   assert.equal(saved.length, 0);
   assert.equal((await applyEducatorCopilotAction({ user, action })).status, "applied");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].ownerUserId, educator.userId);
+  assert.equal(saved[0].createdByUserId, user.id);
+  assert.equal(saved[0].starterId, "assemble");
+  educator.userId = "dddddddddddddddddddddddd";
+  assert.equal((await applyEducatorCopilotAction({ user, action })).status, "failed");
+  educator.userId = "";
+  assert.equal((await applyEducatorCopilotAction({ user, action })).status, "failed");
   assert.equal(saved.length, 1);
   assert.equal(saved[0].studio.ai, "build");
   assert.equal(saved[0].studio.feed?.mode, "tutor");

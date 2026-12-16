@@ -90,7 +90,7 @@ interface CourseDetailData {
   modulesCount: number;
   instructor: string;
   catalogVisibility?: "public" | "private";
-  educator?: { userId?: unknown };
+  educator?: { userId?: unknown; name?: string };
   collaborators?: Array<{
     userId?: unknown;
     email?: string;
@@ -499,6 +499,11 @@ export default async function CoursePage({ params, searchParams }: Props) {
                 <h1 className="mb-5 max-w-4xl break-words text-4xl font-medium leading-[1.08] tracking-tight text-slate-950 sm:text-5xl">
                   {course.title}
                 </h1>
+                {course.educator?.name && (
+                  <p className="mb-3 text-sm font-medium text-slate-700">
+                    Educator · {course.educator.name}
+                  </p>
+                )}
                 <p className="mb-6 max-w-3xl break-words text-lg leading-8 text-slate-700 sm:text-xl">
                   {presentation.heroSubtitle || course.tagline}
                 </p>

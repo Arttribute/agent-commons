@@ -52,6 +52,7 @@ async function getCourses(): Promise<CourseCardData[]> {
       lessonsCount: c.lessonsCount,
       modulesCount: c.modulesCount,
       instructor: c.instructor,
+      educatorName: c.educator?.name,
       tags: c.tags,
       imageUrl: c.imageUrl,
       bannerImageUrl: c.bannerImageUrl,

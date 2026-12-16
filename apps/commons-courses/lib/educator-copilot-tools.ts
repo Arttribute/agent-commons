@@ -29,6 +29,7 @@ import CourseMaterial from "@/models/CourseMaterial";
 import LabWorkspace from "@/models/LabWorkspace";
 import { lessons } from "@/lib/code-lab/lessons";
 import { levels, toolLabels } from "@/lib/code-lab/project";
+import { missingEducator, studioOwnership } from "@/lib/code-lab/educator";
 import { studioDraft, studioWorkspace } from "@/lib/code-lab/studio-draft";
 import Enrollment from "@/models/Enrollment";
 import ExperienceProject from "@/models/ExperienceProject";
@@ -2761,10 +2762,12 @@ export async function applyEducatorCopilotAction({
 
   try {
     if (action.type === "create_studio_lab") {
+      const ownership = await studioOwnership(course, user.id);
+      if (!ownership) return { ...action, status: "failed", result: missingEducator };
       const lab = await LabWorkspace.create({
         courseId: course._id,
         courseSlug: course.slug,
-        ownerUserId: ctxUserObjectId(user),
+        ...ownership,
         ...studioWorkspace(action.lab),
       });
       return {
