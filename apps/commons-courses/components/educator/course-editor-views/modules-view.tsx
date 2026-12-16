@@ -1,5 +1,6 @@
 "use client";
 
+import { FeedEditor } from "@/components/code-lab/feed-editor";
 import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight, FileText, Folder, Plus, Trash2 } from "lucide-react";
@@ -354,6 +355,7 @@ function LessonEditor({
               <Input value={lesson.assetAlt || ""} onChange={(event) => onChange({ assetAlt: event.target.value })} />
             </Field>
           </FieldGrid>
+          <FeedEditor feed={lesson.feed} change={(feed) => onChange({ feed })} />
           <Field label="Lab workspace" info="Learners open this workspace from the lesson.">
             <Select
               value={lesson.labWorkspaceId || ""}

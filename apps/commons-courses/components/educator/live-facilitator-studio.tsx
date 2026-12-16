@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { courseFeed } from "@/lib/code-lab/guidance";
+import { FeedEditor } from "@/components/code-lab/feed-editor";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowDown,
@@ -185,6 +187,10 @@ export function LiveFacilitatorStudio({ sessionId }: { sessionId: string }) {
 
   async function savePlan() {
     if (!data || saving) return;
+    if (data.session.settings.feed && !courseFeed(data.session.settings.feed)) {
+      setNotice({ tone: "error", text: "Check the learner feed link in Settings." });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     const res = await fetch(`/api/educator/live-sessions/${sessionId}`, {
@@ -854,6 +860,7 @@ function SessionSettings({
             <Field label="Session title">
               <Input value={session.title} onChange={(event) => onSession({ title: event.target.value })} />
             </Field>
+            <FeedEditor feed={session.settings.feed} change={(feed) => onSettings({ feed })} canTutor={copilot.enabled} />
             <FieldGrid>
               <Field label="Who can join">
                 <Select

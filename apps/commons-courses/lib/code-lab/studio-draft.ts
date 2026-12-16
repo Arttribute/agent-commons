@@ -1,3 +1,4 @@
+import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
 import { lessonById } from "./lessons.ts";
 import { boards, levels, lessonSteps, toolPolicy } from "./project.ts";
@@ -5,6 +6,7 @@ import { boards, levels, lessonSteps, toolPolicy } from "./project.ts";
 // Keep manual creation and reviewed educator actions on the same starter format.
 // A proposal holds the lesson ID and teaching choices, never arbitrary files.
 export const studioDraft = z.object({
+  ...guidanceFields,
   starterId: z.string().refine((id) => !!lessonById(id)),
   title: z.string().trim().max(140).optional(),
   instructions: z.string().trim().max(5000).default(""),
@@ -32,6 +34,7 @@ export function studioWorkspace(input: StudioDraft) {
       paused: false,
       ai: draft.ai,
       tools: draft.tools,
+      feed: draft.feed,
     },
     revision: 1,
     sourceFileName: boards[lesson.starter.board].file,

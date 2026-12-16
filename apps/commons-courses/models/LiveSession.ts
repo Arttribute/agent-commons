@@ -134,6 +134,7 @@ const LiveActivitySchema = new Schema<LiveActivity>(
 
 const LiveSessionSettingsSchema = new Schema<LiveSessionSettings>(
   {
+    feed: { type: Schema.Types.Mixed },
     allowLateJoin: { type: Boolean, default: true },
     showParticipantNames: { type: Boolean, default: false },
     showLeaderboard: { type: Boolean, default: false },

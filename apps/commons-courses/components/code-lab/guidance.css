@@ -1,0 +1,114 @@
+.media-window {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  border: 1px solid #d9e2e4;
+  background: white;
+  color: #1b2c39;
+  box-shadow:
+    0 4px 12px #1a282e0a,
+    0 18px 54px #172d382b;
+  border-radius: 16px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+}
+.media-expanded {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(calc(100vw - 16px), calc((100dvh - 190px) * 1.77), 1180px);
+  min-width: min(430px, calc(100vw - 16px));
+}
+.media-window .media-handle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  padding: 6px 4px;
+  font-weight: 600;
+}
+.media-window .media-handle:active {
+  cursor: grabbing;
+}
+.media-window .media-resize {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+  color: #869597;
+  padding: 4px;
+}
+.media-icon,
+.media-toggle,
+.media-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  font-weight: 500;
+  font-size: 12px;
+}
+.media-icon:hover,
+.media-toggle {
+  background: #f3f5f5;
+}
+.media-toggle[aria-pressed="true"] {
+  color: #075950;
+  background: #c8f4e8;
+}
+.media-primary {
+  background: #142434;
+  color: white;
+  padding: 9px 12px;
+}
+.media-primary:hover {
+  background: #233a4d;
+}
+@media (max-width: 640px) {
+  .code-lab > header {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+  .code-lab > header > .ml-auto {
+    gap: 1px;
+  }
+  .code-lab > header .lab-tool {
+    padding: 6px;
+  }
+  .code-lab > header > .ml-auto > button:last-child {
+    padding-inline: 9px;
+  }
+}
+
+@media (max-width: 455px) {
+  .code-lab > header [aria-label="Choose a lesson"] span {
+    display: none;
+  }
+  .code-lab > header > .ml-auto {
+    gap: 0;
+  }
+  .code-lab > header > h1 {
+    max-width: calc(100vw - 315px);
+  }
+}
+@media (max-width: 374px) {
+  .code-lab > header .lab-tool {
+    padding: 4px;
+  }
+  .code-lab > header [aria-label="Choose a lesson"] {
+    padding: 4px;
+    gap: 1px;
+  }
+}

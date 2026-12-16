@@ -1,3 +1,4 @@
+import { SketchPreview } from "./sketch-art";
 import { commandDetails, commandLabel } from "@/lib/code-lab/commands";
 import { shapes, template, suggestedKit, effects } from "@/lib/code-lab/model";
 import { Check, ChevronDown, Play, X } from "lucide-react";
@@ -109,6 +110,22 @@ export function CoachReview({
         )}
       </header>
       <div className="space-y-2 px-3 py-2.5 leading-5">
+        {next.sketch &&
+          JSON.stringify(next.sketch) !== JSON.stringify(base.sketch) && (
+            <div>
+              <p className="font-semibold">
+                Sketch · {next.sketch.length} objects
+              </p>
+              {base.sketch
+                ?.filter((e) => !next.sketch?.some((n) => n.id === e.id))
+                .map((e) => (
+                  <p className="text-amber-900" key={e.id}>
+                    Remove {e.text || e.id}
+                  </p>
+                ))}
+              <SketchPreview items={next.sketch} />
+            </div>
+          )}
         {next.boardAt &&
           JSON.stringify(base.boardAt) !== JSON.stringify(next.boardAt) && (
             <p>

@@ -1,3 +1,4 @@
+import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
 import {
   boards,
@@ -36,6 +37,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("view"),
       name: z.enum([
+        "Sketch",
         "Circuit",
         "3D",
         "Schematic",
@@ -79,6 +81,9 @@ export const commandSchema = z.discriminatedUnion("type", [
       type: z.literal("file"),
       name: z.enum([
         "project",
+        "sketch",
+        "svg",
+        "png",
         "code",
         "model",
         "stl",
@@ -103,6 +108,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       type: z.literal("class"),
       patch: z
         .object({
+          ...guidanceFields,
           steps: lessonSteps.optional(),
           step: z.number().int().min(1).max(10).optional(),
           pace: z.enum(["guided", "independent"]).optional(),
@@ -152,7 +158,8 @@ export function allowsCommand(
   const hardware = boards[p.board].pins.length > 0,
     model = hardware || p.board === "model";
   const can = (t: LabTool) => permitted(ctx, t);
-  const canReplace = can("code") && can("circuit") && can("design");
+  const canReplace =
+    can("code") && can("circuit") && can("design") && can("drawing");
   switch (c.type) {
     case "class": {
       if (
@@ -203,7 +210,9 @@ export function allowsCommand(
         (c.name === "Class"
           ? ctx.role !== "self"
           : c.name === "Code"
-            ? p.board !== "model" && p.board !== "notebook"
+            ? p.board !== "model" &&
+              p.board !== "sketch" &&
+              p.board !== "notebook"
             : [
                   "Circuit",
                   "3D",
@@ -227,11 +236,14 @@ export function allowsCommand(
     case "file":
       if (!can("files")) return false;
       if (c.name === "import") return canReplace;
+      if (["sketch", "svg", "png"].includes(c.name)) return !!p.sketch?.length;
       if (["glb", "stl", "model"].includes(c.name)) return model;
       if (c.name === "notebook") return p.board === "notebook";
       if (c.name === "parts") return hardware;
       if (c.name === "code")
-        return p.board !== "model" && p.board !== "notebook";
+        return (
+          p.board !== "model" && p.board !== "sketch" && p.board !== "notebook"
+        );
       return true;
   }
 }
@@ -279,6 +291,13 @@ export function commandDetails(c: LabCommand) {
   if (c.type !== "class") return [];
   const a = c.patch;
   return [
+    ...(a.feed
+      ? [
+          "Lesson feed · " +
+            a.feed.mode +
+            (a.feed.url ? " · " + a.feed.url : ""),
+        ]
+      : []),
     ...(a.useProject ? ["Set your current project as the class starter."] : []),
     ...(a.paused !== undefined
       ? [a.paused ? "Pause class" : "Resume class"]
