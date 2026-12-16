@@ -78,6 +78,7 @@ type LibraryItem = {
   sessionTitle?: string | null;
   textPreview?: string | null;
   previewUrl?: string | null;
+  canLoadVideoThumbnail?: boolean;
   metadata?: Record<string, unknown>;
   isFavorite: boolean;
   /** Private Local only: the file may never be copied to Cloud. */
@@ -613,9 +614,10 @@ function Artifact({
   onDelete(): void;
 }) {
   const isVideo = artifactKind(item) === "video" || item.mimeType.startsWith("video/");
-  const videoThumbnail = isVideo
-    ? item.previewUrl ?? (local ? null : `/api/library-file/${encodeURIComponent(item.itemId)}?variant=video-thumbnail`)
+  const thumbnailRequest = isVideo && !local && item.canLoadVideoThumbnail
+    ? `/api/library-file/${encodeURIComponent(item.itemId)}?variant=video-thumbnail`
     : null;
+  const videoThumbnail = item.previewUrl ?? thumbnailRequest;
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

@@ -27,6 +27,26 @@ describe('artifact share URL configuration', () => {
 });
 
 describe('LibraryService preview ownership', () => {
+  it('advertises video thumbnail support on accessible Library rows', async () => {
+    const videos = [
+      { itemId: 'saved-clip', kind: 'video', mimeType: 'video/mp4' },
+      { itemId: 'older-record', kind: 'other', mimeType: 'video/webm' },
+      { itemId: 'notes', kind: 'text', mimeType: 'text/plain' },
+    ];
+    const db = {
+      query: { libraryItem: { findMany: jest.fn().mockResolvedValue(videos) } },
+    } as any;
+    const files = { createPreviewUrl: jest.fn().mockResolvedValue(null) } as any;
+    const service = new LibraryService(db, files, {} as any, {} as any);
+
+    await expect(service.list({ principalId: 'user-1', principalType: 'user' }, {}))
+      .resolves.toEqual([
+        expect.objectContaining({ itemId: 'saved-clip', canLoadVideoThumbnail: true }),
+        expect.objectContaining({ itemId: 'older-record', canLoadVideoThumbnail: true }),
+        expect.objectContaining({ itemId: 'notes', canLoadVideoThumbnail: false }),
+      ]);
+  });
+
   it('passes a delegated service principal through as the file owner', async () => {
     const item = {
       itemId: 'a1a1a1a1-0000-4000-8000-000000000001',
