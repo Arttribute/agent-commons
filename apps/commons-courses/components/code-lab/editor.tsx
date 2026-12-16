@@ -1,5 +1,14 @@
 import { useState, useRef, useEffect } from "react";
-import { ArrowDown, ArrowUp, Download, Plus, Trash2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   boards,
   generateSketch,
@@ -358,10 +367,12 @@ export function Monitor({
   serial: boolean;
 }) {
   const [plot, setPlot] = useState(false);
+  const [closed, collapse] = useState(false);
+  const hidden = closed && !error;
   const log = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [output]);
+  }, [output, hidden]);
   const values = plot
     ? output
         .split(/\r?\n/)
@@ -372,25 +383,44 @@ export function Monitor({
   const max = Math.max(1, ...values),
     min = Math.min(0, ...values);
   return (
-    <div className="flex h-[25%] min-h-32 flex-col border-t border-white/15 bg-[#11191f] text-xs">
+    <div
+      className={
+        "flex flex-col border-t border-white/15 bg-[#11191f] text-xs " +
+        (hidden ? "shrink-0" : "h-[25%] min-h-32")
+      }
+    >
       <div className="flex items-center gap-3 border-b border-white/10 px-3 py-2 text-stone-300">
         <button
           className={"mr-auto " + (!plot ? "text-white" : "")}
-          onClick={() => setPlot(false)}
+          onClick={() => {
+            setPlot(false);
+            if (!plot || hidden) collapse(!hidden);
+          }}
         >
           {serial ? "Serial monitor" : "Console"}
         </button>
         <button
           className={plot ? "text-teal-300" : ""}
-          onClick={() => setPlot(!plot)}
+          onClick={() => {
+            setPlot(!plot || hidden);
+            collapse(false);
+          }}
         >
           Plot
         </button>
         <button aria-label="Clear output" onClick={clear}>
           <Trash2 size={14} />
         </button>
+        {!error && (
+          <button
+            aria-label={hidden ? "Expand monitor" : "Collapse monitor"}
+            onClick={() => collapse(!hidden)}
+          >
+            {hidden ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+        )}
       </div>
-      {plot && !error && values.length >= 2 ? (
+      {hidden ? null : plot && !error && values.length >= 2 ? (
         <svg
           className="h-full w-full"
           viewBox="0 0 300 90"

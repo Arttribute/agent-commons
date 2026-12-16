@@ -1,35 +1,59 @@
-import { useState, useRef } from "react";
 import {
-  Cable,
-  Check,
-  CircleX,
+  useState,
+  useRef,
+  useEffect,
+  type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import {
   Download,
   Plus,
   Search,
   Trash2,
+  RotateCw,
+  Maximize,
+  Minus,
+  Focus,
+  Minimize,
+  X,
+  Unplug,
+  CornerDownRight,
+  MousePointer2,
 } from "lucide-react";
 import {
-  available,
-  boards,
-  circuitIssue,
   parts,
   pinName,
+  colors,
+  terminals,
+  strips,
+  maxParts,
+  maxWires,
+  plane,
   type Component,
+  type Point,
+  type Wire,
   type Kind,
   type Project,
 } from "@/lib/code-lab/project";
-import { Button } from "@/components/ui/button";
-
-const wires = [
-  "#e6a119",
-  "#0b988b",
-  "#e26c4f",
-  "#8764d9",
-  "#4283ce",
-  "#d7528b",
-  "#618e35",
-  "#7c706d",
-];
+import {
+  position,
+  clampPoint,
+  placed,
+  removePart,
+  terminalName,
+  withWiring,
+  wireColor,
+  type CircuitProject,
+} from "@/lib/code-lab/wiring";
+import { HardwareDefs, PartArt, BoardArt } from "./hardware";
+import {
+  boardCenter,
+  route,
+  pathFor,
+  sockets,
+  closestEdge,
+  type Socket,
+} from "./geometry";
 export function download(name: string, content: string) {
   const url = URL.createObjectURL(
     new Blob([content], { type: "text/plain;charset=utf-8" }),
@@ -39,179 +63,6 @@ export function download(name: string, content: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function PartArt({ kind, value = 0 }: { kind: Kind; value?: number }) {
-  switch (kind) {
-    case "led":
-      return (
-        <>
-          <path d="M-7 26V5M7 26V5" stroke="#938b7b" strokeWidth="3" />
-          <path
-            d="M-14 9V-7a14 14 0 0 1 28 0V9Z"
-            fill={value ? "#ff493a" : "#9b2524"}
-            stroke="#782729"
-          />
-          <rect x="-17" y="7" width="34" height="6" rx="2" fill="#bf3530" />
-          <path
-            d="M-8 2V-9q0-5 5-6"
-            stroke="#fff"
-            strokeOpacity=".67"
-            strokeWidth="3"
-            strokeLinecap="round"
-            fill="none"
-          />
-          {value > 0 && (
-            <circle cy="-5" r="24" opacity={value / 240} fill="#ff7e42" />
-          )}
-          {value > 0 && (
-            <circle cy="-5" r="9" opacity={value / 100} fill="#ffefac" />
-          )}
-        </>
-      );
-    case "sonar":
-      return (
-        <>
-          <rect x="-43" y="-21" width="86" height="42" rx="4" fill="#164a82" />
-          {[-22, 22].map((x) => (
-            <g key={x}>
-              <circle cx={x} r="17" fill="#ccd4d7" />
-              <circle cx={x} r="13" fill="#344453" />
-              <circle
-                cx={x}
-                r="8"
-                fill="#17232b"
-                stroke="#817e57"
-                strokeWidth="3"
-              />
-            </g>
-          ))}
-        </>
-      );
-    case "motor":
-      return (
-        <>
-          <rect
-            x="-28"
-            y="-17"
-            width="51"
-            height="34"
-            rx="9"
-            fill="#acb6c0"
-            stroke="#5d6b75"
-          />
-          <rect x="-20" y="-13" width="35" height="7" rx="3" fill="#dde6ea" />
-          <rect x="-32" y="-12" width="7" height="24" rx="2" fill="#305369" />
-          <circle
-            cx="20"
-            r="18"
-            fill="#455a64"
-            stroke="#85919d"
-            strokeWidth="3"
-          />
-          <g transform="translate(20 0)">
-            <g>
-              {value > 0 && (
-                <animateTransform
-                  attributeName="transform"
-                  type="rotate"
-                  from="0"
-                  to="360"
-                  dur={String(32 / value) + "s"}
-                  repeatCount="indefinite"
-                />
-              )}
-              <path
-                d="M0-13V13M-13 0H13"
-                stroke="#ffdb66"
-                strokeWidth="6"
-                strokeLinecap="round"
-              />
-            </g>
-            <circle r="4" fill="#fdf3cd" />
-          </g>
-        </>
-      );
-    case "servo":
-      return (
-        <>
-          <rect
-            x="-26"
-            y="-16"
-            width="52"
-            height="36"
-            rx="4"
-            fill="#2463a2"
-            stroke="#103d77"
-            strokeWidth="2"
-          />
-          <circle r="13" fill="#194470" />
-          <g transform={"rotate(" + (value - 90) + ")"}>
-            <rect
-              x="-5"
-              y="-26"
-              width="10"
-              height="32"
-              rx="5"
-              fill="#fff"
-              stroke="#748d9b"
-            />
-            <circle cy="-20" r="2.5" fill="#445164" />
-          </g>
-          <circle r="5" fill="#dce4ef" />
-        </>
-      );
-    case "buzzer":
-      return (
-        <>
-          <circle r="23" fill="#292e35" stroke="#111827" strokeWidth="2" />
-          <circle r="6" fill="#b8a978" />
-          {value > 0 && (
-            <path
-              d="M10-8Q18 0 10 8M15-12Q26 0 15 12M-10-8Q-18 0-10 8M-15-12Q-26 0-15 12"
-              stroke="#ffdb66"
-              strokeWidth="2"
-              fill="none"
-            />
-          )}
-        </>
-      );
-    case "dial":
-      return (
-        <>
-          <circle r="23" fill="#163d63" />
-          <circle r="19" fill="#4395cc" />
-          <path
-            d="M0 0V-16"
-            stroke="white"
-            strokeWidth="4"
-            strokeLinecap="round"
-            transform={"rotate(" + (value * 2.7 - 135) + ")"}
-          />
-        </>
-      );
-    case "button":
-      return (
-        <>
-          <rect
-            x="-20"
-            y="-20"
-            width="40"
-            height="40"
-            rx="5"
-            fill="#c3cbd1"
-            stroke="#55606c"
-            strokeWidth="2"
-          />
-          <circle
-            r={value ? 12 : 14}
-            fill={value ? "#75bb4d" : "#313942"}
-            stroke="#111827"
-            strokeWidth="2"
-          />
-        </>
-      );
-  }
 }
 
 export function Palette({
@@ -230,13 +81,7 @@ export function Palette({
         .includes(search.trim().toLowerCase()),
   );
   return (
-    <div className="mt-4 border-t border-stone-200 pt-4">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="font-semibold">Components</h3>
-        <span className="text-xs text-stone-500">
-          {project.components.length} / 8
-        </span>
-      </div>
+    <div className="">
       <label className="mb-2 flex items-center gap-1 rounded-lg border border-stone-200 px-2 text-xs">
         <Search size={14} />
         <input
@@ -253,15 +98,25 @@ export function Palette({
           <button
             key={kind}
             title={parts[kind].help}
-            disabled={project.components.length >= 8}
+            draggable={project.components.length < maxParts}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("application/x-commonlab-part", kind);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+            disabled={project.components.length >= maxParts}
             onClick={() => add(kind)}
-            className="group relative flex min-h-20 flex-col items-center justify-center rounded-lg border border-stone-200 p-1 text-[11px] leading-4 hover:border-teal-500 hover:bg-teal-50 disabled:opacity-50"
+            className="group relative flex min-h-[72px] flex-col items-center justify-center rounded-lg border border-transparent p-1 text-[11px] leading-4 hover:border-teal-500 hover:bg-teal-50 disabled:opacity-50"
           >
             <Plus
               className="absolute right-1 top-1 text-stone-400 group-hover:text-teal-700"
               size={12}
             />
-            <svg viewBox="-45 -30 90 60" className="h-10 w-full">
+            <svg
+              viewBox={
+                kind === "breadboard" ? "-145 -120 290 240" : "-80 -55 160 121"
+              }
+              className="h-12 w-full"
+            >
               <PartArt kind={kind} />
             </svg>
             {parts[kind].name}
@@ -277,10 +132,12 @@ export function Palette({
   );
 }
 
-type Target = { index: number; port: number };
-
 function reading(c: Component, level = 0) {
   switch (c.kind) {
+    case "breadboard":
+      return "100 points";
+    case "resistor":
+      return "220 Ω";
     case "sonar":
       return c.value + " cm";
     case "button":
@@ -296,625 +153,933 @@ function reading(c: Component, level = 0) {
   }
 }
 
+type Draw = { from: string; via: Point[]; replace?: number };
+type Gesture = { start: Point; base: CircuitProject; moved: boolean } & (
+  | { kind: "part"; index: number }
+  | {
+      kind: "wire";
+      index: number;
+      bend?: number;
+      edge: number;
+      points: Point[];
+    }
+  | { kind: "draw"; pencil: Draw }
+  | { kind: "pan"; origin: Point }
+);
+function surfacePoint(svg: SVGSVGElement, x: number, y: number) {
+  const s = svg.createSVGPoint();
+  s.x = x;
+  s.y = y;
+  const p = s.matrixTransform(svg.getScreenCTM()!.inverse());
+  return { x: p.x, y: p.y };
+}
+function handlePoint(
+  points: Point[],
+  edge: number,
+  bend: number | undefined,
+  start: Point,
+  q: Point,
+) {
+  const via = points.slice(1, -1);
+  if (bend !== undefined) {
+    via[bend] = clampPoint(q);
+    return via;
+  }
+  const a = points[edge],
+    b = points[edge + 1];
+  if (a.x !== b.x && a.y !== b.y) {
+    via.splice(edge, 0, clampPoint(q));
+    return via;
+  }
+  const move = (v: Point) =>
+    clampPoint(
+      a.y === b.y
+        ? { x: v.x, y: v.y + q.y - start.y }
+        : { x: v.x + q.x - start.x, y: v.y },
+    );
+  const left = move(a),
+    right = move(b);
+  if (edge === 0 && edge === points.length - 2) {
+    // A straight span stays attached to both sockets as its middle slides.
+    const shift = (u: Point, v: Point) =>
+      clampPoint({ x: 0.75 * u.x + 0.25 * v.x, y: 0.75 * u.y + 0.25 * v.y });
+    return [shift(left, right), shift(right, left)];
+  }
+  if (edge === 0) via.unshift(left);
+  else via[edge - 1] = left;
+  if (edge === points.length - 2) via.push(right);
+  else via[edge + (edge === 0 ? 1 : 0)] = right;
+  return via;
+}
+
 export function Circuit({
   project,
   values,
-  change,
   select,
   selected,
+  change,
   input,
+  add,
+  focus,
+  toggleFocus,
+  paused,
+  active,
 }: {
   project: Project;
   values: number[];
-  change: (p: Project) => void;
-  select: (index: number) => void;
+  select: (i: number) => void;
   selected: number;
+  change: (p: Project) => void;
   input: (index: number, value: number) => void;
+  add: (k: Kind, p?: Point) => void;
+  focus: boolean;
+  toggleFocus: () => void;
+  paused: boolean;
+  active: boolean;
 }) {
   const [mode, setMode] = useState("Circuit");
-  const [target, setTarget] = useState<Target | null>(null);
-  const [issue, setIssue] = useState("");
-  const [moving, setMoving] = useState<{
-    index: number;
-    x: number;
-    y: number;
-  } | null>(null);
-  const drag = useRef<{ index: number; x: number; y: number } | null>(null);
-  const { components, board } = project;
-  const pins: number[] = boards[board].pins;
-  const current = components[selected];
-  const pico = board === "pico";
-  const width = 620,
-    height = Math.max(412, Math.ceil(components.length / 2) * 134 + 52);
-  const boardX = 42,
-    boardY = height / 2 - 151;
-  function position(part: Component, i: number) {
-    const custom = moving?.index === i ? moving : part;
-    const many = components.length > 3;
-    const rows = many ? Math.ceil(components.length / 2) : components.length;
-    return {
-      x:
-        custom.x !== undefined
-          ? 298 + custom.x * 238
-          : many
-            ? 352 + (i % 2) * 166
-            : 449,
-      y:
-        custom.y !== undefined
-          ? 72 + custom.y * (height - 144)
-          : height / 2 +
-            ((many ? Math.floor(i / 2) : i) - (rows - 1) / 2) * 129,
-    };
+  const [zoom, setZoom] = useState(1),
+    [pan, setPan] = useState<Point>({ x: 0, y: 0 });
+  const [wireIndex, chooseWire] = useState(-1);
+  const [pencil, draw] = useState<Draw | null>(null);
+  const [pointer, setPointer] = useState<Point | null>(null);
+  const [snap, setSnap] = useState<string | null>(null);
+  const [preview, show] = useState<CircuitProject | null>(null);
+  const [issue, report] = useState("");
+  const drag = useRef<Gesture | null>(null),
+    svg = useRef<SVGSVGElement>(null);
+  const stage = withWiring(project),
+    current = preview ?? stage;
+  const { components, wires, board } = current,
+    ends = sockets(current),
+    part = components[selected];
+  const wire = selected === -1 ? wires[wireIndex] : undefined,
+    center = current.boardAt ?? boardCenter;
+  const wirePoints = wire ? route(wire, ends, current) : [];
+  const schematic = mode === "Schematic";
+  const width = plane.width / zoom,
+    height = plane.height / zoom;
+  const source =
+    pencil && ends.get(pencil.from) && selected === -1 ? pencil : null;
+  const hover = snap ? ends.get(snap) : null;
+  const serial = (c: Component, i: number) => {
+    const signal = c.pins
+      .filter((n) => n !== null)
+      .map((n) => pinName(board, n!))
+      .join("/");
+    return (signal ? signal + " · " : "") + reading(c, values[i] || 0);
+  };
+  function clear() {
+    draw(null);
+    setPointer(null);
+    setSnap(null);
+    show(null);
+    drag.current = null;
+    report("");
   }
-  function update(index: number, part: Component) {
-    const next = components.map((c, i) => (i === index ? part : c));
-    const error = circuitIssue(board, next);
-    if (error) {
-      setIssue(error);
+  function deselect() {
+    clear();
+    chooseWire(-1);
+    select(-1);
+  }
+  function commit(w: Wire, i: number) {
+    const list = [...stage.wires];
+    list[i] = w;
+    change({ ...stage, wires: list });
+    chooseWire(i);
+    select(-1);
+    clear();
+  }
+  function finish(pen: Draw, to: string) {
+    if (pen.from === to) {
+      clear();
       return;
     }
-    setIssue("");
-    setTarget(null);
-    change({ ...project, components: next });
-  }
-  function wire({ index, port }: Target, n: number | null) {
-    const part = components[index];
-    if (part)
-      update(index, {
-        ...part,
-        pins: part.pins.map((before, i) => (i === port ? n : before)),
-      });
-  }
-  const power = pico ? "3V3" : "5V";
-  const table = components.flatMap((part, index) =>
-    part.pins.map((n, j) => [
-      String(index + 1),
-      parts[part.kind].name,
-      parts[part.kind].ports[j],
-      n === null ? "Open" : pinName(board, n),
-    ]),
-  );
-  function point(event: React.PointerEvent<SVGElement>) {
-    const svg =
-      event.currentTarget instanceof SVGSVGElement
-        ? event.currentTarget
-        : event.currentTarget.ownerSVGElement!;
-    const matrix = svg.getScreenCTM()!;
-    return new DOMPoint(event.clientX, event.clientY).matrixTransform(
-      matrix.inverse(),
+    const i = pen.replace ?? stage.wires.length;
+    if (i >= maxWires) {
+      report("Remove a wire to add another.");
+      return;
+    }
+    if (
+      stage.wires.some(
+        (w, j) =>
+          j !== i &&
+          [w.from, w.to].includes(pen.from) &&
+          [w.from, w.to].includes(to),
+      )
+    ) {
+      report("These terminals already share a wire.");
+      draw(null);
+      return;
+    }
+    const old = stage.wires[i];
+    commit(
+      {
+        from: pen.from,
+        to,
+        ...(pen.via.length ? { via: pen.via } : {}),
+        ...(old?.color ? { color: old.color } : {}),
+      },
+      i,
     );
   }
-  const pinY = (n: number) =>
-    boardY + 15 + (pins.indexOf(n) * 271) / (pins.length - 1);
+  function del() {
+    if (paused) return;
+    if (wire)
+      change({
+        ...stage,
+        wires: stage.wires.filter((_, i) => i !== wireIndex),
+      });
+    else if (part) change(removePart(stage, selected));
+    deselect();
+  }
+  function rotate() {
+    if (paused || !part) return;
+    const list = [...stage.components];
+    list[selected] = {
+      ...part,
+      rotation: (((part.rotation ?? 0) + 90) % 360) as Component["rotation"],
+    };
+    change({ ...stage, components: list });
+  }
+  function key(e: ReactKeyboardEvent<SVGSVGElement>) {
+    if (e.key === "Escape") {
+      deselect();
+      return;
+    }
+    if (paused) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      if (source) {
+        if (source.via.length)
+          draw({ ...source, via: source.via.slice(0, -1) });
+        else clear();
+      } else del();
+    }
+    if (e.key.toLowerCase() === "r") rotate();
+    if (e.key === "Enter" || e.key === " ") {
+      const id = (e.target as SVGElement).getAttribute("data-terminal");
+      if (!id) return;
+      e.preventDefault();
+      if (source) finish(source, id);
+      else {
+        deselect();
+        draw({ from: id, via: [] });
+      }
+    }
+  }
+  const point = (e: ReactPointerEvent<SVGSVGElement>) =>
+    surfacePoint(e.currentTarget, e.clientX, e.clientY);
+  const closest = (q: Point) => {
+    let hit: Socket | null = null,
+      best = 14 / Math.min(zoom, 1.35);
+    for (const end of ends.values()) {
+      const distance = Math.hypot(q.x - end.x, q.y - end.y);
+      if (distance < best) {
+        hit = end;
+        best = distance;
+      }
+    }
+    return hit;
+  };
+  function down(e: ReactPointerEvent<SVGSVGElement>) {
+    if (e.button !== 0 || paused || !e.isPrimary) return;
+    const target = (e.target as SVGElement).closest<SVGElement>(
+      "[data-terminal],[data-wire],[data-part],[data-bend],[data-end]",
+    );
+    const data = target?.dataset;
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
+    report("");
+    const start = point(e),
+      base = { start, base: stage, moved: false };
+    const pin = data?.terminal ?? data?.end;
+    if (source) {
+      const to = pin ?? closest(start)?.id;
+      if (to) {
+        finish(source, to);
+        return;
+      }
+      if (source.via.length < 24)
+        draw({ ...source, via: [...source.via, clampPoint(start)] });
+      else report("Finish the wire before adding more bends.");
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (pin) {
+      const pen: Draw =
+        data?.end && wire
+          ? {
+              from: pin === wire.from ? wire.to : wire.from,
+              via: wire.via
+                ? pin === wire.from
+                  ? [...wire.via].reverse()
+                  : wire.via
+                : [],
+              replace: wireIndex,
+            }
+          : { from: pin, via: [] };
+      select(-1);
+      chooseWire(-1);
+      draw(pen);
+      setPointer(start);
+      drag.current = { ...base, kind: "draw", pencil: pen };
+    } else if (data?.wire !== undefined || data?.bend !== undefined) {
+      const index = data.wire === undefined ? wireIndex : Number(data.wire);
+      const points = route(stage.wires[index], ends, stage);
+      chooseWire(index);
+      select(-1);
+      drag.current = {
+        ...base,
+        kind: "wire",
+        index,
+        bend: data.bend === undefined ? undefined : Number(data.bend),
+        edge: closestEdge(points, start),
+        points,
+      };
+    } else if (data?.part !== undefined) {
+      const index = Number(data.part);
+      select(index);
+      chooseWire(-1);
+      drag.current = { ...base, kind: "part", index };
+    } else {
+      deselect();
+      drag.current = { ...base, kind: "pan", origin: pan };
+    }
+  }
+  function move(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!e.isPrimary) return;
+    const action = drag.current,
+      q = point(e);
+    if (source || !action) {
+      const hit = closest(q);
+      setSnap(hit?.id ?? null);
+      if (source) setPointer(hit ?? q);
+    }
+    if (!action || paused) return;
+    const { base, start } = action,
+      dx = q.x - start.x,
+      dy = q.y - start.y;
+    if (!action.moved && Math.hypot(dx, dy) < 3 / zoom) return;
+    action.moved = true;
+    if (action.kind === "part") {
+      const i = action.index;
+      if (i === -2) {
+        const o = base.boardAt ?? boardCenter;
+        show({
+          ...base,
+          boardAt: clampPoint(
+            { x: o.x + dx, y: o.y + dy },
+            board === "uno" ? 126 : 74,
+            209,
+          ),
+        });
+      } else {
+        const list = [...base.components],
+          o = position(list[i], i);
+        list[i] = {
+          ...list[i],
+          ...placed(
+            clampPoint(
+              { x: o.x + dx, y: o.y + dy },
+              list[i].kind === "breadboard"
+                ? 126
+                : list[i].kind === "sonar"
+                  ? 78
+                  : 66,
+              list[i].kind === "breadboard" ? 126 : 66,
+            ),
+          ),
+        };
+        show({ ...base, components: list });
+      }
+    } else if (action.kind === "wire") {
+      const { points, index, edge, bend } = action;
+      const via = handlePoint(points, edge, bend, start, q);
+      if (via.length > 24) {
+        report("Remove a bend first.");
+        return;
+      }
+      const list = [...base.wires];
+      list[index] = { ...list[index], via };
+      show({ ...base, wires: list });
+    } else if (action.kind === "pan") {
+      setPan({
+        x: Math.max(
+          -330,
+          Math.min(330, action.origin.x - (dx + pan.x - action.origin.x)),
+        ),
+        y: Math.max(
+          -260,
+          Math.min(260, action.origin.y - (dy + pan.y - action.origin.y)),
+        ),
+      });
+    }
+  }
+  function up(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!e.isPrimary) return;
+    const action = drag.current;
+    drag.current = null;
+    if (!action || paused) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    if (action.kind === "draw") {
+      const hit = closest(point(e));
+      if (hit && hit.id !== action.pencil.from) finish(action.pencil, hit.id);
+      else if (action.moved) {
+        const q = clampPoint(point(e));
+        if (action.pencil.via.length < 24)
+          draw({ ...action.pencil, via: [...action.pencil.via, q] });
+      }
+    } else if (preview) {
+      change(preview);
+      show(null);
+    }
+  }
+  useEffect(() => {
+    const canvas = svg.current;
+    if (!canvas) return;
+    function wheel(e: WheelEvent) {
+      e.preventDefault();
+      setZoom((z) =>
+        Math.max(0.65, Math.min(3, z * (e.deltaY < 0 ? 1.12 : 1 / 1.12))),
+      );
+    }
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", wheel);
+  }, [mode]);
+  const hint = source
+    ? "Pick another terminal or click to add a bend"
+    : wire
+      ? "Drag a segment or end. Double-click to add or remove a bend."
+      : part
+        ? parts[part.kind].help
+        : "Drag parts to move them. Connect two terminals to wire them.";
+  function wiring(i: number) {
+    return terminals[components[i].kind]
+      .map((t) => {
+        const key = i + "." + t;
+        const linked = wires
+          .filter((w) => w.from === key || w.to === key)
+          .map((w) => (w.from === key ? w.to : w.from));
+        if (!linked.length && components[i].kind === "breadboard") return "";
+        return t + " → " + (linked.join(" + ") || "open");
+      })
+      .filter(Boolean)
+      .join("  ·  ");
+  }
+  const heading = mode === "Parts list";
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 bg-white px-3 py-2">
+    <div className="flex h-full min-h-0 flex-col bg-white text-xs">
+      <svg aria-hidden width={0} height={0} className="absolute">
+        <HardwareDefs />
+      </svg>
+      <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 p-2">
         {["Circuit", "Schematic", "Parts list"].map((m) => (
           <button
             key={m}
-            aria-pressed={mode === m}
+            aria-pressed={m === mode}
             className={
-              "rounded-md px-2 py-1 text-xs font-medium " +
-              (mode === m
+              "rounded-md px-2 py-1.5 font-medium " +
+              (m === mode
                 ? "bg-stone-900 text-white"
                 : "text-stone-600 hover:bg-stone-100")
             }
-            onClick={() => setMode(m)}
+            onClick={() => {
+              deselect();
+              setMode(m);
+            }}
           >
             {m}
           </button>
         ))}
+        <button
+          title={focus ? "Restore panels" : "Expand canvas"}
+          aria-label={focus ? "Restore panels" : "Expand canvas"}
+          className="lab-tool ml-auto hidden lg:block"
+          onClick={toggleFocus}
+        >
+          {focus ? <Minimize size={15} /> : <Maximize size={15} />}
+        </button>
       </div>
-      {mode === "Parts list" ? (
-        <div className="flex-1 overflow-auto bg-white p-4 text-xs">
-          <p className="mb-4 font-semibold">
-            1 × {boards[board].name} · {components.length} modules
-          </p>
-          <table className="w-full text-left">
-            <thead>
-              <tr>
-                {["#", "Module", "Signal", "Pin"].map((h) => (
-                  <th key={h} className="py-2">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {table.map((row, i) => (
-                <tr key={i} className="border-t border-stone-200">
-                  {row.map((s, j) => (
-                    <td key={j} className="py-3">
-                      {s}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Button
-            size="sm"
-            icon={Download}
-            className="mt-4"
+      {heading ? (
+        <div className="flex-1 overflow-auto p-4">
+          <button
+            className="mb-3 flex gap-2 font-medium text-teal-800"
             onClick={() =>
               download(
                 "parts.csv",
                 [
-                  ["#", "Module", "Signal", "Pin"],
-                  ["0", boards[board].name, "", ""],
-                  ...table,
-                ]
-                  .map((row) => row.join(","))
-                  .join("\n"),
+                  "Part,Terminals",
+                  ...components.map(
+                    (c, i) =>
+                      i + 1 + ". " + parts[c.kind].name + "," + wiring(i),
+                  ),
+                ].join("\n"),
               )
             }
           >
+            <Download size={14} />
             Download CSV
-          </Button>
+          </button>
+          {components.map((c, i) => (
+            <article key={i} className="border-t border-stone-200 py-3">
+              <strong>
+                {i + 1}. {parts[c.kind].name}
+              </strong>
+              <div className="mt-1 leading-5 text-stone-500">{wiring(i)}</div>
+            </article>
+          ))}
         </div>
       ) : (
         <>
-          <div className="lab-grid relative flex min-h-48 flex-1 flex-col overflow-auto">
+          <div className="lab-grid relative min-h-0 flex-1 overflow-hidden">
             <svg
-              className="min-h-60 w-full flex-1 select-none"
-              viewBox={"0 0 " + width + " " + height}
+              ref={svg}
+              className={
+                "h-full w-full touch-none select-none outline-none " +
+                (source ? "cursor-crosshair" : "cursor-grab")
+              }
               aria-label="Interactive board and signal wires"
-              onPointerMove={(e) => {
-                const d = drag.current;
-                if (!d) return;
-                const p = point(e);
-                if (Math.hypot(d.x - p.x, d.y - p.y) > 5)
-                  setMoving({
-                    index: d.index,
-                    x: Math.max(0, Math.min(1, (p.x - 298) / 238)),
-                    y: Math.max(0, Math.min(1, (p.y - 72) / (height - 144))),
-                  });
+              role="group"
+              tabIndex={0}
+              viewBox={[
+                (plane.width - width) / 2 + pan.x,
+                (plane.height - height) / 2 + pan.y,
+                width,
+                height,
+              ].join(" ")}
+              onKeyDown={key}
+              onPointerDown={down}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={deselect}
+              onPointerLeave={() => setSnap(null)}
+              onDragOver={(e) => {
+                if (
+                  !paused &&
+                  e.dataTransfer.types.includes("application/x-commonlab-part")
+                )
+                  e.preventDefault();
               }}
-              onPointerUp={() => {
-                if (moving && drag.current)
-                  update(moving.index, {
-                    ...components[moving.index],
-                    x: moving.x,
-                    y: moving.y,
-                  });
-                drag.current = null;
-                setMoving(null);
-              }}
-              onPointerCancel={() => {
-                drag.current = null;
-                setMoving(null);
+              onDrop={(e) => {
+                e.preventDefault();
+                const k = e.dataTransfer.getData(
+                  "application/x-commonlab-part",
+                );
+                if (
+                  !paused &&
+                  Object.hasOwn(parts, k) &&
+                  !(k === "sonar" && board === "pico")
+                ) {
+                  deselect();
+                  add(
+                    k as Kind,
+                    surfacePoint(e.currentTarget, e.clientX, e.clientY),
+                  );
+                }
               }}
             >
-              <g transform={`translate(${boardX} ${boardY})`}>
-                <rect
-                  width="166"
-                  height="302"
-                  rx="12"
-                  fill={
-                    mode === "Schematic" ? "#fff" : pico ? "#08795f" : "#176988"
-                  }
-                  stroke={pico ? "#095d46" : "#0e536b"}
-                  strokeWidth="2"
-                />
-                {mode === "Circuit" && (
-                  <>
-                    <rect
-                      x="26"
-                      y="-9"
-                      width="55"
-                      height="43"
-                      rx="4"
-                      fill="#bdc9d1"
-                      stroke="#76848e"
-                      strokeWidth="2"
-                    />
-                    <path d="M32 0H75M32 6H75" stroke="white" strokeWidth="2" />
-                    <rect
-                      x="16"
-                      y="55"
-                      width="14"
-                      height="186"
-                      rx="2"
-                      fill="#192c32"
-                    />
-                    {Array.from({ length: 14 }, (_, i) => (
-                      <rect
-                        key={i}
-                        x="20"
-                        y={61 + i * 13}
-                        width="6"
-                        height="6"
-                        fill="#c4b083"
-                      />
-                    ))}
-                    <g transform="translate(72 150)">
-                      {[-1, 1].map((s) => (
-                        <g key={s}>
-                          {Array.from({ length: 10 }, (_, i) => (
-                            <rect
-                              key={i}
-                              x={s * 22 - 5}
-                              y={i * 10 - 48}
-                              width="10"
-                              height="5"
-                              fill="#ced8da"
-                            />
-                          ))}
-                        </g>
-                      ))}
-                      <rect
-                        x="-19"
-                        y="-55"
-                        width="38"
-                        height="110"
-                        rx="3"
-                        fill="#162a34"
-                      />
-                      <circle cx="-10" cy="-45" r="3" fill="#67747a" />
-                      <text
-                        textAnchor="middle"
-                        fill="#c7d5da"
-                        fontSize={10}
-                        transform="rotate(90)"
-                      >
-                        {pico ? "RP2040" : "ATmega328P"}
-                      </text>
-                    </g>
-                    <rect
-                      x="48"
-                      y="226"
-                      width="45"
-                      height="14"
-                      rx="2"
-                      fill="#c4d3d6"
-                    />
-                    {[12, 286].map((y) => (
-                      <circle
-                        key={y}
-                        cx="12"
-                        cy={y}
-                        r="6"
-                        fill="#f1f5f6"
-                        stroke="#d4b175"
-                        strokeWidth="2"
-                      />
-                    ))}
-                  </>
-                )}
-                <g
-                  textAnchor="middle"
-                  fill={mode === "Circuit" ? "white" : "#192c32"}
-                >
-                  <text x="71" y="75" fontWeight="bold" fontSize="20">
-                    {pico ? "PICO" : "UNO"}
-                  </text>
-                  <text x="70" y="269" fontSize="13">
-                    {power} · GND
-                  </text>
-                </g>
-                {pins.map((n) => (
-                  <g
-                    key={n}
-                    transform={"translate(156 " + (pinY(n) - boardY) + ")"}
-                    className="cursor-pointer"
-                    onClick={() => {
-                      if (target) wire(target, n);
-                      else {
-                        const i = components.findIndex((p) =>
-                          p.pins.includes(n),
-                        );
-                        if (i !== -1) select(i);
-                        else if (current) wire({ index: selected, port: 0 }, n);
-                      }
-                    }}
-                  >
-                    <title>{pinName(board, n)}</title>
-                    <rect
-                      x="-44"
-                      y="-7"
-                      width="56"
-                      height="14"
-                      fill="transparent"
-                    />
-                    <text
-                      x="-10"
-                      y="4"
-                      textAnchor="end"
-                      fontSize={pico ? 10 : 12}
-                      fill={mode === "Circuit" ? "white" : "#142023"}
-                    >
-                      {pinName(board, n)}
-                    </text>
-                    <circle
-                      r="5"
-                      fill={
-                        target &&
-                        components[target.index] &&
-                        available(
-                          board,
-                          components[target.index].kind,
-                        ).includes(n)
-                          ? "#fff19c"
-                          : "#192d33"
-                      }
-                      stroke="#dcc38a"
-                      strokeWidth="2"
-                    />
-                  </g>
-                ))}
+              <g
+                transform={"translate(" + center.x + " " + center.y + ")"}
+                data-part="-2"
+                className="cursor-grab active:cursor-grabbing"
+              >
+                <BoardArt board={board} schematic={schematic} />
               </g>
               {components.map((c, i) => {
-                const { x, y } = position(c, i);
-                return c.pins.map((n, j) => {
-                  if (n === null) return null;
-                  const dy = y + (j - (c.pins.length - 1) / 2) * 32;
-                  const mid = 229 + i * 8 + j * 4;
-                  const path =
-                    mode === "Schematic"
-                      ? `M198 ${pinY(n)} H${mid} V${dy} H${x - 73}`
-                      : `M198 ${pinY(n)} C${mid + 68} ${pinY(n)},${x - 165} ${dy},${x - 73} ${dy}`;
-                  return (
-                    <g key={j}>
-                      <path
-                        d={path}
-                        stroke="white"
-                        strokeWidth={7}
-                        fill="none"
-                      />
-                      <path
-                        d={path}
-                        stroke={wires[(i + j * 4) % 8]}
-                        strokeWidth={i === selected ? 4.5 : 3.5}
-                        strokeLinecap="round"
-                        fill="none"
-                        className="cursor-pointer"
-                        onClick={() => select(i)}
-                      />
-                    </g>
-                  );
-                });
-              })}
-              {components.map((c, i) => {
-                const { x, y } = position(c, i);
-                const level = values[i] || 0;
+                if (c.kind !== "breadboard") return null;
+                const pos = position(c, i);
                 return (
-                  <g key={i} transform={`translate(${x} ${y})`}>
-                    <g
-                      style={{ touchAction: "none", cursor: "grab" }}
-                      onPointerDown={(e) => {
-                        select(i);
-                        setTarget(null);
-                        setIssue("");
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        const p = point(e);
-                        drag.current = { index: i, x: p.x, y: p.y };
-                      }}
-                    >
-                      <rect
-                        x="-73"
-                        y="-54"
-                        width="146"
-                        height="108"
-                        rx={mode === "Circuit" ? 13 : 1}
-                        fill={selected === i ? "#f0fdfa" : "#fff"}
-                        stroke={selected === i ? "#0e9488" : "#a3afb5"}
-                        strokeWidth="2"
-                      />
-                      {mode === "Circuit" ? (
-                        <g transform="translate(0 -17)">
-                          <PartArt
-                            kind={c.kind}
-                            value={
-                              ["dial", "button"].includes(c.kind)
-                                ? c.value
-                                : level
-                            }
-                          />
-                        </g>
-                      ) : (
-                        <text
-                          y="-19"
-                          textAnchor="middle"
-                          fontSize="12"
-                          fontWeight="bold"
-                        >
-                          {parts[c.kind].ports.join(" · ")}
-                        </text>
-                      )}
-                      <text
-                        y="25"
-                        textAnchor="middle"
-                        fill="#242827"
-                        fontSize="13"
-                        fontWeight="600"
-                      >
-                        {parts[c.kind].name}
-                      </text>
-                      <text
-                        y="43"
-                        textAnchor="middle"
-                        fill="#475b62"
-                        fontSize="12"
-                      >
-                        {c.pins
-                          .map((n) => (n === null ? "Open" : pinName(board, n)))
-                          .join("/")}{" "}
-                        · {reading(c, level)}
-                      </text>
-                    </g>
-                    {c.pins.map((n, j) => (
-                      <circle
-                        key={j}
-                        cx="-73"
-                        cy={(j - (c.pins.length - 1) / 2) * 32}
-                        r={8}
-                        stroke="white"
-                        strokeWidth={2}
-                        className="cursor-pointer"
-                        fill={
-                          target?.index === i && target.port === j
-                            ? "#262523"
-                            : n === null
-                              ? "#fa713a"
-                              : wires[(i + j * 4) % 8]
-                        }
-                        onClick={() => {
-                          select(i);
-                          setTarget({ index: i, port: j });
-                          setIssue("");
-                        }}
-                      >
-                        <title>Connect {parts[c.kind].ports[j]} to a pin</title>
-                      </circle>
-                    ))}
+                  <g
+                    key={i}
+                    data-part={i}
+                    transform={
+                      "translate(" +
+                      pos.x +
+                      " " +
+                      pos.y +
+                      ") rotate(" +
+                      (c.rotation ?? 0) +
+                      ")"
+                    }
+                    className="cursor-grab active:cursor-grabbing"
+                  >
+                    <PartArt kind="breadboard" schematic={schematic} />
                   </g>
                 );
               })}
-              {!components.length && (
-                <text
-                  x="399"
-                  y="200"
-                  fontSize="17"
-                  textAnchor="middle"
-                  fill="#536065"
-                >
-                  Add a component to start wiring
-                </text>
+              {wires.map((w, i) => {
+                if (source?.replace === i) return null;
+                const points = route(w, ends, current),
+                  path = pathFor(points),
+                  selected = i === wireIndex,
+                  color = colors[wireColor(w)];
+                return (
+                  <g
+                    key={i}
+                    data-wire={i}
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    onDoubleClick={(e) => {
+                      if (paused || !svg.current || points.length >= 26) return;
+                      const q = clampPoint(
+                        surfacePoint(svg.current, e.clientX, e.clientY),
+                      );
+                      const via = points
+                        .slice(1, -1)
+                        .map(({ x, y }) => ({ x, y }));
+                      via.splice(closestEdge(points, q), 0, q);
+                      commit({ ...w, via }, i);
+                    }}
+                    className="lab-wire"
+                    aria-label={w.from + " to " + w.to}
+                  >
+                    <path
+                      d={path}
+                      stroke={selected ? "#70d7cb" : "#fff"}
+                      strokeWidth={selected ? 11 : 7.7}
+                      opacity={selected ? 0.85 : 0.86}
+                    />
+                    <path
+                      d={path}
+                      stroke={color}
+                      strokeWidth={schematic ? 2.5 : 5}
+                    />
+                    <path
+                      d={path}
+                      stroke="transparent"
+                      strokeWidth={16}
+                      className="cursor-move"
+                    />
+                  </g>
+                );
+              })}
+              {components.map((c, i) => {
+                if (c.kind === "breadboard") return null;
+                const pos = position(c, i),
+                  v = ["dial", "button"].includes(c.kind)
+                    ? c.value
+                    : values[i] || 0;
+                return (
+                  <g
+                    key={i}
+                    transform={"translate(" + pos.x + " " + pos.y + ")"}
+                    data-part={i}
+                    className="cursor-grab active:cursor-grabbing"
+                  >
+                    <g transform={"rotate(" + (c.rotation ?? 0) + ")"}>
+                      <PartArt kind={c.kind} value={v} schematic={schematic} />
+                    </g>
+                    {(active || i === selected || schematic) && (
+                      <text
+                        pointerEvents="none"
+                        fill={i === selected ? "#00675f" : "#3c4952"}
+                        stroke="#f7faf9"
+                        paintOrder="stroke"
+                        strokeWidth="5"
+                        y={
+                          c.kind === "resistor" && !c.rotation
+                            ? -23
+                            : c.rotation
+                              ? -72
+                              : -54
+                        }
+                        fontWeight="600"
+                        fontSize="15"
+                        textAnchor="middle"
+                      >
+                        {serial(c, i)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+              {source && (
+                <path
+                  d={pathFor([
+                    ends.get(source.from)!,
+                    ...source.via,
+                    pointer ?? ends.get(source.from)!,
+                  ])}
+                  stroke="#0d9488"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeDasharray="8 4"
+                  fill="none"
+                  pointerEvents="none"
+                />
               )}
+              {[...ends.values()].map((s) => {
+                const highlight = hover?.id === s.id || s.id === source?.from,
+                  boardPin = !s.id.includes("."),
+                  bread =
+                    !boardPin &&
+                    components[Number(s.id.split(".")[0])]?.kind ===
+                      "breadboard",
+                  linked =
+                    bread &&
+                    hover &&
+                    hover.id.split(".")[0] === s.id.split(".")[0] &&
+                    strips.some(
+                      (strip) =>
+                        strip.includes(hover.id.split(".")[1]) &&
+                        strip.includes(s.id.split(".")[1]),
+                    ),
+                  connected = wires.some(
+                    (w) => w.from === s.id || w.to === s.id,
+                  );
+                return (
+                  <g
+                    key={s.id}
+                    transform={"translate(" + s.x + " " + s.y + ")"}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={terminalName(s.id, components)}
+                    data-terminal={s.id}
+                    className="lab-socket cursor-crosshair"
+                  >
+                    <circle
+                      r={bread ? 7.8 : boardPin ? 8.5 : 10}
+                      fill="transparent"
+                      className="socket-hit"
+                    />
+                    <circle
+                      r={highlight ? 7 : bread ? 4 : boardPin ? 4.7 : 5.6}
+                      stroke={
+                        highlight ? "#0f766e" : boardPin ? "#e5c490" : "#687984"
+                      }
+                      strokeWidth={2}
+                      fill={
+                        highlight
+                          ? "#b5fa79"
+                          : linked
+                            ? "#38c9a3"
+                            : connected
+                              ? "#314455"
+                              : bread
+                                ? "#465662"
+                                : boardPin
+                                  ? "#0e2029"
+                                  : "white"
+                      }
+                    />
+                    {connected && (
+                      <circle r="2" fill="#fff" pointerEvents="none" />
+                    )}
+                  </g>
+                );
+              })}
+              {wire &&
+                wirePoints.map((q, i) => {
+                  const end =
+                    i === 0
+                      ? wire.from
+                      : i === wirePoints.length - 1
+                        ? wire.to
+                        : undefined;
+                  return (
+                    <g
+                      key={i}
+                      data-end={end}
+                      data-bend={end ? undefined : i - 1}
+                      transform={"translate(" + q.x + " " + q.y + ")"}
+                      className="cursor-move"
+                      onDoubleClick={() => {
+                        if (!end)
+                          commit(
+                            {
+                              ...wire,
+                              via: wirePoints
+                                .slice(1, -1)
+                                .filter((_, j) => j !== i - 1)
+                                .map(({ x, y }) => ({ x, y })),
+                            },
+                            wireIndex,
+                          );
+                      }}
+                    >
+                      <circle r="10" fill="transparent" />
+                      <circle
+                        r={end ? 7 : 5.7}
+                        strokeWidth="2.5"
+                        stroke="#0f766e"
+                        fill={end ? "#b6f66f" : "white"}
+                      />
+                    </g>
+                  );
+                })}
             </svg>
-            <div className="p-2 text-center text-[11px] text-stone-500">
-              Signal diagram · Modules include their own power and ground
+            {hover && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+                <span className="rounded-md bg-stone-900 px-3 py-1.5 font-medium text-white">
+                  {terminalName(hover.id, components)}
+                </span>
+              </div>
+            )}
+            <div className="absolute right-3 bottom-3 flex items-center rounded-lg border border-stone-200 bg-white shadow-xs">
+              <button
+                aria-label="Zoom out"
+                className="lab-tool"
+                onClick={() => setZoom(Math.max(0.65, zoom / 1.25))}
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                aria-label="Fit circuit"
+                title="Fit circuit"
+                className="lab-tool"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+              >
+                <Focus size={15} />
+              </button>
+              <button
+                aria-label="Zoom in"
+                className="lab-tool"
+                onClick={() => setZoom(Math.min(3, zoom * 1.25))}
+              >
+                <Plus size={14} />
+              </button>
             </div>
           </div>
+          <div className="flex min-h-11 flex-wrap items-center gap-2 border-t border-stone-200 px-3 py-1.5">
+            {source ? (
+              <>
+                <CornerDownRight size={14} />
+                <span className="flex-1">{hint}</span>
+                <button
+                  aria-label="Cancel wire"
+                  onClick={deselect}
+                  className="lab-tool"
+                >
+                  <X size={14} />
+                </button>
+              </>
+            ) : wire ? (
+              <>
+                <strong>
+                  {wire.from} ↔ {wire.to}
+                </strong>
+                {Object.entries(colors).map(([name, value]) => (
+                  <button
+                    key={name}
+                    aria-label={"Wire color " + name}
+                    aria-pressed={name === wireColor(wire)}
+                    onClick={() =>
+                      commit(
+                        { ...wire, color: name as Wire["color"] },
+                        wireIndex,
+                      )
+                    }
+                    className={
+                      "h-4 w-4 rounded-full " +
+                      (wireColor(wire) === name
+                        ? "ring-1 ring-offset-2 ring-stone-600"
+                        : "")
+                    }
+                    style={{ background: value }}
+                  />
+                ))}
+                <button
+                  className="lab-tool ml-auto"
+                  title="Straighten wire"
+                  aria-label="Straighten wire"
+                  onClick={() => commit({ ...wire, via: [] }, wireIndex)}
+                >
+                  <Unplug size={15} />
+                </button>
+                <button
+                  className="lab-tool"
+                  title="Delete wire"
+                  aria-label="Delete wire"
+                  onClick={del}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </>
+            ) : part ? (
+              <>
+                <strong>{parts[part.kind].name}</strong>
+                <span className="text-stone-500">{serial(part, selected)}</span>
+                <button
+                  className="lab-tool ml-auto"
+                  title="Rotate part"
+                  aria-label="Rotate part"
+                  onClick={rotate}
+                >
+                  <RotateCw size={15} />
+                </button>
+                <button
+                  className="lab-tool"
+                  title="Remove component"
+                  aria-label="Remove component"
+                  onClick={del}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </>
+            ) : (
+              <>
+                <MousePointer2 size={14} />
+                <span className="text-stone-600">{hint}</span>
+              </>
+            )}
+          </div>
+          {wire && (
+            <p className="px-3 pb-2 text-[11px] text-stone-500">{hint}</p>
+          )}
+          {issue && (
+            <p role="alert" className="bg-amber-50 px-3 py-1 text-amber-900">
+              {issue}
+            </p>
+          )}
           {components.some((c) =>
-            ["dial", "button", "sonar"].includes(c.kind),
+            ["dial", "sonar", "button"].includes(c.kind),
           ) && (
-            <div className="space-y-2 border-t border-stone-200 bg-white px-4 py-3">
+            <div className="max-h-28 overflow-y-auto border-t border-stone-200">
               {components.map((c, i) =>
                 c.kind === "button" ? (
                   <button
                     key={i}
-                    className="touch-none select-none rounded-lg bg-stone-900 px-3 py-2 text-xs text-white active:bg-teal-600"
+                    className="m-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 active:bg-teal-100"
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);
                       input(i, 1);
                     }}
-                    onLostPointerCapture={() => input(i, 0)}
+                    onPointerUp={() => input(i, 0)}
+                    onPointerCancel={() => input(i, 0)}
                     onKeyDown={(e) => {
-                      if ([" ", "Enter"].includes(e.key)) input(i, 1);
+                      if (e.key === " " || e.key === "Enter") input(i, 1);
                     }}
                     onKeyUp={() => input(i, 0)}
-                    onBlur={() => input(i, 0)}
+                    onBlur={() => {
+                      if (c.value) input(i, 0);
+                    }}
                   >
-                    Hold button {i + 1} · {reading(c)}
+                    Hold button {i + 1} · {c.value ? "HIGH" : "LOW"}
                   </button>
-                ) : ["dial", "sonar"].includes(c.kind) ? (
-                  <label key={i} className="flex items-center gap-3 text-xs">
+                ) : c.kind === "dial" || c.kind === "sonar" ? (
+                  <label key={i} className="flex items-center gap-3 px-4 py-3">
                     {c.kind === "dial" ? "Dial" : "Distance"}
                     <input
-                      className="min-w-10 flex-1 accent-teal-700"
+                      aria-label={c.kind === "dial" ? "Dial" : "Distance"}
+                      className="min-w-0 flex-1 accent-teal-700"
                       type="range"
+                      value={c.value}
                       min={c.kind === "dial" ? 0 : 2}
                       max={c.kind === "dial" ? 100 : 400}
-                      value={c.value}
                       onChange={(e) => input(i, Number(e.target.value))}
                     />
-                    <strong>{reading(c)}</strong>
+                    <strong className="min-w-12 text-right">
+                      {reading(c)}
+                    </strong>
                   </label>
                 ) : null,
               )}
-            </div>
-          )}
-          {current && (
-            <div className="space-y-2 border-t border-stone-200 bg-white p-3 text-xs">
-              <div className="flex items-center gap-2">
-                <Cable size={16} />
-                <select
-                  value={selected}
-                  aria-label="Selected component"
-                  onChange={(e) => {
-                    select(Number(e.target.value));
-                    setTarget(null);
-                  }}
-                  className="min-w-0 max-w-full font-semibold"
-                >
-                  {components.map((c, i) => (
-                    <option key={i} value={i}>
-                      {i + 1}. {parts[c.kind].name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  aria-label="Remove component"
-                  className="ml-auto rounded p-1.5 text-stone-500 hover:bg-red-50 hover:text-red-600"
-                  onClick={() => {
-                    setTarget(null);
-                    select(0);
-                    change({
-                      ...project,
-                      components: components.filter((_, i) => i !== selected),
-                    });
-                  }}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {current.pins.map((n, j) => (
-                  <label key={j} className="flex items-center gap-2">
-                    {parts[current.kind].ports[j]}
-                    <select
-                      aria-label={parts[current.kind].ports[j] + " pin"}
-                      className="rounded-md border border-stone-200 p-1"
-                      value={n ?? ""}
-                      onChange={(e) =>
-                        wire(
-                          { index: selected, port: j },
-                          e.target.value === "" ? null : Number(e.target.value),
-                        )
-                      }
-                    >
-                      <option value="">Open</option>
-                      {available(board, current.kind).map((p) => (
-                        <option
-                          key={p}
-                          value={p}
-                          disabled={
-                            components.some((c) => c.pins.includes(p)) &&
-                            p !== n
-                          }
-                        >
-                          {pinName(board, p)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-                <button
-                  className="inline-flex items-center gap-1 text-teal-700"
-                  onClick={() =>
-                    setTarget(target ? null : { index: selected, port: 0 })
-                  }
-                >
-                  {target ? (
-                    <>
-                      <CircleX size={13} />
-                      Cancel wire
-                    </>
-                  ) : (
-                    <>
-                      <Check size={13} />
-                      Rewire
-                    </>
-                  )}
-                </button>
-              </div>
-              <p className={issue ? "text-red-700" : "text-stone-500"}>
-                {issue ||
-                  (target
-                    ? "Choose a board pin to connect this wire."
-                    : parts[current.kind].help)}
-              </p>
             </div>
           )}
         </>

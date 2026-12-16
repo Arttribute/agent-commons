@@ -20,15 +20,20 @@ import {
   Sparkles,
   Square,
   Undo2,
+  Redo2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightOpen,
+  PanelRightClose,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
 import { lessons, type Lesson } from "@/lib/code-lab/lessons";
 import {
-  available,
+  maxParts,
+  type Point,
   boards,
-  parts,
   projectSchema,
   workSchema,
   type Work,
@@ -36,6 +41,12 @@ import {
   type Project,
   type Kind,
 } from "@/lib/code-lab/project";
+import {
+  normalized,
+  resolveCircuit,
+  withWiring,
+  addPart,
+} from "@/lib/code-lab/wiring";
 import { runProject } from "@/lib/code-lab/runner";
 import { Button } from "@/components/ui/button";
 import { Circuit, Palette, download } from "./circuit";
@@ -165,10 +176,27 @@ function Workbench({
   reload: () => Promise<void>;
   issue: string;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({
+    ...initial,
+    project: normalized(initial.project),
+  }));
+  const [left, setLeft] = useState(true),
+    [right, setRight] = useState(true);
+  const savedPanels = useRef({ left: true, right: true });
+  const focus = !left && !right;
+  function toggleFocus() {
+    if (focus) {
+      setLeft(savedPanels.current.left);
+      setRight(savedPanels.current.right);
+    } else {
+      savedPanels.current = { left, right };
+      setLeft(false);
+      setRight(false);
+    }
+  }
   const [tab, setTab] = useState("Guide");
   const [panel, setPanel] = useState("Lab");
-  const [selected, select] = useState(0);
+  const [selected, select] = useState(-1);
   const [output, setOutput] = useState("");
   const [info, setInfo] = useState("");
   const [error, setError] = useState(false);
@@ -179,7 +207,8 @@ function Workbench({
   const [frozen, setFrozen] = useState(false);
   const [sound, setSound] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const [previous, setPrevious] = useState<Project>();
+  const [history, setHistory] = useState<Project[]>([]);
+  const [future, setFuture] = useState<Project[]>([]);
   const [kernel, setKernel] = useState({ key: 0, run: false });
   const player = useRef<ReturnType<typeof runProject> | null>(null);
   const audio = useRef<{
@@ -263,9 +292,23 @@ function Workbench({
     void audio.current.context.resume();
     setSound(!sound);
   }
-  function change(next: Project, replace = false) {
+  function change(next: Project, replace = false, record = true) {
+    next = normalized(next);
     if (paused) return;
-    if (!notebook || replace) {
+    const layoutOnly =
+      hardware &&
+      next.code === project.code &&
+      next.components.length === components.length &&
+      next.components.every(
+        (c, i) =>
+          c.kind === components[i].kind && c.value === components[i].value,
+      ) &&
+      next.wires?.length === project.wires?.length &&
+      next.wires?.every(
+        (w, i) =>
+          w.from === project.wires?.[i].from && w.to === project.wires[i].to,
+      );
+    if ((!notebook && !layoutOnly) || replace) {
       stop();
       setLevels([]);
       setTime(0);
@@ -274,11 +317,26 @@ function Workbench({
       setOutput("");
     }
     if (replace) {
-      select(0);
+      select(-1);
       setKernel((k) => ({ key: k.key + 1, run: false }));
     }
-    setPrevious(project);
+    if (record) {
+      setHistory((h) => [...h.slice(-49), project]);
+      setFuture([]);
+    }
     setDraft((d) => ({ ...d, project: next }));
+  }
+  function travel(forward: boolean) {
+    const next = (forward ? future : history).at(-1);
+    if (!next || paused) return;
+    if (forward) {
+      setFuture((a) => a.slice(0, -1));
+      setHistory((h) => [...h, project]);
+    } else {
+      setHistory((a) => a.slice(0, -1));
+      setFuture((f) => [...f, project]);
+    }
+    change(next, true, false);
   }
   function run(p: Project) {
     if (paused) return;
@@ -293,16 +351,20 @@ function Workbench({
       return;
     }
     setPanel("Lab");
-    const loose = p.components.find((c) => c.pins.includes(null));
-    if (loose || !p.code.trim()) {
+    if (hardware) {
+      const resolved = resolveCircuit(withWiring(p));
+      if (resolved.issue) {
+        setError(true);
+        setOutput(resolved.issue);
+        setRight(true);
+        return;
+      }
+      p = { ...p, components: resolved.components };
+    }
+    if (!p.code.trim()) {
       setError(true);
-      setOutput(
-        loose
-          ? "Connect the open pin on " +
-              parts[loose.kind].name +
-              " before running."
-          : "Enter a program to run.",
-      );
+      setOutput("Enter a program to run.");
+      setRight(true);
       return;
     }
     setActive(true);
@@ -323,40 +385,30 @@ function Workbench({
           break;
         case "error":
           setError(true);
+          setRight(true);
           setOutput((log) => log + "\n" + event.text);
           stop();
           break;
       }
     });
   }
-  function add(kind: Kind) {
-    if (paused || components.length >= 8) return;
-    const free = available(board, kind).filter(
-      (n) => !components.some((c) => c.pins.includes(n)),
-    );
-    const pins = parts[kind].ports.map((_, i) => free[i] ?? null);
-    change({
-      ...project,
-      components: [
-        ...components,
-        {
-          kind,
-          pins,
-          value: kind === "sonar" ? 100 : kind === "dial" ? 50 : 0,
-        },
-      ],
-    });
+  function add(kind: Kind, at?: Point) {
+    if (paused || components.length >= maxParts) return;
+    change(addPart(withWiring(project), kind, at));
     select(components.length);
     setPanel("Lab");
   }
   function input(index: number, value: number) {
     if (paused) return;
     const next = components.map((c, i) => (i === index ? { ...c, value } : c));
-    player.current?.inputs(next);
+    player.current?.inputs(
+      resolveCircuit({ ...withWiring(project), components: next }).components,
+    );
     setDraft((d) => ({ ...d, project: { ...d.project, components: next } }));
   }
   function show(tab: string) {
     setTab(tab);
+    setLeft(true);
     setPanel("Help");
   }
   async function importProject(file: File) {
@@ -437,6 +489,40 @@ function Workbench({
           {boards[board].name}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          <div className="hidden items-center gap-1 border-r border-stone-200 pr-2 lg:flex">
+            <button
+              title={left ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={left ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={left}
+              onClick={() => setLeft(!left)}
+              className="lab-tool"
+            >
+              {left ? (
+                <PanelLeftClose size={16} />
+              ) : (
+                <PanelLeftOpen size={16} />
+              )}
+            </button>
+            {hardware && (
+              <button
+                className={
+                  "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium " +
+                  (right ? "bg-stone-100" : "hover:bg-stone-100")
+                }
+                title={right ? "Collapse code" : "Expand code"}
+                aria-label={right ? "Collapse code" : "Expand code"}
+                aria-expanded={right}
+                onClick={() => setRight(!right)}
+              >
+                {right ? (
+                  <PanelRightClose size={15} />
+                ) : (
+                  <PanelRightOpen size={15} />
+                )}{" "}
+                Code
+              </button>
+            )}
+          </div>
           {room && !room.manages && (
             <Button size="sm" icon={Save} onClick={() => show("Class")}>
               My work
@@ -446,10 +532,19 @@ function Workbench({
             className="lab-tool"
             title="Undo last change"
             aria-label="Undo last change"
-            disabled={paused || !previous}
-            onClick={() => previous && change(previous, true)}
+            disabled={paused || !history.length}
+            onClick={() => travel(false)}
           >
             <Undo2 size={16} />
+          </button>
+          <button
+            className="lab-tool"
+            aria-label="Redo"
+            title="Redo"
+            disabled={paused || !future.length}
+            onClick={() => travel(true)}
+          >
+            <Redo2 size={16} />
           </button>
           <button
             className="lab-tool"
@@ -544,7 +639,8 @@ function Workbench({
         <aside
           className={
             (panel === "Help" ? "flex" : "hidden") +
-            " w-full shrink-0 flex-col border-r border-stone-200 bg-white lg:flex lg:w-[252px] xl:w-[286px]"
+            " w-full shrink-0 flex-col border-r border-stone-200 bg-white lg:w-[248px] xl:w-[272px] " +
+            (left ? "lg:flex" : "lg:hidden")
           }
         >
           <div className="flex gap-1 border-b border-stone-200 p-2">
@@ -558,7 +654,11 @@ function Workbench({
                     ? "bg-stone-100 text-stone-900"
                     : "text-stone-500 hover:bg-stone-50")
                 }
-                onClick={() => setTab(label)}
+                onClick={() => {
+                  if (tab === label && window.innerWidth >= 1024)
+                    setLeft(false);
+                  else show(label);
+                }}
               >
                 <Icon size={14} />
                 {label}
@@ -566,16 +666,16 @@ function Workbench({
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {tab === "Guide" && (
-              <>
-                <p className="mb-2 text-[11px] font-semibold tracking-wide text-teal-700 uppercase">
+            <div hidden={tab !== "Guide"}>
+              <details open>
+                <summary className="mb-2 cursor-pointer text-[11px] font-semibold tracking-wide text-teal-700 uppercase">
                   {room
                     ? guided
                       ? "Educator guided"
                       : "Class practice"
                     : "Self-guided"}{" "}
                   · {track}
-                </p>
+                </summary>
                 <h2 className="text-lg leading-6 font-semibold tracking-tight">
                   {title}
                 </h2>
@@ -649,68 +749,76 @@ function Workbench({
                     Learn with the copilot
                   </button>
                 )}
-                {hardware && (
+              </details>
+              {hardware && (
+                <details open className="mt-4 border-t border-stone-200 pt-3">
+                  <summary className="mb-2 cursor-pointer text-[13px] font-semibold">
+                    Components{" "}
+                    <span className="float-right text-xs font-normal text-stone-500">
+                      {components.length} / {maxParts}
+                    </span>
+                  </summary>
                   <fieldset disabled={paused}>
                     <Palette project={project} add={add} />
                   </fieldset>
-                )}
-                <details className="mt-4 text-xs leading-5 text-stone-600">
-                  <summary className="cursor-pointer font-semibold">
-                    How this lab works
-                  </summary>
-                  <p className="mt-2">
-                    {hardware
-                      ? "Click a module to select it. Drag it to move it. Click a signal dot, then a board pin to rewire. Only the signal connections are simulated. "
-                      : ""}
-                    {board === "uno"
-                      ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
-                      : board === "javascript"
-                        ? "Use console.log to print. This worker has no page or network access."
-                        : "MicroPython runs in your browser. There is no pip or network access. " +
-                          (board === "pico"
-                            ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
-                            : "Numerical arrays are available in notebooks via ulab.")}
-                  </p>
-                  <a
-                    className="underline"
-                    href="/code-runtime/licenses.txt"
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    Runtime credits
-                  </a>
                 </details>
-                <button
-                  className="mt-3 text-xs text-stone-500 underline"
-                  onClick={() =>
-                    download(
-                      "commonlab-project.json",
-                      JSON.stringify(project, null, 2),
-                    )
-                  }
+              )}
+              <details className="mt-4 text-xs leading-5 text-stone-600">
+                <summary className="cursor-pointer font-semibold">
+                  How this lab works
+                </summary>
+                <p className="mt-2">
+                  {hardware
+                    ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
+                    : ""}
+                  {board === "uno"
+                    ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
+                    : board === "javascript"
+                      ? "Use console.log to print. This worker has no page or network access."
+                      : "MicroPython runs in your browser. There is no pip or network access. " +
+                        (board === "pico"
+                          ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
+                          : "Numerical arrays are available in notebooks via ulab.")}
+                </p>
+                <a
+                  className="underline"
+                  href="/code-runtime/licenses.txt"
+                  target="_blank"
+                  rel="noopener"
                 >
-                  Export project
-                </button>
-                <label className="ml-3 cursor-pointer text-xs text-stone-500 underline">
-                  Import project
-                  <input
-                    className="sr-only"
-                    type="file"
-                    disabled={paused}
-                    accept={
-                      notebook
-                        ? ".json"
-                        : ".json,." + boards[board].file.split(".").pop()
-                    }
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void importProject(f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              </>
-            )}
+                  Runtime credits
+                </a>
+              </details>
+              <button
+                className="mt-3 text-xs text-stone-500 underline"
+                onClick={() =>
+                  download(
+                    "commonlab-project.json",
+                    JSON.stringify(project, null, 2),
+                  )
+                }
+              >
+                Export project
+              </button>
+              <label className="ml-3 cursor-pointer text-xs text-stone-500 underline">
+                Import project
+                <input
+                  className="sr-only"
+                  type="file"
+                  disabled={paused}
+                  accept={
+                    notebook
+                      ? ".json"
+                      : ".json,." + boards[board].file.split(".").pop()
+                  }
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void importProject(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
             {room && tab === "Class" && (
               <Classroom
                 room={room}
@@ -750,6 +858,12 @@ function Workbench({
             }
           >
             <Circuit
+              key={kernel.key}
+              add={add}
+              active={active}
+              paused={paused}
+              focus={focus}
+              toggleFocus={toggleFocus}
               project={project}
               values={levels}
               change={change}
@@ -782,8 +896,11 @@ function Workbench({
               ((hardware ? panel === "Code" : panel === "Lab")
                 ? "flex"
                 : "hidden") +
-              " min-w-0 flex-col bg-[#18212a] lg:flex " +
-              (hardware ? "w-full lg:w-[36%] lg:min-w-[352px]" : "flex-1")
+              " min-w-0 flex-col bg-[#18212a] " +
+              (hardware
+                ? "w-full lg:w-[32%] lg:min-w-[330px] " +
+                  (right ? "lg:flex" : "lg:hidden")
+                : "flex-1 lg:flex")
             }
           >
             <Editor project={project} change={change} />

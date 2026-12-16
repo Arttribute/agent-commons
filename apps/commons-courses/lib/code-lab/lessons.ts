@@ -37,9 +37,9 @@ export const lessons: Lesson[] = [
     title: "First light",
     goal: "Make an LED blink, then give it a rhythm of your own.",
     steps: [
-      "Follow the yellow wire from D13 to the LED. Press Run. Match the light to the ones and zeros in the serial monitor.",
+      "Follow the yellow wire from D13 through the resistor to the LED. Trace the black wire back to ground. Press Run. Match the light to the ones and zeros in the serial monitor.",
       "Open Blocks. Change the first wait from 500 to 100 ms. Predict which part of the blink gets shorter, then run again.",
-      "Move the LED wire to D8. Update both output blocks to pin 8. Run again and explain why changing only the wire left the light dark.",
+      "Select the yellow wire from D13 and drag that end to D8. Update both output blocks to pin 8. Run again and explain why changing only the wire left the light dark.",
     ],
     starter: {
       board: "uno",
@@ -55,7 +55,7 @@ export const lessons: Lesson[] = [
     steps: [
       "Trace the input on D2 and the output on D8. Run and hold the pushbutton. Watch the serial monitor.",
       "Change the condition to pressed == LOW. Predict the light’s resting state before you run.",
-      "Add a second LED on D7. Set its pin mode in setup and make it light when the first LED is off.",
+      "Add a second LED and resistor between D7 and GND. Set its pin mode in setup and make it light when the first LED is off.",
     ],
     starter: {
       board: "uno",

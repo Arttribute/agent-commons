@@ -69,6 +69,7 @@ export async function POST(req: Request) {
     brief: visible ? access?.workspace.instructions : undefined,
     step: visible ? steps[work.step] : undefined,
     components,
+    wires: work.project.wires,
     source: code,
     console: output,
     reflection: work.note,

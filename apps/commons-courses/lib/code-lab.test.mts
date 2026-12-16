@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  normalized,
+  withWiring,
+  removePart,
+  addPart,
+  resolveCircuit,
+} from "./code-lab/wiring.ts";
 import { lessons, lessonById } from "./code-lab/lessons.ts";
 import {
   checkWork,
@@ -152,4 +159,95 @@ test("the regression and classifier actually train and evaluate in the shipped M
   }
   assert.match(output.join("\n"), /Mean absolute error \(m\) 0\.41/);
   assert.match(output.join("\n"), /Accuracy \(%\) 100/);
+});
+
+test("old projects reopen with individual electrical terminals and the same program and signal pins", () => {
+  for (const { starter } of lessons.filter(
+    (l) => l.starter.board === "uno" || l.starter.board === "pico",
+  )) {
+    const project = normalized(starter);
+    assert.deepEqual(projectSchema.parse(project), project);
+    assert.equal(project.code, starter.code);
+    assert.ok(project.wires?.length);
+    assert.equal(resolveCircuit(withWiring(project)).issue, "");
+    assert.deepEqual(
+      project.components.slice(0, starter.components.length).map((c) => c.pins),
+      starter.components.map((c) => c.pins),
+    );
+    assert.deepEqual(normalized(project), project);
+  }
+});
+test("wiring persists while components move, and terminal references survive a removal", () => {
+  const p = addPart(withWiring(blink), "led");
+  p.wires.push(
+    { from: "2.A", to: "0.A", via: [{ x: 302, y: 290 }], color: "green" },
+    { from: "0.K", to: "2.K" },
+  );
+  const next = normalized(p);
+  assert.deepEqual(next.components[2].pins, [13]);
+  const saved = projectSchema.parse(JSON.parse(JSON.stringify(next)));
+  assert.deepEqual(saved, next);
+  const removed = removePart(withWiring(next), 1);
+  assert.deepEqual(
+    removed.wires.map((w) => [w.from, w.to]),
+    [
+      ["0.K", "GND"],
+      ["1.A", "0.A"],
+      ["0.K", "1.K"],
+    ],
+  );
+  assert.match(resolveCircuit(removed).issue, /Anode/);
+});
+test("breadboard holes share a column within each bank, while a gap or crossed wire doesn't conduct", () => {
+  const p = addPart(withWiring(blink), "breadboard");
+  p.wires[0] = { from: "D8", to: "2.A1" };
+  p.wires.push({ from: "2.E1", to: "1.1" });
+  const closed = resolveCircuit(p);
+  assert.equal(closed.issue, "");
+  assert.deepEqual(closed.components[0].pins, [8, 31]);
+  for (const from of ["2.E2", "2.F1"]) {
+    p.wires[p.wires.length - 1].from = from;
+    assert.match(resolveCircuit(p).issue, /Anode/);
+  }
+  p.wires.push({ from: "2.B1", to: "GND" });
+  assert.match(resolveCircuit(p).issue, /direct wire/);
+});
+test("a pushbutton can switch the LED through a passive component without a second board signal", () => {
+  const p = addPart(withWiring(blink), "button");
+  p.wires[0] = { from: "D8", to: "2.1A" };
+  p.wires.push({ from: "2.2B", to: "1.1" });
+  assert.ok(projectSchema.safeParse(normalized(p)).success);
+  const off = resolveCircuit(p);
+  assert.equal(off.issue, "");
+  assert.deepEqual(off.components[0].pins, [31, 31]);
+  p.components[2].value = 1;
+  assert.deepEqual(resolveCircuit(p).components[0].pins, [8, 31]);
+});
+test("copilot changes use the same connection graph, keep bends on code edits, and reject invalid or shorted runs", () => {
+  const p = withWiring(blink);
+  p.wires[0].via = [{ x: 315, y: 343 }];
+  const answer = (action: object) =>
+    coachAnswer(JSON.stringify({ reply: "Try this", action }), "run", p);
+  assert.deepEqual(answer({ code: p.code }).proposal?.project.wires, p.wires);
+  const wires = p.wires.map((w) => ({
+    ...w,
+    to: w.to === "D13" ? "D10" : w.to,
+  }));
+  assert.equal(
+    answer({ wires, run: true }).proposal?.project.components[0].pins[0],
+    10,
+  );
+  for (const extra of [
+    { from: "1.1", to: "5V" },
+    { from: "GND", to: "5V" },
+    { from: "D3", to: "9.GND" },
+    { from: "D8", to: "0.TRIG" },
+    { from: "D2", to: "0.K", via: [{ x: 9000, y: 2 }] },
+    p.wires[0],
+  ]) {
+    assert.equal(
+      answer({ wires: [...p.wires, extra], run: true }).proposal,
+      undefined,
+    );
+  }
 });

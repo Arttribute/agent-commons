@@ -46,3 +46,19 @@
   padding-left: 18px;
   list-style: revert;
 }
+.lab-socket:is(:hover, :focus-visible) .socket-hit {
+  fill: #65d6bc60;
+  stroke: #0f766e;
+  stroke-width: 2;
+}
+.lab-socket:focus {
+  outline: none;
+}
+.lab-wire:hover path:first-child {
+  stroke: #8ad5ce;
+  stroke-width: 11;
+}
+.lab-grid {
+  background-color: #f8faf9;
+  background-image: radial-gradient(#d7dfdf 0.8px, transparent 0.95px);
+}

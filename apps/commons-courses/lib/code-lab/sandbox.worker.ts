@@ -82,8 +82,11 @@ function frame(force = false) {
   if (!force && now - last < 40) return;
   last = now;
   const values = components.map(({ kind, pins }) => {
+    if (kind === "breadboard" || kind === "resistor" || kind === "button")
+      return 0;
     const { duty, hz } = signals.get(pins[0]!) ?? { duty: 0, hz: 0 };
-    if (kind === "buzzer") return duty > 0 && duty < 65535 ? hz : 0;
+    if (kind === "buzzer")
+      return pins[0] !== pins[1] && duty > 0 && duty < 65535 ? hz : 0;
     if (kind === "servo")
       return hz
         ? Math.round(
@@ -93,7 +96,12 @@ function frame(force = false) {
             ),
           )
         : 0;
-    return Math.round((duty / 65535) * 100);
+    const percent = (pin: number) =>
+      pin === 30
+        ? 100
+        : Math.round(((signals.get(pin)?.duty ?? 0) / 65535) * 100);
+    const delta = percent(pins[0]!) - percent(pins[1] ?? 31);
+    return kind === "motor" ? Math.abs(delta) : Math.max(0, delta);
   });
   send({ type: "frame", values, text, time: (now - start) / 1000 });
   text = "";
