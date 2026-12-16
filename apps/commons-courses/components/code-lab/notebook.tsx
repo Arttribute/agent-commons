@@ -1,3 +1,4 @@
+import { BlockEditor, CodeViewSwitch } from "./block-editor";
 import { useImperativeHandle, useState, useRef, useEffect } from "react";
 import {
   ArrowUp,
@@ -76,6 +77,7 @@ export type NotebookControls = {
 };
 export function Notebook({
   controls,
+  ask,
   project,
   change,
   report,
@@ -87,6 +89,7 @@ export function Notebook({
   report: (text: string) => void;
   autoRun: boolean;
   controls: React.Ref<NotebookControls>;
+  ask?: (s: string) => void;
   paused: boolean;
 }) {
   const [results, setResults] = useState<Record<number, CellResult>>({});
@@ -295,9 +298,7 @@ export function Notebook({
         >
           .ipynb
         </Button>
-        <span className="ml-auto text-xs text-stone-500">
-          MicroPython · ulab
-        </span>
+        <CodeViewSwitch />
       </div>
       <div className="flex-1 overflow-auto p-3 sm:p-6">
         <div className="mx-auto max-w-4xl space-y-4">
@@ -406,6 +407,33 @@ export function Notebook({
                       {c.source}
                     </ReactMarkdown>
                   </div>
+                ) : !c.markdown ? (
+                  <div
+                    className="cell-code"
+                    style={
+                      {
+                        "--cell-height":
+                          Math.max(
+                            160,
+                            Math.min(
+                              510,
+                              82 + 21 * c.source.split("\n").length,
+                            ),
+                          ) + "px",
+                      } as React.CSSProperties
+                    }
+                  >
+                    <BlockEditor
+                      syntax="python"
+                      board="notebook"
+                      code={c.source}
+                      label={"Cell " + (i + 1) + " source"}
+                      ask={ask}
+                      disabled={paused || running !== null}
+                      run={() => run(i)}
+                      write={(source) => patch({ source })}
+                    />
+                  </div>
                 ) : (
                   <textarea
                     className="lab-source block w-full resize-y rounded-b-xl bg-[#19232d] px-4 text-[#dbf4ec]"
@@ -418,17 +446,6 @@ export function Notebook({
                       Math.max(3, c.source.split("\n").length),
                     )}
                     onChange={(e) => patch({ source: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (
-                        e.shiftKey &&
-                        e.key === "Enter" &&
-                        !c.markdown &&
-                        running === null
-                      ) {
-                        e.preventDefault();
-                        run(i);
-                      }
-                    }}
                   />
                 )}
                 {result && (

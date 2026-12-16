@@ -1,3 +1,4 @@
+import { commonsRequest } from "../commons-connection";
 import { labModels, type CopilotModel } from "@/lib/code-lab/copilot-models";
 import { workspaceView, takeScreenStill } from "./visual-context";
 import { activeProject, isArtifact } from "@/lib/code-lab/studio";
@@ -280,7 +281,7 @@ function LabChat({
         snapshot.screen = screen;
         setScreen("");
       }
-      const response = await fetch("/api/code-lab/coach", {
+      const response = await commonsRequest("/api/code-lab/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,

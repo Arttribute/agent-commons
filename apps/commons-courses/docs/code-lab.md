@@ -1,5 +1,19 @@
 # CommonLab code lab
 
+## Blocks and Code
+
+Choose **Blocks** or **Code** to see one view at a time. Both edit the same program. Select a block and switch to Code to find its lines. Place the cursor on a line and switch back to find the block. **Custom code** opens the corresponding source. It stays in the program when you switch views.
+
+- **On start** runs once. **Forever** repeats. **Every frame** updates a game or canvas. The colored bracket shows which actions belong together. Use the **+** at the bottom to add inside that group.
+- Drag the dotted handle to a highlighted connection, or tap the handle and choose **Connect here**. You can also use Tab and Enter. Press Escape to cancel. Moving a complete repeat moves its contents. Keep both sides of an if / else together by moving the actions inside them.
+- Try **Wave with a robot**. Change the arm limit from 145 to 75, then run it. Use **Restore starter code** next to the language selector to recover the original program without changing the robot, circuit or other language drafts. You can undo the restore.
+- A course manager can set **Default code view** when creating a lesson or later in **Class**. The setting applies when someone opens the lesson. Learners can switch independently. A notebook uses one view across its code cells.
+- For source that maps well to blocks, write one statement per line. Indent function, decision and loop bodies. Place closing braces on separate lines. Test changes with Run or Play. Moving instructions can change when a variable is available.
+
+## Reconnecting to Commons
+
+Use the same Commons account for Copilot, Library and Arcade. If access expires, use **Reconnect Commons**, finish signing in in the new tab, then return to the open project. Retry the action once. CommonLab does not automatically repeat uploads, draft creation or paid requests. A temporary provider outage or rate limit may require waiting before trying again.
+
 Open [the studio](https://commonlab.agentcommons.io/labs) and choose **Templates** or **Lessons** in the toolbar. CommonLab provides the practice templates. Each keeps a separate working copy in this browser. On a shared device, export your work and reset the starter before leaving. Sign in with Commons to see course lessons and use the copilot.
 
 ## Turn a practice project into a course lesson

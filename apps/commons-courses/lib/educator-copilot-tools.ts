@@ -408,6 +408,7 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
         instructions: { type: "string", maxLength: 5000 },
         visibility: { type: "string", enum: ["course", "live"] },
         pace: { type: "string", enum: ["guided", "independent"] },
+        defaultCodeView: { type: "string", enum: ["blocks", "code"], description: "The initial programming view. Learners can switch during class." },
         steps: {
           type: "array", minItems: 1, maxItems: 10,
           items: { type: "string", maxLength: 500 },
@@ -1449,7 +1450,7 @@ async function toolListStudioLabs(
   const labs = await LabWorkspace.find({
     courseId: course._id,
     studio: { $exists: true },
-  }).select("title visibility studio.pace studio.ai studio.feed studio.tools studio.step studio.paused")
+  }).select("title visibility studio.pace studio.ai studio.defaultCodeView studio.feed studio.tools studio.step studio.paused")
     .sort({ createdAt: -1 }).lean();
   return {
     starters: lessons.map(({ id, title, goal, starter }) => ({
@@ -1458,7 +1459,7 @@ async function toolListStudioLabs(
     labs: labs.map(({ _id, title, visibility, studio }) => ({
       labWorkspaceId: String(_id), title, visibility,
       href: `/labs/${_id}`,
-      pace: studio?.pace, paused: studio?.paused, step: (studio?.step ?? 0) + 1,
+      pace: studio?.pace, defaultCodeView: studio?.defaultCodeView, paused: studio?.paused, step: (studio?.step ?? 0) + 1,
       ai: studio?.ai, tools: studio?.tools, feed: studio?.feed,
     })),
   };
@@ -2278,7 +2279,7 @@ function buildContentAction(
       courseSlug,
       lab,
       preview: [
-        `${studio.starter.board} · ${lab.visibility} · ${lab.pace} · AI ${lab.ai}`,
+        `${studio.starter.board} · ${lab.visibility} · ${lab.pace} · AI ${lab.ai}${lab.defaultCodeView ? " · Opens in " + lab.defaultCodeView : ""}`,
         lab.feed ? "Lesson feed · " + lab.feed.mode : "",
         lab.feed?.url,
         ...Object.entries(lab.tools ?? {}).map(([key, enabled]) =>

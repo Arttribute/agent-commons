@@ -161,9 +161,7 @@ export function CoachReview({
             <strong>Component palette</strong>
             {base.library
               ?.filter((d) => !next.library?.some((n) => n.name === d.name))
-              .map((d) => (
-                <p key={d.name}>Remove {d.name}</p>
-              ))}
+              .map((d) => <p key={d.name}>Remove {d.name}</p>)}
             {next.library
               ?.filter(
                 (d) =>
@@ -356,7 +354,8 @@ export function CoachReview({
         )}
         {blocksRemoved && (
           <p className="text-amber-800">
-            This sketch replaces your blocks with text code.
+            The program will change. Recognized steps stay editable as blocks.
+            Other lines open in Code.
           </p>
         )}
         {codeChanged ? (

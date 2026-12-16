@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { levelText } from "@/lib/code-lab/assistance";
-import { boards, levels } from "@/lib/code-lab/project";
+import { boards, firstCodeView, levels, type CodeView } from "@/lib/code-lab/project";
 import { FeedEditor } from "@/components/code-lab/feed-editor";
 import { feedSchema, type Feed } from "@/lib/code-lab/guidance";
 import { lessons, lessonById } from "@/lib/code-lab/lessons";
@@ -39,6 +39,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
   const [visibility, setVisibility] = useState<"course" | "live">("course");
   const [starterId, setStarterId] = useState("");
   const [guided, setGuided] = useState(true);
+  const [codeView, setCodeView] = useState<CodeView>();
   const [feed, setFeed] = useState<Feed>({ mode: "off" });
   const [ai, setAi] = useState("hint");
   const starter = lessonById(starterId);
@@ -88,6 +89,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
       form.append("starterId", starter.id);
       form.append("pace", guided ? "guided" : "independent");
       form.append("ai", String(ai));
+      form.append("defaultCodeView", codeView ?? firstCodeView(starter.starter.board));
       form.append("feed", JSON.stringify(feed));
     } else if (file) form.append("archive", file);
     form.append("title", title);
@@ -289,6 +291,15 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
                   <option value="independent">
                     Learners move at their own pace
                   </option>
+                </Select>
+              </Field>
+              <Field label="Default code view">
+                <Select
+                  value={codeView ?? firstCodeView(starter.starter.board)}
+                  onChange={(e) => setCodeView(e.target.value as CodeView)}
+                >
+                  <option value="blocks">Blocks</option>
+                  <option value="code">Code</option>
                 </Select>
               </Field>
               <Field label="Maximum copilot assistance">

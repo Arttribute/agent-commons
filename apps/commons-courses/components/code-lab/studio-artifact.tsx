@@ -1,3 +1,4 @@
+import { BlockEditor } from "./block-editor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
@@ -349,9 +350,25 @@ export function StudioArtifact({
           />
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2 bg-[#172632] px-4 py-2 text-xs text-stone-200">
-              <Code2 size={14} /> Source · index.html{" "}
-              <span className="ml-auto">
+            <BlockEditor
+              key={kind}
+              syntax={kind === "game" ? "game" : "web"}
+              code={content.source}
+              footer={
+                <p className="bg-[#172632] px-4 py-2 text-xs text-stone-200">
+                  Use <code>lab.draw(ctx, x, y, size, angle)</code> to draw your
+                  artwork. Preview runs offline.
+                </p>
+              }
+              label={surfaceLabels[kind] + " source"}
+              disabled={paused || busy}
+              ask={ask}
+              write={(source, viaBlocks) =>
+                patch({ source }, viaBlocks ? "" : "source")
+              }
+            >
+              <Code2 size={14} /> index.html
+              <span className="hidden md:inline text-stone-300">
                 {root.model?.items.length && refMode === "model"
                   ? root.model.items.length + " parts"
                   : (root.sketch?.length ?? 0) + " strokes & shapes"}
@@ -364,22 +381,7 @@ export function StudioArtifact({
                   Ask Copilot
                 </button>
               )}
-            </div>
-            <textarea
-              key={kind}
-              aria-label={surfaceLabels[kind] + " source"}
-              spellCheck={false}
-              autoCapitalize="off"
-              disabled={paused || busy}
-              maxLength={48000}
-              className="min-h-0 w-full flex-1 resize-none bg-[#101c27] p-4 font-mono text-[13px] leading-6 text-slate-100 outline-none"
-              value={content.source}
-              onChange={(e) => patch({ source: e.target.value }, "source")}
-            />
-            <p className="bg-[#172632] px-4 py-2 text-xs text-stone-200">
-              Use <code>lab.draw(ctx, x, y, size, angle)</code> to draw your
-              artwork. Preview runs offline.
-            </p>
+            </BlockEditor>
           </>
         )
       ) : (
@@ -442,7 +444,9 @@ export function StudioArtifact({
               <label className="block text-xs font-medium">
                 {kind === "audio" ? "Script" : "Describe the " + kind}
                 <textarea
-                  aria-label={kind === "audio" ? "Script" : "Describe the " + kind}
+                  aria-label={
+                    kind === "audio" ? "Script" : "Describe the " + kind
+                  }
                   rows={3}
                   maxLength={2400}
                   value={prompt}

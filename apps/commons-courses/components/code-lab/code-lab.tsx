@@ -42,6 +42,7 @@ import {
 import { lessons, type Lesson } from "@/lib/code-lab/lessons";
 import {
   maxParts,
+  firstCodeView,
   type Point,
   boards,
   projectSchema,
@@ -83,6 +84,7 @@ import {
 import { SketchBoard, type SketchControls } from "./sketch-board";
 import { exportSketch } from "./sketch-art";
 import { Monitor, Editor } from "./editor";
+import { CodeViewProvider } from "./block-editor";
 import { Notebook, type NotebookControls } from "./notebook";
 import type { ModelControls } from "./model-studio";
 import { notebookFile } from "@/lib/code-lab/notebook";
@@ -199,15 +201,21 @@ export function CodeLab({
       </div>
     );
   return (
-    <Workbench
+    <CodeViewProvider
       key={room?.id ?? lesson?.id}
-      initial={initial}
-      start3D={start3D ?? Boolean(initial.project.model)}
-      lesson={lesson}
-      room={room}
-      reload={load}
-      issue={issue}
-    />
+      initial={
+        room?.settings.defaultCodeView ?? firstCodeView(initial.project.board)
+      }
+    >
+      <Workbench
+        initial={initial}
+        start3D={start3D ?? Boolean(initial.project.model)}
+        lesson={lesson}
+        room={room}
+        reload={load}
+        issue={issue}
+      />
+    </CodeViewProvider>
   );
 }
 
@@ -1608,6 +1616,7 @@ function Workbench({
                     report={setOutput}
                     paused={paused}
                     controls={notebookControls}
+                    ask={ceiling === "off" ? undefined : openCoach}
                     autoRun={kernel.run}
                   />
                 </section>
@@ -1625,7 +1634,13 @@ function Workbench({
                       : "flex-1 lg:flex")
                   }
                 >
-                  <Editor project={project} change={change} />
+                  <Editor
+                    project={project}
+                    starter={activeProject(starter)}
+                    disabled={paused}
+                    change={change}
+                    ask={ceiling === "off" ? undefined : openCoach}
+                  />
                   <Monitor
                     output={output}
                     error={error}
