@@ -63,6 +63,13 @@ require.extensions[".ts"] = (mod, file) =>
     file,
   );
 process.env.PAYSTACK_SECRET_KEY = "sk_test_registration_verification_only";
+const paystack = require("../lib/paystack.ts");
+const {
+  reconcileRegistrationPayments,
+} = require("../lib/registration-reconciliation.ts");
+const {
+  GET: runChecks,
+} = require("../app/api/cron/registration-payments/route.ts");
 const {
   publicRegistration,
   quoteRegistration,
@@ -428,6 +435,236 @@ test.after(async () => {
     await mongoose.disconnect();
   }
 });
+
+const dueField = "metadata.registration.nextVerificationAt";
+async function dueNow(booking, extra = {}) {
+  await Payment.collection.updateOne(
+    { providerReference: booking.reference },
+    { $set: { [dueField]: new Date(0).toISOString(), ...extra } },
+  );
+}
+
+test("the cron route fails closed without the configured bearer token", async () => {
+  const previous = process.env.CRON_SECRET;
+  const request = (authorization) =>
+    new Request(
+      "https://commonlab.example.invalid/api/cron/registration-payments",
+      {
+        headers: { authorization },
+      },
+    );
+  try {
+    delete process.env.CRON_SECRET;
+    assert.equal((await runChecks(request("Bearer undefined"))).status, 401);
+    process.env.CRON_SECRET = crypto.randomUUID();
+    assert.equal((await runChecks(request("Bearer wrong"))).status, 401);
+    const response = await runChecks(
+      request("Bearer " + process.env.CRON_SECRET),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal((await response.json()).checked, 0);
+  } finally {
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+  }
+});
+
+test("a paid mobile-money booking recovers after an expired hold with no browser return or webhook", async (t) => {
+  const c = await course({
+    emailSettings: { receiptEnabled: true },
+    price: 6500,
+    accessProgram: {
+      discounts: [
+        {
+          id: "family",
+          code: "FAMILY",
+          active: true,
+          amountType: "percent",
+          amount: 23,
+          redeemedCount: 0,
+        },
+      ],
+    },
+  });
+  const before = receiptEmails.length;
+  const booking = await startRegistration(c.slug, {
+    ...input(""),
+    discountCode: "FAMILY",
+    participants: [{ age: "7–9" }, { age: "10–13" }],
+  });
+  const reference = booking.reference;
+  const initial = await Payment.findOne({ providerReference: reference });
+  assert(initial.metadata.registration.nextVerificationAt < booking.expiresAt);
+  assert.equal(booking.amountMinor, 1001000);
+  assert.equal((await reconcileRegistrationPayments()).checked, 0);
+  const paid_at = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+  await dueNow(booking, {
+    createdAt: new Date(Date.now() - 3 * 60 * 60_000),
+    "metadata.registration.expiresAt": new Date(
+      Date.now() - 60_000,
+    ).toISOString(),
+  });
+  const tx = verified(reference, {
+    amount: booking.amountMinor,
+    channel: "mobile_money",
+    paid_at,
+  });
+  const verify = t.mock.method(
+    stubs["@/lib/paystack"],
+    "verifyPaystackTransaction",
+    async (ref) => {
+      assert.equal(ref, reference);
+      return tx;
+    },
+  );
+  const runs = await Promise.all([
+    reconcileRegistrationPayments(),
+    reconcileRegistrationPayments(),
+  ]);
+  assert.equal(runs[0].confirmed + runs[1].confirmed, 1);
+  assert.equal(verify.mock.callCount(), 1);
+  assert.equal((await reconcileRegistrationPayments()).checked, 0);
+  await Ledger.updateOne({ paymentId: initial._id }, { status: "paid" });
+  await completeRegistration(reference, tx);
+  const saved = await Payment.findById(initial._id);
+  assert.equal(saved.status, "completed");
+  assert.equal(saved.metadata.registration.status, "confirmed");
+  assert.equal(saved.metadata.registration.nextVerificationAt, undefined);
+  assert.equal(saved.metadata.receipt.snapshot.paidAt, paid_at);
+  assert.equal(saved.metadata.receipt.snapshot.quantity, 2);
+  assert.equal((await publicRegistration(c.slug)).available, 28);
+  assert.equal(
+    (await Enrollment.findOne({ courseId: c._id })).paidAmount,
+    10010,
+  );
+  assert.equal(
+    (await Course.findById(c._id)).accessProgram.discounts[0].redeemedCount,
+    1,
+  );
+  assert.equal(await Ledger.countDocuments({ courseId: c._id }), 1);
+  assert.equal(
+    (await Ledger.findOne({ paymentId: initial._id })).status,
+    "paid",
+  );
+  assert.equal(receiptEmails.length, before + 1);
+});
+
+test("a refund during verification cannot be overwritten by a late success", async (t) => {
+  const c = await course();
+  const booking = await startRegistration(c.slug, input());
+  await dueNow(booking);
+  t.mock.method(
+    stubs["@/lib/paystack"],
+    "verifyPaystackTransaction",
+    async (reference) => {
+      await Payment.updateOne(
+        { providerReference: reference },
+        { status: "refunded" },
+      );
+      return verified(reference);
+    },
+  );
+  const result = await reconcileRegistrationPayments();
+  assert.equal(result.confirmed, 0);
+  assert.equal((await Payment.findOne({ courseId: c._id })).status, "refunded");
+  assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 0);
+  assert.equal(await Ledger.countDocuments({ courseId: c._id }), 0);
+});
+
+test("a provider outage is isolated, unpaid and mismatched bookings cannot take places", async (t) => {
+  const c = await course();
+  const outage = await startRegistration(c.slug, input());
+  const unpaid = await startRegistration(c.slug, input());
+  const mismatch = await startRegistration(c.slug, input());
+  const old = await startRegistration(c.slug, input());
+  for (const booking of [outage, unpaid, mismatch]) await dueNow(booking);
+  await dueNow(old, { createdAt: new Date(Date.now() - 8 * 86400000) });
+  let offline = true;
+  t.mock.method(
+    stubs["@/lib/paystack"],
+    "verifyPaystackTransaction",
+    async (ref) => {
+      if (ref === outage.reference && offline) throw new Error("timeout");
+      if (ref === mismatch.reference) return verified(ref, { amount: 5 });
+      if (ref === unpaid.reference || ref === old.reference)
+        return { reference: ref, status: "abandoned" };
+      return verified(ref);
+    },
+  );
+  assert.deepEqual(await reconcileRegistrationPayments(), {
+    checked: 4,
+    confirmed: 0,
+    review: 1,
+    pending: 2,
+    errors: 1,
+  });
+  assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 0);
+  const read = (p) => Payment.findOne({ providerReference: p.reference });
+  assert.equal((await read(mismatch)).metadata.registration.status, "review");
+  assert.equal((await read(unpaid)).status, "pending");
+  assert.equal(
+    (await read(old)).metadata.registration.nextVerificationAt,
+    undefined,
+  );
+  assert.equal((await read(outage)).status, "pending");
+  assert.equal((await reconcileRegistrationPayments()).checked, 0);
+  offline = false;
+  await dueNow(outage);
+  assert.equal((await reconcileRegistrationPayments()).confirmed, 1);
+});
+
+test("the Paystack client rejects a success for a different reference", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ status: true, data: verified("different-reference") }),
+  );
+  await assert.rejects(
+    paystack.verifyPaystackTransaction("expected-reference"),
+    /different transaction reference/,
+  );
+});
+
+test("only a signed Paystack success can recover a registration without custom metadata", async () => {
+  const c = await course(),
+    p = await startRegistration(c.slug, input());
+  stubs["@/lib/stripe"] = {};
+  stubs["@/lib/analytics"] = { trackAnalyticsEvent: async () => {} };
+  stubs["@/lib/paystack"].verifyPaystackWebhookSignature =
+    paystack.verifyPaystackWebhookSignature;
+  try {
+    const { POST } = require("../app/api/payments/webhook/route.ts");
+    const body = JSON.stringify({
+      event: "charge.success",
+      data: verified(p.reference),
+    });
+    const signature = crypto
+      .createHmac("sha512", process.env.PAYSTACK_SECRET_KEY)
+      .update(body)
+      .digest("hex");
+    const webhook = (sig) =>
+      POST(
+        new Request("https://commonlab.example.invalid/api/payments/webhook", {
+          method: "POST",
+          headers: { "x-paystack-signature": sig },
+          body,
+        }),
+      );
+    assert.equal((await webhook("invalid")).status, 400);
+    assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 0);
+    assert.equal((await webhook(signature)).status, 200);
+    assert.equal((await webhook(signature)).status, 200);
+    assert.equal(await Ledger.countDocuments({ courseId: c._id }), 1);
+    assert.equal(
+      (await Enrollment.findOne({ courseId: c._id })).paidAmount,
+      10,
+    );
+  } finally {
+    delete stubs["@/lib/stripe"];
+    delete stubs["@/lib/analytics"];
+    delete stubs["@/lib/paystack"].verifyPaystackWebhookSignature;
+  }
+});
+
 test("the same Common Courses discount gives KSh10 for one child and KSh8010 for two", async () => {
   const c = await course();
   assert.equal(

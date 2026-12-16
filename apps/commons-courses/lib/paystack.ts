@@ -38,6 +38,7 @@ export type PaystackEvent = {
   data: {
     reference: string;
     id?: number | string;
+    paid_at?: string | null;
     domain?: "live" | "test";
     status: string;
     amount: number;
@@ -105,6 +106,7 @@ export async function verifyPaystackTransaction(reference: string) {
         Authorization: `Bearer ${getPaystackSecretKey()}`,
       },
       cache: "no-store",
+      signal: AbortSignal.timeout(8000),
     },
   );
 
@@ -115,5 +117,8 @@ export async function verifyPaystackTransaction(reference: string) {
     );
   }
 
+  if (json.data?.reference !== reference) {
+    throw new Error("Paystack returned a different transaction reference.");
+  }
   return json.data as PaystackVerifiedTransaction;
 }

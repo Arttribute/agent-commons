@@ -3,6 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { PaystackEvent, verifyPaystackWebhookSignature } from "@/lib/paystack";
 import { connectDB } from "@/lib/db";
 import { fulfillCompletedPayment } from "@/lib/payment-fulfillment";
+import { referenceSchema } from "@/lib/registration-policy";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type Stripe from "stripe";
 
@@ -88,7 +89,10 @@ async function handlePaystackWebhook(body: string, signature: string) {
   const userId = metadata?.userId as string | undefined;
   const courseSlug = metadata?.courseSlug as string | undefined;
 
-  if (!userId || !courseSlug || !reference) {
+  // Programme checkouts already store the course and user before redirecting.
+  // A signed success can use that row even if Paystack omits custom metadata.
+  const registration = referenceSchema.safeParse(reference).success;
+  if (!reference || (!registration && (!userId || !courseSlug))) {
     return NextResponse.json({ error: "Missing metadata." }, { status: 400 });
   }
 
@@ -106,6 +110,10 @@ async function handlePaystackWebhook(body: string, signature: string) {
       metadata,
     },
   });
+  if (registration && !result.payment) {
+    // Paystack retries non-200 responses. Do not acknowledge a missing booking.
+    return NextResponse.json({ received: false }, { status: 503 });
+  }
   if (result.fulfilled) {
     await trackAnalyticsEvent({
       eventType: "payment_completed",
