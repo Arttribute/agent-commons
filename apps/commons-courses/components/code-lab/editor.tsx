@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  MessageCircle,
   ArrowDown,
   ArrowUp,
   Download,
@@ -360,11 +361,13 @@ export function Monitor({
   clear,
   error,
   serial,
+  ask,
 }: {
   output: string;
   clear: () => void;
   error: boolean;
   serial: boolean;
+  ask?: (subject: string) => void;
 }) {
   const [plot, setPlot] = useState(false);
   const [closed, collapse] = useState(false);
@@ -408,6 +411,23 @@ export function Monitor({
         >
           Plot
         </button>
+        {ask && output && (
+          <button
+            aria-label="Ask about output"
+            title="Ask about output"
+            onClick={() =>
+              ask(
+                error
+                  ? "Latest error"
+                  : serial
+                    ? "Serial monitor"
+                    : "Console output",
+              )
+            }
+          >
+            <MessageCircle size={15} />
+          </button>
+        )}
         <button aria-label="Clear output" onClick={clear}>
           <Trash2 size={14} />
         </button>

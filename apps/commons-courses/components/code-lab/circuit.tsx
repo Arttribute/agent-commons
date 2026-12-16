@@ -19,6 +19,7 @@ import {
   Unplug,
   CornerDownRight,
   MousePointer2,
+  MessageCircle,
 } from "lucide-react";
 import {
   parts,
@@ -222,6 +223,7 @@ export function Circuit({
   add,
   focus,
   toggleFocus,
+  ask,
   paused,
   active,
 }: {
@@ -234,6 +236,7 @@ export function Circuit({
   add: (k: Kind, p?: Point) => void;
   focus: boolean;
   toggleFocus: () => void;
+  ask?: (subject: string) => void;
   paused: boolean;
   active: boolean;
 }) {
@@ -984,6 +987,24 @@ export function Circuit({
                     style={{ background: value }}
                   />
                 ))}
+                {ask && (
+                  <button
+                    aria-label="Ask about this wire"
+                    title="Ask about this wire"
+                    className="lab-tool inline-flex items-center gap-1"
+                    onClick={() =>
+                      ask(
+                        "Wire · " +
+                          [wire.from, wire.to]
+                            .map((k) => terminalName(k, components))
+                            .join(" → "),
+                      )
+                    }
+                  >
+                    <MessageCircle size={15} />
+                    Ask
+                  </button>
+                )}
                 <button
                   className="lab-tool ml-auto"
                   title="Straighten wire"
@@ -1005,6 +1026,25 @@ export function Circuit({
               <>
                 <strong>{parts[part.kind].name}</strong>
                 <span className="text-stone-500">{serial(part, selected)}</span>
+                {ask && (
+                  <button
+                    aria-label="Ask about this component"
+                    title="Ask about this component"
+                    className="lab-tool inline-flex items-center gap-1"
+                    onClick={() =>
+                      ask(
+                        parts[part.kind].name +
+                          " " +
+                          (selected + 1) +
+                          " · " +
+                          serial(part, selected),
+                      )
+                    }
+                  >
+                    <MessageCircle size={15} />
+                    Ask
+                  </button>
+                )}
                 <button
                   className="lab-tool ml-auto"
                   title="Rotate part"
