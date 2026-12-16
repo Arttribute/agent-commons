@@ -61,6 +61,25 @@ import { runProject } from "@/lib/code-lab/runner";
 import { Button } from "@/components/ui/button";
 import { Circuit, Palette, ModelStudio, download, partsCSV } from "./circuit";
 import { Guidance } from "./guidance-panel";
+import { StudioMenu, StudioTabs } from "./studio-menu";
+import { StudioArtifact } from "./studio-artifact";
+import { modelKeys, type CopilotModel } from "@/lib/code-lab/copilot-models";
+import { ExportKit } from "./export-kit";
+import { useTogether } from "./together";
+import { reconcile } from "@/lib/code-lab/together";
+import { Notes } from "./studio-notes";
+import {
+  activeProject,
+  mergeProject,
+  createInStudio,
+  isArtifact,
+  moveTo,
+} from "@/lib/code-lab/studio";
+import {
+  surfaceLabels,
+  type Creation,
+  type Surface,
+} from "@/lib/code-lab/studio-schema";
 import { SketchBoard } from "./sketch-board";
 import { exportSketch } from "./sketch-art";
 import { Monitor, Editor } from "./editor";
@@ -272,20 +291,34 @@ function Workbench({
     if (library.directory) library.refresh();
     picker.current?.showModal();
   }
-  const { project } = draft;
+  const root = draft.project;
+  const surface = root.studio?.open ?? "home";
+  const artifact = isArtifact(surface);
+  const project = activeProject(root);
+  const [vision, setVision] = useState(true);
+  const [preference, prefer] = useState<CopilotModel>("default");
+  const allowedModels =
+    (room && !room.manages && room.settings.copilotModels) || modelKeys;
+  const modelKey = allowedModels.includes(preference)
+    ? preference
+    : allowedModels[0];
+  const [attachments, attach] = useState<File[]>([]);
+  const [approvedPreview, approvePreview] = useState<Project["studio"]>();
+  const creative =
+    !room || room.manages || room.settings.tools?.creative !== false;
   const { board, components } = project;
-  const notebook = board === "notebook";
-  const modeling = board === "model";
-  const sketchOnly = board === "sketch";
+  const notebook = !artifact && board === "notebook";
+  const modeling = !artifact && board === "model";
+  const sketchOnly = !artifact && board === "sketch";
   const [planning, setPlanning] = useState(false);
   const sketching = sketchOnly || planning;
-  const hardware = boards[board].pins.length > 0;
+  const hardware = !artifact && boards[board].pins.length > 0;
   const title = room?.title ?? lesson!.title;
   const steps = room?.settings.steps ?? lesson!.steps;
   const starter = room?.settings.starter ?? lesson!.starter;
   const definitions = paletteDefinitions(
     project,
-    room && !room.manages ? starter : undefined,
+    room && !room.manages ? activeProject(starter) : undefined,
   );
   const guided = room?.settings.pace === "guided";
   const step = Math.min(
@@ -297,7 +330,60 @@ function Workbench({
   useEffect(() => {
     latestDraft.current = draft;
   }, [draft]);
-  const paused = Boolean(issue || (!room?.manages && room?.settings.paused));
+  const view = sketching
+    ? "Sketch"
+    : artifact
+      ? surface
+      : hardware
+        ? mode
+        : modeling
+          ? "3D"
+          : board;
+  const together = useTogether({
+    lesson: lesson?.id,
+    room,
+    project: root,
+    view,
+    replace(next) {
+      attach([]);
+      stop();
+      setLevels([]);
+      setOutput("");
+      setError(false);
+      setInfo("");
+      select(-1);
+      setHistory([]);
+      setFuture([]);
+      setTarget("");
+      setReview(undefined);
+      setTab("Guide");
+      setDock("compact");
+      setKernel((k) => ({ key: k.key + 1, run: false }));
+      setDraft((d) => ({ ...d, project: next }));
+      reveal(next);
+    },
+    remote(next, before, theirs) {
+      // Undo is local. Rebase the saved undo states too, dropping a
+      // conflicting snapshot instead of reverting another person's edit.
+      const rebase = (states: Project[]) =>
+        before === theirs
+          ? []
+          : states
+              .map((p) => reconcile(before, p, theirs))
+              .filter((p): p is Project => !!p);
+      setHistory(rebase);
+      setFuture(rebase);
+      setDraft((d) => ({ ...d, project: next }));
+      if (active) {
+        stop();
+        setLevels([]);
+      }
+      if (selected >= activeProject(next).components.length) select(-1);
+    },
+  });
+  const paused = Boolean(
+    issue || together.locked || (!room?.manages && room?.settings.paused),
+  );
   const ceiling = room?.ceiling ?? "run";
   const chatOpen = ceiling !== "off" && dock !== "closed" && dock !== "compact";
   const showLeft = left && !(chatOpen && hardware && right && !sketching);
@@ -315,7 +401,7 @@ function Workbench({
       ? "/courses/" + room.courseSlug + "/materials"
       : "/";
   useEffect(() => {
-    if (lesson) {
+    if (lesson && !together.active) {
       try {
         localStorage.setItem(storage(lesson), JSON.stringify(draft));
       } catch {
@@ -323,7 +409,7 @@ function Workbench({
         return () => clearTimeout(t);
       }
     }
-  }, [draft, lesson]);
+  }, [draft, lesson, together.active]);
   const stop = useCallback(() => {
     player.current?.stop();
     player.current = null;
@@ -374,6 +460,7 @@ function Workbench({
     replace = false,
     record = true,
     drawing = false,
+    whole = false,
   ) {
     next = normalized(next);
     if (paused) return;
@@ -409,23 +496,86 @@ function Workbench({
       setKernel((k) => ({ key: k.key + 1, run: false }));
     }
     if (record) {
-      setHistory((h) => [...h.slice(-49), project]);
+      setHistory((h) => [...h.slice(-49), root]);
       setFuture([]);
     }
-    setDraft((d) => ({ ...d, project: next }));
+    setDraft((d) => ({
+      ...d,
+      project: whole ? next : mergeProject(d.project, next),
+    }));
   }
   function travel(forward: boolean) {
     const next = (forward ? future : history).at(-1);
     if (!next || paused) return;
     if (forward) {
       setFuture((a) => a.slice(0, -1));
-      setHistory((h) => [...h, project]);
+      setHistory((h) => [...h, root]);
     } else {
       setHistory((a) => a.slice(0, -1));
-      setFuture((f) => [...f, project]);
+      setFuture((f) => [...f, root]);
     }
-    change(next, true, false);
+    change(next, true, false, false, true);
+    if (next.studio?.open !== surface) reveal(next);
   }
+  function reveal(next: Project, kind?: Creation["target"] | "schematic") {
+    const p = activeProject(next);
+    setPlanning(
+      (kind === "sketch" || kind === "refine") &&
+        (next.board !== "sketch" || isArtifact(next.studio?.open ?? "home")),
+    );
+    if (boards[p.board].pins.length) {
+      setMode(
+        kind === "schematic"
+          ? "Schematic"
+          : kind === "model" || (!kind && p.model)
+            ? "3D"
+            : "Circuit",
+      );
+    }
+    setPanel("Lab");
+    if (window.innerWidth < 1024) closeChat();
+  }
+  function switchTo(open: Surface, kind?: Creation["target"] | "schematic") {
+    const next = moveTo(root, open);
+    if (surface !== open) {
+      if (together.locked) setDraft((d) => ({ ...d, project: next }));
+      else change(next, true, false, false, true);
+    }
+    reveal(next, kind);
+  }
+  function create(op: Creation) {
+    const next = createInStudio(root, op);
+    change(next, true, true, false, true);
+    reveal(next, op.target);
+  }
+  // Toolbar buttons and keyboard shortcuts share a single project history.
+  // Text fields, native editors and dialogs retain their own undo stacks.
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        !(e.metaKey || e.ctrlKey)
+      )
+        return;
+      const el = e.target;
+      if (
+        document.querySelector("dialog[open]") ||
+        (el instanceof Element &&
+          el.closest(
+            "input, textarea, select, [role=textbox], [contenteditable]:not([contenteditable=false]), .cm-editor, .monaco-editor",
+          ))
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      e.preventDefault();
+      travel(key === "y" || e.shiftKey);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
   function run(p: Project) {
     if (paused) return;
     stop();
@@ -434,17 +584,17 @@ function Workbench({
     setLevels([]);
     setTime(0);
     setInfo("");
-    if (modeling) {
+    if (p.board === "model") {
       setPanel("Lab");
       setActive(true);
       return;
     }
-    if (notebook) {
+    if (p.board === "notebook") {
       setKernel((k) => ({ key: k.key + 1, run: true }));
       return;
     }
     setPanel("Lab");
-    if (hardware) {
+    if (boards[p.board].pins.length) {
       const resolved = resolveCircuit(withWiring(p));
       if (resolved.issue) {
         setError(true);
@@ -497,7 +647,10 @@ function Workbench({
     player.current?.inputs(
       resolveCircuit({ ...withWiring(project), components: next }).components,
     );
-    setDraft((d) => ({ ...d, project: { ...d.project, components: next } }));
+    setDraft((d) => ({
+      ...d,
+      project: mergeProject(d.project, { ...project, components: next }),
+    }));
   }
   function show(tab: string) {
     closeChat();
@@ -515,8 +668,10 @@ function Workbench({
           : { ...project, code: source, blocks: undefined },
       );
       if (
-        candidate.board !== board ||
-        ((notebook || modeling || sketchOnly) && !file.name.endsWith(".json"))
+        candidate.board !==
+          (file.name.endsWith(".json") ? root.board : board) ||
+        ((artifact || notebook || modeling || sketchOnly) &&
+          !file.name.endsWith(".json"))
       )
         throw Error();
       if (
@@ -525,7 +680,11 @@ function Workbench({
         )
       )
         return;
-      change(candidate, true);
+      const next = file.name.endsWith(".json")
+        ? candidate
+        : mergeProject(root, candidate);
+      change(next, true, true, false, true);
+      reveal(next);
     } catch {
       window.alert(
         "Choose a CommonLab project for this board or language, with up to 24,000 characters of code.",
@@ -537,7 +696,8 @@ function Workbench({
       !window.confirm("Restore the starter project? You can undo this change.")
     )
       return;
-    change(starter, true);
+    change(starter, true, true, false, true);
+    reveal(starter);
     setDraft((d) => ({ ...d, step: 0 }));
   }
   async function applyProposal(proposal: Proposal, level: typeof ceiling) {
@@ -559,12 +719,14 @@ function Workbench({
       }
     }
     const c = proposal.command;
+    if (together.active && c?.type === "work")
+      throw Error("Leave the shared board to submit your own draft.");
     if (!c) {
       const changedSketch =
         JSON.stringify(proposal.project.sketch) !==
         JSON.stringify(project.sketch);
       if (changedSketch && !sketchOnly) setPlanning(true);
-      change(proposal.project, !changedSketch, true, changedSketch);
+      change(proposal.project, !changedSketch, true, changedSketch, true);
       if (
         hardware &&
         JSON.stringify(proposal.project.model) !== JSON.stringify(project.model)
@@ -572,7 +734,12 @@ function Workbench({
         setMode("3D");
       setPanel("Lab");
       if (window.innerWidth < 1024) setDock("closed");
-      if (proposal.run) run(proposal.project);
+      if (proposal.target) reveal(proposal.project, proposal.target);
+      if (proposal.run) {
+        if (proposal.target === "web" || proposal.target === "game")
+          approvePreview(proposal.project.studio);
+        else run(activeProject(proposal.project));
+      }
       return;
     }
     if (c.type === "class" || c.type === "feedback" || c.type === "work") {
@@ -581,7 +748,7 @@ function Workbench({
         await classroom(room.id, {
           type: "configure",
           revision: room.revision,
-          settings: classChanges(room.settings, c, project),
+          settings: classChanges(room.settings, c, root),
         });
       else if (c.type === "feedback" && room.manages && proposal.recipient)
         await classroom(room.id, {
@@ -614,7 +781,7 @@ function Workbench({
         case "sketch":
           return exportSketch(project.sketch ?? [], c.name);
         case "project":
-          download("commonlab-project.json", JSON.stringify(project, null, 2));
+          download("commonlab-project.json", JSON.stringify(root, null, 2));
           return;
         case "code":
           download(
@@ -634,6 +801,42 @@ function Workbench({
       }
     }
     if (c.type === "view") {
+      const views = {
+        Speech: "audio",
+        Music: "music",
+        Game: "game",
+        "Web page": "web",
+        Image: "image",
+        Video: "video",
+        "Original project": "home",
+      } as const;
+      if (c.name in views) return switchTo(views[c.name as keyof typeof views]);
+      if (
+        ["Circuit", "Schematic", "Parts list", "3D", "Code"].includes(c.name) &&
+        (artifact || root.device || root.board === "sketch")
+      ) {
+        const requested = root.device
+          ? "circuit"
+          : c.name === "3D" &&
+              root.board !== "model" &&
+              !boards[root.board].pins.length
+            ? "model"
+            : "home";
+        switchTo(
+          requested,
+          c.name === "3D"
+            ? "model"
+            : c.name === "Schematic"
+              ? "schematic"
+              : "circuit",
+        );
+        if (c.name === "Parts list") setMode(c.name);
+        if (c.name === "Code") {
+          setRight(true);
+          if (root.device || boards[root.board].pins.length) setPanel("Code");
+        }
+        return;
+      }
       if (c.name === "Class" || c.name === "Guide") {
         show(c.name);
         return;
@@ -689,7 +892,8 @@ function Workbench({
           if (sound !== (c.name === "unmute")) toggleSound();
           break;
         case "reset":
-          change(starter, true);
+          change(starter, true, true, false, true);
+          reveal(starter);
           setDraft((d) => ({ ...d, step: 0 }));
           break;
         case "undo":
@@ -706,15 +910,17 @@ function Workbench({
     { label: "Guide", icon: BookOpen },
     ...(room ? [{ label: "Class", icon: GraduationCap }] : []),
   ];
-  const track = sketchOnly
-    ? "Sketching"
-    : hardware
-      ? "robotics"
-      : modeling
-        ? "3D design"
-        : notebook
-          ? "models"
-          : "coding";
+  const track = artifact
+    ? surfaceLabels[surface]
+    : sketchOnly
+      ? "Sketching"
+      : hardware
+        ? "robotics"
+        : modeling
+          ? "3D design"
+          : notebook
+            ? "models"
+            : "coding";
   return (
     <main className="code-lab flex h-dvh min-h-0 flex-col bg-white text-sm text-stone-900">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 px-3 py-2 sm:px-5">
@@ -755,11 +961,33 @@ function Workbench({
           ) : (
             <Code2 size={14} />
           )}
-          {board === "javascript" || board === "python"
-            ? languageInfo[languageOf(project)].name
-            : boards[board].name}
+          {artifact
+            ? surfaceLabels[surface]
+            : board === "javascript" || board === "python"
+              ? languageInfo[languageOf(project)].name
+              : boards[board].name}
         </span>
+        {creative && <StudioMenu root={root} create={create} paused={paused} />}
         <div className="ml-auto flex items-center gap-1">
+          {together.controls}
+          {(!room || room.manages || room.settings.tools?.files !== false) && (
+            <ExportKit
+              root={root}
+              title={title}
+              files={attachments}
+              update={attach}
+            />
+          )}
+          <Notes
+            key={sketching ? "sketch" : surface + mode}
+            root={root}
+            paused={paused}
+            ask={ceiling === "off" ? undefined : openCoach}
+            view={view}
+            update={(annotations) =>
+              change({ ...root, annotations }, false, true, true, true)
+            }
+          />
           <div className="hidden items-center gap-1 border-r border-stone-200 pr-2 lg:flex">
             <button
               title={showLeft ? "Collapse sidebar" : "Expand sidebar"}
@@ -805,13 +1033,15 @@ function Workbench({
               lesson: lesson?.id,
               room,
               sketching,
+              vision,
+              modelKey,
               output,
               active,
               error,
             }}
             openChat={() => openCoach()}
           />
-          {!sketchOnly && (
+          {!sketchOnly && !artifact && !root.studio && (
             <button
               className={
                 "lab-tool flex items-center gap-1 " +
@@ -858,7 +1088,8 @@ function Workbench({
           )}
           <button
             className="lab-tool"
-            title="Undo last change"
+            title="Undo (⌘/Ctrl Z)"
+            aria-keyshortcuts="Meta+Z Control+Z"
             aria-label="Undo last change"
             disabled={paused || !history.length}
             onClick={() => travel(false)}
@@ -868,7 +1099,8 @@ function Workbench({
           <button
             className="lab-tool"
             aria-label="Redo"
-            title="Redo"
+            title="Redo (⌘/Ctrl Shift Z or Ctrl Y)"
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
             disabled={paused || !future.length}
             onClick={() => travel(true)}
           >
@@ -904,7 +1136,7 @@ function Workbench({
               {frozen ? <Play size={15} /> : <Pause size={15} />}
             </button>
           )}
-          {!notebook && !sketchOnly && (!planning || active) && (
+          {!artifact && !notebook && !sketchOnly && (!planning || active) && (
             <button
               disabled={
                 paused ||
@@ -928,10 +1160,26 @@ function Workbench({
           )}
         </div>
       </header>
+      {together.notice && (
+        <p className="bg-amber-50 px-4 py-1.5 text-center text-xs" role="alert">
+          {together.notice} Open Work together for options.
+        </p>
+      )}
+      {root.studio && (
+        <StudioTabs
+          root={root}
+          paused={paused && !together.locked}
+          go={switchTo}
+          sketching={sketching}
+          mode={mode}
+        />
+      )}
       {(paused || room?.settings.paused) && (
         <p role="alert" className="bg-amber-100 px-4 py-2 text-center text-xs">
           {issue ||
-            "Class paused by educator. Learners can review the current step."}
+            (together.locked
+              ? "Shared board · viewing only"
+              : "Class paused by educator. Learners can review the current step.")}
         </p>
       )}
       <div className="flex border-b border-stone-200 bg-white p-1 lg:hidden">
@@ -955,15 +1203,17 @@ function Workbench({
                 : p === "Lab"
                   ? sketching
                     ? "Sketch"
-                    : hardware
-                      ? mode === "3D"
-                        ? "3D model"
-                        : "Circuit"
-                      : modeling
-                        ? "3D studio"
-                        : notebook
-                          ? "Notebook"
-                          : "Code"
+                    : artifact
+                      ? surfaceLabels[surface]
+                      : hardware
+                        ? mode === "3D"
+                          ? "3D model"
+                          : "Circuit"
+                        : modeling
+                          ? "3D studio"
+                          : notebook
+                            ? "Notebook"
+                            : "Code"
                   : p}
             </button>
           ),
@@ -1047,7 +1297,7 @@ function Workbench({
                   <CreateLesson
                     courses={library.directory.courses}
                     lesson={lesson}
-                    project={project}
+                    project={root}
                   />
                 )}
                 <div className="mt-3 rounded-xl bg-[#f4f5f2] p-3">
@@ -1154,19 +1404,21 @@ function Workbench({
                 </summary>
                 <p className="mt-2">
                   {sketching
-                    ? "Drag to draw. Select a shape to edit text or resize it. Drag an arrow between shapes to connect them. Hold Space to pan, scroll to zoom, or use the zoom buttons."
-                    : modeling
-                      ? "Select a shape on the grid or in the shape list. Drag a handle to move, rotate or resize. Turn on snapping for 1 mm movement and 15° rotations. Use Preview to try motion with sample signals. Save the editable model to bring it into a circuit."
-                      : hardware
-                        ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
-                        : ""}
-                  {modeling || sketching
+                    ? "Drag to draw. Select a shape to edit text or resize it. Drag an arrow between shapes to connect them. Hold Space to pan, scroll to pan, pinch to zoom, or use the zoom buttons."
+                    : artifact
+                      ? "Your game, website and storyboard share the sketch and 3D parts in this project. Switch views above to update your artwork. Play or preview again to see your changes."
+                      : modeling
+                        ? "Select a shape on the grid or in the shape list. Drag a handle to move, rotate or resize. Turn on snapping for 1 mm movement and 15° rotations. Use Preview to try motion with sample signals. Save the editable model to bring it into a circuit."
+                        : hardware
+                          ? "Drag a part onto the canvas. Click two terminals to connect, or drag between them. Click empty space while drawing to place a bend. Select a wire to move its ends or change its color. Escape cancels. Use the wheel to zoom. Only digital signals and supported sensor inputs are simulated. "
+                          : ""}
+                  {modeling || sketching || artifact
                     ? null
                     : notebook
                       ? "Use MicroPython and ulab for numerical arrays."
                       : languageHelp(project)}
                 </p>
-                {!modeling && !sketching && (
+                {!artifact && !modeling && !sketching && (
                   <a
                     className="underline"
                     href="/code-runtime/licenses.txt"
@@ -1182,7 +1434,7 @@ function Workbench({
                 onClick={() =>
                   download(
                     "commonlab-project.json",
-                    JSON.stringify(project, null, 2),
+                    JSON.stringify(root, null, 2),
                   )
                 }
               >
@@ -1196,7 +1448,7 @@ function Workbench({
                   type="file"
                   disabled={paused}
                   accept={
-                    notebook || modeling || sketchOnly
+                    artifact || notebook || modeling || sketchOnly
                       ? ".json"
                       : ".json,." +
                         languageInfo[languageOf(project)].file.split(".").pop()
@@ -1209,7 +1461,13 @@ function Workbench({
                 />
               </label>
             </div>
-            {room && tab === "Class" && (
+            {room && tab === "Class" && together.active && !room.manages && (
+              <p className="text-sm text-stone-600">
+                Your own work is separate. Open Work together and leave the
+                board to save or submit your personal draft.
+              </p>
+            )}
+            {room && tab === "Class" && (!together.active || room.manages) && (
               <Classroom
                 room={room}
                 work={work}
@@ -1226,13 +1484,43 @@ function Workbench({
                 }
                 note={(note) => setDraft((d) => ({ ...d, note }))}
                 load={(p) => {
-                  change(p, true);
+                  if (together.active) {
+                    window.alert(
+                      "Leave the shared board before opening a private submission.",
+                    );
+                    return;
+                  }
+                  change(p, true, true, false, true);
+                  reveal(p);
                   setPanel("Lab");
                 }}
               />
             )}
           </div>
         </aside>
+        {artifact && !sketching && (
+          <section
+            className={
+              (panel === "Lab" ? "flex" : "hidden") +
+              " min-h-0 min-w-0 flex-1 lg:flex"
+            }
+          >
+            <StudioArtifact
+              addFile={(file) => attach((list) => [...list, file])}
+              key={surface}
+              approved={approvedPreview === root.studio}
+              consume={() => approvePreview(undefined)}
+              root={root}
+              kind={surface}
+              room={room}
+              paused={paused}
+              update={(studio, record = true) =>
+                change({ ...root, studio }, false, record, true, true)
+              }
+              ask={ceiling === "off" ? undefined : openCoach}
+            />
+          </section>
+        )}
         {sketching && (
           <section
             className={
@@ -1241,6 +1529,7 @@ function Workbench({
             }
           >
             <SketchBoard
+              shared={together.active}
               paused={paused}
               items={project.sketch ?? emptySketch}
               change={(sketch) =>
@@ -1287,7 +1576,7 @@ function Workbench({
           </fieldset>
         )}
         <div className="lab-tools">
-          {!sketchOnly && (
+          {!sketchOnly && !artifact && (
             <div style={{ display: sketching ? "none" : "contents" }}>
               {modeling ? (
                 <fieldset
@@ -1353,10 +1642,17 @@ function Workbench({
           )}
           {ceiling !== "off" && (
             <Coach
+              key={together.status?.key ?? "personal"}
               id={room?.id}
               lesson={lesson?.id}
               title={title}
+              modelKey={modelKey}
+              setModelKey={prefer}
+              allowedModels={allowedModels}
               sketching={sketching}
+              vision={vision}
+              setVision={setVision}
+              simulator={{ active, time, values: levels }}
               design={!sketching && (modeling || (hardware && mode === "3D"))}
               work={work}
               output={output}
@@ -1393,21 +1689,30 @@ function Workbench({
                 : "Starting…"
               : sketching
                 ? "Sketch · " + (project.sketch?.length ?? 0) + " objects"
-                : modeling
-                  ? active
-                    ? "Preview · sample signals"
-                    : "3D studio · mm"
-                  : active
-                    ? (frozen ? "Paused" : "Running") +
-                      " · " +
-                      time.toFixed(1) +
-                      "s"
-                    : notebook
-                      ? "Notebook"
-                      : "Ready"}
+                : artifact
+                  ? surfaceLabels[surface]
+                  : modeling
+                    ? active
+                      ? "Preview · sample signals"
+                      : "3D studio · mm"
+                    : active
+                      ? (frozen ? "Paused" : "Running") +
+                        " · " +
+                        time.toFixed(1) +
+                        "s"
+                      : notebook
+                        ? "Notebook"
+                        : "Ready"}
         </span>
         <span className="hidden sm:inline">{info}</span>
-        {lesson ? (
+        {together.status ? (
+          <span className="ml-auto">
+            Shared board ·{" "}
+            {together.status.state === "live"
+              ? "In sync"
+              : together.status.state}
+          </span>
+        ) : lesson ? (
           <span className="ml-auto inline-flex items-center gap-1">
             {!saveError && <Check size={13} />}
             {saveError
@@ -1454,6 +1759,7 @@ function Workbench({
           "Model notebooks",
           "Code playgrounds",
           "Sketches & diagrams",
+          "Creative projects",
         ].map((group, i) => (
           <section key={group} className="mt-5">
             <h3 className="mb-2 text-sm font-semibold">{group}</h3>
@@ -1461,15 +1767,17 @@ function Workbench({
               {lessons
                 .filter(
                   (item) =>
-                    (boards[item.starter.board].pins.length
-                      ? 0
-                      : item.starter.board === "model"
-                        ? 1
-                        : item.starter.board === "notebook"
-                          ? 2
-                          : item.starter.board === "sketch"
-                            ? 4
-                            : 3) === i,
+                    (item.starter.studio
+                      ? 5
+                      : boards[item.starter.board].pins.length
+                        ? 0
+                        : item.starter.board === "model"
+                          ? 1
+                          : item.starter.board === "notebook"
+                            ? 2
+                            : item.starter.board === "sketch"
+                              ? 4
+                              : 3) === i,
                 )
                 .map((item) => (
                   <Link

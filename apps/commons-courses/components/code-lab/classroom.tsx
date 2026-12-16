@@ -1,3 +1,4 @@
+import { labModels, modelKeys } from "@/lib/code-lab/copilot-models";
 import { feedSchema, type Feed } from "@/lib/code-lab/guidance";
 import { FeedEditor } from "./feed-editor";
 import { SketchPreview } from "./sketch-art";
@@ -7,6 +8,7 @@ import { levelText } from "@/lib/code-lab/assistance";
 import {
   levels,
   toolLabels,
+  toolEnabled,
   type LabTool,
   parts,
   pinName,
@@ -227,6 +229,36 @@ export function Classroom({
           </details>
           <details className="rounded-lg border border-stone-200 p-2.5">
             <summary className="cursor-pointer font-medium">
+              Learner copilot models
+            </summary>
+            <p className="my-1 text-stone-500">
+              Choose the models learners can use for chat and live tutoring.
+              Keep one selected to set a single model.
+            </p>
+            {modelKeys.map((key) => {
+              const choices = settings.copilotModels ?? modelKeys;
+              const checked = choices.includes(key);
+              return (
+                <label className="flex items-center gap-2 py-1" key={key}>
+                  <input
+                    type="checkbox"
+                    disabled={busy || (checked && choices.length === 1)}
+                    checked={checked}
+                    onChange={() =>
+                      void configure({
+                        copilotModels: modelKeys.filter((k) =>
+                          k === key ? !checked : choices.includes(k),
+                        ),
+                      })
+                    }
+                  />
+                  {labModels[key].label}
+                </label>
+              );
+            })}
+          </details>
+          <details className="rounded-lg border border-stone-200 p-2.5">
+            <summary className="cursor-pointer font-medium">
               Learner copilot tools
             </summary>
             <p className="mt-1 text-[11px] leading-4 text-stone-500">
@@ -242,7 +274,7 @@ export function Classroom({
                   type="checkbox"
                   className="mt-0.5 accent-teal-700"
                   disabled={busy}
-                  checked={settings.tools?.[key as LabTool] !== false}
+                  checked={toolEnabled(settings.tools, key as LabTool)}
                   onChange={(e) =>
                     void configure({
                       tools: { ...settings.tools, [key]: e.target.checked },

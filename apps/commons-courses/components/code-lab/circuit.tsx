@@ -201,7 +201,7 @@ type Gesture = { start: Point; base: CircuitProject; moved: boolean } & (
       points: Point[];
     }
   | { kind: "draw"; pencil: Draw }
-  | { kind: "pan"; origin: Point }
+  | { kind: "pan"; origin: Point; inverse: DOMMatrix }
 );
 function surfacePoint(svg: SVGSVGElement, x: number, y: number) {
   const s = svg.createSVGPoint();
@@ -440,6 +440,43 @@ export function Circuit({
       }
     }
   }
+  const holdSpace = useRef(false);
+  useEffect(() => {
+    function down(e: KeyboardEvent) {
+      if (
+        e.code !== "Space" ||
+        e.defaultPrevented ||
+        !svg.current?.matches(":hover") ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          "input, textarea, select, [contenteditable], [role=textbox]",
+        )
+      )
+        return;
+      holdSpace.current = true;
+      e.preventDefault();
+    }
+    function up(e: KeyboardEvent) {
+      if (e.code === "Space") holdSpace.current = false;
+    }
+    function reset() {
+      holdSpace.current = false;
+      drag.current = null;
+      show(null);
+    }
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
   const point = (e: ReactPointerEvent<SVGSVGElement>) =>
     surfacePoint(e.currentTarget, e.clientX, e.clientY);
   const closest = (q: Point) => {
@@ -455,7 +492,7 @@ export function Circuit({
     return hit;
   };
   function down(e: ReactPointerEvent<SVGSVGElement>) {
-    if (e.button !== 0 || paused || !e.isPrimary) return;
+    if (e.button > 1 || paused || !e.isPrimary) return;
     const target = (e.target as SVGElement).closest<SVGElement>(
       "[data-terminal],[data-wire],[data-part],[data-bend],[data-end]",
     );
@@ -465,6 +502,16 @@ export function Circuit({
     report("");
     const start = point(e),
       base = { start, base: stage, moved: false };
+    const startPan = () => {
+      const inverse = e.currentTarget.getScreenCTM()?.inverse();
+      if (!inverse) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { ...base, kind: "pan", origin: pan, inverse };
+    };
+    if (e.button === 1 || holdSpace.current) {
+      startPan();
+      return;
+    }
     const pin = data?.terminal ?? data?.end;
     if (source) {
       const to = pin ?? closest(start)?.id;
@@ -516,13 +563,16 @@ export function Circuit({
       drag.current = { ...base, kind: "part", index };
     } else {
       deselect();
-      drag.current = { ...base, kind: "pan", origin: pan };
+      startPan();
     }
   }
   function move(e: ReactPointerEvent<SVGSVGElement>) {
     if (!e.isPrimary) return;
     const action = drag.current,
-      q = point(e);
+      q =
+        action?.kind === "pan"
+          ? new DOMPoint(e.clientX, e.clientY).matrixTransform(action.inverse)
+          : point(e);
     if (source || !action) {
       const hit = closest(q);
       setSnap(hit?.id ?? null);
@@ -577,14 +627,8 @@ export function Circuit({
       show({ ...base, wires: list });
     } else if (action.kind === "pan") {
       setPan({
-        x: Math.max(
-          -330,
-          Math.min(330, action.origin.x - (dx + pan.x - action.origin.x)),
-        ),
-        y: Math.max(
-          -260,
-          Math.min(260, action.origin.y - (dy + pan.y - action.origin.y)),
-        ),
+        x: Math.max(-330, Math.min(330, action.origin.x - dx)),
+        y: Math.max(-260, Math.min(260, action.origin.y - dy)),
       });
     }
   }
@@ -613,6 +657,7 @@ export function Circuit({
     if (!canvas) return;
     function wheel(e: WheelEvent) {
       e.preventDefault();
+      if (drag.current) return;
       setZoom((z) =>
         Math.max(0.65, Math.min(3, z * (e.deltaY < 0 ? 1.12 : 1 / 1.12))),
       );
@@ -703,6 +748,13 @@ export function Circuit({
               className={
                 "h-full w-full touch-none select-none outline-none " +
                 (source ? "cursor-crosshair" : "cursor-grab")
+              }
+              data-selection={
+                selected >= 0
+                  ? "part " + (selected + 1)
+                  : wireIndex >= 0
+                    ? "wire " + (wireIndex + 1)
+                    : ""
               }
               aria-label="Interactive board and signal wires"
               role="group"

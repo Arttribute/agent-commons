@@ -157,3 +157,77 @@
     border-left: none;
   }
 }
+
+.code-lab .studio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 17px;
+}
+.code-lab .studio-btn:is(:hover, :focus-visible) {
+  background-color: #e7efee;
+  color: #174b48;
+}
+.code-lab .studio-btn:is([aria-current="page"], [aria-pressed="true"]) {
+  background: #ccf3ec;
+  color: #195951;
+}
+.code-lab .studio-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.code-lab .studio-notes {
+  position: fixed;
+  top: 68px;
+  right: 14px;
+  width: min(320px, calc(100vw - 28px));
+  border-radius: 16px;
+  border: 1px solid #dedfdd;
+  padding: 12px;
+  box-shadow: 0 8px 32px #1026341c;
+  background: white;
+  z-index: 45;
+  max-height: 55dvh;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.code-lab .studio-notes > div:first-child {
+  border-bottom: 1px solid #ebede9;
+  margin-bottom: 9px;
+  padding-bottom: 8px;
+}
+.code-lab .studio-notes mark {
+  display: block;
+  background: #fdf3bf;
+  white-space: pre-wrap;
+  padding: 5px 8px;
+  border-radius: 5px;
+  margin-bottom: 6px;
+}
+.code-lab .ac-annotation-layer.ac-draw {
+  pointer-events: auto;
+}
+.code-lab .ac-annotation-layer .ac-note-region {
+  background: rgba(250, 187, 18, 0.21);
+}
+.code-lab [data-lab-artifact] fieldset {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .code-lab .studio-btn {
+    padding: 6px 8px;
+  }
+  .code-lab .studio-notes {
+    top: auto;
+    bottom: 32px;
+    max-height: 40dvh;
+  }
+}

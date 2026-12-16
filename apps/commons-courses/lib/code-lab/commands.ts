@@ -7,6 +7,7 @@ import {
   lessonSteps,
   settingsSchema,
   toolLabels,
+  toolEnabled,
   toolPolicy,
   type Assistance,
   type Project,
@@ -39,6 +40,13 @@ export const commandSchema = z.discriminatedUnion("type", [
       type: z.literal("view"),
       name: z.enum([
         "Sketch",
+        "Game",
+        "Web page",
+        "Image",
+        "Video",
+        "Speech",
+        "Music",
+        "Original project",
         "Circuit",
         "3D",
         "Schematic",
@@ -146,7 +154,7 @@ export function classChanges(
 }
 
 export function permitted(ctx: CoachContext, tool: LabTool) {
-  return ctx.role !== "learner" || ctx.settings?.tools?.[tool] !== false;
+  return ctx.role !== "learner" || toolEnabled(ctx.settings?.tools, tool);
 }
 
 export function allowsCommand(
@@ -205,7 +213,27 @@ export function allowsCommand(
     }
     case "camera":
       return model && can("navigation");
-    case "view":
+    case "view": {
+      const media = {
+        Speech: "audio",
+        Music: "music",
+        Game: "game",
+        "Web page": "web",
+        Video: "video",
+        Image: "image",
+      } as const;
+      if (c.name in media)
+        return (
+          can("navigation") &&
+          can("creative") &&
+          !!p.studio?.[media[c.name as keyof typeof media]]
+        );
+      if (c.name === "3D" && (p.model || p.device)) return can("navigation");
+      if (
+        p.device &&
+        ["Code", "Circuit", "Schematic", "Parts list"].includes(c.name)
+      )
+        return can("navigation");
       return (
         can("navigation") &&
         (c.name === "Class"
@@ -225,8 +253,10 @@ export function allowsCommand(
               ? hardware
               : true)
       );
+    }
     case "control":
-      if (["undo", "redo", "reset"].includes(c.name)) return canReplace;
+      if (["undo", "redo", "reset"].includes(c.name))
+        return canReplace && can("creative");
       if (!can("controls")) return false;
       if (c.name === "resume" || c.name === "pause")
         return usesAVR(p) && (c.name === "pause" || level === "run");
@@ -236,7 +266,7 @@ export function allowsCommand(
       return true;
     case "file":
       if (!can("files")) return false;
-      if (c.name === "import") return canReplace;
+      if (c.name === "import") return canReplace && can("creative");
       if (["sketch", "svg", "png"].includes(c.name)) return !!p.sketch?.length;
       if (["glb", "stl", "model"].includes(c.name)) return model;
       if (c.name === "notebook") return p.board === "notebook";
