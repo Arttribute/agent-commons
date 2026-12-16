@@ -35,8 +35,19 @@ function clamp(p: Position, h: number): Position {
     top: Math.max(8, Math.min(window.innerHeight - h - 8, p.top)),
   };
 }
-function lastPosition() {
-  const fallback = { left: window.innerWidth - 368, top: 74, width: 348 };
+function lastPosition(courseLesson: boolean, studio: boolean) {
+  const width = window.innerWidth < 600 ? 272 : 348;
+  const fallback = {
+    left: window.innerWidth - width - 16,
+    top: courseLesson
+      ? 136
+      : window.innerWidth < 600
+        ? 104
+        : studio
+          ? window.innerHeight - 352
+          : 74,
+    width,
+  };
   try {
     const p = JSON.parse(localStorage.getItem(storage) || "null");
     if (p && [p.top, p.left, p.width].every(Number.isFinite))
@@ -67,6 +78,7 @@ function LessonVideo({ url }: { url: string }) {
       className="aspect-video w-full bg-black object-contain"
       aria-label="Lesson video"
       controls
+      preload="metadata"
       playsInline
       src={source.url}
       onError={() => setFailed(true)}
@@ -121,15 +133,18 @@ function FloatingFeed({
   feed: Feed;
 }) {
   const room = context?.room;
-  const [open, setOpen] = useState(false);
+  // Start assigned lessons ready to view. Polling must never undo a dismissal.
+  const assigned = !!course || (!!room && !room.manages);
+  const [open, setOpen] = useState(assigned);
+  const courseLesson = course?.context.page === "course.learn";
 
   const [big, expand] = useState(false),
     [mini, collapse] = useState(false);
-  const [position, place] = useState<Position>({
-    left: 16,
-    top: 68,
-    width: 348,
-  });
+  const [position, place] = useState<Position>(() =>
+    assigned && typeof window !== "undefined"
+      ? lastPosition(courseLesson, !!room)
+      : { left: 16, top: 68, width: 348 },
+  );
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<{
     id: number;
@@ -144,7 +159,7 @@ function FloatingFeed({
   const Icon =
     feed.mode === "tutor" ? AudioLines : feed.mode === "live" ? Radio : Video;
   function launch() {
-    place(lastPosition());
+    place(lastPosition(courseLesson, !!room));
     collapse(false);
     expand(false);
     setOpen(true);
@@ -222,7 +237,10 @@ function FloatingFeed({
   return (
     <>
       <button
-        aria-label={"Open " + label.toLowerCase()}
+        aria-label={
+          (open ? "Hide " : "Open ") +
+          (feed.mode === "tutor" ? label : label.toLowerCase())
+        }
         title={label}
         type="button"
         className={
