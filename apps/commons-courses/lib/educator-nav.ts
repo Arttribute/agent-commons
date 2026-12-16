@@ -97,7 +97,7 @@ export const courseSections: CourseSection[] = [
     views: [
       { label: "Modules", href: "content", purpose: "module and lesson editor; ?module=<index>&lesson=<index> opens one item" },
       { label: "Materials", href: "materials", purpose: "PDF and slide deck library" },
-      { label: "Labs", href: "labs", purpose: "ZIP lab workspaces for learner practice" },
+      { label: "Labs", href: "labs", purpose: "Robotics, coding and ZIP labs for learner practice" },
       { label: "Experiences", href: "experiences", purpose: "immersive, character-led learning worlds" },
     ],
   },

@@ -16,6 +16,7 @@ export function serializeLabWorkspace(
     description: workspace.description,
     instructions: workspace.instructions,
     visibility: workspace.visibility,
+    codeBoard: workspace.studio?.starter.board,
     sourceFileName: workspace.sourceFileName,
     learnerFileCount: workspace.files.filter(
       (file) => file.audience === "learner",
@@ -25,7 +26,7 @@ export function serializeLabWorkspace(
       : 0,
     learnerPackSize: workspace.learnerPackSize,
     learnerPackDownloadUrl: `/api/lab-workspaces/${workspace._id}/download`,
-    facilitatorPackDownloadUrl: options.educator
+    facilitatorPackDownloadUrl: options.educator && !workspace.studio
       ? `/api/lab-workspaces/${workspace._id}/download?audience=facilitator`
       : undefined,
     files: files.map((file) => serializeFile(workspace, file)),

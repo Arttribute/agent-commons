@@ -23,6 +23,7 @@ export type LabWorkspaceRecord = {
   description?: string;
   instructions?: string;
   visibility: LabWorkspaceVisibility;
+  codeBoard?: import("@/lib/code-lab/project").Board;
   sourceFileName: string;
   learnerFileCount: number;
   facilitatorFileCount: number;
