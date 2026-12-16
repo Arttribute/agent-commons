@@ -22,6 +22,8 @@ export interface ILabWorkspace extends Document {
   courseId: mongoose.Types.ObjectId;
   courseSlug: string;
   ownerUserId: mongoose.Types.ObjectId;
+  createdByUserId?: mongoose.Types.ObjectId;
+  starterId?: string;
   title: string;
   description?: string;
   instructions?: string;
@@ -62,7 +64,18 @@ const LabWorkspaceSchema = new Schema<ILabWorkspace>(
   {
     courseId: { type: Schema.Types.ObjectId, ref: "Course", required: true },
     courseSlug: { type: String, required: true, trim: true },
-    ownerUserId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    ownerUserId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      immutable: true,
+    },
+    createdByUserId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      immutable: true,
+    },
+    starterId: { type: String, immutable: true },
     title: { type: String, required: true, trim: true },
     description: { type: String, trim: true },
     instructions: { type: String, trim: true },

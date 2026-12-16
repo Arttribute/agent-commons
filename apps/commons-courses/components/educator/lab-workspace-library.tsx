@@ -277,8 +277,8 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
           {starter && (
             <>
               <p className="text-sm text-muted-foreground">
-                {starter.goal} Edit the project and lesson steps after opening
-                the lab.
+                {starter.goal} This creates a separate lesson owned by the
+                course educator. Open it to edit the project and steps.
               </p>
               <Field label="Pacing">
                 <Select

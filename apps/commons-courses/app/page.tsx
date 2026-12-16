@@ -25,6 +25,7 @@ import type { CourseSkillPack } from "@/types/skills";
 import Course from "@/models/Course";
 
 interface CourseData {
+  educatorName?: string;
   title: string;
   slug: string;
   tagline: string;
@@ -41,6 +42,7 @@ interface CourseData {
 }
 
 interface RawCourse {
+  educator?: { name?: string };
   title: string;
   slug: string;
   tagline: string;
@@ -67,7 +69,7 @@ async function getFeaturedCourses(): Promise<CourseData[]> {
     })
       .sort({ isMainFeatured: -1, isFeatured: -1, createdAt: 1 })
       .select(
-        "title slug tagline price currency isFree courseType level lessonsCount modulesCount duration startDate liveSchedule isMainFeatured isFeatured",
+        "title slug educator.name tagline price currency isFree courseType level lessonsCount modulesCount duration startDate liveSchedule isMainFeatured isFeatured",
       )
       .lean()) as unknown as RawCourse[];
 
@@ -76,6 +78,7 @@ async function getFeaturedCourses(): Promise<CourseData[]> {
       .slice(0, 6)
       .map((c) => ({
         title: c.title,
+        educatorName: c.educator?.name,
         slug: c.slug,
         tagline: c.tagline,
         price: c.price,
@@ -202,6 +205,9 @@ function CourseCard({ course }: { course: CourseData }) {
         </span>
       </div>
       <h3 className="text-base font-medium text-slate-950">{course.title}</h3>
+      {course.educatorName && (
+        <p className="mt-1 text-xs text-slate-600">Educator · {course.educatorName}</p>
+      )}
       <p className="mt-2 line-clamp-2 text-[15px] leading-6 text-slate-700">
         {course.tagline}
       </p>

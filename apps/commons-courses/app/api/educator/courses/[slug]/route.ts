@@ -34,6 +34,10 @@ export async function PUT(
     if (result.error) return result.error;
 
     const body = await req.json();
+    // General course edits must never reassign the educator or their lessons.
+    for (const key of Object.keys(body)) {
+      if (key === "educator" || key.startsWith("educator.")) delete body[key];
+    }
     const nextSlug = body.slug ? slugifyCourseTitle(body.slug) : result.course.slug;
     const normalized = normalizeCourseBody(body);
     if (normalized instanceof NextResponse) return normalized;

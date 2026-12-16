@@ -69,6 +69,11 @@ import type { ModelControls } from "./model-studio";
 import { notebookFile } from "@/lib/code-lab/notebook";
 import { classChanges, type Recipient } from "@/lib/code-lab/commands";
 import { allowedLevel, type Proposal } from "@/lib/code-lab/assistance";
+import {
+  useLessonLibrary,
+  CourseLessons,
+  CreateLesson,
+} from "./lesson-library";
 import { Classroom, classroom, ClassroomAccessError } from "./classroom";
 import { Coach, type Dock } from "./coach";
 import { CopilotAvatar } from "@/components/copilot/copilot-chrome";
@@ -166,7 +171,7 @@ export function CodeLab({
               Sign in to CommonLab
             </a>
             <Link className="block text-sm" href="/labs">
-              Explore public lessons
+              Explore practice templates
             </Link>
           </>
         ) : (
@@ -260,6 +265,7 @@ function Workbench({
     tone: OscillatorNode;
     gain: GainNode;
   } | null>(null);
+  const library = useLessonLibrary();
   const picker = useRef<HTMLDialogElement>(null);
   const { project } = draft;
   const { board, components } = project;
@@ -718,22 +724,22 @@ function Workbench({
           <span className="hidden xl:inline">CommonLab</span>
         </Link>
         <span className="h-6 w-px bg-stone-200" />
-        {room ? (
-          <h1 className="max-w-52 truncate font-semibold">{title}</h1>
-        ) : (
-          <button
-            onClick={() => picker.current?.showModal()}
-            className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-stone-100"
-            aria-label="Choose a lesson"
-          >
-            <BookOpen size={15} />
-            <span className="font-medium">Lessons</span>
-            <h1 className="ml-2 hidden max-w-60 truncate text-stone-600 md:block">
-              {title}
-            </h1>
-            <ChevronDown size={15} />
-          </button>
-        )}
+        <button
+          onClick={() => picker.current?.showModal()}
+          className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-stone-100"
+          aria-label="Choose a lesson"
+        >
+          <BookOpen size={15} />
+          <span className="font-medium">
+            {room || library.directory?.lessons.length
+              ? "Lessons"
+              : "Templates"}
+          </span>
+          <h1 className="ml-2 hidden max-w-60 truncate text-stone-600 md:block">
+            {title}
+          </h1>
+          <ChevronDown size={15} />
+        </button>
         <span className="hidden items-center gap-1.5 rounded-md bg-[#ccf3ec] px-2 py-1 text-xs font-medium sm:flex">
           {sketchOnly ? (
             <PenLine size={14} />
@@ -1014,15 +1020,31 @@ function Workbench({
                     ? guided
                       ? "Educator guided"
                       : "Class practice"
-                    : "Self-guided"}{" "}
+                    : "Practice template"}{" "}
                   · {track}
                 </summary>
                 <h2 className="text-lg leading-6 font-semibold tracking-tight">
                   {title}
                 </h2>
+                {room && (
+                  <p className="mt-1 text-xs leading-5 text-teal-800">
+                    Owner · {room.ownerName}
+                    {room.ownedByMe ? " (you)" : ""}{" "}
+                    <span className="block text-stone-500">
+                      {room.courseTitle}
+                    </span>
+                  </p>
+                )}
                 <p className="mt-1 text-[13px] leading-5 text-stone-600 whitespace-pre-wrap">
                   {room?.instructions || lesson?.goal}
                 </p>
+                {lesson && library.directory && (
+                  <CreateLesson
+                    courses={library.directory.courses}
+                    lesson={lesson}
+                    project={project}
+                  />
+                )}
                 <div className="mt-3 rounded-xl bg-[#f4f5f2] p-3">
                   <div className="mb-2 flex gap-1">
                     {steps.map((_, i) => (
@@ -1075,7 +1097,7 @@ function Workbench({
                             room ? show("Class") : picker.current?.showModal()
                           }
                         >
-                          {room ? "Visit class" : "More lessons"} →
+                          {room ? "Visit class" : "More templates"} →
                         </button>
                       )}
                     </div>
@@ -1404,7 +1426,7 @@ function Workbench({
         className="m-auto max-h-[90dvh] w-[min(92vw,760px)] rounded-2xl bg-white p-5 text-stone-900 shadow-2xl backdrop:bg-black/35"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Choose a lesson</h2>
+          <h2 className="text-xl font-semibold">Lessons &amp; templates</h2>
           <button
             aria-label="Close lessons"
             onClick={() => picker.current?.close()}
@@ -1412,8 +1434,16 @@ function Workbench({
             <X size={18} />
           </button>
         </div>
+        <CourseLessons
+          library={library}
+          currentId={room?.id}
+          returnTo={room ? "/labs/" + room.id : "/labs?lesson=" + lesson!.id}
+          close={() => picker.current?.close()}
+        />
+        <h3 className="mt-5 font-semibold">Practice templates</h3>
         <p className="mt-1 text-sm text-stone-500">
-          Each lesson saves its own project in this browser.
+          Built by CommonLab for self-guided practice. Your edits stay in this
+          browser.
         </p>
         {[
           "Robotics",

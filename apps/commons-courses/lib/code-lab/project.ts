@@ -452,6 +452,9 @@ export type Room = {
   title: string;
   instructions?: string;
   courseSlug: string;
+  courseTitle: string;
+  ownerName: string;
+  ownedByMe: boolean;
   manages: boolean;
   settings: Settings;
   revision: number;

@@ -22,6 +22,7 @@ export function studioWorkspace(input: StudioDraft) {
   const draft = studioDraft.parse(input);
   const lesson = lessonById(draft.starterId)!;
   return {
+    starterId: lesson.id,
     title: draft.title || lesson.title,
     description: lesson.goal,
     instructions: draft.instructions,
