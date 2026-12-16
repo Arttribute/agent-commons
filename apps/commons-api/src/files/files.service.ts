@@ -1,4 +1,4 @@
-import { extractSampledVideoFrames } from "./video-sampling";
+import { extractSampledVideoFrames, extractVideoThumbnail } from './video-sampling';
 import * as schema from '#/models/schema';
 import {
   BadRequestException,
@@ -45,7 +45,7 @@ import {
   setTextMatrix,
   showText,
 } from 'pdf-lib';
-import { v4 as uuidv4 } from 'uuid';
+import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
 import { DatabaseService } from '~/modules/database/database.service';
 import { OpenAIService } from '~/modules/openai/openai.service';
 import { PinataService } from '~/pinata/pinata.service';
@@ -123,6 +123,8 @@ type PersistedArtifact = Omit<ExtractedArtifact, 'buffer' | 'fileName'> & {
   storagePath: string;
   sizeBytes: number;
 };
+
+type ThumbnailLocation = Pick<PersistedArtifact, 'storageBucket' | 'storagePath'>;
 
 type ExtractionResult = {
   text: string;
@@ -271,6 +273,8 @@ export class FilesService {
   private readonly logger = new Logger(FilesService.name);
   private s3Client?: S3Client;
   private bucketReady?: Promise<void>;
+  private readonly videoThumbnailRequests = new Map<string, Promise<ThumbnailLocation | null>>();
+  private videoThumbnailQueue = Promise.resolve();
 
   constructor(
     private readonly db: DatabaseService,
@@ -1239,6 +1243,75 @@ export class FilesService {
     )[0];
     if (!artifact) return null;
     return this.createSignedUrl(artifact.storageBucket, artifact.storagePath);
+  }
+
+  async createVideoThumbnailUrl(
+    fileId: string,
+    context: { agentId?: string; ownerId?: string; workspaceId?: string },
+  ): Promise<string | null> {
+    const file = await this.getFileOrThrow(fileId);
+    await this.assertCanAccess(file, context);
+    if (file.kind !== 'video' && !file.mimeType.startsWith('video/')) return null;
+
+    const stored = await this.db.query.libraryBlob.findFirst({
+      where: (table) => and(eq(table.itemId, fileId), eq(table.role, 'thumbnail')),
+    });
+    if (stored) return this.createSignedUrl(stored.storageBucket, stored.storagePath);
+
+    let pending = this.videoThumbnailRequests.get(fileId);
+    if (!pending) {
+      // Keep a cold Library grid from decoding several source videos at once.
+      pending = this.videoThumbnailQueue
+        .then(() => this.storeVideoThumbnail(fileId))
+        .catch((error: unknown) => {
+          const reason = error instanceof Error ? error.name : 'UnknownError';
+          this.logger.debug(`Video thumbnail failed for ${fileId}: ${reason}`);
+          return null;
+        })
+        .finally(() => this.videoThumbnailRequests.delete(fileId));
+      this.videoThumbnailRequests.set(fileId, pending);
+      this.videoThumbnailQueue = pending.then(() => undefined);
+    }
+    const thumbnail = await pending;
+    return thumbnail && this.createSignedUrl(thumbnail.storageBucket, thumbnail.storagePath);
+  }
+
+  private async storeVideoThumbnail(fileId: string): Promise<ThumbnailLocation | null> {
+    const blobs = await this.getBlobs(fileId);
+    const stored = blobs.find((blob) => blob.role === 'thumbnail');
+    if (stored) return stored;
+    const original = blobs.find((blob) => blob.role === 'original');
+    if (!original) return null;
+
+    const directory = await mkdtemp(path.join(tmpdir(), 'commons-video-thumbnail-'));
+    try {
+      const inputPath = path.join(directory, 'source-video');
+      await writeFile(inputPath, await this.downloadBlobBuffer(original));
+      const frame = await extractVideoThumbnail(inputPath);
+      if (!frame.length) return null;
+      const { width, height } = await this.imageMetadata(frame);
+
+      const storageBucket = this.bucketName();
+      const storagePath = [this.keyPrefix(), 'video-thumbnails', `${fileId}.jpg`]
+        .filter(Boolean)
+        .join('/');
+      await this.uploadBuffer(storageBucket, storagePath, frame, 'image/jpeg');
+      await this.db.insert(schema.libraryBlob).values({
+        blobId: uuidv5(`agent-commons:video-thumbnail:${fileId}`, uuidv5.URL),
+        itemId: fileId,
+        role: 'thumbnail',
+        storageProvider: 's3',
+        storageBucket,
+        storagePath,
+        mimeType: 'image/jpeg',
+        sizeBytes: frame.length,
+        width,
+        height,
+      }).onConflictDoNothing({ target: schema.libraryBlob.blobId });
+      return { storageBucket, storagePath };
+    } finally {
+      await rm(directory, { recursive: true, force: true }).catch(() => null);
+    }
   }
 
   /** Internal-only: caller must already have validated a share capability. */
