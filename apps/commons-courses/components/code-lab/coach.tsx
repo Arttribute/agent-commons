@@ -1,13 +1,22 @@
 import { useState, useRef, useEffect } from "react";
-import { terminalName } from "@/lib/code-lab/wiring";
 import { useSession } from "next-auth/react";
 import ReactMarkdown from "react-markdown";
-import { Send, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ResizablePanel } from "@agent-commons/ui";
 import {
+  ArrowRight,
+  Check,
+  Clock3,
+  LoaderCircle,
+  MessageSquarePlus,
+  MessagesSquare,
+  Minus,
+  Settings2,
+  X,
+} from "lucide-react";
+import { CopilotAvatar, IconButton } from "@/components/copilot/copilot-chrome";
+import {
+  boards,
   levels,
-  parts,
-  pinName,
   type Assistance,
   type Work,
   type Project,
@@ -18,52 +27,145 @@ import {
   type Answer,
   type Proposal,
 } from "@/lib/code-lab/assistance";
+import { CoachComposer } from "./coach-composer";
+import { CoachReview } from "./coach-review";
 
-export function Coach({
-  id,
-  lesson,
-  work,
-  output,
-  ceiling,
-  apply,
-}: {
+export type Dock = "closed" | "compact" | "panel" | "history" | "settings";
+type CoachProps = {
   id?: string;
   lesson?: string;
+  title: string;
   work: Work;
   output: string;
   ceiling: Assistance;
+  paused: boolean;
   apply: (p: Proposal) => void;
-}) {
+  dock: Dock;
+  setDock: (dock: Dock) => void;
+  target: string;
+  focusOn: (target: string) => void;
+};
+type Message = {
+  role: "user" | "assistant";
+  content: string;
+  decision?: string;
+};
+type Review = {
+  base: Project;
+  change: Proposal;
+  level: Assistance;
+  step: number;
+};
+const descriptions = {
+  off: "Pause help until you turn it back on.",
+  hint: "Ask questions and get hints as you work.",
+  build: "Review suggested edits before applying them.",
+  run: "Review edits and approve a test run in the lab.",
+};
+
+export function Coach(props: CoachProps) {
   const { data: session, status } = useSession();
+  return (
+    <LabChat key={session?.user.id ?? "guest"} {...props} status={status} />
+  );
+}
+
+function LabChat({
+  id,
+  lesson,
+  title,
+  work,
+  output,
+  ceiling,
+  paused,
+  apply,
+  dock,
+  setDock,
+  target,
+  focusOn,
+  status,
+}: CoachProps & { status: "authenticated" | "unauthenticated" | "loading" }) {
+  const signedIn = status === "authenticated";
+  const expanded = dock !== "closed" && dock !== "compact";
+  const view = signedIn ? dock : "panel";
   const [choice, setChoice] = useState<Assistance>("hint");
   const level = allowedLevel(choice, ceiling);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [issue, setIssue] = useState("");
-  const [chat, setChat] = useState<
-    { role: "user" | "assistant"; content: string }[]
-  >([]);
-  const [pending, setPending] = useState<{
-    base: Project;
-    change: Proposal;
-    level: Assistance;
-    step: number;
-  } | null>(null);
+  const [chat, setChat] = useState<Message[]>([]);
+  const [recent, setRecent] = useState<Message[][]>([]);
+  const [pending, setPending] = useState<Review | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const board = boards[work.project.board];
+  const hardware = board.pins.length > 0;
+  const notebook = work.project.board === "notebook";
+  const fresh =
+    pending?.base === work.project &&
+    pending.step === work.step &&
+    pending.level === level &&
+    !paused;
+
+  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     log.current?.scrollTo(0, log.current.scrollHeight);
-  }, [chat, busy]);
-  async function ask(message: string) {
-    if (busy || !message.trim()) return;
+  }, [chat, busy, expanded, view]);
+
+  function choose(next: Assistance) {
+    if (next !== level) setPending(null);
+    setChoice(next);
+    if (expanded) setDock("panel");
+  }
+  function openThread(thread: Message[] = []) {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    setPending(null);
+    setIssue("");
     setInput("");
+    focusOn("");
+    setRecent(
+      [
+        ...(chat.length ? [chat] : []),
+        ...recent.filter((c) => c !== thread),
+      ].slice(0, 10),
+    );
+    setChat(thread);
+    if (expanded) setDock("panel");
+  }
+  function finishReview(approved: boolean) {
+    if (!pending || (approved && !fresh)) return;
+    if (approved) apply(pending.change);
+    const decision = !approved
+      ? "Suggestion dismissed"
+      : pending.change.run
+        ? "Applied and requested a test run"
+        : "Changes applied";
+    setChat(
+      chat.map((m, i) => (i === chat.length - 1 ? { ...m, decision } : m)),
+    );
+    setPending(null);
+  }
+  async function ask(question: string) {
+    if (request.current || !question.trim() || paused || level === "off")
+      return;
+    const message = (target ? "[" + target + "]\n" : "") + question.trim();
+    const controller = new AbortController();
+    request.current = controller;
+    setDock("panel");
+    setInput("");
+    focusOn("");
     setPending(null);
     setBusy(true);
     setIssue("");
-    setChat((c) => [...c, { role: "user", content: message }]);
+    const sent: Message[] = [...chat, { role: "user", content: message }];
+    setChat(sent);
     try {
       const response = await fetch("/api/code-lab/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           id,
           lesson,
@@ -73,13 +175,19 @@ export function Coach({
           message,
           history: chat
             .slice(-8)
-            .map((m) => ({ ...m, content: m.content.slice(0, 3500) })),
+            .map(({ role, content, decision }) => ({
+              role,
+              content: decision
+                ? content.slice(0, 3400) + "\n[" + decision + "]"
+                : content.slice(0, 3500),
+            })),
         }),
       });
       const answer: Answer & { error?: string } = await response.json();
       if (!response.ok)
         throw new Error(answer.error || "Try again in a moment.");
-      setChat((c) => [...c, { role: "assistant", content: answer.reply }]);
+      if (request.current !== controller || controller.signal.aborted) return;
+      setChat([...sent, { role: "assistant", content: answer.reply }]);
       if (answer.proposal)
         setPending({
           base: work.project,
@@ -88,198 +196,393 @@ export function Coach({
           step: work.step,
         });
     } catch (e) {
-      setIssue(e instanceof Error ? e.message : "Could not connect.");
-      setInput(message);
+      if (request.current !== controller) return;
+      if (!controller.signal.aborted)
+        setIssue(e instanceof Error ? e.message : "Could not connect.");
+      setChat(chat);
+      setInput((draft) => draft || message);
     } finally {
-      setBusy(false);
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
     }
   }
-  const proposal = pending?.change;
-  const next = proposal?.project;
-  const fresh =
-    pending?.base === work.project &&
-    pending.step === work.step &&
-    pending.level === level;
+  if (dock === "closed" || (!expanded && !signedIn)) return null;
+  const prompts = [
+    "Guide me through this step.",
+    ...(output
+      ? ["Help me debug my last run."]
+      : hardware
+        ? ["Trace the connections in this circuit."]
+        : notebook
+          ? ["Explain the training data."]
+          : ["Walk me through the code."]),
+    ...(level === "run"
+      ? [
+          hardware
+            ? "Wire this circuit and run a test."
+            : notebook
+              ? "Run the notebook and help me compare results."
+              : "Run a small test of my code.",
+        ]
+      : level === "build"
+        ? [
+            hardware
+              ? "Help connect these parts."
+              : notebook
+                ? "Help me add a training cell."
+                : "Help me write a test.",
+          ]
+        : []),
+  ];
+  const signIn =
+    "/auth/signin?callbackUrl=" +
+    encodeURIComponent(id ? "/labs/" + id : "/labs?lesson=" + lesson);
   return (
-    <div className="space-y-3 text-xs leading-5">
-      <label className="block font-semibold">
-        Assistance
-        <select
-          className="mt-1 block w-full rounded-lg border border-stone-200 p-2 font-normal"
-          value={level}
-          disabled={busy || ceiling === "off"}
-          onChange={(e) => {
-            setChoice(e.target.value as Assistance);
-            setPending(null);
-          }}
-        >
-          {levels.slice(0, levels.indexOf(ceiling) + 1).map((l) => (
-            <option value={l} key={l}>
-              {levelText[l]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {level === "off" ? (
-        <p>
-          {ceiling === "off"
-            ? "The copilot is disabled for this lab."
-            : "Choose how much help you want."}
-        </p>
-      ) : !session ? (
-        <a
-          className="block rounded-lg bg-stone-900 p-3 text-center font-medium text-white"
-          href={
-            "/auth/signin?callbackUrl=" +
-            encodeURIComponent(id ? "/labs/" + id : "/labs?lesson=" + lesson)
-          }
-        >
-          {status === "loading"
-            ? "Connecting…"
-            : "Sign in with Commons to ask for help"}
-        </a>
+    <ResizablePanel
+      label="Copilot"
+      side="right"
+      defaultWidth={390}
+      minWidth={336}
+      maxWidth={560}
+      className={
+        "lab-coach " + (expanded ? "lab-coach-panel" : "lab-coach-compact")
+      }
+    >
+      {expanded ? (
+        <header className="flex shrink-0 items-center gap-1 border-b border-stone-200 px-3 py-3">
+          <CopilotAvatar />
+          <div className="ml-1.5 min-w-0 flex-1">
+            <h2 className="text-sm font-semibold tracking-tight text-slate-950">
+              Copilot
+            </h2>
+            <p className="truncate text-xs text-stone-500" title={title}>
+              {title}
+            </p>
+          </div>
+          <div className="flex">
+            {signedIn && (
+              <>
+                <IconButton
+                  label="Recent chats"
+                  active={view === "history"}
+                  onClick={() =>
+                    setDock(view === "history" ? "panel" : "history")
+                  }
+                >
+                  <Clock3 size={16} />
+                </IconButton>
+                <IconButton
+                  label="Copilot settings"
+                  active={view === "settings"}
+                  onClick={() =>
+                    setDock(view === "settings" ? "panel" : "settings")
+                  }
+                >
+                  <Settings2 size={16} />
+                </IconButton>
+                <IconButton label="New chat" onClick={() => openThread()}>
+                  <MessageSquarePlus size={16} />
+                </IconButton>
+                <span className="lab-coach-minimize">
+                  <IconButton
+                    label="Minimize chat"
+                    onClick={() => setDock("compact")}
+                  >
+                    <Minus size={16} />
+                  </IconButton>
+                </span>
+              </>
+            )}
+            <IconButton label="Close Copilot" onClick={() => setDock("closed")}>
+              <X size={16} />
+            </IconButton>
+          </div>
+        </header>
       ) : (
-        <>
-          <p className="text-stone-500">
-            The copilot receives your current step, code, wiring, notes and
-            recent output when you ask.
-          </p>
-          {[
-            "Guide me through this step.",
-            "Help me debug my last run.",
-            ...(level === "run"
-              ? ["Wire this circuit and run a test."]
-              : level === "build"
-                ? ["Help connect these parts."]
-                : []),
-          ].map((m) => (
-            <button
-              key={m}
-              disabled={busy}
-              className="mb-1 block w-full rounded-lg border border-teal-200 bg-teal-50 p-2 text-left text-teal-950"
-              onClick={() => void ask(m)}
-            >
-              {m}
-            </button>
-          ))}
-          <div
-            ref={log}
-            className="max-h-72 space-y-3 overflow-auto break-words"
-            aria-live="polite"
+        <header className="flex items-center justify-between px-3 pt-2">
+          <button
+            type="button"
+            aria-label="Show chat"
+            onClick={() => setDock("panel")}
+            className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-slate-900"
           >
-            {chat.map((m, i) => (
-              <div
-                key={i}
+            <CopilotAvatar size="message" />
+            Copilot
+            <span className="truncate text-stone-500">
+              {busy
+                ? "Thinking…"
+                : pending
+                  ? "Review changes"
+                  : "Step " + (work.step + 1)}
+            </span>
+            <MessagesSquare className="ml-auto mr-2 text-stone-500" size={15} />
+          </button>
+          <IconButton label="Close Copilot" onClick={() => setDock("closed")}>
+            <Minus size={16} />
+          </IconButton>
+        </header>
+      )}
+
+      {expanded &&
+        (view === "settings" ? (
+          <section className="min-h-0 space-y-2 overflow-auto p-4">
+            <h3 className="mb-3 text-sm font-semibold">
+              How much help would you like?
+            </h3>
+            {levels.slice(0, levels.indexOf(ceiling) + 1).map((l) => (
+              <button
+                key={l}
+                disabled={busy}
+                aria-pressed={level === l}
+                onClick={() => choose(l)}
                 className={
-                  m.role === "user"
-                    ? "rounded-lg bg-stone-100 p-2"
-                    : "lab-reply"
+                  "flex w-full items-center gap-2 rounded-xl border p-3 text-left " +
+                  (l === level
+                    ? "border-stone-400 bg-stone-50"
+                    : "border-stone-200 hover:bg-stone-50")
                 }
               >
-                <ReactMarkdown
-                  allowedElements={[
-                    "p",
-                    "em",
-                    "strong",
-                    "ul",
-                    "ol",
-                    "li",
-                    "code",
-                    "pre",
-                    "br",
-                  ]}
-                  unwrapDisallowed
-                >
-                  {m.content}
-                </ReactMarkdown>
-              </div>
-            ))}
-            {busy && <p>Checking your project…</p>}
-          </div>
-          {proposal && next && (
-            <div className="space-y-2 rounded-xl border border-teal-300 bg-teal-50 p-2">
-              <strong className="flex items-center gap-1">
-                <Sparkles size={14} />
-                Review changes
-              </strong>
-              {next.wires ? (
-                <div className="max-h-44 space-y-1 overflow-auto">
-                  {next.wires.map((w, i) => (
-                    <p key={i}>
-                      {terminalName(w.from, next.components)} →{" "}
-                      {terminalName(w.to, next.components)}
-                    </p>
-                  ))}
-                </div>
-              ) : (
-                next.components.map((p, i) => (
-                  <p key={i}>
-                    {parts[p.kind].name} ·{" "}
-                    {p.pins
-                      .map((n) =>
-                        n === null ? "Open" : pinName(next.board, n),
-                      )
-                      .join(" / ")}
-                  </p>
-                ))
-              )}
-              {next.code !== work.project.code ? (
-                <pre className="max-h-56 overflow-auto rounded bg-white p-2">
-                  {next.code}
-                </pre>
-              ) : (
-                <p>Use current code</p>
-              )}
-              {!fresh ? (
-                <p>
-                  Project or assistance changed. Ask again to update the
-                  proposal.
-                </p>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    apply(proposal);
-                    setPending(null);
-                  }}
-                >
-                  {" "}
-                  {proposal.run ? "Apply and run" : "Apply changes"}{" "}
-                </Button>
-              )}
-              <button className="ml-2" onClick={() => setPending(null)}>
-                Dismiss
+                <span className="flex-1">
+                  <span className="block text-sm font-medium">
+                    {levelText[l]}
+                  </span>
+                  <span className="block text-xs leading-5 text-stone-500">
+                    {descriptions[l]}
+                  </span>
+                </span>
+                {l === level && <Check size={16} />}
               </button>
-            </div>
-          )}
-          {issue && <p className="text-red-700">{issue}</p>}
-          <form
-            className="flex items-center gap-1"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void ask(input);
-            }}
-          >
-            <textarea
-              className="min-w-0 flex-1 rounded-lg border border-stone-300 p-2"
-              aria-label="Question for copilot"
-              placeholder="Ask about this project"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              rows={3}
-              maxLength={1500}
-            />
+            ))}
+            {id && (
+              <p className="pt-2 text-xs text-stone-600">
+                Your educator allows up to <strong>{levelText[ceiling]}</strong>
+                .
+              </p>
+            )}
+            <p className="text-xs leading-5 text-stone-500">
+              Messages include this step, your code,{" "}
+              {hardware ? "wiring, " : ""}notes and recent output.
+            </p>
             <button
-              disabled={busy || !input.trim()}
-              className="rounded-lg bg-stone-900 p-2 text-white disabled:opacity-40"
-              aria-label="Ask copilot"
+              className="pt-2 text-xs font-medium underline"
+              onClick={() => setDock("panel")}
             >
-              <Send size={15} />
+              Back to chat
             </button>
-          </form>
-        </>
-      )}
-    </div>
+          </section>
+        ) : view === "history" ? (
+          <section className="min-h-0 overflow-auto p-4">
+            <h3 className="font-semibold">Recent chats</h3>
+            <p className="mt-1 mb-4 text-xs text-stone-500">
+              Chats stay here until you leave or reload this lab.
+            </p>
+            {chat.length > 0 && (
+              <button
+                className="mb-1 flex w-full gap-2 rounded-lg bg-stone-100 p-2 text-left"
+                onClick={() => setDock("panel")}
+              >
+                <span className="flex-1 truncate">{chat[0].content}</span>
+                <span className="text-xs text-stone-500">Current</span>
+              </button>
+            )}
+            {recent.map((thread, i) => (
+              <button
+                key={i}
+                className="block w-full truncate rounded-lg p-2 text-left hover:bg-stone-100"
+                onClick={() => openThread(thread)}
+              >
+                {thread[0].content}
+              </button>
+            ))}
+            {!recent.length && !chat.length && (
+              <p className="my-8 text-center text-sm text-stone-500">
+                No chats yet.
+              </p>
+            )}
+            <button
+              className="mt-3 text-xs font-medium underline"
+              onClick={() => setDock("panel")}
+            >
+              Back to chat
+            </button>
+          </section>
+        ) : (
+          <div
+            ref={log}
+            className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
+          >
+            {!chat.length ? (
+              <div className="my-auto flex flex-col items-center px-5 py-6 text-center">
+                <CopilotAvatar size="empty" />
+                <h3 className="text-lg font-semibold tracking-tight text-slate-950">
+                  {level === "off"
+                    ? "Copilot is off"
+                    : hardware
+                      ? "What are you building?"
+                      : notebook
+                        ? "What do you want to test?"
+                        : "What are you working on?"}
+                </h3>
+                <p className="mt-1.5 max-w-72 text-[13px] leading-5 text-stone-500">
+                  {level === "off"
+                    ? "Choose an assistance level to continue."
+                    : "Step " + (work.step + 1) + " · " + board.name}
+                </p>
+                {!signedIn ? (
+                  <div className="mt-4 max-w-72 space-y-5">
+                    <p className="text-[13px] leading-5 text-stone-600">
+                      {hardware
+                        ? "Ask about a wire, check your code or review changes before a test run."
+                        : notebook
+                          ? "Ask about a cell, explore your training data or compare model results."
+                          : "Get a hint, check your code or review a test run."}
+                    </p>
+                    {status === "loading" ? (
+                      <LoaderCircle
+                        className="mx-auto animate-spin"
+                        size={16}
+                      />
+                    ) : (
+                      <a
+                        className="inline-block rounded-xl bg-slate-950 px-4 py-2.5 text-[13px] font-medium text-white hover:bg-slate-800"
+                        href={signIn}
+                      >
+                        Sign in with Commons to ask for help
+                      </a>
+                    )}
+                  </div>
+                ) : (
+                  level !== "off" &&
+                  !paused && (
+                    <div className="mt-6 w-full max-w-80 space-y-2">
+                      {prompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          onClick={() => void ask(prompt)}
+                          className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-left text-[13px] leading-5 text-slate-800 transition hover:border-stone-300 hover:bg-stone-50"
+                        >
+                          {prompt}
+                          <ArrowRight
+                            size={14}
+                            className="shrink-0 text-stone-400"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )
+                )}
+              </div>
+            ) : (
+              <div
+                role="log"
+                aria-label="Chat messages"
+                className="space-y-5 p-4 text-[14px] leading-[1.6] wrap-anywhere text-slate-800"
+              >
+                {chat.map((m, i) =>
+                  m.role === "user" ? (
+                    <div
+                      key={i}
+                      className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-sm bg-lime-100 px-3.5 py-2.5 whitespace-pre-wrap"
+                    >
+                      {m.content}
+                    </div>
+                  ) : (
+                    <div key={i}>
+                      <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-900">
+                        <CopilotAvatar size="message" />
+                        Copilot
+                      </div>
+                      <div className="lab-reply">
+                        <ReactMarkdown
+                          allowedElements={[
+                            "p",
+                            "em",
+                            "strong",
+                            "ul",
+                            "ol",
+                            "li",
+                            "code",
+                            "pre",
+                            "br",
+                          ]}
+                          unwrapDisallowed
+                        >
+                          {m.content}
+                        </ReactMarkdown>
+                      </div>
+                      {m.decision && (
+                        <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-stone-500">
+                          <Check size={14} />
+                          {m.decision}
+                        </p>
+                      )}
+                    </div>
+                  ),
+                )}
+                {busy && (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 text-xs text-stone-500"
+                  >
+                    <CopilotAvatar size="message" />
+                    <LoaderCircle className="animate-spin" size={14} />
+                    Checking your project…
+                  </p>
+                )}
+                {pending && (
+                  <CoachReview
+                    base={pending.base}
+                    change={pending.change}
+                    fresh={fresh}
+                    approve={() => finishReview(true)}
+                    dismiss={() => finishReview(false)}
+                  />
+                )}
+              </div>
+            )}
+            {issue && (
+              <p
+                role="alert"
+                className="mx-3 mb-2 rounded-xl bg-red-50 p-3 text-xs text-red-800"
+              >
+                {issue}
+              </p>
+            )}
+          </div>
+        ))}
+      {signedIn &&
+        (!expanded || view === "panel") &&
+        (paused ? (
+          <p className="p-4 text-center text-xs text-stone-600">
+            Chat is paused with this lab.
+          </p>
+        ) : (
+          <>
+            {expanded && !chat.length && level !== "off" && (
+              <p className="px-5 text-center text-[11px] leading-4 text-stone-500">
+                Copilot sees your step, code, {hardware ? "wiring, " : ""}notes
+                and recent output.
+              </p>
+            )}
+            <CoachComposer
+              work={work}
+              level={level}
+              ceiling={ceiling}
+              choose={choose}
+              target={target}
+              focusOn={focusOn}
+              value={input}
+              edit={setInput}
+              ask={() => void ask(input)}
+              busy={busy}
+              stop={() => request.current?.abort()}
+              output={!!output}
+              expanded={expanded}
+            />
+          </>
+        ))}
+    </ResizablePanel>
   );
 }

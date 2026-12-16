@@ -15,6 +15,7 @@ import {
   settingsSchema,
   type Settings,
 } from "./code-lab/project.ts";
+import { reviewChanges } from "./code-lab/review.ts";
 import { allowedLevel, coachAnswer } from "./code-lab/assistance.ts";
 import {
   notebookFile,
@@ -250,4 +251,62 @@ test("copilot changes use the same connection graph, keep bends on code edits, a
       undefined,
     );
   }
+});
+
+test("copilot review distinguishes rewiring from component and block edits", () => {
+  const project = withWiring(blink);
+  const wires = project.wires.map((w) => ({
+    ...w,
+    to: w.to === "D13" ? "D8" : w.to,
+  }));
+  const review = reviewChanges(project, normalized({ ...project, wires }));
+  assert.deepEqual(
+    review.removed.map((w) => w.to),
+    ["D13"],
+  );
+  assert.deepEqual(
+    review.added.map((w) => w.to),
+    ["D8"],
+  );
+  assert.equal(review.partsChanged, false);
+  assert.equal(review.codeChanged, false);
+  assert.equal(review.blocksRemoved, false);
+  const edit = reviewChanges(project, {
+    ...project,
+    code: "void setup() {}",
+    blocks: undefined,
+    components: project.components.slice(1),
+  });
+  assert.equal(edit.codeChanged, true);
+  assert.equal(edit.blocksRemoved, true);
+  assert.equal(edit.partsChanged, true);
+});
+
+test("wire review recognizes reversed endpoints but reports changed bends and colors", () => {
+  const project = withWiring(blink);
+  const [first, ...rest] = project.wires;
+  const via = [
+    { x: 331, y: 141 },
+    { x: 412, y: 141 },
+  ];
+  const base = { ...project, wires: [{ ...first, via }, ...rest] };
+  const reversed = {
+    ...first,
+    from: first.to,
+    to: first.from,
+    via: [...via].reverse(),
+  };
+  const same = reviewChanges(base, { ...project, wires: [...rest, reversed] });
+  assert.deepEqual(same.added, []);
+  assert.deepEqual(same.removed, []);
+  const rerouted = reviewChanges(base, { ...project, wires: [first, ...rest] });
+  assert.deepEqual(rerouted.removed, [base.wires[0]]);
+  const recolored = reviewChanges(base, {
+    ...project,
+    wires: [{ ...reversed, color: "violet" }, ...rest],
+  });
+  assert.deepEqual(
+    recolored.added.map((w) => w.color),
+    ["violet"],
+  );
 });
