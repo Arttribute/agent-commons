@@ -9,6 +9,7 @@ export async function GET(
   const { id } = await params;
   const result = await authorizeLabWorkspace(id);
   if (result.error) return result.error;
+  if (result.workspace.studio) return NextResponse.json({error:"Export code from the lab."},{status:404});
   const facilitator =
     request.nextUrl.searchParams.get("audience") === "facilitator";
   if (facilitator && !result.manages) {

@@ -21,6 +21,7 @@ import { MenuItem, Popover } from "@/components/ui/popover";
 const links = [
   { href: "/courses", label: "Courses" },
   { href: "/skills", label: "Skills" },
+  { href: "/labs", label: "Code lab" },
 ];
 
 export function Nav() {

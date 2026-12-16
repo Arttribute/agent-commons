@@ -1,3 +1,4 @@
+import type { Settings } from "@/lib/code-lab/project";
 import mongoose, { Document, Schema } from "mongoose";
 import type {
   LabWorkspaceAudience,
@@ -25,10 +26,12 @@ export interface ILabWorkspace extends Document {
   description?: string;
   instructions?: string;
   visibility: LabWorkspaceVisibility;
+  studio?: Settings;
+  revision?: number;
   sourceFileName: string;
-  sourcePackGridFsId: mongoose.Types.ObjectId;
+  sourcePackGridFsId?: mongoose.Types.ObjectId;
   sourcePackSize: number;
-  learnerPackGridFsId: mongoose.Types.ObjectId;
+  learnerPackGridFsId?: mongoose.Types.ObjectId;
   learnerPackSize: number;
   files: ILabWorkspaceFile[];
   createdAt: Date;
@@ -68,10 +71,22 @@ const LabWorkspaceSchema = new Schema<ILabWorkspace>(
       enum: ["course", "live"],
       default: "course",
     },
+    studio: Schema.Types.Mixed,
+    revision: Number,
     sourceFileName: { type: String, required: true, trim: true },
-    sourcePackGridFsId: { type: Schema.Types.ObjectId, required: true },
+    sourcePackGridFsId: {
+      type: Schema.Types.ObjectId,
+      required(this: ILabWorkspace) {
+        return !this.studio;
+      },
+    },
     sourcePackSize: { type: Number, required: true, min: 0 },
-    learnerPackGridFsId: { type: Schema.Types.ObjectId, required: true },
+    learnerPackGridFsId: {
+      type: Schema.Types.ObjectId,
+      required(this: ILabWorkspace) {
+        return !this.studio;
+      },
+    },
     learnerPackSize: { type: Number, required: true, min: 0 },
     files: { type: [LabWorkspaceFileSchema], default: [] },
   },

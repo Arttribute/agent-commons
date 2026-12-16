@@ -1,0 +1,259 @@
+import { models } from "./models.ts";
+import {
+  generateSketch,
+  type Project,
+  type Block,
+  type Component,
+} from "./project.ts";
+
+const blink: Block[] = [
+  { action: "high", pin: 13, value: 1 },
+  { action: "print", pin: 13, value: 1 },
+  { action: "wait", pin: 13, value: 500 },
+  { action: "low", pin: 13, value: 0 },
+  { action: "print", pin: 13, value: 0 },
+  { action: "wait", pin: 13, value: 500 },
+];
+const part = (
+  kind: Component["kind"],
+  pin: number,
+  value = 0,
+  echo?: number,
+): Component => ({
+  kind,
+  pins: echo === undefined ? [pin] : [pin, echo],
+  value,
+});
+export type Lesson = {
+  id: string;
+  title: string;
+  goal: string;
+  steps: string[];
+  starter: Project;
+};
+export const lessons: Lesson[] = [
+  {
+    id: "blink",
+    title: "First light",
+    goal: "Make an LED blink, then give it a rhythm of your own.",
+    steps: [
+      "Follow the yellow wire from D13 to the LED. Press Run. Match the light to the ones and zeros in the serial monitor.",
+      "Open Blocks. Change the first wait from 500 to 100 ms. Predict which part of the blink gets shorter, then run again.",
+      "Move the LED wire to D8. Update both output blocks to pin 8. Run again and explain why changing only the wire left the light dark.",
+    ],
+    starter: {
+      board: "uno",
+      components: [part("led", 13)],
+      code: generateSketch(blink),
+      blocks: blink,
+    },
+  },
+  {
+    id: "switch",
+    title: "A light on demand",
+    goal: "Read a pushbutton and use its state to control a light.",
+    steps: [
+      "Trace the input on D2 and the output on D8. Run and hold the pushbutton. Watch the serial monitor.",
+      "Change the condition to pressed == LOW. Predict the light’s resting state before you run.",
+      "Add a second LED on D7. Set its pin mode in setup and make it light when the first LED is off.",
+    ],
+    starter: {
+      board: "uno",
+      components: [part("button", 2), part("led", 8)],
+      code: `void setup() {
+  Serial.begin(9600);
+  pinMode(2, INPUT);
+  pinMode(8, OUTPUT);
+}
+
+void loop() {
+  int pressed = digitalRead(2);
+  digitalWrite(8, pressed == HIGH);
+  Serial.println(pressed);
+  delay(100);
+}
+`,
+    },
+  },
+  {
+    id: "rover",
+    title: "Rover parking sensor",
+    goal: "Use distance to slow a motor and sound a warning as the rover approaches a wall.",
+    steps: [
+      "Run the sketch. Slide the distance from 120 cm to 50 cm. Follow the pulse from D4 to TRIG and back to D5 from ECHO.",
+      "Move closer than 20 cm. Compare the motor duty cycle and buzzer pitch with the distance in the serial monitor.",
+      "Make the rover stop at 35 cm instead. Adjust the speed mapping as well as the warning threshold. Test on both sides of the boundary.",
+      "Try a warning pitch that rises as the distance falls. Explain which sensor reading controls each output.",
+    ],
+    starter: {
+      board: "uno",
+      components: [
+        part("sonar", 4, 120, 5),
+        part("motor", 6),
+        part("buzzer", 3),
+      ],
+      code: `void setup() {
+  Serial.begin(9600);
+  pinMode(4, OUTPUT);
+  pinMode(5, INPUT);
+  pinMode(6, OUTPUT);
+  pinMode(3, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(4, LOW);
+  delayMicroseconds(2);
+  digitalWrite(4, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(4, LOW);
+  long cm = pulseIn(5, HIGH, 30000) / 58;
+  Serial.print(cm);
+  Serial.println(" cm");
+
+  int speed = map(constrain(cm, 20, 100), 20, 100, 0, 255);
+  analogWrite(6, speed);
+  if (cm <= 20) tone(3, 880);
+  else noTone(3);
+  delay(150);
+}
+`,
+    },
+  },
+  {
+    id: "arm",
+    title: "Steer a robot arm",
+    goal: "Map an analog voltage to a servo angle.",
+    steps: [
+      "Run, then turn the dial connected to A0. Compare the serial readings with the servo angle.",
+      "Find the middle of the arm’s travel. Which sensor value puts it there?",
+      "Swap the last two arguments to map. Predict the direction of rotation, then limit the motion to 45 through 135 degrees.",
+    ],
+    starter: {
+      board: "uno",
+      components: [part("dial", 14, 50), part("servo", 9)],
+      code: `#include <Servo.h>
+Servo arm;
+
+void setup() {
+  Serial.begin(9600);
+  arm.attach(9);
+}
+
+void loop() {
+  int raw = analogRead(A0);
+  int angle = map(raw, 0, 1023, 0, 180);
+  arm.write(angle);
+  Serial.println(raw);
+  delay(100);
+}
+`,
+    },
+  },
+  {
+    id: "pico",
+    title: "Pico dimmer",
+    goal: "Use MicroPython to control LED brightness with a dial.",
+    steps: [
+      "Run the program and turn the dial. Compare GP26 readings with the brightness on GP15.",
+      "Print 65535 - reading instead of reading. Then use that expression for duty_u16 and predict what turning the dial will do.",
+      "Change the output to GP16 in the code and move the wire. Can you limit the maximum brightness to half?",
+    ],
+    starter: {
+      board: "pico",
+      components: [part("dial", 26, 65), part("led", 15)],
+      code: `from machine import Pin, ADC, PWM
+import asyncio
+
+dial = ADC(Pin(26))
+light = PWM(Pin(15))
+light.freq(1000)
+
+async def main():
+    while True:
+        reading = dial.read_u16()
+        light.duty_u16(reading)
+        print(reading)
+        await asyncio.sleep(0.2)
+
+asyncio.run(main())
+`,
+    },
+  },
+  {
+    id: "pico-button",
+    title: "Pico fan controller",
+    goal: "Start a motor with a digital input in MicroPython.",
+    steps: [
+      "Run the program. Press and release the button on GP2. Watch the motor and the console.",
+      "Set the duty to 32768 while the button is down. Compare the reported speed with full duty.",
+      "Add an LED and use Pin.OUT and value() to show when the fan is on.",
+    ],
+    starter: {
+      board: "pico",
+      components: [part("button", 2), part("motor", 16)],
+      code: `from machine import Pin, PWM
+import asyncio
+
+switch = Pin(2, Pin.IN, Pin.PULL_DOWN)
+fan = PWM(Pin(16))
+fan.freq(500)
+
+async def main():
+    while True:
+        duty = 65535 if switch.value() else 0
+        fan.duty_u16(duty)
+        print(duty)
+        await asyncio.sleep(0.1)
+
+asyncio.run(main())
+`,
+    },
+  },
+  ...models,
+  {
+    id: "python",
+    title: "Python playground",
+    goal: "Filter noisy sensor data using lists, loops and functions.",
+    steps: [
+      "Run the code and compare the two outputs. How does a single large reading affect the mean?",
+      "Change the threshold so the outlier is excluded. Print the values that remain.",
+      "Write a function that accepts a list and returns its filtered average. What should happen for an empty list?",
+    ],
+    starter: {
+      board: "python",
+      components: [],
+      code: `readings = [18, 21, 20, 98, 23]
+limit = 100
+valid = [cm for cm in readings if cm < limit]
+print(valid)
+print(sum(valid) / len(valid))
+`,
+    },
+  },
+  {
+    id: "javascript",
+    title: "JavaScript playground",
+    goal: "Write and test a decision rule for a small rover.",
+    steps: [
+      "Read the function and predict the decision for 20 cm. Run the program to check.",
+      "Make the rover slow down between 20 and 50 cm. Add examples at both boundaries.",
+      "Handle missing readings and negative distances. Print a message when a reading is invalid.",
+    ],
+    starter: {
+      board: "javascript",
+      components: [],
+      code: `function decide(cm) {
+  return cm <= 20 ? "stop" : "drive";
+}
+
+for (const cm of [10, 20, 21, 75]) {
+  console.log(cm, decide(cm));
+}
+`,
+    },
+  },
+];
+
+export function lessonById(id?: string) {
+  return lessons.find((lesson) => lesson.id === id);
+}

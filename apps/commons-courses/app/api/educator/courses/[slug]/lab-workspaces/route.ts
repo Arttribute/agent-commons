@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lessonById } from "@/lib/code-lab/lessons";
+import { z } from "zod";
+import { boards, levels } from "@/lib/code-lab/project";
 import { parseLabArchive } from "@/lib/lab-archive";
 import { serializeLabWorkspace } from "@/lib/lab-workspace-data";
 import { deleteLabFiles, uploadLabFile } from "@/lib/lab-workspace-storage";
@@ -34,6 +37,45 @@ export async function POST(
   const result = await requireEducatorCourse(slug);
   if (result.error) return result.error;
   const form = await request.formData();
+  if (form.has("starterId")) {
+    const lesson = lessonById(String(form.get("starterId")));
+    if (!lesson)
+      return NextResponse.json(
+        { error: "Choose a code lab starter." },
+        { status: 400 },
+      );
+    const workspace = await LabWorkspace.create({
+      courseId: result.course._id,
+      courseSlug: result.course.slug,
+      ownerUserId: result.session.userId,
+      title:
+        String(form.get("title") || "")
+          .trim()
+          .slice(0, 140) || lesson.title,
+      description: lesson.goal,
+      instructions: String(form.get("instructions") || "")
+        .trim()
+        .slice(0, 5000),
+      visibility: form.get("visibility") === "live" ? "live" : "course",
+      studio: {
+        starter: lesson.starter,
+        steps: lesson.steps,
+        pace: form.get("pace") === "guided" ? "guided" : "independent",
+        step: 0,
+        paused: false,
+        ai: z.enum(levels).catch("off").parse(form.get("ai")),
+      },
+      revision: 1,
+      sourceFileName: boards[lesson.starter.board].file,
+      sourcePackSize: 0,
+      learnerPackSize: 0,
+      files: [],
+    });
+    return NextResponse.json(
+      { workspace: serializeLabWorkspace(workspace, { educator: true }) },
+      { status: 201 },
+    );
+  }
   const archive = form.get("archive");
   if (
     !(archive instanceof File) ||

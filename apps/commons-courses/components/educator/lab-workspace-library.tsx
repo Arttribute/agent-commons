@@ -2,7 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArrowLeft, Download, Plus, Trash2, Upload } from "lucide-react";
+import { levelText } from "@/lib/code-lab/assistance";
+import { boards, levels } from "@/lib/code-lab/project";
+import { lessons, lessonById } from "@/lib/code-lab/lessons";
+import {
+  Cpu,
+  Archive,
+  ArrowLeft,
+  Download,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { LearnerLabWorkspace } from "@/components/labs/learner-lab-workspace";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -24,15 +35,25 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [visibility, setVisibility] = useState<"course" | "live">("course");
+  const [starterId, setStarterId] = useState("");
+  const [guided, setGuided] = useState(true);
+  const [ai, setAi] = useState("hint");
+  const starter = lessonById(starterId);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const select = useCallback(
-    (id: string) => router.replace(id ? `${pathname}?lab=${id}` : pathname, { scroll: false }),
+    (id: string) =>
+      router.replace(id ? `${pathname}?lab=${id}` : pathname, {
+        scroll: false,
+      }),
     [pathname, router],
   );
 
   const load = useCallback(async () => {
-    const response = await fetch(`/api/educator/courses/${slug}/lab-workspaces`, { cache: "no-store" });
+    const response = await fetch(
+      `/api/educator/courses/${slug}/lab-workspaces`,
+      { cache: "no-store" },
+    );
     const body = await response.json().catch(() => ({}));
     if (response.ok) setWorkspaces(body.workspaces || []);
     else setNotice(body.error || "Could not load labs.");
@@ -45,19 +66,31 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
   }, [load]);
 
   async function upload(file?: File) {
-    if (!file || !title.trim()) {
+    if (!starter && (!file || !title.trim())) {
       setNotice("Add a title, then choose a ZIP lab pack.");
       return;
     }
     setUploading(true);
     setNotice("");
     const form = new FormData();
-    form.append("archive", file);
+    if (starter) {
+      form.append("starterId", starter.id);
+      form.append("pace", guided ? "guided" : "independent");
+      form.append("ai", String(ai));
+    } else if (file) form.append("archive", file);
     form.append("title", title);
     form.append("description", description);
     form.append("instructions", instructions);
     form.append("visibility", visibility);
-    const response = await fetch(`/api/educator/courses/${slug}/lab-workspaces`, { method: "POST", body: form });
+    const response = await fetch(
+      `/api/educator/courses/${slug}/lab-workspaces`,
+      { method: "POST", body: form },
+    ).catch(() => null);
+    if (!response) {
+      setNotice("Check your connection and retry.");
+      setUploading(false);
+      return;
+    }
     const body = await response.json().catch(() => ({}));
     if (response.ok) {
       setWorkspaces((current) => [body.workspace, ...current]);
@@ -65,15 +98,21 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
       setDescription("");
       setInstructions("");
       setCreating(false);
-      select(body.workspace.id);
+      if (starter) router.push("/labs/" + body.workspace.id);
+      else select(body.workspace.id);
     } else setNotice(body.error || "Could not create the lab workspace.");
     setUploading(false);
     if (inputRef.current) inputRef.current.value = "";
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Delete this lab workspace and its stored files?")) return;
-    const response = await fetch(`/api/educator/lab-workspaces/${id}`, { method: "DELETE" });
+    if (
+      !window.confirm("Delete this lab, its files and any saved learner work?")
+    )
+      return;
+    const response = await fetch(`/api/educator/lab-workspaces/${id}`, {
+      method: "DELETE",
+    });
     if (!response.ok) return;
     setWorkspaces((current) => current.filter((item) => item.id !== id));
     if (selected === id) select("");
@@ -96,11 +135,21 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
           {current ? (
             <div className="flex items-center gap-2">
               {current.facilitatorPackDownloadUrl ? (
-                <ButtonLink size="sm" href={current.facilitatorPackDownloadUrl} icon={Download} external>
+                <ButtonLink
+                  size="sm"
+                  href={current.facilitatorPackDownloadUrl}
+                  icon={Download}
+                  external
+                >
                   Facilitator pack
                 </ButtonLink>
               ) : null}
-              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => void remove(current.id)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Trash2}
+                onClick={() => void remove(current.id)}
+              >
                 Delete
               </Button>
             </div>
@@ -115,11 +164,31 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {loading ? "Loading" : `${workspaces.length} lab${workspaces.length === 1 ? "" : "s"}`}
+          {loading
+            ? "Loading"
+            : `${workspaces.length} lab${workspaces.length === 1 ? "" : "s"}`}
         </p>
-        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
-          New lab
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            icon={Upload}
+            onClick={() => {
+              setStarterId("");
+              setCreating(true);
+            }}
+          >
+            ZIP lab
+          </Button>
+          <Button
+            variant="primary"
+            icon={Cpu}
+            onClick={() => {
+              setStarterId("blink");
+              setCreating(true);
+            }}
+          >
+            New code lab
+          </Button>
+        </div>
       </div>
 
       {workspaces.length ? (
@@ -130,12 +199,26 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
               onClick={() => select(item.id)}
               leading={
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                  <Archive className="h-4 w-4" strokeWidth={1.75} />
+                  {item.codeBoard ? (
+                    <Cpu className="h-4 w-4" />
+                  ) : (
+                    <Archive className="h-4 w-4" strokeWidth={1.75} />
+                  )}
                 </span>
               }
               title={item.title}
-              meta={`${item.learnerFileCount} learner files · ${item.facilitatorFileCount} private`}
-              trailing={<Badge>{item.visibility === "live" ? "Live attendees" : "All learners"}</Badge>}
+              meta={
+                item.codeBoard
+                  ? boards[item.codeBoard].name + " · Code lab"
+                  : `${item.learnerFileCount} learner files · ${item.facilitatorFileCount} private`
+              }
+              trailing={
+                <Badge>
+                  {item.visibility === "live"
+                    ? "Live attendees"
+                    : "All learners"}
+                </Badge>
+              }
             />
           ))}
         </List>
@@ -143,44 +226,129 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
         <EmptyState
           icon={Archive}
           title="No labs yet"
-          description="Upload a structured ZIP. Learners get a safe workspace and facilitator files stay private."
+          description="Create a robotics or coding lab, or share a ZIP of practice files. Attach it to a lesson or a live activity."
           action={
-            <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
+            <Button
+              variant="primary"
+              icon={Plus}
+              onClick={() => {
+                setStarterId("blink");
+                setCreating(true);
+              }}
+            >
               New lab
             </Button>
           }
         />
       ) : null}
 
-      <Drawer open={creating} onClose={() => setCreating(false)} title="New lab workspace">
+      <Drawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="New lab workspace"
+      >
         <div className="space-y-5">
+          <Field label="Lab type and starter">
+            <Select
+              value={starterId}
+              onChange={(e) => setStarterId(e.target.value)}
+            >
+              <option value="">ZIP workspace</option>
+              {lessons.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {boards[item.starter.board].name} · {item.title}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {starter && (
+            <>
+              <p className="text-sm text-muted-foreground">
+                {starter.goal} Edit the project and lesson steps after opening
+                the lab.
+              </p>
+              <Field label="Pacing">
+                <Select
+                  value={guided ? "guided" : "independent"}
+                  onChange={(e) => setGuided(e.target.value === "guided")}
+                >
+                  <option value="guided">I lead each step</option>
+                  <option value="independent">
+                    Learners move at their own pace
+                  </option>
+                </Select>
+              </Field>
+              <Field label="Maximum copilot assistance">
+                <Select value={ai} onChange={(e) => setAi(e.target.value)}>
+                  {levels.map((l) => (
+                    <option key={l} value={l}>
+                      {levelText[l]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </>
+          )}
           <Field label="Title">
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+            <Input
+              placeholder={starter?.title}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
           </Field>
           <Field label="Who can open it">
-            <Select value={visibility} onChange={(event) => setVisibility(event.target.value as "course" | "live")}>
+            <Select
+              value={visibility}
+              onChange={(event) =>
+                setVisibility(event.target.value as "course" | "live")
+              }
+            >
               <option value="course">All enrolled learners</option>
               <option value="live">Live attendees only</option>
             </Select>
           </Field>
-          <Field label="Short description" optional>
-            <Input value={description} onChange={(event) => setDescription(event.target.value)} />
-          </Field>
+          {!starter && (
+            <Field label="Short description" optional>
+              <Input
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+          )}
           <Field label="Brief and setup" optional>
-            <Textarea rows={4} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
-          </Field>
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-page px-6 py-8 text-center transition-colors hover:bg-muted">
-            <Upload className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />
-            <span className="text-sm font-medium">{uploading ? "Creating workspace" : "Choose ZIP and create"}</span>
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".zip,application/zip"
-              className="sr-only"
-              disabled={uploading}
-              onChange={(event) => void upload(event.target.files?.[0])}
+            <Textarea
+              rows={4}
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
             />
-          </label>
+          </Field>
+          {starter ? (
+            <Button
+              variant="primary"
+              loading={uploading}
+              onClick={() => void upload()}
+            >
+              Create and open lab
+            </Button>
+          ) : (
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-page px-6 py-8 text-center transition-colors hover:bg-muted">
+              <Upload
+                className="h-5 w-5 text-muted-foreground"
+                strokeWidth={1.75}
+              />
+              <span className="text-sm font-medium">
+                {uploading ? "Creating workspace" : "Choose ZIP and create"}
+              </span>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                disabled={uploading}
+                onChange={(event) => void upload(event.target.files?.[0])}
+              />
+            </label>
+          )}
           {notice ? <p className="text-sm text-red-600">{notice}</p> : null}
         </div>
       </Drawer>
