@@ -62,3 +62,98 @@
   background-color: #f8faf9;
   background-image: radial-gradient(#d7dfdf 0.8px, transparent 0.95px);
 }
+
+.lab-tools {
+  display: contents;
+}
+.code-lab .lab-coach {
+  flex-direction: column;
+  background: white;
+  color: #1c1917;
+  border-left: 1px solid #e7e5e4;
+}
+.lab-coach .ac-panel-content {
+  overflow: hidden;
+}
+.lab-coach .ac-composer-input {
+  min-height: 52px;
+  max-height: 136px;
+  padding: 12px 14px 6px;
+  font-size: 14px;
+  line-height: 20px;
+  field-sizing: content;
+  resize: none;
+}
+.lab-coach .ac-composer-send {
+  background-color: #020617;
+}
+.lab-coach .ac-composer {
+  box-shadow: 0 2px 8px #0f172a08;
+}
+.lab-coach .ac-composer-input::placeholder {
+  color: #78716c;
+}
+.lab-coach .ac-composer-controls {
+  flex-wrap: nowrap;
+}
+.lab-coach .ac-composer-controls select {
+  max-width: none;
+}
+.lab-reply pre {
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre;
+}
+.lab-reply :not(pre) > code {
+  font-size: 0.9em;
+  background-color: #f5f5f4;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.code-lab .lab-coach-compact,
+.lab-coach-compact .ac-panel-resize,
+.lab-coach-minimize {
+  display: none;
+}
+/* Reserve space under the monitor so a prompt never covers code or wiring. */
+@media (min-width: 1200px) and (min-height: 740px) {
+  .lab-with-code .lab-tools:has(.lab-coach-compact) {
+    display: flex;
+    flex-direction: column;
+    width: 32%;
+    min-width: 330px;
+  }
+  .lab-with-code .lab-tools:has(.lab-coach-compact) .lab-edit {
+    width: 100%;
+    flex: 1;
+  }
+  .lab-with-code .lab-coach-compact {
+    display: flex;
+    width: 100% !important;
+    background: #fafaf9;
+  }
+  .lab-with-code .lab-coach-minimize {
+    display: inline-flex;
+  }
+}
+@media (min-width: 1024px) {
+  .lab-with-code.lab-chat-open .lab-edit {
+    min-width: 278px;
+    width: min(30%, 420px);
+  }
+  .lab-with-code .lab-coach-panel {
+    max-width: calc(70% - 325px);
+  }
+}
+@media (max-width: 1023px) {
+  .lab-chat-open > :not(.lab-tools),
+  .lab-chat-open .lab-tools > :not(.lab-coach),
+  .lab-coach .ac-panel-resize {
+    display: none;
+  }
+  .code-lab .lab-coach-panel {
+    width: 100% !important;
+    max-width: none;
+    border-left: none;
+  }
+}

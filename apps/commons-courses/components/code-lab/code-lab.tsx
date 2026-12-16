@@ -17,7 +17,6 @@ import {
   Play,
   RotateCcw,
   Save,
-  Sparkles,
   Square,
   Undo2,
   Redo2,
@@ -53,7 +52,9 @@ import { Circuit, Palette, download } from "./circuit";
 import { Monitor, Editor } from "./editor";
 import { Notebook } from "./notebook";
 import { Classroom, classroom, ClassroomAccessError } from "./classroom";
-import { Coach } from "./coach";
+import { Coach, type Dock } from "./coach";
+import { CopilotAvatar } from "@/components/copilot/copilot-chrome";
+import "@agent-commons/ui/styles.css";
 import "./lab.css";
 
 const storage = (lesson: Lesson) => "commonlab:code:v1:" + lesson.id;
@@ -154,6 +155,7 @@ export function CodeLab({
     );
   return (
     <Workbench
+      key={room?.id ?? lesson?.id}
       initial={initial}
       lesson={lesson}
       room={room}
@@ -182,14 +184,18 @@ function Workbench({
   }));
   const [left, setLeft] = useState(true),
     [right, setRight] = useState(true);
-  const savedPanels = useRef({ left: true, right: true });
+  const [dock, setDock] = useState<Dock>("compact");
+  const [target, focusOn] = useState("");
+  const savedPanels = useRef({ left: true, right: true, dock });
   const focus = !left && !right;
   function toggleFocus() {
     if (focus) {
+      setDock(savedPanels.current.dock);
       setLeft(savedPanels.current.left);
       setRight(savedPanels.current.right);
     } else {
-      savedPanels.current = { left, right };
+      savedPanels.current = { left, right, dock };
+      setDock("closed");
       setLeft(false);
       setRight(false);
     }
@@ -232,6 +238,16 @@ function Workbench({
   const work = { ...draft, step };
   const paused = Boolean(issue || (!room?.manages && room?.settings.paused));
   const ceiling = room?.ceiling ?? "run";
+  const chatOpen = ceiling !== "off" && dock !== "closed" && dock !== "compact";
+  const showLeft = left && !(chatOpen && hardware && right);
+  function openCoach(subject?: string) {
+    if (subject) focusOn(subject);
+    setDock("panel");
+  }
+  function closeChat() {
+    if (chatOpen) setDock("closed");
+  }
+
   const nav = room?.manages
     ? "/educator/courses/" + room.courseSlug + "/labs"
     : room
@@ -407,6 +423,7 @@ function Workbench({
     setDraft((d) => ({ ...d, project: { ...d.project, components: next } }));
   }
   function show(tab: string) {
+    closeChat();
     setTab(tab);
     setLeft(true);
     setPanel("Help");
@@ -451,7 +468,6 @@ function Workbench({
   const tabs = [
     { label: "Guide", icon: BookOpen },
     ...(room ? [{ label: "Class", icon: GraduationCap }] : []),
-    { label: "Copilot", icon: Sparkles },
   ];
   const track = hardware ? "robotics" : notebook ? "models" : "coding";
   return (
@@ -491,13 +507,16 @@ function Workbench({
         <div className="ml-auto flex items-center gap-1">
           <div className="hidden items-center gap-1 border-r border-stone-200 pr-2 lg:flex">
             <button
-              title={left ? "Collapse sidebar" : "Expand sidebar"}
-              aria-label={left ? "Collapse sidebar" : "Expand sidebar"}
-              aria-expanded={left}
-              onClick={() => setLeft(!left)}
+              title={showLeft ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={showLeft ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={showLeft}
+              onClick={() => {
+                if (!showLeft) closeChat();
+                setLeft(!showLeft);
+              }}
               className="lab-tool"
             >
-              {left ? (
+              {showLeft ? (
                 <PanelLeftClose size={16} />
               ) : (
                 <PanelLeftOpen size={16} />
@@ -523,6 +542,21 @@ function Workbench({
               </button>
             )}
           </div>
+          {ceiling !== "off" && (
+            <button
+              aria-label="Copilot"
+              title="Copilot"
+              aria-expanded={chatOpen}
+              className={
+                "flex shrink-0 items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:pr-2.5 " +
+                (chatOpen ? "bg-slate-100" : "hover:bg-stone-100")
+              }
+              onClick={() => (chatOpen ? closeChat() : openCoach())}
+            >
+              <CopilotAvatar size="message" />
+              <span className="hidden sm:inline">Copilot</span>
+            </button>
+          )}
           {room && !room.manages && (
             <Button size="sm" icon={Save} onClick={() => show("Class")}>
               My work
@@ -607,16 +641,19 @@ function Workbench({
         {["Help", "Lab", ...(hardware ? ["Code"] : [])].map((p) => (
           <button
             key={p}
-            onClick={() => setPanel(p)}
+            onClick={() => {
+              closeChat();
+              setPanel(p);
+            }}
             className={
               "flex-1 rounded-lg px-2 py-1 text-sm " +
-              (p === panel ? "bg-stone-900 text-white" : "")
+              (!chatOpen && p === panel ? "bg-stone-900 text-white" : "")
             }
           >
             {p === "Help"
               ? hardware
                 ? "Guide & parts"
-                : "Guide & AI"
+                : "Guide"
               : p === "Lab"
                 ? hardware
                   ? "Circuit"
@@ -630,17 +667,26 @@ function Workbench({
       {error && (
         <div
           className="bg-red-50 p-2 text-xs text-red-700 lg:hidden"
-          onClick={() => hardware && setPanel("Code")}
+          onClick={() => {
+            closeChat();
+            if (hardware) setPanel("Code");
+          }}
         >
           {output.slice(0, 150)}
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div
+        className={
+          "lab-workspace flex min-h-0 flex-1" +
+          (chatOpen ? " lab-chat-open" : "") +
+          (hardware && right ? " lab-with-code" : "")
+        }
+      >
         <aside
           className={
             (panel === "Help" ? "flex" : "hidden") +
             " w-full shrink-0 flex-col border-r border-stone-200 bg-white lg:w-[248px] xl:w-[272px] " +
-            (left ? "lg:flex" : "lg:hidden")
+            (showLeft ? "lg:flex" : "lg:hidden")
           }
         >
           <div className="flex gap-1 border-b border-stone-200 p-2">
@@ -742,10 +788,10 @@ function Workbench({
                 </div>
                 {ceiling !== "off" && (
                   <button
-                    className="mt-3 flex w-full items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-xs font-medium text-teal-800 hover:bg-teal-50"
-                    onClick={() => show("Copilot")}
+                    className="mt-3 flex w-full items-center gap-2 rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-slate-800 hover:bg-stone-50"
+                    onClick={() => openCoach()}
                   >
-                    <Sparkles size={14} />
+                    <CopilotAvatar size="message" />
                     Learn with the copilot
                   </button>
                 )}
@@ -832,21 +878,6 @@ function Workbench({
                 }}
               />
             )}
-            <div hidden={tab !== "Copilot"}>
-              <Coach
-                id={room?.id}
-                lesson={lesson?.id}
-                work={work}
-                output={output}
-                ceiling={ceiling}
-                apply={(proposal) => {
-                  if (paused) return;
-                  change(proposal.project, true);
-                  setPanel("Lab");
-                  if (proposal.run) run(proposal.project);
-                }}
-              />
-            </div>
           </div>
         </aside>
         {hardware && (
@@ -864,6 +895,7 @@ function Workbench({
               paused={paused}
               focus={focus}
               toggleFocus={toggleFocus}
+              ask={ceiling === "off" ? undefined : openCoach}
               project={project}
               values={levels}
               change={change}
@@ -873,45 +905,70 @@ function Workbench({
             />
           </fieldset>
         )}
-        {notebook ? (
-          <section
-            className={
-              (panel === "Lab" ? "block" : "hidden") +
-              " min-w-0 flex-1 lg:block"
-            }
-          >
-            <Notebook
-              key={kernel.key}
-              project={project}
-              change={change}
-              report={setOutput}
-              paused={paused}
-              autoRun={kernel.run}
-            />
-          </section>
-        ) : (
-          <fieldset
-            disabled={paused}
-            className={
-              ((hardware ? panel === "Code" : panel === "Lab")
-                ? "flex"
-                : "hidden") +
-              " min-w-0 flex-col bg-[#18212a] " +
-              (hardware
-                ? "w-full lg:w-[32%] lg:min-w-[330px] " +
-                  (right ? "lg:flex" : "lg:hidden")
-                : "flex-1 lg:flex")
-            }
-          >
-            <Editor project={project} change={change} />
-            <Monitor
+        <div className="lab-tools">
+          {notebook ? (
+            <section
+              className={
+                (panel === "Lab" ? "block" : "hidden") +
+                " min-w-0 flex-1 lg:block"
+              }
+            >
+              <Notebook
+                key={kernel.key}
+                project={project}
+                change={change}
+                report={setOutput}
+                paused={paused}
+                autoRun={kernel.run}
+              />
+            </section>
+          ) : (
+            <fieldset
+              disabled={paused}
+              className={
+                ((hardware ? panel === "Code" : panel === "Lab")
+                  ? "flex"
+                  : "hidden") +
+                " lab-edit min-h-0 min-w-0 flex-col bg-[#18212a] " +
+                (hardware
+                  ? "w-full lg:w-[32%] lg:min-w-[330px] " +
+                    (right ? "lg:flex" : "lg:hidden")
+                  : "flex-1 lg:flex")
+              }
+            >
+              <Editor project={project} change={change} />
+              <Monitor
+                output={output}
+                error={error}
+                serial={hardware}
+                ask={ceiling === "off" ? undefined : openCoach}
+                clear={() => setOutput("")}
+              />
+            </fieldset>
+          )}
+          {ceiling !== "off" && (
+            <Coach
+              id={room?.id}
+              lesson={lesson?.id}
+              title={title}
+              work={work}
               output={output}
-              error={error}
-              serial={hardware}
-              clear={() => setOutput("")}
+              ceiling={ceiling}
+              paused={paused}
+              dock={dock}
+              setDock={setDock}
+              target={target}
+              focusOn={focusOn}
+              apply={(proposal) => {
+                if (paused) return;
+                change(proposal.project, true);
+                setPanel("Lab");
+                if (window.innerWidth < 1024) setDock("closed");
+                if (proposal.run) run(proposal.project);
+              }}
             />
-          </fieldset>
-        )}
+          )}
+        </div>
       </div>
       <footer className="flex min-h-7 items-center gap-3 border-t border-stone-200 bg-white px-4 py-1 text-[11px] text-stone-600">
         <span className="flex items-center gap-1.5">
