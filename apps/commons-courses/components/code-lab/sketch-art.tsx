@@ -255,12 +255,14 @@ export function SketchPreview({ items }: { items: Sketch }) {
     </svg>
   );
 }
-export async function exportSketch(
+export async function sketchFile(
   items: Sketch,
   format: "svg" | "png" | "sketch",
+  limit = 4096,
+  transparent = false,
 ) {
   const box = bounds(items);
-  const link = document.createElement("a");
+
   let file: Blob;
   if (format === "sketch") {
     file = new Blob([JSON.stringify({ sketch: items })], {
@@ -268,11 +270,14 @@ export async function exportSketch(
     });
   } else {
     if (!box) throw Error("Draw something to export first.");
+    // A storyboard can request a still from a React effect. Leave that
+    // render before mounting the detached SVG for rasterization.
+    await Promise.resolve();
     const container = document.createElement("div");
     const root = createRoot(container);
     const w = box.w + 64,
       h = box.h + 64;
-    const scale = Math.min(2, 4096 / Math.max(w, h));
+    const scale = Math.min(3, limit / Math.max(w, h));
     flushSync(() =>
       root.render(
         <svg
@@ -286,7 +291,7 @@ export async function exportSketch(
             y={box.y - 32}
             width={w}
             height={h}
-            fill="white"
+            fill={transparent ? "none" : "white"}
           />
           <SketchArtwork items={items} />
         </svg>,
@@ -316,6 +321,30 @@ export async function exportSketch(
       }
     }
   }
+  return file;
+}
+
+export function readImage(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(Error("Could not read the artwork."));
+    reader.readAsDataURL(blob);
+  });
+}
+export async function sketchImage(
+  items: Sketch,
+  limit = 900,
+  transparent = false,
+) {
+  return readImage(await sketchFile(items, "png", limit, transparent));
+}
+export async function exportSketch(
+  items: Sketch,
+  format: "svg" | "png" | "sketch",
+) {
+  const file = await sketchFile(items, format);
+  const link = document.createElement("a");
   const url = URL.createObjectURL(file);
   link.download = "commonlab-sketch." + (format === "sketch" ? "json" : format);
   link.href = url;

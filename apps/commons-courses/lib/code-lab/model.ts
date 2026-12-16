@@ -82,6 +82,7 @@ const motionSchema = z
     axis: z.enum(axes),
     reverse: z.boolean(),
     drive: z.boolean().optional(),
+    neutral: z.number().min(0).max(1).optional(),
   })
   .strict();
 export type Motion = z.infer<typeof motionSchema>;

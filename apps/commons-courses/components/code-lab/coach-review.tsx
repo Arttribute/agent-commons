@@ -1,3 +1,5 @@
+import { activeProject, isArtifact } from "@/lib/code-lab/studio";
+import { surfaceLabels } from "@/lib/code-lab/studio-schema";
 import { languageOf, languageInfo } from "@/lib/code-lab/languages";
 import { SketchPreview } from "./sketch-art";
 import { commandDetails, commandLabel } from "@/lib/code-lab/commands";
@@ -74,7 +76,11 @@ export function CoachReview({
       </section>
     );
   }
-  const next = change.project;
+  const result = change.project;
+  base = activeProject(base);
+  const next = activeProject(result);
+  const surface = result.studio?.open ?? "home";
+  const artifact = isArtifact(surface) ? result.studio?.[surface] : undefined;
   const { added, removed, partsChanged, codeChanged, blocksRemoved } =
     reviewChanges(base, next);
   const oldModel =
@@ -111,6 +117,45 @@ export function CoachReview({
         )}
       </header>
       <div className="space-y-2 px-3 py-2.5 leading-5">
+        {change.annotation && (
+          <p>
+            <strong>Add a note</strong> · {change.annotation}
+          </p>
+        )}
+        {change.target && (
+          <p className="font-semibold">
+            {change.target === "refine"
+              ? "Clean up sketch"
+              : change.target === "sketch"
+                ? "Replace drawing with a front view"
+                : surfaceLabels[change.target]}
+          </p>
+        )}
+        {artifact && change.target && (
+          <div className="rounded-md bg-stone-100 p-2">
+            <strong>{artifact.title}</strong>
+            {"source" in artifact && (
+              <details>
+                <summary>
+                  Inspect source · {artifact.source.length} characters
+                </summary>
+                <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all">
+                  {artifact.source}
+                </pre>
+              </details>
+            )}
+            {"prompt" in artifact && <p className="mt-2">{artifact.prompt}</p>}
+            {surface === "video" &&
+              result.studio?.video?.shots.map((s, i) => (
+                <p key={i}>
+                  {i + 1} · {s.seconds}s · {s.caption}
+                </p>
+              ))}
+            <p className="mt-2 text-stone-500">
+              Opens an editable local draft. Nothing is published or charged.
+            </p>
+          </div>
+        )}
         {JSON.stringify(base.library) !== JSON.stringify(next.library) && (
           <div className="space-y-1">
             <strong>Component palette</strong>

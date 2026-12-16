@@ -10,6 +10,31 @@ Open [the studio](https://commonlab.agentcommons.io/labs) and choose **Templates
 4. Choose **Create and open**. This copies the project, custom parts and language drafts. Personal notes and progress stay in the browser. Enrolled learners can open course labs once the course is published.
 5. In **Class**, edit the steps or set the lesson feed. To include the lab in the course outline, attach it to the relevant lesson in the course editor. Creating a studio lab on its own leaves the outline unchanged.
 
+## Move between views
+
+Try the [sketch board](https://commonlab.agentcommons.io/labs?lesson=sketch), [game](https://commonlab.agentcommons.io/labs?lesson=game), [video storyboard](https://commonlab.agentcommons.io/labs?lesson=video) or [web page](https://commonlab.agentcommons.io/labs?lesson=website).
+
+1. Sketch a character or machine. Shift-select multiple objects. Hold Space and drag to pan, or move two fingers on the canvas. Use the toolbar or Cmd/Ctrl+Z to undo. Cmd/Ctrl+Shift+Z and Ctrl+Y redo. Text fields keep native undo.
+2. Choose **Create**. A 3D model made from strokes is an editable relief. The front view command can replace the sketch with a projection of those parts. Use the project tabs to switch without rebuilding. A derived model keeps its own edits until you explicitly regenerate it.
+3. Choose **Circuit** in Create and pick a starter. Inspect the connections in Schematic, try the code, and map moving parts to signals in 3D. A drawing alone cannot specify a safe electrical design. Inspect the proposed wiring, parts and behavior before use.
+4. Choose **Game** or **Web page**. In Source, use `lab.draw(ctx, x, y, size, angle)` for the current artwork. It draws a simplified projection when using the 3D model. Play and Preview run the HTML in a sandbox after approval. Use **Copy to Arcade** for a new private game draft.
+5. Use **Video** to capture individual drawings, change shot order or timing, and attach local clips. Uncaptured shots follow the current artwork. Local clips must be reconnected after leaving. Export records the sequence in real time without sound. Use Library for further media editing. **Speech** can use the captions as a script. **Music** can use the artwork and the story.
+6. For generated media, choose the model, supported references and settings. Getting an estimate with artwork saves the reference in your Library. Confirm the displayed credits separately to start generation. Availability and billing depend on your account. You can attach media to the export without putting it in a shared board.
+
+Use **Annotate workspace** to pin a point or highlight a region. Select source text before opening notes to quote it. Open a note to focus Copilot, mark it resolved or delete it. Sketch and circuit pins track pan and zoom. Preview pins are relative to the viewport.
+
+## Work together
+
+- Sign in and choose **Work together**. In a practice template share a new copy, then copy the invitation link. Signed-in people who have that link can join. In a course, an educator starts or resumes the class board and participants choose **Join class board**. Enrollment and live-session checks still apply.
+- The host can select editing, viewing or closed access. Each participant has an independent view. Display names, pointers, project edits and annotations are shared. Chat, screen attachments and private reflections are separate. Small groups can use direct WebRTC data channels for cursor positions and change notifications. Project changes pass through the server with version checks.
+- Independent edits can merge. If both people change the same part, download a copy before loading the shared version. Wait for **In sync** before leaving. Leave to resume your personal draft, or explicitly keep a copy and leave. Submit from your personal workspace.
+
+## Export a demo and build files
+
+Open **Export kit**, check annotations, add any media and download the ZIP. Extract it and open `index.html` to present. Inspect code before running it. Import `commonlab-project.json` into the original template to resume editing.
+
+The kit includes the relevant SVG, PNG, HTML, firmware or other source, notebook, captions, parts and connection tables. The JSON netlist is specific to CommonLab. 3D projects include GLB in meters and binary STL in millimeters for the assembly and its parts. Check dimensions, separate shells, clearances and supports in a slicer. Simulation and mesh export cannot verify printability or physical circuit safety.
+
 ## Wire a circuit
 
 - Click or drag a component from the palette. Drag the part itself to reposition it. Select it to rotate or remove it. Its wires follow its terminals.
@@ -55,7 +80,7 @@ See [Lesson feeds](live-guidance.md) for educator video and tutor controls.
 4. In guided mode, choose the current class step. Pause while discussing a prediction. Open tabs check for changes every six seconds. Individual learners control their own inputs and experiments.
 5. Learners use **My work** to save drafts or submit a snapshot and reflection. In **Class**, open a submission and inspect a copy to reproduce it. Feedback goes only to that learner. Reported console output is learner-provided evidence.
 
-The assistance options are off, hints, help building, and help building and running. The learner chooses up to the educator's limit. Live copilot restrictions can lower the limit. A proposed edit is previewed before it can be applied. A run always requires a user's click. Lab submissions and feedback are separate from course grading.
+The assistance options are off, hints, help building, and help building and running. The learner chooses up to the educator's limit. Live copilot restrictions can lower the limit. Choose a **Model** in Copilot for chat and live hints. Educators can restrict the list in **Class**. In Build and run, learners may opt into automatically applying reversible edits if the educator enables that tool. Other proposals wait for review. Classroom screen attachments, automatic edits and transfers to Library or Arcade start disabled. **Workspace view** sends available canvas stills with a request. Turning it off keeps structured project context. **Attach screen** captures a single user-selected still for review, ends capture and sends it only with the next message. A run always requires a user's click. Lab submissions and feedback are separate from course grading.
 
 ## Runtime notes
 

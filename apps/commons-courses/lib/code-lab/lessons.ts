@@ -1,3 +1,4 @@
+import { gameStarter, webStarter } from "./artifacts.ts";
 import { sketchSchema } from "./sketch.ts";
 import { template } from "./model.ts";
 import { models } from "./models.ts";
@@ -61,6 +62,69 @@ export const lessons: Lesson[] = [
       "Open Sketch options to save an editable copy or export an image. You can also sketch alongside a circuit, notebook or 3D project.",
     ],
     starter: { board: "sketch", components: [], code: "", sketch: [] },
+  },
+  {
+    id: "game",
+    title: "Make a game",
+    goal: "Design a character, test a game and change its rules.",
+    steps: [
+      "Press Play and drag the character to catch stars. Try the arrow keys too.",
+      "Switch to Sketch. Draw your character and return to Game. Press Play to see it move.",
+      "In Source, find the speed of the falling stars. Change it and test the difficulty.",
+      "Use Create to add a 3D model, then try the game again. Save your game as HTML or continue in Arcade.",
+    ],
+    starter: {
+      board: "sketch",
+      code: "",
+      components: [],
+      sketch: [],
+      studio: {
+        open: "game",
+        game: { title: "Orbit Run", source: gameStarter },
+      },
+    },
+  },
+  {
+    id: "video",
+    title: "Storyboard a short film",
+    goal: "Turn drawings into a timed sequence and experiment with editing.",
+    steps: [
+      "Open Sketch and draw your opening shot. Return to Video and capture the sketch.",
+      "Change the caption and shot length. Add another shot and draw how the scene changes.",
+      "Play the sequence and adjust the timing. Reorder the shots to see how the story changes.",
+      "Download the storyboard or continue editing a video in your Library.",
+    ],
+    starter: {
+      board: "sketch",
+      code: "",
+      components: [],
+      sketch: [],
+      studio: {
+        open: "video",
+        video: {
+          title: "Short film",
+          prompt: "Animate the storyboard as one continuous scene.",
+          shots: [{ caption: "Once upon a time…", seconds: 3 }],
+        },
+      },
+    },
+  },
+  {
+    id: "website",
+    title: "Interactive web page",
+    goal: "Code a page around an illustration or a 3D design.",
+    steps: [
+      "Choose Preview to explore the page. Try the button and drag the artwork.",
+      "Open Sketch and draw an illustration. Preview your page again.",
+      "In Source, change the headline and colors. Check what happens on a smaller screen.",
+    ],
+    starter: {
+      board: "sketch",
+      code: "",
+      components: [],
+      sketch: [],
+      studio: { open: "web", web: { title: "My project", source: webStarter } },
+    },
   },
   {
     id: "flow",
