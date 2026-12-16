@@ -83,7 +83,12 @@ const art=document.querySelector("canvas"),ctx=art.getContext("2d");
 let angle=.28,index=0;
 art.onpointermove=e=>{angle=(e.clientX-art.getBoundingClientRect().x)/art.clientWidth*3-1.5};
 document.getElementById("color").onclick=()=>art.style.background=["#ffdaac","#bddcf4","#d3ebd9"][index++%3];
-function show(){ctx.clearRect(0,0,600,620);lab.draw(ctx,300,310,470,angle);requestAnimationFrame(show)}show()
+function show(){
+  ctx.clearRect(0,0,600,620);
+  lab.draw(ctx,300,310,470,angle);
+  requestAnimationFrame(show)
+}
+show()
 </script>`;
 
 // A dependency-free renderer for offline game files. Rotate authoring geometry

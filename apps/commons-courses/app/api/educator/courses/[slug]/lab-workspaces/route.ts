@@ -4,7 +4,7 @@ import { lessonById } from "@/lib/code-lab/lessons";
 import { z } from "zod";
 import { studioWorkspace } from "@/lib/code-lab/studio-draft";
 import { missingEducator, studioOwnership } from "@/lib/code-lab/educator";
-import { levels, projectSchema } from "@/lib/code-lab/project";
+import { codeViewSchema, levels, projectSchema } from "@/lib/code-lab/project";
 import { parseLabArchive } from "@/lib/lab-archive";
 import { serializeLabWorkspace } from "@/lib/lab-workspace-data";
 import { deleteLabFiles, uploadLabFile } from "@/lib/lab-workspace-storage";
@@ -67,6 +67,9 @@ export async function POST(
     );
     if (!ownership)
       return NextResponse.json({ error: missingEducator }, { status: 409 });
+    const view = codeViewSchema.nullable().safeParse(form.get("defaultCodeView"));
+    if (!view.success)
+      return NextResponse.json({ error: "Choose Blocks or Code." }, { status: 400 });
     const draft = studioWorkspace({
       starterId: lesson.id,
       feed: feed.data,
@@ -79,6 +82,7 @@ export async function POST(
       visibility: form.get("visibility") === "live" ? "live" : "course",
       pace: form.get("pace") === "guided" ? "guided" : "independent",
       ai: z.enum(levels).catch("off").parse(form.get("ai")),
+      defaultCodeView: view.data ?? undefined,
     });
     if (form.has("project")) {
       const input = form.get("project");

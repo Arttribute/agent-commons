@@ -1,4 +1,5 @@
 "use client";
+import { commonsRequest } from "../commons-connection";
 import type { CopilotModel } from "@/lib/code-lab/copilot-models";
 import { workspaceView } from "./visual-context";
 import { canSee } from "@/lib/code-lab/vision";
@@ -130,7 +131,7 @@ export function LiveTutor({
     last.current = Date.now();
     if (!question) count.current++;
     try {
-      const response = await fetch(
+      const response = await commonsRequest(
         course ? "/api/course-agents/chat" : "/api/code-lab/coach",
         {
           method: "POST",

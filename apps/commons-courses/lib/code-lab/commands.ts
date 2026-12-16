@@ -3,6 +3,7 @@ import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
 import {
   boards,
+  codeViewSchema,
   levels,
   lessonSteps,
   settingsSchema,
@@ -123,6 +124,7 @@ export const commandSchema = z.discriminatedUnion("type", [
           pace: z.enum(["guided", "independent"]).optional(),
           paused: z.boolean().optional(),
           ai: z.enum(levels).optional(),
+          defaultCodeView: codeViewSchema.optional(),
           tools: toolPolicy.optional(),
           useProject: z.literal(true).optional(),
         })
@@ -334,6 +336,9 @@ export function commandDetails(c: LabCommand) {
       ? [a.paused ? "Pause class" : "Resume class"]
       : []),
     ...(a.pace ? ["Pacing · " + a.pace] : []),
+    ...(a.defaultCodeView
+      ? ["Open lessons in " + a.defaultCodeView + " view"]
+      : []),
     ...(a.step ? ["Class step " + a.step] : []),
     ...(a.ai ? ["Maximum assistance · " + a.ai] : []),
     ...Object.entries(a.tools ?? {}).map(

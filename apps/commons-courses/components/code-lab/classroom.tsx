@@ -7,6 +7,7 @@ import { Check, Copy, Pause, Play, Save, Send } from "lucide-react";
 import { levelText } from "@/lib/code-lab/assistance";
 import {
   levels,
+  firstCodeView,
   toolLabels,
   toolEnabled,
   type LabTool,
@@ -184,6 +185,30 @@ export function Classroom({
               <p className="mt-2">{settings.steps[settings.step]}</p>
             </label>
           )}
+          <label className="block">
+            Default code view
+            <select
+              className="w-full rounded-lg border p-2"
+              value={
+                settings.defaultCodeView ??
+                firstCodeView(settings.starter.board)
+              }
+              disabled={busy}
+              onChange={(e) =>
+                void configure({
+                  defaultCodeView: e.target
+                    .value as Settings["defaultCodeView"],
+                })
+              }
+            >
+              <option value="blocks">Blocks</option>
+              <option value="code">Code</option>
+            </select>
+          </label>
+          <p className="text-stone-500">
+            Applies when the lesson opens. Learners can switch views at any
+            time.
+          </p>
           <label className="block">
             Maximum learner assistance
             <select

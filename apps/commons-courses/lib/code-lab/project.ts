@@ -469,6 +469,13 @@ export const lessonSteps = z
   .array(z.string().trim().min(1).max(500))
   .min(1)
   .max(10);
+export const codeViewSchema = z.enum(["blocks", "code"]);
+export type CodeView = z.infer<typeof codeViewSchema>;
+export function firstCodeView(board: Board): CodeView {
+  return board === "notebook" || board === "javascript" || board === "python"
+    ? "code"
+    : "blocks";
+}
 export const settingsSchema = z
   .object({
     ...guidanceFields,
@@ -480,6 +487,7 @@ export const settingsSchema = z
     ai: z.enum(levels),
     tools: toolPolicy.optional(),
     copilotModels: modelChoices.optional(),
+    defaultCodeView: codeViewSchema.optional(),
   })
   .refine((s) => s.step < s.steps.length);
 export type Settings = z.infer<typeof settingsSchema>;

@@ -41,7 +41,7 @@ export const lessons: Lesson[] = [
     goal: "Make an LED blink, then give it a rhythm of your own.",
     steps: [
       "Follow the yellow wire from D13 through the resistor to the LED. Trace the black wire back to ground. Press Run. Match the light to the ones and zeros in the serial monitor.",
-      "Open Blocks. Change the first wait from 500 to 100 ms. Predict which part of the blink gets shorter, then run again.",
+      "Open Blocks. Under Forever, change the first wait from 500 to 100 ms. Predict which part of the blink gets shorter, then run again.",
       "Select the yellow wire from D13 and drag that end to D8. Update both output blocks to pin 8. Run again and explain why changing only the wire left the light dark.",
     ],
     starter: {
@@ -70,7 +70,7 @@ export const lessons: Lesson[] = [
     steps: [
       "Press Play and drag the character to catch stars. Try the arrow keys too.",
       "Switch to Sketch. Draw your character and return to Game. Press Play to see it move.",
-      "In Source, find the speed of the falling stars. Change it and test the difficulty.",
+      "In Blocks, find Star falls under Every frame. Change the speed and play again. Select the block and switch to Code to see what changed.",
       "Use Create to add a 3D model, then try the game again. Save your game as HTML or continue in Arcade.",
     ],
     starter: {
@@ -116,7 +116,7 @@ export const lessons: Lesson[] = [
     steps: [
       "Choose Preview to explore the page. Try the button and drag the artwork.",
       "Open Sketch and draw an illustration. Preview your page again.",
-      "In Source, change the headline and colors. Check what happens on a smaller screen.",
+      "Use Blocks to change the paragraph and backdrop colors. Check what happens on a smaller screen.",
     ],
     starter: {
       board: "sketch",
@@ -264,7 +264,7 @@ export const lessons: Lesson[] = [
     goal: "Use a servo to wave a humanoid robot’s arm and an LED to control its chest light.",
     steps: [
       "Press Run. Watch the arm move and the chest light change. Open Circuit to trace D9 to the servo and D8 to the LED.",
-      "Open 3D and select Waving arm. Its pivot follows the servo angle. Change the 145 degree limit in the sketch to 75 and run again.",
+      "Open 3D and select Waving arm. Its pivot follows the servo angle. In Blocks, change the angle limit from 145 to 75 and run again.",
       "Select Resting arm. Under Motion choose Pivot with the same servo. Try reversing the direction. Predict what will change before you run it.",
       "Change the delay to make a slower greeting and give your robot a new color.",
     ],
