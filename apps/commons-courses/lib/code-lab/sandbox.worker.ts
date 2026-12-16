@@ -1,5 +1,6 @@
 // Executed only inside an opaque-origin sandbox. Python's JS bridge and user JS
 // must never run in a worker belonging to the signed-in CommonLab origin.
+import { languageOf } from "./languages.ts";
 import type { Component, Project } from "./project";
 
 const machine = `
@@ -10,8 +11,8 @@ import _lab
 class Pin:
     IN, OUT, PULL_UP, PULL_DOWN = 0, 1, 2, 3
     def __init__(self, n, mode=None, pull=None, value=None):
-        if n not in list(range(23)) + [26, 27, 28]:
-            raise ValueError("Use an exposed Pico GPIO number")
+        if not _lab.valid(n):
+            raise ValueError("Choose an exposed GPIO number for this board")
         self.n = n
         if value is not None:
             self.value(value)
@@ -30,10 +31,10 @@ class Pin:
 class ADC:
     def __init__(self, pin):
         self.n = pin.n if isinstance(pin, Pin) else pin
-        if self.n in [0, 1, 2]:
-            self.n += 26
-        if self.n not in [26, 27, 28]:
-            raise ValueError("ADC requires GP26, GP27 or GP28")
+        if not isinstance(pin, Pin) and 0 <= self.n < _lab.channels():
+            self.n += _lab.first()
+        if self.n not in range(_lab.first(), _lab.first() + _lab.channels()):
+            raise ValueError("Choose an analog pin on this board")
     def read_u16(self):
         return _lab.analog(self.n)
 
@@ -117,10 +118,102 @@ function moduleURL(source: string) {
 async function run(project: Project, runtime: string, wasm: ArrayBuffer) {
   components = project.components;
   start = performance.now();
-  if (project.board === "javascript") {
-    send({ type: "ready", info: "JavaScript" });
+  const language = languageOf(project);
+  const uno = project.board === "uno";
+  const hardware = uno || project.board === "pico";
+  const valid = (n: number) =>
+    Number.isInteger(n) &&
+    n >= 0 &&
+    (uno ? n < 20 : n <= 22 || (n >= 26 && n <= 28));
+  const digital = (n: number) =>
+    components.find((p) => p.kind === "button" && p.pins[0] === n)?.value ??
+    Number(Boolean(signals.get(n)?.duty));
+  const analog = (n: number) =>
+    (components.find((p) => p.kind === "dial" && p.pins[0] === n)?.value ?? 0) /
+    100;
+  const output = (n: number, duty: number, hz: number) => {
+    signals.set(n, { duty, hz });
+    frame();
+  };
+  const distanceCm = (echo: number) => {
+    const sonar = components.find(
+      (c) => c.kind === "sonar" && c.pins[1] === echo,
+    );
+    if (!sonar) throw Error("No ultrasonic sensor connected to this echo pin.");
+    return sonar.value;
+  };
+  if (language === "javascript" || language === "typescript") {
+    let source = project.code;
+    if (language === "typescript") {
+      const { default: ts } = await import(
+        moduleURL(runtime + "\nexport default ts;")
+      );
+      const result = ts.transpileModule(source, {
+        reportDiagnostics: true,
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext,
+        },
+      });
+      const issue = result.diagnostics?.find(
+        (d: { category: number }) => d.category === ts.DiagnosticCategory.Error,
+      );
+      if (issue)
+        throw Error(
+          "TypeScript line " +
+            ((issue.file?.getLineAndCharacterOfPosition(issue.start ?? 0)
+              .line ?? 0) +
+              1) +
+            " · " +
+            ts.flattenDiagnosticMessageText(issue.messageText, "\n"),
+        );
+      source = result.outputText;
+    }
+    const delay = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, Math.max(1, ms)));
+    if (hardware) {
+      const pin = (n: number) => {
+        if (!valid(n))
+          throw Error("Choose an exposed GPIO number for this board.");
+        return n;
+      };
+      const pwm = (n: number, value: number, hz = 1000) => {
+        if (
+          !Number.isFinite(value) ||
+          value < 0 ||
+          value > 255 ||
+          !Number.isFinite(hz) ||
+          hz <= 0
+        )
+          throw Error("Use duty 0–255 and a positive frequency.");
+        output(pin(n), Math.round(value * 257), hz);
+      };
+      Object.assign(globalThis, {
+        HIGH: 1,
+        LOW: 0,
+        delay,
+        pwm,
+        distanceCm,
+        ...(uno ? { A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19 } : {}),
+        digitalWrite: (n: number, v: number) =>
+          output(pin(n), v ? 65535 : 0, 0),
+        digitalRead: (n: number) => digital(pin(n)),
+        analogRead: (n: number) => {
+          if (pin(n) < (uno ? 14 : 26))
+            throw Error("Choose an analog pin on this board.");
+          return Math.round(analog(n) * 1023);
+        },
+        analogWrite: (n: number, duty: number) => pwm(n, duty),
+      });
+    }
+    send({
+      type: "ready",
+      info: language === "javascript" ? "JavaScript" : "TypeScript",
+    });
     console.log = console.warn = console.error = log;
-    await import(moduleURL(project.code));
+    const timer = setInterval(() => frame(), 50);
+    await import(moduleURL(source));
+    clearInterval(timer);
   } else {
     // Resolve the WebAssembly payload from memory. The frame has connect-src 'none'.
     globalThis.fetch = async () =>
@@ -160,29 +253,22 @@ async function run(project: Project, runtime: string, wasm: ArrayBuffer) {
       send({ type: "ready", info: "MicroPython · ulab" });
       return;
     }
-    if (project.board === "pico") {
+    if (hardware) {
       mp.registerJsModule("_lab", {
-        digital: (n: number) =>
-          components.find((p) => p.kind === "button" && p.pins[0] === n)
-            ?.value ?? Number(Boolean(signals.get(n)?.duty)),
-        analog: (n: number) =>
-          Math.round(
-            ((components.find((p) => p.kind === "dial" && p.pins[0] === n)
-              ?.value ?? 0) *
-              65535) /
-              100,
-          ),
-        output: (n: number, duty: number, hz: number) => {
-          signals.set(n, { duty, hz });
-          frame();
-        },
+        valid,
+        first: () => (uno ? 14 : 26),
+        channels: () => (uno ? 6 : 3),
+        digital,
+        analog: (n: number) => Math.round(analog(n) * 65535),
+        output,
+        distanceCm,
       });
       mp.runPython(machine);
     }
     send({ type: "ready", info: "MicroPython" });
     const timer = setInterval(() => frame(), 50);
     await mp.runPythonAsync(project.code);
-    if (project.board === "pico")
+    if (hardware)
       await mp.runPythonAsync("if _lab_task is not None:\n    await _lab_task");
     clearInterval(timer);
   }

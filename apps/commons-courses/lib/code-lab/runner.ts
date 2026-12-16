@@ -1,3 +1,4 @@
+import { languageOf, usesAVR } from "./languages.ts";
 import type { CellResult } from "./notebook";
 import type { Component, Project } from "./project";
 export type Update =
@@ -112,19 +113,23 @@ export function runProject(
     }
   }
   async function launch() {
-    if (project.board === "uno") {
+    if (usesAVR(project)) {
       worker = new Worker("/code-runtime/uno.worker.js", { type: "module" });
       worker.onmessage = receive;
       worker.onerror = (e) => fail(e.message || "Uno simulation stopped.");
       worker.postMessage({ project });
       return;
     }
+    const language = languageOf(project);
+    const javascript = language === "javascript" || language === "typescript";
     const [source, runtime, wasm] = await Promise.all([
       asset("sandbox.worker.js").then((r) => r.text()),
-      project.board === "javascript"
-        ? ""
-        : asset("micropython.mjs").then((r) => r.text()),
-      project.board === "javascript"
+      language === "typescript"
+        ? asset("typescript.js").then((r) => r.text())
+        : javascript
+          ? ""
+          : asset("micropython.mjs").then((r) => r.text()),
+      javascript
         ? null
         : asset(
             project.board === "notebook"

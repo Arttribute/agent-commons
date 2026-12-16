@@ -112,3 +112,22 @@
     gap: 1px;
   }
 }
+.media-window.media-inline {
+  position: relative;
+  z-index: auto;
+  width: 100%;
+  max-width: 660px;
+  max-height: min(520px, 70dvh);
+  box-shadow: none;
+  margin: 0 auto 14px;
+  border-radius: 12px;
+  container-type: inline-size;
+}
+@container (max-width: 280px) {
+  .media-inline .media-icon {
+    padding: 5px;
+  }
+  .media-inline .media-primary {
+    white-space: normal;
+  }
+}

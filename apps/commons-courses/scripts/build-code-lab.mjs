@@ -24,10 +24,18 @@ for (const file of [
 ]) {
   await copyFile(mp + "/" + file, outdir + "/" + file);
 }
+// Lazy-loaded only for TypeScript programs in the opaque browser sandbox.
+for (const [src, dest] of [
+  ["lib/typescript.js", "typescript.js"],
+  ["LICENSE.txt", "typescript-license.txt"],
+  ["ThirdPartyNoticeText.txt", "typescript-third-party.txt"],
+]) {
+  await copyFile("node_modules/typescript/" + src, outdir + "/" + dest);
+}
 const license = await readFile("node_modules/avr8js/LICENSE", "utf8");
 await writeFile(
   outdir + "/licenses.txt",
-  "AVR8js · https://github.com/wokwi/avr8js\nMicroPython · https://github.com/micropython/micropython\nulab · https://github.com/v923z/micropython-ulab\n" +
+  "TypeScript · https://github.com/microsoft/TypeScript · typescript-license.txt · typescript-third-party.txt\nAVR8js · https://github.com/wokwi/avr8js\nMicroPython · https://github.com/micropython/micropython\nulab · https://github.com/v923z/micropython-ulab\n" +
     license.replace(
       "Copyright (c) 2019-2025 Uri Shaked",
       "Copyright (c) 2019-2025 Uri Shaked (AVR8js)\nCopyright (c) 2013-2026 Damien P. George (MicroPython)\nCopyright (c) 2019 Zoltán Vörös (ulab)",

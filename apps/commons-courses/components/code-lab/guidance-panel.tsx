@@ -1,6 +1,15 @@
 "use client";
-import { useEffect, useState, useRef, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import {
+  useLayoutEffect,
+  useEffect,
+  useState,
+  useRef,
+  type PointerEvent,
+} from "react";
+import {
+  BookOpen,
+  PictureInPicture2,
   GripHorizontal,
   Maximize2,
   Minimize2,
@@ -88,10 +97,14 @@ function LessonVideo({ url }: { url: string }) {
 
 export function Guidance({
   context,
+  guide,
+  showGuide,
   openChat,
   course,
   feed: configured,
 }: {
+  guide: HTMLDivElement | null;
+  showGuide?: () => void;
   context?: TutorContext;
   openChat?: () => void;
   course?: CourseTutor;
@@ -114,6 +127,8 @@ export function Guidance({
   return (
     <FloatingFeed
       context={context}
+      guide={guide}
+      showGuide={showGuide}
       course={course}
       feed={feed}
       openChat={openChat}
@@ -123,10 +138,14 @@ export function Guidance({
 
 function FloatingFeed({
   context,
+  guide,
+  showGuide,
   openChat,
   course,
   feed,
 }: {
+  guide: HTMLDivElement | null;
+  showGuide?: () => void;
   context?: TutorContext;
   openChat?: () => void;
   course?: CourseTutor;
@@ -145,6 +164,36 @@ function FloatingFeed({
       ? lastPosition(courseLesson, !!room)
       : { left: 16, top: 68, width: 348 },
   );
+  const [choice, choose] = useState<Feed["placement"]>();
+  const inGuide = (choice ?? feed.placement) === "guide" && !!guide && !big;
+  // Keep the same media and peer connection alive when the learner moves it.
+  const [host] = useState(() =>
+    typeof document === "undefined" ? null : document.createElement("div"),
+  );
+  useLayoutEffect(() => {
+    if (!host || !open) return;
+    const destination = inGuide && guide ? guide : document.body;
+    if (host.parentNode === destination) return;
+    if (
+      host.isConnected &&
+      destination.isConnected &&
+      "moveBefore" in destination &&
+      typeof destination.moveBefore === "function"
+    ) {
+      destination.moveBefore(host, null);
+    } else {
+      const playing = [...host.querySelectorAll("video")].filter(
+        (v) => !v.paused,
+      );
+      destination.appendChild(host);
+      for (const v of playing) void v.play().catch(() => {});
+    }
+  }, [host, inGuide, guide, open]);
+  useLayoutEffect(() => () => host?.remove(), [host, open]);
+  function revealGuide() {
+    showGuide?.();
+    requestAnimationFrame(() => guide?.scrollIntoView({ block: "nearest" }));
+  }
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<{
     id: number;
@@ -163,6 +212,7 @@ function FloatingFeed({
     collapse(false);
     expand(false);
     setOpen(true);
+    if (inGuide) revealGuide();
   }
   function close() {
     setOpen(false);
@@ -170,7 +220,7 @@ function FloatingFeed({
   }
   useEffect(() => {
     const el = ref.current;
-    if (!open || !el || big) return;
+    if (!open || !el || big || inGuide) return;
     function fit() {
       place((p) => {
         const next = clamp(p, el!.offsetHeight);
@@ -188,16 +238,16 @@ function FloatingFeed({
       observer.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [open, big]);
+  }, [open, big, inGuide]);
   useEffect(() => {
-    if (!open || big || mini) return;
+    if (!open || big || mini || inGuide) return;
     const id = setTimeout(() => {
       try {
         localStorage.setItem(storage, JSON.stringify(position));
       } catch {}
     }, 250);
     return () => clearTimeout(id);
-  }, [open, position, big, mini]);
+  }, [open, position, big, mini, inGuide]);
   function down(e: PointerEvent<HTMLButtonElement>, resize = false) {
     if (big || e.button !== 0) return;
     gesture.current = {
@@ -249,7 +299,13 @@ function FloatingFeed({
             : "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs hover:bg-muted"
         }
         aria-expanded={open}
-        onClick={open ? close : launch}
+        onClick={() =>
+          !open
+            ? launch()
+            : inGuide && !guide?.offsetWidth
+              ? revealGuide()
+              : close()
+        }
       >
         <Icon size={17} />
         <span className={context ? "hidden xl:inline" : "hidden sm:inline"}>
@@ -261,138 +317,177 @@ function FloatingFeed({
           </span>
         )}
       </button>
-      {open && (
-        <div
-          role="region"
-          aria-label="Floating lesson panel"
-          className={"media-window" + (big ? " media-expanded" : "")}
-          ref={ref}
-          style={big ? undefined : position}
-        >
-          <div className="flex shrink-0 items-center gap-1 border-b border-stone-100 p-1.5 text-xs">
-            <button
-              className="media-handle"
-              aria-label="Move lesson panel"
-              title="Drag or use the arrow keys to move"
-              onPointerDown={(e) => down(e)}
-              onPointerMove={move}
-              onLostPointerCapture={release}
-              onDoubleClick={toggle}
-              onKeyDown={(e) => {
-                if (!e.key.startsWith("Arrow") || big) return;
-                e.preventDefault();
-                const d = e.shiftKey ? 64 : 12;
-                place(
-                  clamp(
-                    {
-                      ...position,
-                      left:
-                        position.left +
-                        (e.key === "ArrowLeft"
-                          ? -d
-                          : e.key === "ArrowRight"
-                            ? d
-                            : 0),
-                      top:
-                        position.top +
-                        (e.key === "ArrowUp"
-                          ? -d
-                          : e.key === "ArrowDown"
-                            ? d
-                            : 0),
-                    },
-                    ref.current!.offsetHeight,
-                  ),
-                );
-              }}
-            >
-              <GripHorizontal size={16} />
-              {label}
-            </button>
-            <button
-              aria-label={
-                mini ? "Restore lesson panel" : "Minimize lesson panel"
-              }
-              className="media-icon"
-              onClick={() => {
-                collapse(!mini);
-                expand(false);
-              }}
-            >
-              {mini ? <Minimize2 size={14} /> : <Minus size={15} />}
-            </button>
-            <button
-              className="media-icon"
-              aria-label={big ? "Shrink lesson panel" : "Expand lesson panel"}
-              onClick={toggle}
-            >
-              {big ? <Minimize2 size={15} /> : <Maximize2 size={14} />}
-            </button>
-            <button
-              className="media-icon"
-              aria-label="Close lesson panel"
-              onClick={close}
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className={mini ? "hidden" : "min-h-0 overflow-auto"}>
-            {feed.url ? (
-              <LessonVideo key={feed.url} url={feed.url} />
-            ) : canCall && room ? (
-              <LiveHelp room={room} />
-            ) : !mini && feed.mode === "tutor" ? (
-              <LiveTutor
-                key={String(room?.revision)}
-                context={context}
-                course={course}
-                openChat={
-                  openChat
-                    ? () => {
-                        close();
-                        openChat();
-                      }
-                    : undefined
+      {open &&
+        host &&
+        createPortal(
+          <div
+            role="region"
+            aria-label={
+              inGuide ? "Lesson panel in guide" : "Floating lesson panel"
+            }
+            className={
+              "media-window" +
+              (big ? " media-expanded" : inGuide ? " media-inline" : "")
+            }
+            ref={ref}
+            style={big || inGuide ? undefined : position}
+          >
+            <div className="flex shrink-0 items-center gap-1 border-b border-stone-100 p-1.5 text-xs">
+              {inGuide ? (
+                <span
+                  title={label}
+                  className="min-w-0 flex-1 truncate pl-1 font-medium"
+                >
+                  {label}
+                </span>
+              ) : (
+                <button
+                  className="media-handle"
+                  aria-label="Move lesson panel"
+                  title="Drag or use the arrow keys to move"
+                  onPointerDown={(e) => down(e)}
+                  onPointerMove={move}
+                  onLostPointerCapture={release}
+                  onDoubleClick={toggle}
+                  onKeyDown={(e) => {
+                    if (!e.key.startsWith("Arrow") || big) return;
+                    e.preventDefault();
+                    const d = e.shiftKey ? 64 : 12;
+                    place(
+                      clamp(
+                        {
+                          ...position,
+                          left:
+                            position.left +
+                            (e.key === "ArrowLeft"
+                              ? -d
+                              : e.key === "ArrowRight"
+                                ? d
+                                : 0),
+                          top:
+                            position.top +
+                            (e.key === "ArrowUp"
+                              ? -d
+                              : e.key === "ArrowDown"
+                                ? d
+                                : 0),
+                        },
+                        ref.current!.offsetHeight,
+                      ),
+                    );
+                  }}
+                >
+                  <GripHorizontal size={16} />
+                  {label}
+                </button>
+              )}
+              {guide && !big && (
+                <button
+                  type="button"
+                  className="media-icon"
+                  title={inGuide ? "Float over workspace" : "Move into guide"}
+                  aria-label={
+                    inGuide ? "Float over workspace" : "Move into guide"
+                  }
+                  onClick={() => {
+                    choose(inGuide ? "floating" : "guide");
+                    collapse(false);
+                    if (!inGuide) revealGuide();
+                  }}
+                >
+                  {inGuide ? (
+                    <PictureInPicture2 size={15} />
+                  ) : (
+                    <BookOpen size={15} />
+                  )}
+                </button>
+              )}
+              <button
+                aria-label={
+                  mini ? "Restore lesson panel" : "Minimize lesson panel"
                 }
-              />
-            ) : null}
-          </div>
-          {mini && canCall && (
-            <button
-              className="bg-red-50 py-1 text-[11px] text-red-800"
-              onClick={close}
-            >
-              Close and end live help
-            </button>
-          )}
-          {!big && !mini && (
-            <button
-              aria-label="Resize lesson panel"
-              className="media-resize"
-              onPointerDown={(e) => down(e, true)}
-              onPointerMove={move}
-              onLostPointerCapture={release}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                  e.preventDefault();
-                  place(
-                    clamp(
-                      {
-                        ...position,
-                        width:
-                          position.width + (e.key === "ArrowRight" ? 24 : -24),
-                      },
-                      ref.current!.offsetHeight,
-                    ),
-                  );
-                }
-              }}
-            >
-              <MoveDiagonal2 size={12} />
-            </button>
-          )}
-        </div>
-      )}
+                className="media-icon"
+                onClick={() => {
+                  collapse(!mini);
+                  expand(false);
+                }}
+              >
+                {mini ? <Minimize2 size={14} /> : <Minus size={15} />}
+              </button>
+              <button
+                className="media-icon"
+                aria-label={big ? "Shrink lesson panel" : "Expand lesson panel"}
+                onClick={toggle}
+              >
+                {big ? <Minimize2 size={15} /> : <Maximize2 size={14} />}
+              </button>
+              <button
+                className="media-icon"
+                aria-label="Close lesson panel"
+                onClick={close}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className={mini ? "hidden" : "min-h-0 overflow-auto"}>
+              {feed.url ? (
+                <LessonVideo key={feed.url} url={feed.url} />
+              ) : canCall && room ? (
+                <LiveHelp room={room} />
+              ) : !mini && feed.mode === "tutor" ? (
+                <LiveTutor
+                  key={String(room?.revision)}
+                  context={context}
+                  course={course}
+                  openChat={
+                    openChat
+                      ? () => {
+                          close();
+                          openChat();
+                        }
+                      : undefined
+                  }
+                />
+              ) : null}
+            </div>
+            {mini && canCall && (
+              <button
+                className="bg-red-50 py-1 text-[11px] text-red-800"
+                onClick={close}
+              >
+                Close and end live help
+              </button>
+            )}
+            {!big && !mini && !inGuide && (
+              <button
+                aria-label="Resize lesson panel"
+                className="media-resize"
+                onPointerDown={(e) => down(e, true)}
+                onPointerMove={move}
+                onLostPointerCapture={release}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    place(
+                      clamp(
+                        {
+                          ...position,
+                          width:
+                            position.width +
+                            (e.key === "ArrowRight" ? 24 : -24),
+                        },
+                        ref.current!.offsetHeight,
+                      ),
+                    );
+                  }
+                }}
+              >
+                <MoveDiagonal2 size={12} />
+              </button>
+            )}
+          </div>,
+          host,
+        )}
     </>
   );
 }

@@ -1,3 +1,10 @@
+import { paletteDefinitions } from "@/lib/code-lab/part-library";
+import {
+  choices,
+  languageOf,
+  languageHelp,
+  languageInfo,
+} from "@/lib/code-lab/languages";
 import { z } from "zod";
 import CodeLabWork from "@/models/CodeLabWork";
 import { auth } from "@/lib/auth";
@@ -109,7 +116,11 @@ export async function POST(req: Request) {
   );
   const snapshot = {
     board: boards[board].name,
-    language: boards[board].language,
+    language: choices(board).length
+      ? languageInfo[languageOf(work.project)].name
+      : boards[board].language,
+    languageOptions: choices(board),
+    runtime: choices(board).length ? languageHelp(work.project) : undefined,
     brief: visible ? access?.workspace.instructions : undefined,
     step: visible ? steps[work.step] : undefined,
     stepNumber: work.step + 1,
@@ -135,6 +146,10 @@ export async function POST(req: Request) {
       : {}),
     ...(role === "learner" ? { permissions, pace: access?.settings.pace } : {}),
     components,
+    componentPalette: paletteDefinitions(
+      work.project,
+      access?.settings.starter,
+    ),
     blocks: work.project.blocks,
     boardAt: work.project.boardAt,
     sketch: work.project.sketch,

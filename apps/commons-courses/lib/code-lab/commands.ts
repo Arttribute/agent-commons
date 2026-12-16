@@ -1,3 +1,4 @@
+import { usesAVR } from "./languages.ts";
 import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
 import {
@@ -228,7 +229,7 @@ export function allowsCommand(
       if (["undo", "redo", "reset"].includes(c.name)) return canReplace;
       if (!can("controls")) return false;
       if (c.name === "resume" || c.name === "pause")
-        return p.board === "uno" && (c.name === "pause" || level === "run");
+        return usesAVR(p) && (c.name === "pause" || level === "run");
       if (c.name === "restart") return p.board === "notebook";
       if (c.name === "mute" || c.name === "unmute")
         return p.components.some((p) => p.kind === "buzzer");

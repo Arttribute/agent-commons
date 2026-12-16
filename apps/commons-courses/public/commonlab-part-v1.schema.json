@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commonlab.agentcommons.io/commonlab-part-v1.schema.json",
+  "title": "CommonLab component v1",
+  "description": "A passive data file for the CommonLab circuit simulator. Each id is unique ignoring case, each edge/slot pair is unique, and connector groups must contain at least two terminals. The designer checks these cross-terminal constraints on import.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "name",
+    "shape",
+    "color",
+    "behavior",
+    "terminals"
+  ],
+  "properties": {
+    "format": {
+      "const": "commonlab.part"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[^,\\u0000-\\u001f]+$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 360
+    },
+    "behavior": {
+      "enum": [
+        "led",
+        "resistor",
+        "button",
+        "dial",
+        "motor",
+        "buzzer",
+        "sonar",
+        "servo",
+        "connector"
+      ]
+    },
+    "shape": {
+      "enum": [
+        "board",
+        "capsule",
+        "disc"
+      ]
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "terminals": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "edge",
+          "slot"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_+-]{1,10}$"
+          },
+          "role": {
+            "type": "string"
+          },
+          "edge": {
+            "enum": [
+              "top",
+              "right",
+              "bottom",
+              "left"
+            ]
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {"if":{"properties":{"behavior":{"const":"led"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["A","K"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"A"}}}},{"contains":{"properties":{"role":{"const":"K"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"resistor"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["1","2"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"1"}}}},{"contains":{"properties":{"role":{"const":"2"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"button"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["1A","2A","1B","2B"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"1A"}}}},{"contains":{"properties":{"role":{"const":"2A"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"dial"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["VCC","WIPER","GND"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"VCC"}}}},{"contains":{"properties":{"role":{"const":"WIPER"}}}},{"contains":{"properties":{"role":{"const":"GND"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"motor"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["+","-"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"+"}}}},{"contains":{"properties":{"role":{"const":"-"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"buzzer"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["+","-"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"+"}}}},{"contains":{"properties":{"role":{"const":"-"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"sonar"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["VCC","TRIG","ECHO","GND"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"VCC"}}}},{"contains":{"properties":{"role":{"const":"TRIG"}}}},{"contains":{"properties":{"role":{"const":"ECHO"}}}},{"contains":{"properties":{"role":{"const":"GND"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"servo"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["GND","VCC","SIG"]}}},"allOf":[{"contains":{"properties":{"role":{"const":"GND"}}}},{"contains":{"properties":{"role":{"const":"VCC"}}}},{"contains":{"properties":{"role":{"const":"SIG"}}}}]}}}},
+    {"if":{"properties":{"behavior":{"const":"connector"}}},"then":{"properties":{"terminals":{"items":{"properties":{"role":{"enum":["1","2","3","4","5","6","7","8"]}}}}}}}
+  ],
+  "examples": [{"format":"commonlab.part","version":1,"name":"Signal light","behavior":"led","shape":"board","color":"#0f766e","terminals":[{"id":"A","role":"A","edge":"bottom","slot":2},{"id":"K","role":"K","edge":"bottom","slot":4}]}]
+}

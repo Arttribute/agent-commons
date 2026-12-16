@@ -1,3 +1,11 @@
+import {
+  choices,
+  languageInfo,
+  languageOf,
+  languageHelp,
+  switchLanguage,
+  type Language,
+} from "@/lib/code-lab/languages";
 import { useState, useRef, useEffect } from "react";
 import {
   ChevronDown,
@@ -284,6 +292,7 @@ export function Editor({
 }) {
   const [mode, setMode] = useState("Text");
   const { code, board, blocks } = project;
+  const language = languageOf(project);
   const view = blocks ? mode : "Text";
   function write(next: Block[]) {
     change({ ...project, blocks: next, code: generateSketch(next) });
@@ -300,8 +309,24 @@ export function Editor({
             />
           ))}
         </span>
-        <span className="mr-auto text-stone-200">{boards[board].file}</span>
-        {board === "uno" ? (
+        <select
+          aria-label="Programming language"
+          title={languageHelp(project)}
+          className="mr-auto max-w-36 rounded-md bg-[#344554] p-1 text-xs"
+          value={language}
+          onChange={(e) => {
+            const next = switchLanguage(project, e.target.value as Language);
+            setMode(next.blocks ? "Blocks + Text" : "Text");
+            change(next);
+          }}
+        >
+          {choices(board).map((lang) => (
+            <option key={lang} value={lang}>
+              {languageInfo[lang].name}
+            </option>
+          ))}
+        </select>
+        {language === "cpp" ? (
           <select
             value={view}
             aria-label="Code mode"
@@ -323,18 +348,29 @@ export function Editor({
               <option key={m}>{m}</option>
             ))}
           </select>
-        ) : (
-          boards[board].language
-        )}
+        ) : null}
         <button
           className="p-1"
           aria-label="Download source"
           title="Download source"
-          onClick={() => download(boards[board].file, code)}
+          onClick={() => download(languageInfo[language].file, code)}
         >
           <Download size={15} />
         </button>
       </div>
+      <details className="border-b border-white/10 bg-[#202b36] px-3 py-1 text-[11px] leading-5 text-slate-300">
+        <summary className="cursor-pointer">
+          {languageInfo[language].file} ·{" "}
+          {language === "cpp"
+            ? "AVR compiler"
+            : board === "uno" || board === "pico"
+              ? "Simulated GPIO"
+              : "Playground"}
+        </summary>
+        <p className="mb-2">
+          {languageHelp(project)} Each language keeps its own draft.
+        </p>
+      </details>
       {view !== "Text" && blocks && <Blocks blocks={blocks} write={write} />}
       {view === "Blocks + Text" && (
         <span className="bg-[#26323e] px-3 py-1.5 text-xs text-stone-300">
@@ -343,7 +379,7 @@ export function Editor({
       )}
       {view !== "Blocks" && (
         <TextEditor
-          python={board === "python" || board === "pico"}
+          python={language === "python"}
           code={code}
           write={
             view === "Text"

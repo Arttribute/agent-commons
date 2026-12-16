@@ -1,3 +1,4 @@
+import { padPoint } from "@/lib/code-lab/part-definition";
 import {
   boards,
   pinName,
@@ -111,6 +112,19 @@ export function boardPins(board: Board) {
 }
 export function componentPins(c: Component, i: number) {
   const point = position(c, i);
+  if (c.definition)
+    return c.definition.terminals.map((t) => {
+      const { x, y, dx, dy } = padPoint(t),
+        offset = rotate(x, y, c.rotation),
+        d = rotate(dx, dy, c.rotation);
+      return {
+        id: i + "." + t.id,
+        x: point.x + offset.x,
+        y: point.y + offset.y,
+        dx: d.x,
+        dy: d.y,
+      };
+    });
   return leadPositions[c.kind].map(([x, y], j) => {
     const shift = rotate(x, y, c.rotation);
     const edge = c.kind === "resistor" || c.kind === "button";

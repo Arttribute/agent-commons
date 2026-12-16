@@ -1,3 +1,4 @@
+import { languageOf, languageInfo } from "@/lib/code-lab/languages";
 import { SketchPreview } from "./sketch-art";
 import { commandDetails, commandLabel } from "@/lib/code-lab/commands";
 import { shapes, template, suggestedKit, effects } from "@/lib/code-lab/model";
@@ -5,7 +6,7 @@ import { Check, ChevronDown, Play, X } from "lucide-react";
 import {
   boards,
   colors,
-  parts,
+  partName,
   type Project,
   type Wire,
 } from "@/lib/code-lab/project";
@@ -110,6 +111,46 @@ export function CoachReview({
         )}
       </header>
       <div className="space-y-2 px-3 py-2.5 leading-5">
+        {JSON.stringify(base.library) !== JSON.stringify(next.library) && (
+          <div className="space-y-1">
+            <strong>Component palette</strong>
+            {base.library
+              ?.filter((d) => !next.library?.some((n) => n.name === d.name))
+              .map((d) => (
+                <p key={d.name}>Remove {d.name}</p>
+              ))}
+            {next.library
+              ?.filter(
+                (d) =>
+                  !base.library?.some(
+                    (n) => JSON.stringify(n) === JSON.stringify(d),
+                  ),
+              )
+              .map((d) => (
+                <div key={d.name}>
+                  <p>
+                    {d.name} · {d.behavior} · {d.shape}
+                  </p>
+                  <p className="text-stone-600">
+                    {d.terminals
+                      .map(
+                        (t) =>
+                          t.id +
+                          " → " +
+                          t.role +
+                          " (" +
+                          t.edge +
+                          " " +
+                          t.slot +
+                          ")",
+                      )
+                      .join(", ")}
+                  </p>
+                  {d.description && <p>{d.description}</p>}
+                </div>
+              ))}
+          </div>
+        )}
         {next.sketch &&
           JSON.stringify(next.sketch) !== JSON.stringify(base.sketch) && (
             <div>
@@ -253,7 +294,7 @@ export function CoachReview({
             <ul>
               {next.components.map((c, i) => (
                 <li key={i}>
-                  {i + 1}. {parts[c.kind].name}
+                  {i + 1}. {partName(c)}
                   {c.kind === "sonar"
                     ? " · " + c.value + " cm"
                     : c.kind === "dial"
@@ -277,8 +318,13 @@ export function CoachReview({
           <details open>
             <summary className="flex cursor-pointer items-center justify-between gap-2">
               <span className="font-medium">
-                Replace {boards[next.board].file} · {lines}{" "}
-                {lines === 1 ? "line" : "lines"}
+                {languageOf(base) !== languageOf(next)
+                  ? "Switch to"
+                  : "Replace"}{" "}
+                {next.board === "notebook"
+                  ? boards[next.board].file
+                  : languageInfo[languageOf(next)].file}{" "}
+                · {lines} {lines === 1 ? "line" : "lines"}
               </span>
               <ChevronDown size={14} />
             </summary>

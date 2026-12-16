@@ -100,6 +100,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
   const [connection, setConnection] = useState<
     "connecting" | "synced" | "reconnecting" | "offline"
   >("connecting");
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
   const stateVersionRef = useRef(-1);
   const observedStateVersionRef = useRef(-1);
   const presentedActivityRef = useRef("");
@@ -623,6 +624,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
           </span>
           {session.settings.feed?.mode !== "tutor" || session.settings.learnerCopilot.enabled ? (
             <Guidance
+              guide={guideSlot}
               feed={session.settings.feed}
               course={{
                 courseSlug: session.courseSlug,
@@ -695,6 +697,7 @@ export function LiveLearnerRoom({ sessionId }: { sessionId: string }) {
           {notice ? (
             <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>
           ) : null}
+          <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
           <LearnerActivity
             activity={activity}
             learnerSeed={session.participant.id}

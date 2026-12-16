@@ -74,6 +74,7 @@ const lessonFeedProperty = {
   description: "One learner feed set by the educator. Recording and live require an educator-provided HTTPS video or broadcast URL. Tutor uses the configured course copilot. Change only when requested.",
   properties: {
     mode: { type: "string", enum: ["off", "recording", "live", "tutor"] },
+    placement: { type: "string", enum: ["floating", "guide"] },
     url: { type: "string" },
   },
   required: ["mode"],
@@ -416,6 +417,7 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
           description: "A single educator-selected learner feed. Recording requires the supplied HTTPS video URL. Live uses a stream link or one-to-one help when omitted. Tutor follows the assistance level. Only set on request.",
           properties: {
             mode: { type: "string", enum: ["off", "recording", "live", "tutor"] },
+            placement: { type: "string", enum: ["floating", "guide"] },
             url: { type: "string" },
           },
           required: ["mode"],
