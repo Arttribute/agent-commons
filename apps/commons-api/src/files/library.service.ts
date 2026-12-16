@@ -147,6 +147,7 @@ export class LibraryService {
     return Promise.all(
       items.map(async (item) => ({
         ...this.publicItem(item),
+        canLoadVideoThumbnail: item.kind === 'video' || item.mimeType.startsWith('video/'),
         sessionTitle:
           item.sourceSessionId &&
           (!filters.agentId || item.sourceAgentId === filters.agentId)
