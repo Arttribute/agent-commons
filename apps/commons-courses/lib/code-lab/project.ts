@@ -1,4 +1,6 @@
+import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
+import { sketchSchema } from "./sketch.ts";
 import { modelSchema } from "./model.ts";
 
 export const boards = {
@@ -18,6 +20,12 @@ export const boards = {
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
       21, 22, 26, 27, 28,
     ],
+  },
+  sketch: {
+    name: "Sketch board",
+    language: "Drawing",
+    file: "sketch.json",
+    pins: [],
   },
   model: {
     name: "3D studio",
@@ -288,16 +296,32 @@ function validWiring(board: Board, components: Component[], wires: Wire[]) {
 }
 export const projectSchema = z
   .object({
-    board: z.enum(["uno", "pico", "python", "javascript", "notebook", "model"]),
+    board: z.enum([
+      "uno",
+      "pico",
+      "python",
+      "javascript",
+      "notebook",
+      "model",
+      "sketch",
+    ]),
     components: z.array(component).max(maxParts),
     wires: z.array(wire).max(maxWires).optional(),
     boardAt: point.optional(),
     model: modelSchema.optional(),
+    sketch: sketchSchema.optional(),
     code: z.string().max(24000),
     blocks: z.array(block).max(60).optional(),
   })
   .refine(
     (p) =>
+      (p.board !== "sketch" ||
+        (!!p.sketch &&
+          !p.code &&
+          !p.components.length &&
+          !p.wires &&
+          !p.blocks &&
+          !p.boardAt)) &&
       (p.board !== "model" || (!!p.model && !p.code && !p.blocks)) &&
       (!p.model || p.board === "model" || boards[p.board].pins.length > 0) &&
       (p.board !== "notebook" || p.code.split(/^# %%/m).length <= 41) &&
@@ -322,6 +346,7 @@ export type Assistance = (typeof levels)[number];
 export const toolLabels = {
   code: "Code, blocks and notebook cells",
   circuit: "Components and wiring",
+  drawing: "Sketches and diagrams",
   design: "3D shapes, assemblies and motion",
   controls: "Simulator controls and inputs",
   navigation: "Lab views and independent steps",
@@ -339,6 +364,7 @@ export const lessonSteps = z
   .max(10);
 export const settingsSchema = z
   .object({
+    ...guidanceFields,
     starter: projectSchema,
     steps: lessonSteps,
     pace: z.enum(["independent", "guided"]),
@@ -372,6 +398,7 @@ export type Submission = {
   feedback?: Feedback;
 };
 export type Room = {
+  calls?: { key: string; name: string }[];
   id: string;
   title: string;
   instructions?: string;

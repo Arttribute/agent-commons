@@ -12,6 +12,7 @@ export interface ILesson {
   title: string;
   duration: string;
   description?: string;
+  feed?: import("@/lib/code-lab/guidance").Feed;
   assetUrl?: string;
   assetAlt?: string;
   labWorkspaceId?: string;
@@ -197,6 +198,7 @@ const LessonSchema = new Schema<ILesson>({
   title: { type: String, required: true },
   duration: { type: String, required: true },
   description: String,
+  feed: { type: Schema.Types.Mixed },
   assetUrl: String,
   assetAlt: String,
   labWorkspaceId: String,

@@ -1,3 +1,4 @@
+import { feedSchema } from "@/lib/code-lab/guidance";
 import { NextRequest, NextResponse } from "next/server";
 import { lessonById } from "@/lib/code-lab/lessons";
 import { z } from "zod";
@@ -45,12 +46,27 @@ export async function POST(
         { error: "Choose a code lab starter." },
         { status: 400 },
       );
+    let raw: unknown;
+    try {
+      raw = form.has("feed")
+        ? JSON.parse(String(form.get("feed")))
+        : { mode: "off" };
+    } catch {
+      raw = null;
+    }
+    const feed = feedSchema.safeParse(raw);
+    if (!feed.success)
+      return NextResponse.json(
+        { error: "Check the lesson feed." },
+        { status: 400 },
+      );
     const workspace = await LabWorkspace.create({
       courseId: result.course._id,
       courseSlug: result.course.slug,
       ownerUserId: result.session.userId,
       ...studioWorkspace({
         starterId: lesson.id,
+        feed: feed.data,
         title: String(form.get("title") || "")
           .trim()
           .slice(0, 140),

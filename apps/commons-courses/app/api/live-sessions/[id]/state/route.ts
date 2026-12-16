@@ -124,6 +124,7 @@ export async function GET(
         currentActivity: currentActivity
           ? learnerSafeActivities([currentActivity])[0]
           : undefined,
+        feed: session.settings?.feed,
         learnerCopilot: normalizeLiveLearnerCopilotPolicy(
           session.settings?.learnerCopilot,
         ),

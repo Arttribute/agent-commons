@@ -1,3 +1,4 @@
+import { courseFeed } from "@/lib/code-lab/guidance";
 import { randomUUID } from "crypto";
 import { programmeToolCatalog, runProgrammeTool } from "@/lib/educator-programme-tools";
 import { applyProgrammeOperation } from "@/lib/educator-programme-operations";
@@ -68,7 +69,18 @@ export type CopilotToolContext = {
   recordAction: (action: EducatorCopilotAction) => void;
 };
 
+const lessonFeedProperty = {
+  type: "object",
+  description: "One learner feed set by the educator. Recording and live require an educator-provided HTTPS video or broadcast URL. Tutor uses the configured course copilot. Change only when requested.",
+  properties: {
+    mode: { type: "string", enum: ["off", "recording", "live", "tutor"] },
+    url: { type: "string" },
+  },
+  required: ["mode"],
+};
+
 const lessonPatchProperties = {
+  feed: lessonFeedProperty,
   title: { type: "string" },
   duration: { type: "string", description: 'e.g. "12 min"' },
   description: {
@@ -399,6 +411,15 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
           items: { type: "string", maxLength: 500 },
         },
         ai: { type: "string", enum: [...levels] },
+        feed: {
+          type: "object",
+          description: "A single educator-selected learner feed. Recording requires the supplied HTTPS video URL. Live uses a stream link or one-to-one help when omitted. Tutor follows the assistance level. Only set on request.",
+          properties: {
+            mode: { type: "string", enum: ["off", "recording", "live", "tutor"] },
+            url: { type: "string" },
+          },
+          required: ["mode"],
+        },
         tools: {
           type: "object",
           properties: Object.fromEntries(
@@ -606,6 +627,7 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
             required: ["id", "title", "status", "pace", "activityIds"],
           },
         },
+        feed: lessonFeedProperty,
         learnerCopilot: {
           type: "object",
           description:
@@ -650,6 +672,7 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
           items: { type: "object" },
         },
         sourceMaterials: { type: "array", items: { type: "string" } },
+        feed: lessonFeedProperty,
         learnerCopilot: { type: "object" },
         reason: { type: "string" },
       },
@@ -1180,6 +1203,7 @@ async function toolGetCourse(
           title: lesson.title,
           duration: lesson.duration,
           isFree: lesson.isFree,
+          feed: lesson.feed,
           description: truncate(lesson.description as string, textLimit),
         }),
       ),
@@ -1422,7 +1446,7 @@ async function toolListStudioLabs(
   const labs = await LabWorkspace.find({
     courseId: course._id,
     studio: { $exists: true },
-  }).select("title visibility studio.pace studio.ai studio.tools studio.step studio.paused")
+  }).select("title visibility studio.pace studio.ai studio.feed studio.tools studio.step studio.paused")
     .sort({ createdAt: -1 }).lean();
   return {
     starters: lessons.map(({ id, title, goal, starter }) => ({
@@ -1432,7 +1456,7 @@ async function toolListStudioLabs(
       labWorkspaceId: String(_id), title, visibility,
       href: `/labs/${_id}`,
       pace: studio?.pace, paused: studio?.paused, step: (studio?.step ?? 0) + 1,
-      ai: studio?.ai, tools: studio?.tools,
+      ai: studio?.ai, tools: studio?.tools, feed: studio?.feed,
     })),
   };
 }
@@ -2252,6 +2276,8 @@ function buildContentAction(
       lab,
       preview: [
         `${studio.starter.board} · ${lab.visibility} · ${lab.pace} · AI ${lab.ai}`,
+        lab.feed ? "Lesson feed · " + lab.feed.mode : "",
+        lab.feed?.url,
         ...Object.entries(lab.tools ?? {}).map(([key, enabled]) =>
           `${key} ${enabled ? "enabled" : "disabled"}`,
         ),
@@ -2262,6 +2288,8 @@ function buildContentAction(
   }
 
   if (name === "create_live_session") {
+    const feed = courseFeed(args.feed);
+    if (args.feed !== undefined && !feed) return null;
     const title = cleanString(args.title);
     const activities = normalizeActivities(args.activities);
     if (!title || !activities.length) return null;
@@ -2282,10 +2310,10 @@ function buildContentAction(
         access,
         activities,
         parts: normalizeSessionParts(args.parts, activities),
-        settings: normalizeCopilotLiveSettings(args.learnerCopilot),
+        settings: { ...normalizeCopilotLiveSettings(args.learnerCopilot), feed },
         materials: normalizePlannedMaterials(args._plannedMaterials),
       },
-      preview: previewLiveProgramme(
+      preview: (feed ? "Learner feed · " + feed.mode + " " + (feed.url || "") + "\n" : "") + previewLiveProgramme(
         activities,
         normalizeSessionParts(args.parts, activities),
       ),
@@ -2329,18 +2357,22 @@ function buildContentAction(
       patch.settings = normalizeCopilotLiveSettings(args.learnerCopilot);
     const materials = normalizePlannedMaterials(args._plannedMaterials);
     if (materials.length) patch.materials = materials;
-    if (!Object.keys(patch).length) return null;
+    const feed = courseFeed(args.feed);
+    if (args.feed !== undefined && !feed) return null;
+    if (!Object.keys(patch).length && !feed) return null;
     return {
       ...base,
       type: "update_live_session",
+      feed,
       label: `Update live programme${title ? ` “${title}”` : ""}`,
       courseSlug,
       sessionId,
       baseVersion,
       patch,
-      preview: patch.activities
-        ? previewLiveProgramme(patch.activities, patch.parts || [])
-        : previewFromPatch(patch as Record<string, unknown>),
+      preview: (feed ? "Learner feed · " + feed.mode + " " + (feed.url || "") + "\n" : "") +
+        (patch.activities
+          ? previewLiveProgramme(patch.activities, patch.parts || [])
+          : previewFromPatch(patch as Record<string, unknown>)),
     };
   }
 
@@ -2755,18 +2787,7 @@ export async function applyEducatorCopilotAction({
         courseId: course._id,
         courseSlug: course.slug,
         joinCode,
-        settings: {
-          allowLateJoin: true,
-          showParticipantNames: false,
-          showLeaderboard: false,
-          learnerCopilot: {
-            enabled: true,
-            explainCurrentActivity: true,
-            coachResponses: true,
-            useCourseMaterials: true,
-            giveDirectExplanations: false,
-          },
-        },
+        settings: session.settings,
         createdBy: user.id,
       });
       return {
@@ -2810,6 +2831,12 @@ export async function applyEducatorCopilotAction({
           liveSession.currentActivityId = undefined;
         }
       }
+      const currentSettings = liveSession.settings;
+      if (patch.settings) {
+        currentSettings.learnerCopilot = patch.settings.learnerCopilot;
+        delete patch.settings;
+      }
+      if (action.feed) currentSettings.feed = action.feed;
       Object.assign(liveSession, patch);
       liveSession.stateVersion += 1;
       liveSession.markModified("activities");
@@ -3138,6 +3165,7 @@ function normalizeLessonForSave(lesson: EducatorCopilotLessonDraft) {
     title: lesson.title,
     duration: lesson.duration || "10 min",
     description: lesson.description,
+    feed: lesson.feed,
     assetUrl: lesson.assetUrl,
     assetAlt: lesson.assetAlt,
     isFree: Boolean(lesson.isFree),
@@ -3179,6 +3207,11 @@ function sanitizeLessonPatch(value: unknown) {
       ? (value as Record<string, unknown>)
       : {};
   const patch: Partial<EducatorCopilotLessonDraft> = {};
+  if ("feed" in input) {
+    const feed = courseFeed(input.feed);
+    if (!feed) return {};
+    patch.feed = feed;
+  }
   for (const key of [
     "title",
     "duration",
@@ -3437,6 +3470,7 @@ function previewLiveProgramme(
 function previewFromPatch(patch: Record<string, unknown>) {
   return Object.entries(patch)
     .map(([key, value]) => {
+      if (key === "feed") return "Learner feed · " + JSON.stringify(value);
       const text = Array.isArray(value)
         ? value.join(", ")
         : String(value ?? "");

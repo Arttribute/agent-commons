@@ -1,3 +1,5 @@
+import { isCall } from "@/lib/code-lab/guidance";
+import LabCall from "@/models/LabCall";
 import { z } from "zod";
 import { studioAccess, problem } from "@/lib/code-lab/access";
 import {
@@ -73,6 +75,18 @@ export async function GET(request: Request, { params }: Context) {
     ceiling: access.ceiling,
   };
   if (manages) {
+    if (isCall(settings.feed) && !settings.paused) {
+      const calls = await LabCall.find({
+        workspaceId: id,
+        revision: workspace.revision,
+        educatorId: { $exists: false },
+        expiresAt: { $gt: new Date() },
+      })
+        .select("name key")
+        .limit(50)
+        .lean();
+      room.calls = calls.map(({ name, key }) => ({ name, key }));
+    }
     const list = await CodeLabWork.find({
       workspaceId: id,
       submittedAt: { $exists: true },
