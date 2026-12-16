@@ -11,6 +11,58 @@ import {
   searchExtractedText,
 } from './files.service';
 
+describe('FilesService video thumbnails', () => {
+  const fileId = 'a1a1a1a1-0000-4000-8000-000000000003';
+  const owner = { ownerId: 'user-1' };
+  const frame = { storageBucket: 'private-artifacts', storagePath: 'video-thumbnails/frame.jpg' };
+
+  function setup() {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const service = new FilesService({
+      query: { libraryBlob: { findFirst } },
+    } as any, {} as any, {} as any);
+    jest.spyOn(service as any, 'getFileOrThrow').mockResolvedValue({
+      itemId: fileId,
+      kind: 'video',
+      mimeType: 'video/mp4',
+    });
+    const checkAccess = jest.spyOn(service as any, 'assertCanAccess').mockResolvedValue(undefined);
+    const store = jest.spyOn(service as any, 'storeVideoThumbnail').mockResolvedValue(frame);
+    const sign = jest.spyOn(service as any, 'createSignedUrl').mockResolvedValue('signed-frame');
+    return { service, findFirst, checkAccess, store, sign };
+  }
+
+  it('shares the first extraction and reuses the saved frame on later reads', async () => {
+    const { service, findFirst, checkAccess, store, sign } = setup();
+    await expect(Promise.all([
+      service.createVideoThumbnailUrl(fileId, owner),
+      service.createVideoThumbnailUrl(fileId, owner),
+    ])).resolves.toEqual(['signed-frame', 'signed-frame']);
+    findFirst.mockResolvedValue(frame);
+    await expect(service.createVideoThumbnailUrl(fileId, owner)).resolves.toBe('signed-frame');
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(checkAccess).toHaveBeenCalledTimes(3);
+    expect(sign).toHaveBeenLastCalledWith(frame.storageBucket, frame.storagePath);
+  });
+
+  it('checks video read access before looking up a cached frame', async () => {
+    const { service, findFirst, checkAccess, store, sign } = setup();
+    checkAccess.mockRejectedValueOnce(new Error('Access denied'));
+    await expect(service.createVideoThumbnailUrl(fileId, owner)).rejects.toThrow('Access denied');
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(store).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('allows a retry after a temporary extraction failure', async () => {
+    const { service, store } = setup();
+    store.mockRejectedValueOnce(new Error('Storage temporarily unavailable'));
+    await expect(service.createVideoThumbnailUrl(fileId, owner)).resolves.toBeNull();
+    await expect(service.createVideoThumbnailUrl(fileId, owner)).resolves.toBe('signed-frame');
+    expect(store).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('FilesService document support', () => {
   const service = new FilesService({} as any, {} as any, {} as any);
 

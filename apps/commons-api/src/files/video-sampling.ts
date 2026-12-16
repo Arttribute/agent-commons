@@ -4,6 +4,37 @@ import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 
+export async function extractVideoThumbnail(inputPath: string): Promise<Buffer> {
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_PATH || 'ffprobe';
+  const inputOptions = [
+    '-protocol_whitelist', 'file',
+    '-format_whitelist', 'mov,matroska,avi,mpeg,mpegts,asf,ogg,flv',
+  ];
+  const options = { maxBuffer: 2 * 1024 * 1024, timeout: 10_000 };
+  const { stdout } = await execute(ffprobe, [
+    '-v', 'error', ...inputOptions, '-select_streams', 'V:0',
+    '-show_entries', 'stream=duration:format=duration', '-of', 'json', inputPath,
+  ], options);
+  const probe = JSON.parse(stdout);
+  const streamDuration = Number(probe.streams?.[0]?.duration);
+  const duration = streamDuration > 0 ? streamDuration : Number(probe.format?.duration);
+  const seconds = Number.isFinite(duration) && duration >= 0.5
+    ? Math.min(6, duration / 3)
+    : 0;
+
+  const capture = (position: number) => execute(ffmpeg, [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', ...inputOptions,
+    '-threads', '1', '-ss', String(position), '-i', inputPath,
+    '-map', '0:V:0', '-frames:v', '1', '-filter_threads', '1',
+    '-vf', "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+    '-q:v', '4', '-c:v', 'mjpeg', '-f', 'image2pipe', 'pipe:1',
+  ], { ...options, encoding: 'buffer' });
+
+  const frame = (await capture(seconds)).stdout;
+  return frame.length || seconds === 0 ? frame : (await capture(0)).stdout;
+}
+
 export function videoSampleTimes(durationSeconds: number, requestedFrames = 8, framesPerSecond = 30) {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error('Video duration could not be determined');
   const limit = Number.isFinite(requestedFrames) ? Math.max(1, Math.min(12, Math.floor(requestedFrames))) : 8;

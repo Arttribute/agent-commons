@@ -212,6 +212,17 @@ export class LibraryService {
     });
   }
 
+  async videoThumbnail(itemId: string, principal: LibraryPrincipal) {
+    await this.getAccessible(itemId, principal);
+    const agent = principal.principalType === 'agent';
+    const url = await this.files.createVideoThumbnailUrl(itemId, {
+      agentId: agent ? principal.principalId : undefined,
+      ownerId: agent ? undefined : principal.principalId,
+      workspaceId: principal.workspaceId ?? undefined,
+    });
+    return { url };
+  }
+
   async preview(itemId: string, principal: LibraryPrincipal) {
     const item = await this.getAccessible(itemId, principal);
     const context = {

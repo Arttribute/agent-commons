@@ -44,6 +44,7 @@ import {
   Loader2,
   Lock,
   MoreHorizontal,
+  Play,
   Search,
   Share2,
   ShieldCheck,
@@ -434,6 +435,7 @@ export default function LibraryPage() {
                 <Button
                   variant={layout === "grid" ? "secondary" : "ghost"}
                   size="icon"
+                  aria-label="Grid view"
                   onClick={() => setLayout("grid")}
                 >
                   <Grid2X2 className="h-4 w-4" />
@@ -441,6 +443,7 @@ export default function LibraryPage() {
                 <Button
                   variant={layout === "list" ? "secondary" : "ghost"}
                   size="icon"
+                  aria-label="List view"
                   onClick={() => setLayout("list")}
                 >
                   <LayoutList className="h-4 w-4" />
@@ -609,6 +612,10 @@ function Artifact({
   onAccess(): void;
   onDelete(): void;
 }) {
+  const isVideo = artifactKind(item) === "video" || item.mimeType.startsWith("video/");
+  const videoThumbnail = isVideo
+    ? item.previewUrl ?? (local ? null : `/api/library-file/${encodeURIComponent(item.itemId)}?variant=video-thumbnail`)
+    : null;
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -654,9 +661,17 @@ function Artifact({
         <button
           type="button"
           onClick={onOpen}
-          className="flex h-9 w-9 items-center justify-center rounded-lg bg-stone-100 hover:bg-stone-200"
+          aria-label={`Open ${item.name}`}
+          className={cn(
+            "flex h-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-stone-100 hover:bg-stone-200",
+            isVideo ? "w-14" : "w-9",
+          )}
         >
-          <ArtifactIcon artifact={item} className="h-4 w-4" />
+          {isVideo ? (
+            <VideoThumbnail src={videoThumbnail} compact />
+          ) : (
+            <ArtifactIcon artifact={item} className="h-4 w-4" />
+          )}
         </button>
         <button
           type="button"
@@ -678,10 +693,14 @@ function Artifact({
   return (
     <article className="group overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
       <button
+        type="button"
         onClick={onOpen}
+        aria-label={`Open ${item.name}`}
         className="relative block h-48 w-full overflow-hidden bg-stone-100 text-left"
       >
-        {item.previewUrl ? (
+        {isVideo ? (
+          <VideoThumbnail src={videoThumbnail} />
+        ) : item.previewUrl ? (
           <img
             src={item.previewUrl}
             alt=""
@@ -755,5 +774,29 @@ function Artifact({
         </div>
       </div>
     </article>
+  );
+}
+
+function VideoThumbnail({ src, compact = false }: { src: string | null; compact?: boolean }) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  return (
+    <span aria-hidden="true" className="relative flex h-full w-full items-center justify-center bg-stone-900 text-stone-300">
+      <Film className={compact ? "h-4 w-4" : "h-8 w-8"} />
+      {src && src !== failedSource && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSource(src)}
+          className="absolute inset-0 h-full w-full bg-stone-900 object-contain"
+        />
+      )}
+      {!compact && (
+        <span className="absolute bottom-2 left-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white">
+          <Play className="h-3.5 w-3.5 fill-current" />
+        </span>
+      )}
+    </span>
   );
 }
