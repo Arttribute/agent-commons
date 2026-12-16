@@ -81,6 +81,12 @@ PaymentSchema.index(
   },
 );
 
+// Only programme checkouts awaiting provider verification have this field.
+PaymentSchema.index(
+  { "metadata.registration.nextVerificationAt": 1 },
+  { sparse: true },
+);
+
 // The existing payment row is also the programme reservation and receipt.
 PaymentSchema.index(
   { courseId: 1, "metadata.registration.idempotencyKey": 1 },

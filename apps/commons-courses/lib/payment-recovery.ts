@@ -53,6 +53,7 @@ async function recoverPaystackPayment(reference: string) {
     const result = await fulfillCompletedPayment({
       provider: "paystack",
       providerReference: transaction.reference,
+      verified: transaction,
       channel: transaction.channel || "unknown",
       fallback: {
         userId: transaction.metadata?.userId as string | undefined,

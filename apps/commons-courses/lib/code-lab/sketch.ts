@@ -13,6 +13,7 @@ export const kinds = [
 export type SketchKind = (typeof kinds)[number];
 export type XY = { x: number; y: number };
 export const maxElements = 240;
+const maxStrokePoints = 1600;
 const id = z.string().regex(/^[a-zA-Z][\w-]{0,47}$/);
 const coordinate = z.number().finite().min(-100000).max(100000);
 const color = z.string().regex(/^#[a-f0-9]{6}$/i);
@@ -36,7 +37,7 @@ export const elementSchema = z
     points: z
       .array(z.tuple([coordinate, coordinate]))
       .min(2)
-      .max(1600)
+      .max(maxStrokePoints)
       .optional(),
   })
   .strict();
@@ -161,6 +162,68 @@ export function moveItems(
       h: round(r.y + r.h + (r.to ? 0 : dy) - y),
     };
   });
+}
+// Keep the same corners when reducing a path for storage or for the copilot.
+export function simplifyPath(
+  points: XY[],
+  threshold: number,
+  limit = points.length,
+) {
+  if (points.length <= 2) return points;
+  const keep = new Set([0, points.length - 1]);
+  const pending = [[0, points.length - 1]];
+  while (pending.length && keep.size < limit) {
+    const [a, b] = pending.shift()!;
+    const { x, y } = points[a],
+      dx = points[b].x - x,
+      dy = points[b].y - y;
+    let best = threshold,
+      split = -1;
+    for (let j = a + 1; j < b; j++) {
+      const u = points[j].x - x,
+        v = points[j].y - y;
+      const t = Math.max(
+        0,
+        Math.min(1, (u * dx + v * dy) / (dx * dx + dy * dy || 1)),
+      );
+      const d = Math.hypot(u - t * dx, v - t * dy);
+      if (d > best) {
+        best = d;
+        split = j;
+      }
+    }
+    if (split > 0) {
+      keep.add(split);
+      pending.push([a, split], [split, b]);
+    }
+  }
+  return points.filter((_, i) => keep.has(i));
+}
+
+// Coalesced pen samples can arrive faster than the display refreshes.
+// Reduce dense paths in screen units, always retaining the latest endpoint.
+export function pencilPath(points: XY[], scale: number) {
+  if (points.length === 1) return [points[0], points[0]];
+  if (points.length <= 24) return points;
+  const path = simplifyPath(points, 0.45 / scale);
+  if (path.length <= maxStrokePoints) return path;
+  return Array.from(
+    { length: maxStrokePoints },
+    (_, i) => path[Math.round((i * (path.length - 1)) / (maxStrokePoints - 1))],
+  );
+}
+
+// Sample inside the eraser diameter so a quick swipe cannot jump a thin stroke.
+export function sweepEraser(
+  from: XY,
+  to: XY,
+  hit: (x: number, y: number) => void,
+) {
+  const dx = to.x - from.x,
+    dy = to.y - from.y;
+  const steps = Math.ceil(Math.hypot(dx, dy) / 4);
+  for (let i = 1; i <= steps; i++)
+    hit(from.x + (dx * i) / steps, from.y + (dy * i) / steps);
 }
 export function freehand(
   id: string,
