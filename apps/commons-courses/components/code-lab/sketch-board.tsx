@@ -1,6 +1,7 @@
 "use client";
 import {
   useEffect,
+  memo,
   useRef,
   useState,
   type PointerEvent,
@@ -28,6 +29,7 @@ import { exportSketch, SketchArtwork } from "./sketch-art";
 import { SketchToolbar, tools, type Style, type Tool } from "./sketch-toolbar";
 import "./sketch.css";
 
+const Art = memo(SketchArtwork);
 const ink: Style = {
   stroke: "#243344",
   fill: "none",
@@ -38,6 +40,7 @@ const ink: Style = {
 };
 type View = XY & { scale: number };
 type Gesture = {
+  unique?: string;
   type: Tool | "move" | "resize" | "start" | "end";
   id: number;
   origin: XY;
@@ -119,6 +122,7 @@ function rect(a: XY, b: XY) {
   };
 }
 export function SketchBoard({
+  shared,
   items,
   change,
   paused,
@@ -126,6 +130,7 @@ export function SketchBoard({
   redo,
   ask,
 }: {
+  shared?: boolean;
   items: Sketch;
   change: (next: Sketch) => void;
   paused: boolean;
@@ -137,6 +142,19 @@ export function SketchBoard({
   const gesture = useRef<Gesture | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const space = useRef(false);
+  const [hand, setHand] = useState(false);
+  const [panning, setPanning] = useState(false);
+  const fingers = useRef(new Map<number, XY>());
+  const pinch = useRef<{ view: View; center: XY; distance: number } | null>(
+    null,
+  );
+  function touchSpan() {
+    const [a, b] = [...fingers.current.values()];
+    return {
+      center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    };
+  }
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [tool, setTool] = useState<Tool>("select");
   const [selection, select] = useState(empty);
@@ -162,6 +180,22 @@ export function SketchBoard({
     function wheel(e: WheelEvent) {
       e.preventDefault();
       if (gesture.current) return;
+      if (fingers.current.size) return;
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.deltaX ||
+          e.shiftKey ||
+          (e.deltaMode === 0 && Math.abs(e.deltaY) < 60))
+      ) {
+        const unit = e.deltaMode === 1 ? 16 : 1;
+        setView((v) => ({
+          ...v,
+          x: v.x - (e.deltaX || (e.shiftKey ? e.deltaY : 0)) * unit,
+          y: v.y - (e.shiftKey ? 0 : e.deltaY) * unit,
+        }));
+        return;
+      }
       const anchor = position(e, svg);
       setView((v) =>
         atZoom(
@@ -171,8 +205,52 @@ export function SketchBoard({
         ),
       );
     }
+    function releaseSpace() {
+      space.current = false;
+      setHand(false);
+    }
+    function hold(e: globalThis.KeyboardEvent) {
+      if (
+        e.code !== "Space" ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.defaultPrevented
+      )
+        return;
+      if (
+        !svg.matches(":hover, :focus") ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          "input, textarea, select, [contenteditable], [role=textbox]",
+        )
+      )
+        return;
+      e.preventDefault();
+      space.current = true;
+      setHand(true);
+    }
+    function lift(e: globalThis.KeyboardEvent) {
+      if (e.code === "Space") releaseSpace();
+    }
+    function cancel() {
+      releaseSpace();
+      fingers.current.clear();
+      pinch.current = null;
+      resetDrag();
+    }
+    window.addEventListener("keydown", hold);
+    window.addEventListener("keyup", lift);
+    window.addEventListener("blur", cancel);
     svg.addEventListener("wheel", wheel, { passive: false });
     return () => {
+      window.removeEventListener("keydown", hold);
+      window.removeEventListener("keyup", lift);
+      window.removeEventListener("blur", cancel);
       svg.removeEventListener("wheel", wheel);
       observer.disconnect();
     };
@@ -203,6 +281,7 @@ export function SketchBoard({
   }
   function resetDrag() {
     gesture.current = null;
+    setPanning(false);
     show(undefined);
     box(undefined);
     highlight(undefined);
@@ -257,9 +336,21 @@ export function SketchBoard({
     return { x: f(p.x), y: f(p.y) };
   }
   function begin(e: PointerEvent<SVGSVGElement>) {
-    if (gesture.current || e.button > 1 || paused) return;
+    if (e.button > 1 || paused) return;
     const svg = e.currentTarget;
-    svg.focus();
+    e.preventDefault();
+    if (e.pointerType === "touch") {
+      fingers.current.set(e.pointerId, position(e, svg));
+      svg.setPointerCapture(e.pointerId);
+      if (fingers.current.size >= 2) {
+        resetDrag();
+        pinch.current = { view, ...touchSpan() };
+        setPanning(true);
+        return;
+      }
+    }
+    if (gesture.current) return;
+    svg.focus({ preventScroll: true });
     const pos = position(e, svg),
       p = snapped(point(pos, view));
     const target = e.target as SVGElement;
@@ -291,9 +382,11 @@ export function SketchBoard({
       show(removeItems(items, ids));
     } else if (type === "arrow" || type === "line") source = hit(p, items)?.id;
     svg.setPointerCapture(e.pointerId);
+    if (type === "pan") setPanning(true);
     gesture.current = {
       type,
       id: e.pointerId,
+      unique: shared ? "s" + crypto.randomUUID() : undefined,
       origin: type === "pan" ? pos : p,
       view,
       selection: ids,
@@ -303,6 +396,31 @@ export function SketchBoard({
     };
   }
   function drag(e: PointerEvent<SVGSVGElement>, end = false) {
+    if (e.pointerType === "touch" && fingers.current.has(e.pointerId)) {
+      fingers.current.set(e.pointerId, position(e, e.currentTarget));
+      const base = pinch.current;
+      if (base && fingers.current.size >= 2) {
+        const current = touchSpan(),
+          next = atZoom(
+            base.view,
+            current.distance / base.distance,
+            base.center,
+          );
+        setView({
+          ...next,
+          x: next.x + current.center.x - base.center.x,
+          y: next.y + current.center.y - base.center.y,
+        });
+      }
+      if (end) fingers.current.delete(e.pointerId);
+      if (base) {
+        if (!fingers.current.size) {
+          pinch.current = null;
+          setPanning(false);
+        }
+        return;
+      }
+    }
     const g = gesture.current;
     if (!g || g.id !== e.pointerId) return;
     if (paused || g.items !== items) {
@@ -367,7 +485,7 @@ export function SketchBoard({
         : { ...r, w: p.x - r.x, h: p.y - r.y, to: to ?? null };
       next = items.map((n) => (n === current ? changed : n));
     } else if (type !== "resize" && type !== "start" && type !== "end") {
-      const id = nextId(items),
+      const id = g.unique ?? nextId(items),
         link = type === "line" || type === "arrow";
       if (type === "pen") {
         const last = g.path.at(-1)!;
@@ -429,6 +547,14 @@ export function SketchBoard({
     }
   }
 
+  function cancelPointer(e: PointerEvent<SVGSVGElement>) {
+    fingers.current.delete(e.pointerId);
+    if (!fingers.current.size && pinch.current) {
+      pinch.current = null;
+      setPanning(false);
+    }
+    if (gesture.current?.id === e.pointerId) resetDrag();
+  }
   function key(e: KeyboardEvent<SVGSVGElement>) {
     if (paused) return;
     const mod = e.metaKey || e.ctrlKey,
@@ -437,10 +563,12 @@ export function SketchBoard({
     if (k === "escape") {
       resetDrag();
       choose("select");
-    } else if (k === " ") space.current = true;
-    else if (mod && k === "z") {
+    } else if (k === " ") {
+      space.current = true;
+      setHand(true);
+    } else if (mod && (k === "z" || k === "y")) {
       resetDrag();
-      if (e.shiftKey) redo();
+      if (e.shiftKey || k === "y") redo();
       else undo();
     } else if (mod && k === "a") {
       setTool("select");
@@ -491,6 +619,7 @@ export function SketchBoard({
     <div className="sketch-space">
       <svg
         className="sketch-canvas"
+        data-selection={[...selection].join(",")}
         aria-label="Sketch canvas"
         role="application"
         tabIndex={0}
@@ -514,25 +643,20 @@ export function SketchBoard({
             "px - " +
             10 * scale * (scale < 0.35 ? 4 : 1) +
             "px)",
-          cursor:
-            tool === "pan"
+          cursor: panning
+            ? "grabbing"
+            : hand || tool === "pan"
               ? "grab"
               : tool === "select"
                 ? "default"
                 : "crosshair",
         }}
         onKeyDown={key}
-        onKeyUp={(e) => {
-          if (e.key === " ") space.current = false;
-        }}
-        onBlur={() => {
-          space.current = false;
-        }}
         onPointerDown={begin}
         onPointerMove={(e) => drag(e)}
         onPointerUp={(e) => drag(e, true)}
-        onPointerCancel={resetDrag}
-        onLostPointerCapture={resetDrag}
+        onPointerCancel={cancelPointer}
+        onLostPointerCapture={cancelPointer}
         onDoubleClick={(e) => {
           if (paused || tool !== "select") return;
           const id = (e.target as SVGElement)
@@ -543,7 +667,7 @@ export function SketchBoard({
         }}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${scale})`}>
-          <SketchArtwork items={drawn} interactive />
+          <Art items={drawn} interactive />
           {drawn
             .filter((e) => selection.has(e.id) || e.id === target)
             .map((item) => {

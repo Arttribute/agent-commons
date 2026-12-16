@@ -1,4 +1,7 @@
 "use client";
+import type { CopilotModel } from "@/lib/code-lab/copilot-models";
+import { workspaceView } from "./visual-context";
+import { canSee } from "@/lib/code-lab/vision";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowUp, Volume2, VolumeX, Square, Play } from "lucide-react";
@@ -17,6 +20,8 @@ export type TutorContext = {
   room?: Room;
   output: string;
   sketching: boolean;
+  vision?: boolean;
+  modelKey?: CopilotModel;
   active: boolean;
   error: boolean;
 };
@@ -150,6 +155,11 @@ export function LiveTutor({
                   work: { ...work, note: "" },
                   sketching,
                   tutoring: true,
+                  modelKey: context?.modelKey,
+                  visual:
+                    context?.vision && canSee(room)
+                      ? await workspaceView(work?.project.sketch)
+                      : undefined,
                   level: "hint",
                   message,
                   history: history.current.slice(-4),

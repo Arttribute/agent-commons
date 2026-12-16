@@ -19,6 +19,8 @@ import {
   type Assistance,
   type Work,
 } from "@/lib/code-lab/project";
+import { isArtifact } from "@/lib/code-lab/studio";
+import { surfaceLabels } from "@/lib/code-lab/studio-schema";
 import { levelText } from "@/lib/code-lab/assistance";
 
 export function CoachComposer({
@@ -56,20 +58,32 @@ export function CoachComposer({
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const board = boards[work.project.board];
-  const hardware = board.pins.length > 0;
+  const surface = work.project.studio?.open ?? "home";
+  const artifact = isArtifact(surface)
+    ? surfaceLabels[surface].toLowerCase()
+    : "";
+  const hardware = !artifact && board.pins.length > 0;
   const subject = sketching
     ? "sketch"
-    : design
-      ? "3D model"
-      : hardware
-        ? "circuit"
-        : work.project.board === "notebook"
-          ? "notebook"
-          : "code";
+    : artifact
+      ? artifact
+      : design
+        ? "3D model"
+        : hardware
+          ? "circuit"
+          : work.project.board === "notebook"
+            ? "notebook"
+            : "code";
   const topics = [
     { label: "Step " + (work.step + 1), icon: BookOpen },
     {
-      label: sketching ? "Sketch board" : design ? "3D model" : board.file,
+      label: sketching
+        ? "Sketch board"
+        : artifact
+          ? surfaceLabels[surface]
+          : design
+            ? "3D model"
+            : board.file,
       icon: FileCode2,
     },
     ...(hardware ? [{ label: "Circuit wiring", icon: Cable }] : []),

@@ -1,3 +1,4 @@
+import { modelFile } from "./model-files";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -47,6 +48,9 @@ export function createScene(canvas: HTMLCanvasElement) {
     alpha: true,
     powerPreference: "high-performance",
   });
+  canvas.dataset.labModel = "true";
+  const still = () => renderer.render(scene, camera);
+  canvas.addEventListener("lab-still", still);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -204,7 +208,8 @@ export function createScene(canvas: HTMLCanvasElement) {
           if (Math.abs(rate) > Math.abs(speed)) speed = rate;
         }
       } else if (m.effect === "swing") {
-        joint.rotation[m.axis] = ratio * Math.PI * dir;
+        joint.rotation[m.axis] =
+          (state.active ? ratio - (m.neutral ?? 0) : 0) * Math.PI * dir;
       } else if (m.effect === "slide") {
         joint.position[m.axis] += ratio * dir * 30;
       } else
@@ -298,6 +303,8 @@ export function createScene(canvas: HTMLCanvasElement) {
   function update(next: SceneState) {
     const previous = state;
     state = next;
+    canvas.dataset.selection =
+      next.selected >= 0 ? "part " + (next.selected + 1) : "";
     if (previous?.model !== state.model) {
       handle.detach();
       const old = parts;
@@ -344,33 +351,8 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
 
   async function exportFile(format: "stl" | "glb") {
-    const copy = model.clone();
-    if (new T.Box3().setFromObject(copy).isEmpty()) throw Error("No geometry");
     const name = state.model.name.replace(/[^a-z0-9_-]+/gi, "-");
-    if (format === "stl") {
-      // Three is Y-up. Slicers expect Z-up and millimeters.
-      copy.rotation.x = Math.PI / 2;
-      copy.position.z = -new T.Box3().setFromObject(copy, true).min.z;
-      copy.updateMatrixWorld(true);
-      const { STLExporter } =
-        await import("three/examples/jsm/exporters/STLExporter.js");
-      const file = new STLExporter().parse(copy, { binary: true });
-      saveBlob(
-        new Blob([file.buffer as ArrayBuffer], { type: "model/stl" }),
-        name + ".stl",
-      );
-    } else {
-      // glTF represents distances in meters.
-      copy.scale.setScalar(0.001);
-      copy.updateMatrixWorld(true);
-      const { GLTFExporter } =
-        await import("three/examples/jsm/exporters/GLTFExporter.js");
-      const file = await new GLTFExporter().parseAsync(copy, { binary: true });
-      saveBlob(
-        new Blob([file as ArrayBuffer], { type: "model/gltf-binary" }),
-        name + ".glb",
-      );
-    }
+    saveBlob(await modelFile(model, format), name + "." + format);
   }
 
   function dispose() {
@@ -385,6 +367,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     orbit.dispose();
     disposeObject(scene);
     shadow.shadow.dispose();
+    canvas.removeEventListener("lab-still", still);
     renderer.dispose();
   }
   return { update, dispose, fit, drop, exportFile };

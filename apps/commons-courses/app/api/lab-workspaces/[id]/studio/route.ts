@@ -79,6 +79,9 @@ export async function GET(request: Request, { params }: Context) {
     revision: workspace.revision,
     canCoach,
     ceiling: access.ceiling,
+    vision:
+      access.policy?.explainCurrentActivity !== false &&
+      settings.tools?.vision !== false,
   };
   if (manages) {
     if (isCall(settings.feed) && !settings.paused) {

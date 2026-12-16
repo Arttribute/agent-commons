@@ -1,3 +1,8 @@
+import { labModels, type CopilotModel } from "@/lib/code-lab/copilot-models";
+import { workspaceView, takeScreenStill } from "./visual-context";
+import { activeProject, isArtifact } from "@/lib/code-lab/studio";
+import { canSee, canAttach } from "@/lib/code-lab/vision";
+import { Eye, EyeOff, MonitorUp } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import ReactMarkdown from "react-markdown";
@@ -22,6 +27,7 @@ import {
   type Project,
   type Room,
   toolLabels,
+  toolEnabled,
   type LabTool,
 } from "@/lib/code-lab/project";
 import {
@@ -41,6 +47,12 @@ type CoachProps = {
   lesson?: string;
   title: string;
   sketching: boolean;
+  simulator: { active: boolean; time: number; values: number[] };
+  modelKey: CopilotModel;
+  setModelKey: (next: CopilotModel) => void;
+  allowedModels: CopilotModel[];
+  vision: boolean;
+  setVision: (v: boolean) => void;
   design: boolean;
   work: Work;
   output: string;
@@ -86,6 +98,12 @@ function LabChat({
   lesson,
   title,
   sketching,
+  simulator,
+  vision,
+  setVision,
+  modelKey,
+  setModelKey,
+  allowedModels,
   design,
   work,
   output,
@@ -114,7 +132,54 @@ function LabChat({
   const [pending, setPending] = useState<Review | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
-  const board = boards[work.project.board];
+  const [screen, setScreen] = useState("");
+  const [capturing, capture] = useState(false);
+  const [automatic, automate] = useState(false);
+  const maySee = canSee(room);
+  const mayShare = canAttach(room);
+  const visual = vision && maySee;
+  const mayAuto = !room || room.manages || room.settings.tools?.auto === true;
+  const current = activeProject(work.project);
+  const board = boards[current.board];
+  const surface = work.project.studio?.open ?? "home";
+  const latest = useRef({
+    work,
+    paused,
+    level,
+    automatic,
+    mayAuto,
+    revision: room?.revision,
+  });
+  useEffect(() => {
+    latest.current = {
+      work,
+      paused,
+      level,
+      automatic,
+      mayAuto,
+      revision: room?.revision,
+    };
+  });
+  useEffect(() => {
+    if (!mayShare || !visual || !expanded || paused || level === "off") {
+      const timer = setTimeout(() => setScreen(""), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [mayShare, visual, expanded, paused, level]);
+  async function attach() {
+    capture(true);
+    setIssue("");
+    try {
+      setScreen(await takeScreenStill());
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "NotAllowedError"))
+        setIssue(
+          "Couldn’t capture that tab. Try sharing a browser tab from a desktop browser.",
+        );
+    } finally {
+      capture(false);
+    }
+  }
   const hardware = board.pins.length > 0;
   const notebook = work.project.board === "notebook";
   const fresh =
@@ -143,6 +208,7 @@ function LabChat({
     setPending(null);
     setIssue("");
     setInput("");
+    setScreen("");
     focusOn("");
     setRecent(
       [
@@ -192,7 +258,10 @@ function LabChat({
       level === "off"
     )
       return;
-    const message = (target ? "[" + target + "]\n" : "") + question.trim();
+    if (capturing) return;
+    const message = (
+      (target ? "[" + target.slice(0, 920) + "]\n" : "") + question.trim()
+    ).slice(0, 1500);
     const controller = new AbortController();
     request.current = controller;
     setDock("panel");
@@ -204,6 +273,13 @@ function LabChat({
     const sent: Message[] = [...chat, { role: "user", content: message }];
     setChat(sent);
     try {
+      const snapshot = visual
+        ? await workspaceView(work.project.sketch)
+        : undefined;
+      if (snapshot && mayShare && screen) {
+        snapshot.screen = screen;
+        setScreen("");
+      }
       const response = await fetch("/api/code-lab/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,8 +289,11 @@ function LabChat({
           lesson,
           review,
           sketching,
+          visual: snapshot,
+          simulator,
+          modelKey,
           work:
-            design && !work.project.model
+            design && !work.project.model && current === work.project
               ? {
                   ...work,
                   project: {
@@ -238,6 +317,35 @@ function LabChat({
       if (!response.ok)
         throw new Error(answer.error || "Try again in a moment.");
       if (request.current !== controller || controller.signal.aborted) return;
+      const live = latest.current;
+      if (
+        answer.proposal &&
+        !answer.proposal.run &&
+        !answer.proposal.command &&
+        automatic &&
+        mayAuto &&
+        live.automatic &&
+        live.mayAuto &&
+        level === "run" &&
+        live.level === level &&
+        !live.paused &&
+        work.project === live.work.project &&
+        work.step === live.work.step &&
+        work.note === live.work.note &&
+        live.revision === room?.revision &&
+        !review
+      ) {
+        await apply(answer.proposal, level);
+        setChat([
+          ...sent,
+          {
+            role: "assistant",
+            content: answer.reply,
+            decision: "Changes applied · Undo available",
+          },
+        ]);
+        return;
+      }
       setChat([...sent, { role: "assistant", content: answer.reply }]);
       if (answer.proposal)
         setPending({
@@ -262,6 +370,27 @@ function LabChat({
     }
   }
   if (dock === "closed" || (!expanded && !signedIn)) return null;
+  const picker = (
+    <label className="flex min-w-0 items-center gap-2 text-xs text-stone-600">
+      <span>Model</span>
+      <select
+        className="min-w-0 max-w-full rounded-md border border-stone-200 px-1 py-1 text-xs"
+        value={modelKey}
+        aria-label="Copilot model"
+        disabled={busy || applying || allowedModels.length < 2}
+        onChange={(e) => {
+          setPending(null);
+          setModelKey(e.target.value as CopilotModel);
+        }}
+      >
+        {allowedModels.map((k) => (
+          <option key={k} value={k}>
+            {labModels[k].label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const prompts = review
     ? [
         "Help me review this submission.",
@@ -277,49 +406,71 @@ function LabChat({
             ? ["Use this project as the class starter."]
             : []),
         ]
-      : sketching
+      : isArtifact(surface)
         ? [
-            "Help me plan this diagram.",
-            "What connection is missing?",
+            "Review what I’ve built.",
             ...(level === "build" || level === "run"
-              ? ["Propose the next shape and arrow."]
+              ? [
+                  surface === "audio"
+                    ? "Turn the storyboard into a spoken script."
+                    : surface === "music"
+                      ? "Design a soundtrack for this project."
+                      : surface === "video"
+                        ? "Improve this storyboard with a clear opening and ending."
+                        : surface === "game"
+                          ? "Add a level and an end screen to my game."
+                          : surface === "web"
+                            ? "Make this page work beautifully on mobile."
+                            : "Turn my artwork into a realistic image.",
+                ]
               : []),
           ]
-        : design
+        : sketching
           ? [
-              "Guide me through this step.",
-              "Help me check the dimensions.",
+              "Help me plan this diagram.",
+              "What connection is missing?",
               ...(level === "build" || level === "run"
-                ? ["Suggest a small change to this model."]
+                ? [
+                    "Enhance my sketch while keeping its pose.",
+                    "Turn this into an editable 3D model.",
+                  ]
                 : []),
             ]
-          : [
-              "Guide me through this step.",
-              ...(output
-                ? ["Help me debug my last run."]
-                : hardware
-                  ? ["Trace the connections in this circuit."]
-                  : notebook
-                    ? ["Explain the training data."]
-                    : ["Walk me through the code."]),
-              ...(level === "run"
-                ? [
-                    hardware
-                      ? "Wire this circuit and run a test."
-                      : notebook
-                        ? "Run the notebook and help me compare results."
-                        : "Run a small test of my code.",
-                  ]
-                : level === "build"
+          : design
+            ? [
+                "Guide me through this step.",
+                "Help me check the dimensions.",
+                ...(level === "build" || level === "run"
+                  ? ["Suggest a small change to this model."]
+                  : []),
+              ]
+            : [
+                "Guide me through this step.",
+                ...(output
+                  ? ["Help me debug my last run."]
+                  : hardware
+                    ? ["Trace the connections in this circuit."]
+                    : notebook
+                      ? ["Explain the training data."]
+                      : ["Walk me through the code."]),
+                ...(level === "run"
                   ? [
                       hardware
-                        ? "Help connect these parts."
+                        ? "Wire this circuit and run a test."
                         : notebook
-                          ? "Help me add a training cell."
-                          : "Help me write a test.",
+                          ? "Run the notebook and help me compare results."
+                          : "Run a small test of my code.",
                     ]
-                  : []),
-            ];
+                  : level === "build"
+                    ? [
+                        hardware
+                          ? "Help connect these parts."
+                          : notebook
+                            ? "Help me add a training cell."
+                            : "Help me write a test.",
+                      ]
+                    : []),
+              ];
   const signIn =
     "/auth/signin?callbackUrl=" +
     encodeURIComponent(id ? "/labs/" + id : "/labs?lesson=" + lesson);
@@ -439,6 +590,33 @@ function LabChat({
                 {l === level && <Check size={16} />}
               </button>
             ))}
+            {picker}
+            <p className="text-xs text-stone-500">
+              Applies to chat and live hints in this lab. Model access and
+              credit use depend on your Commons plan.
+            </p>
+            {maySee && (
+              <label className="flex gap-2 items-start py-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={vision}
+                  onChange={(e) => setVision(e.target.checked)}
+                />{" "}
+                Include a picture of the active workspace with messages and live
+                hints
+              </label>
+            )}
+            {mayAuto && level === "run" && (
+              <label className="flex gap-2 items-start py-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={automatic}
+                  onChange={(e) => automate(e.target.checked)}
+                />{" "}
+                Apply reversible project edits automatically. Runs, class
+                actions, uploads and spending still require approval.
+              </label>
+            )}
             {id && !room?.manages && (
               <p className="pt-2 text-xs text-stone-600">
                 Your educator allows up to <strong>{levelText[ceiling]}</strong>
@@ -451,7 +629,7 @@ function LabChat({
                   <li className="flex justify-between gap-2" key={k}>
                     {l}
                     <span>
-                      {room.settings.tools?.[k as LabTool] === false
+                      {!toolEnabled(room.settings.tools, k as LabTool)
                         ? "Off"
                         : "On"}
                     </span>
@@ -626,6 +804,19 @@ function LabChat({
                         <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-stone-500">
                           <Check size={14} />
                           {m.decision}
+                          {i === chat.length - 1 &&
+                            m.decision !== "Suggestion dismissed" && (
+                              <button
+                                onClick={() =>
+                                  void ask(
+                                    "Inspect the current result against my request. Tell me what worked and identify any remaining issue.",
+                                  )
+                                }
+                                className="ml-auto text-teal-800 underline"
+                              >
+                                Check result
+                              </button>
+                            )}
                         </p>
                       )}
                     </div>
@@ -672,7 +863,7 @@ function LabChat({
           </p>
         ) : (
           <>
-            {expanded && !chat.length && level !== "off" && (
+            {expanded && !chat.length && level !== "off" && maySee && (
               <p className="px-5 text-center text-[11px] leading-4 text-stone-500">
                 Copilot sees your step,{" "}
                 {work.project.sketch || sketching ? "sketch, " : ""}
@@ -684,8 +875,75 @@ function LabChat({
                 {hardware ? "wiring, " : ""}notes and recent output.
               </p>
             )}
+            {expanded && level !== "off" && (
+              <div className="mx-4 mb-1">{picker}</div>
+            )}
+            {expanded && level !== "off" && maySee && (
+              <div className="mx-4 mb-1 text-[11px] text-stone-600">
+                {visual && screen && mayShare && (
+                  <div className="flex items-center gap-2 p-2 rounded-lg bg-stone-100 mb-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      alt="Tab still to send once"
+                      src={screen}
+                      className="h-14 w-24 object-contain"
+                    />
+                    <span>Send once</span>
+                    <button
+                      className="ml-auto"
+                      aria-label="Remove tab still"
+                      onClick={() => setScreen("")}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    aria-pressed={visual}
+                    onClick={() => setVision(!vision)}
+                    title="Include the active drawing, circuit, 3D or storyboard view with your next message"
+                    className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-stone-100"
+                  >
+                    {visual ? <Eye size={14} /> : <EyeOff size={14} />}
+                    {visual ? "Workspace view on" : "Visuals off"}
+                  </button>
+                  {visual && mayShare && (
+                    <button
+                      className="flex items-center gap-1 hover:underline"
+                      title="Choose a tab, window or screen and review one still before sending it"
+                      disabled={capturing || busy}
+                      onClick={() => void attach()}
+                    >
+                      <MonitorUp size={14} />
+                      {capturing ? "Capturing…" : "Attach screen"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {expanded &&
+              level === "hint" &&
+              (ceiling === "build" || ceiling === "run") &&
+              !busy &&
+              !input &&
+              chat.at(-1)?.role === "assistant" &&
+              chat.at(-2)?.role === "user" && (
+                <div className="px-4 pb-1 text-xs text-stone-500">
+                  Hints only ·{" "}
+                  <button
+                    className="text-teal-800 underline"
+                    onClick={() => {
+                      choose("build");
+                      setInput(chat.at(-2)?.content ?? "");
+                    }}
+                  >
+                    Switch to build and reuse my request
+                  </button>
+                </div>
+              )}
             <CoachComposer
-              work={work}
+              work={{ ...work, project: current }}
               sketching={sketching}
               design={design}
               level={level}

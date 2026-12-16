@@ -6,6 +6,8 @@ import {
 import { choices, languages, languageOf } from "./languages.ts";
 import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
+import { modelChoices } from "./copilot-models.ts";
+import { studioSchema } from "./studio-schema.ts";
 import { sketchSchema } from "./sketch.ts";
 import { modelSchema } from "./model.ts";
 
@@ -312,77 +314,120 @@ function validWiring(board: Board, components: Component[], wires: Wire[]) {
   }
   return true;
 }
-export const projectSchema = z
+const projectFields = z.object({
+  board: z.enum([
+    "uno",
+    "pico",
+    "python",
+    "javascript",
+    "notebook",
+    "model",
+    "sketch",
+  ]),
+  components: z.array(component).max(maxParts),
+  library: librarySchema.optional(),
+  wires: z.array(wire).max(maxWires).optional(),
+  boardAt: point.optional(),
+  model: modelSchema.optional(),
+  sketch: sketchSchema.optional(),
+  language: z.enum(languages).optional(),
+  programs: z
+    .record(
+      z.enum(languages),
+      z
+        .object({
+          code: z.string().max(24000),
+          blocks: z.array(block).max(60).optional(),
+        })
+        .strict(),
+    )
+    .optional(),
+  code: z.string().max(24000),
+  blocks: z.array(block).max(60).optional(),
+});
+const validProject = (p: z.infer<typeof projectFields>) =>
+    (!p.library ||
+      (boards[p.board].pins.length > 0 &&
+        !p.library.some(
+          (d) => p.board === "pico" && d.behavior === "sonar",
+        ))) &&
+    (p.wires || !p.components.some((c) => c.definition)) &&
+    (!p.language || choices(p.board).includes(p.language)) &&
+    (!p.programs ||
+      Object.entries(p.programs).every(
+        ([key, program]) =>
+          choices(p.board).some((lang) => lang === key) &&
+          languageOf(p) !== key &&
+          (!program.blocks ||
+            (key === "cpp" &&
+              generateSketch(program.blocks) === program.code &&
+              program.blocks.every((b) => b.pin <= 19))),
+      )) &&
+    (p.board !== "sketch" ||
+      (!!p.sketch &&
+        !p.code &&
+        !p.components.length &&
+        !p.wires &&
+        !p.blocks &&
+        !p.boardAt)) &&
+    (p.board !== "model" || (!!p.model && !p.code && !p.blocks)) &&
+    (p.board !== "notebook" || p.code.split(/^# %%/m).length <= 41) &&
+    (p.wires
+      ? validWiring(p.board, p.components, p.wires)
+      : !circuitIssue(p.board, p.components)) &&
+    (!p.blocks ||
+      (p.board === "uno" &&
+        languageOf(p) === "cpp" &&
+        p.code === generateSketch(p.blocks) &&
+        p.blocks.every((b) => available("uno", "led").includes(b.pin)))),
+  invalidProject = "Invalid wiring or blocks";
+export const deviceSchema = projectFields
+  .omit({ model: true, sketch: true })
+  .strict()
+  .refine(
+    (p) => boards[p.board].pins.length > 0 && validProject(p),
+    invalidProject,
+  );
+const unit = z.number().min(0).max(1);
+export const noteSchema = z
   .object({
-    board: z.enum([
-      "uno",
-      "pico",
-      "python",
-      "javascript",
-      "notebook",
-      "model",
-      "sketch",
-    ]),
-    components: z.array(component).max(maxParts),
-    library: librarySchema.optional(),
-    wires: z.array(wire).max(maxWires).optional(),
-    boardAt: point.optional(),
-    model: modelSchema.optional(),
-    sketch: sketchSchema.optional(),
-    language: z.enum(languages).optional(),
-    programs: z
-      .record(
-        z.enum(languages),
-        z
-          .object({
-            code: z.string().max(24000),
-            blocks: z.array(block).max(60).optional(),
-          })
-          .strict(),
-      )
-      .optional(),
-    code: z.string().max(24000),
-    blocks: z.array(block).max(60).optional(),
+    id: z.string().min(1).max(60),
+    view: z.string().min(1).max(40),
+    x: unit,
+    y: unit,
+    width: unit.optional(),
+    height: unit.optional(),
+    world: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+    excerpt: z.string().max(500).optional(),
+    shot: z.number().int().min(1).max(24).optional(),
+    body: z.string().trim().min(1).max(400),
+    status: z.enum(["open", "resolved"]),
+  })
+  .strict();
+export type LabNote = z.infer<typeof noteSchema>;
+export const projectSchema = projectFields
+  .extend({
+    annotations: z.array(noteSchema).max(80).optional(),
+    device: deviceSchema.optional(),
+    studio: studioSchema.optional(),
   })
   .refine(
-    (p) =>
-      (!p.library ||
-        (boards[p.board].pins.length > 0 &&
-          !p.library.some(
-            (d) => p.board === "pico" && d.behavior === "sonar",
-          ))) &&
-      (p.wires || !p.components.some((c) => c.definition)) &&
-      (!p.language || choices(p.board).includes(p.language)) &&
-      (!p.programs ||
-        Object.entries(p.programs).every(
-          ([key, program]) =>
-            choices(p.board).some((lang) => lang === key) &&
-            languageOf(p) !== key &&
-            (!program.blocks ||
-              (key === "cpp" &&
-                generateSketch(program.blocks) === program.code &&
-                program.blocks.every((b) => b.pin <= 19))),
-        )) &&
-      (p.board !== "sketch" ||
-        (!!p.sketch &&
-          !p.code &&
-          !p.components.length &&
-          !p.wires &&
-          !p.blocks &&
-          !p.boardAt)) &&
-      (p.board !== "model" || (!!p.model && !p.code && !p.blocks)) &&
-      (!p.model || p.board === "model" || boards[p.board].pins.length > 0) &&
-      (p.board !== "notebook" || p.code.split(/^# %%/m).length <= 41) &&
-      (p.wires
-        ? validWiring(p.board, p.components, p.wires)
-        : !circuitIssue(p.board, p.components)) &&
-      (!p.blocks ||
-        (p.board === "uno" &&
-          languageOf(p) === "cpp" &&
-          p.code === generateSketch(p.blocks) &&
-          p.blocks.every((b) => available("uno", "led").includes(b.pin)))),
-    "Invalid wiring or blocks",
-  );
+    (p) => validProject(p) && (!p.device || !boards[p.board].pins.length),
+    invalidProject,
+  )
+  .refine((p) => {
+    const open = p.studio?.open;
+    return (
+      (!open ||
+        open === "home" ||
+        (open === "circuit"
+          ? !!p.device || !!boards[p.board].pins.length
+          : open === "model"
+            ? !!p.model
+            : !!p.studio?.[open])) &&
+      JSON.stringify(p).length < 800000
+    );
+  }, "Check the active workspace and project size.");
 export type Project = z.infer<typeof projectSchema>;
 export const workSchema = z.object({
   project: projectSchema,
@@ -401,8 +446,21 @@ export const toolLabels = {
   navigation: "Lab views and independent steps",
   files: "Import and export files",
   work: "Save drafts and submit work",
+  auto: "Allow automatic reversible edits",
+  vision: "View the active workspace with each request",
+  screen: "Allow one-time tab or screen attachments",
+  creative: "Games, websites and storyboards",
+  cloud: "Send to Library, media models or Arcade",
 };
 export type LabTool = keyof typeof toolLabels;
+export function toolEnabled(
+  tools: Partial<Record<LabTool, boolean>> | undefined,
+  key: LabTool,
+) {
+  return (
+    tools?.[key] ?? (key !== "cloud" && key !== "screen" && key !== "auto")
+  );
+}
 export const toolPolicy = z.record(
   z.enum(Object.keys(toolLabels) as [LabTool, ...LabTool[]]),
   z.boolean(),
@@ -421,6 +479,7 @@ export const settingsSchema = z
     paused: z.boolean(),
     ai: z.enum(levels),
     tools: toolPolicy.optional(),
+    copilotModels: modelChoices.optional(),
   })
   .refine((s) => s.step < s.steps.length);
 export type Settings = z.infer<typeof settingsSchema>;
@@ -447,6 +506,7 @@ export type Submission = {
   feedback?: Feedback;
 };
 export type Room = {
+  vision?: boolean;
   calls?: { key: string; name: string }[];
   id: string;
   title: string;
