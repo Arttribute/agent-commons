@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   bounds,
   resolved,
+  simplifyPath,
   round,
   type Element,
   type Sketch,
@@ -46,37 +47,12 @@ export function pathPoints(item: Element, limit = 20) {
       [0, 0],
       [item.w, item.h],
     ]
-  ).map(([x, y]) => [round(x + item.x), round(y + item.y)] as [number, number]);
-  if (points.length <= 2) return points;
-  const keep = new Set([0, points.length - 1]);
-  const pending = [[0, points.length - 1]];
-  const threshold = Math.max(1, Math.hypot(item.w, item.h) / 80);
-  while (pending.length && keep.size < limit) {
-    const [a, b] = pending.shift()!;
-    const [x, y] = points[a],
-      dx = points[b][0] - x,
-      dy = points[b][1] - y;
-    let best = threshold,
-      split = -1;
-    for (let j = a + 1; j < b; j++) {
-      const u = points[j][0] - x,
-        v = points[j][1] - y;
-      const t = Math.max(
-        0,
-        Math.min(1, (u * dx + v * dy) / (dx * dx + dy * dy || 1)),
-      );
-      const d = Math.hypot(u - t * dx, v - t * dy);
-      if (d > best) {
-        best = d;
-        split = j;
-      }
-    }
-    if (split > 0) {
-      keep.add(split);
-      pending.push([a, split], [split, b]);
-    }
-  }
-  return points.filter((_, i) => keep.has(i));
+  ).map(([x, y]) => ({ x: round(x + item.x), y: round(y + item.y) }));
+  return simplifyPath(
+    points,
+    Math.max(1, Math.hypot(item.w, item.h) / 80),
+    limit,
+  ).map(({ x, y }) => [x, y] as [number, number]);
 }
 export function describeSketch(items?: Sketch) {
   if (!items?.length) return;

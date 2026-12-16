@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import {
@@ -92,9 +93,13 @@ function path(e: Item, pass: number) {
 export function SketchItem({
   item: e,
   interactive = false,
+  erasePadding,
+  fading,
 }: {
   item: Item;
   interactive?: boolean;
+  erasePadding?: number;
+  fading?: boolean;
 }) {
   const link = isLink(e),
     text = e.kind === "text",
@@ -123,13 +128,19 @@ export function SketchItem({
     <g
       transform={`translate(${e.x} ${e.y})`}
       data-id={interactive ? e.id : undefined}
+      opacity={fading ? 0.15 : undefined}
     >
+      {/* Selection uses a generous box. Erasing follows actual ink and fills. */}
       {interactive &&
-        (link || e.kind === "pen" ? (
+        (link || e.kind === "pen" || (erasePadding && !text && !note) ? (
           <path
             d={d}
             stroke="transparent"
-            strokeWidth={Math.max(e.width, 16)}
+            strokeWidth={
+              erasePadding ? e.width + 2 * erasePadding : Math.max(e.width, 16)
+            }
+            strokeLinecap="round"
+            strokeLinejoin="round"
             fill="none"
             pointerEvents="stroke"
           />
@@ -200,7 +211,7 @@ export function SketchItem({
             fontSize={size}
             textAnchor={left ? "start" : "middle"}
             fill={e.stroke}
-            pointerEvents="none"
+            pointerEvents={erasePadding ? "visiblePainted" : "none"}
           >
             {rows.map((row, i) => (
               <tspan
@@ -221,20 +232,28 @@ export function SketchItem({
     </g>
   );
 }
+const BoardItem = memo(SketchItem);
+
 export function SketchArtwork({
   items,
   interactive = false,
+  erasePadding,
+  erasing,
 }: {
   items: Sketch;
   interactive?: boolean;
+  erasePadding?: number;
+  erasing?: ReadonlySet<string>;
 }) {
   return (
     <>
       {items.map((item) => (
-        <SketchItem
+        <BoardItem
           key={item.id}
           item={resolved(item, items)}
           interactive={interactive}
+          erasePadding={erasePadding}
+          fading={erasing?.has(item.id)}
         />
       ))}
     </>

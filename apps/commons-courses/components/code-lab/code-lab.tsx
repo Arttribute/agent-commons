@@ -80,7 +80,7 @@ import {
   type Creation,
   type Surface,
 } from "@/lib/code-lab/studio-schema";
-import { SketchBoard } from "./sketch-board";
+import { SketchBoard, type SketchControls } from "./sketch-board";
 import { exportSketch } from "./sketch-art";
 import { Monitor, Editor } from "./editor";
 import { Notebook, type NotebookControls } from "./notebook";
@@ -240,6 +240,7 @@ function Workbench({
     setTarget(label);
   }
   const modelControls = useRef<ModelControls>(null);
+  const sketchControls = useRef<SketchControls>(null);
   const notebookControls = useRef<NotebookControls>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const savedPanels = useRef({ left: true, right: true, dock });
@@ -505,8 +506,9 @@ function Workbench({
     }));
   }
   function travel(forward: boolean) {
+    if (paused || sketchControls.current?.cancelGesture()) return;
     const next = (forward ? future : history).at(-1);
-    if (!next || paused) return;
+    if (!next) return;
     if (forward) {
       setFuture((a) => a.slice(0, -1));
       setHistory((h) => [...h, root]);
@@ -515,7 +517,7 @@ function Workbench({
       setFuture((f) => [...f, root]);
     }
     change(next, true, false, false, true);
-    if (next.studio?.open !== surface) reveal(next);
+    if ((next.studio?.open ?? "home") !== surface) reveal(next);
   }
   function reveal(next: Project, kind?: Creation["target"] | "schematic") {
     const p = activeProject(next);
@@ -1529,6 +1531,7 @@ function Workbench({
             }
           >
             <SketchBoard
+              ref={sketchControls}
               shared={together.active}
               paused={paused}
               items={project.sketch ?? emptySketch}
@@ -1536,12 +1539,6 @@ function Workbench({
                 change({ ...project, sketch }, false, true, true)
               }
               ask={ceiling === "off" ? undefined : openCoach}
-              undo={() => {
-                if (history.length) travel(false);
-              }}
-              redo={() => {
-                if (future.length) travel(true);
-              }}
             />
           </section>
         )}

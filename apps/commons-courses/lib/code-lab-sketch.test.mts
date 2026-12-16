@@ -16,6 +16,8 @@ import {
   editSketch,
   freehand,
   moveItems,
+  pencilPath,
+  sweepEraser,
   removeItems,
   resizeItem,
   resolved,
@@ -101,6 +103,51 @@ test("sketches have bounded plain data and can live with any lab", () => {
     [0, 0],
     [40, 40],
   ]);
+});
+
+test("pencil strokes retain taps, turns and the release point past the sample limit", () => {
+  const dot = { x: 2, y: 9 };
+  assert.deepEqual(pencilPath([dot], 1), [dot, dot]);
+  const stroke = Array.from({ length: 4201 }, (_, i) => ({
+    x: i,
+    y: Math.abs(i - 2024),
+  }));
+  const thin = pencilPath(stroke, 1);
+  assert.deepEqual(thin, [stroke[0], stroke[2024], stroke.at(-1)]);
+  assert(sketchSchema.safeParse([freehand("p", thin, {})]).success);
+  const dense = stroke
+    .map(({ x }) => ({ x, y: x % 2 ? 0 : 10 }))
+    .slice(0, 1650);
+  const reduced = pencilPath(dense, 5);
+  assert.equal(reduced.length, 1600);
+  assert.deepEqual(reduced.at(-1), dense.at(-1));
+  assert.equal(dense.length, 1650);
+});
+
+test("pencil detail follows zoom and very small marks stay editable", () => {
+  const points = Array.from({ length: 41 }, (_, x) => ({
+    x,
+    y: x === 20 ? 0.3 : 0,
+  }));
+  assert.equal(pencilPath(points, 1).length, 2);
+  assert(pencilPath(points, 4).includes(points[20]));
+  assert.deepEqual(pencilPath(points.slice(18, 22), 1), points.slice(18, 22));
+});
+
+test("the eraser crosses sparse events, includes release and never repeats a stationary tap", () => {
+  const from = { x: 942, y: 188 },
+    to = { x: 22, y: 800 };
+  const touches: { x: number; y: number }[] = [];
+  const collect = (x: number, y: number) => touches.push({ x, y });
+  sweepEraser(from, from, collect);
+  assert.equal(touches.length, 0);
+  sweepEraser(from, to, collect);
+  assert.deepEqual(touches.at(-1), to);
+  let prev = from;
+  for (const point of touches) {
+    assert(Math.hypot(point.x - prev.x, point.y - prev.y) <= 4.0001);
+    prev = point;
+  }
 });
 
 test("reviewed sketch operations preserve the project and respect tool limits", () => {
