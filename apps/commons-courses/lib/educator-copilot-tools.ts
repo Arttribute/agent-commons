@@ -26,6 +26,9 @@ import Assignment from "@/models/Assignment";
 import Course from "@/models/Course";
 import CourseMaterial from "@/models/CourseMaterial";
 import LabWorkspace from "@/models/LabWorkspace";
+import { lessons } from "@/lib/code-lab/lessons";
+import { levels, toolLabels } from "@/lib/code-lab/project";
+import { studioDraft, studioWorkspace } from "@/lib/code-lab/studio-draft";
 import Enrollment from "@/models/Enrollment";
 import ExperienceProject from "@/models/ExperienceProject";
 import LiveParticipant from "@/models/LiveParticipant";
@@ -366,6 +369,47 @@ export const educatorCopilotToolCatalog: CopilotToolDefinition[] = [
         },
       },
       required: ["courseSlug", "moduleIndex", "lessonIndex", "patch"],
+    },
+  },
+  {
+    name: "list_studio_labs",
+    description:
+      "Find supported starter lessons and assigned code, circuit, notebook and 3D labs for a managed course. Returns teaching settings and links.",
+    parameters: {
+      type: "object",
+      properties: { courseSlug: { type: "string" } },
+      required: ["courseSlug"],
+    },
+  },
+  {
+    name: "create_studio_lab",
+    description:
+      "Assign a starter returned by list_studio_labs. Optional custom steps replace its guide. Guided pace lets the teacher advance the class. AI defaults to off. Only grant assistance as requested. A false tool permission restricts learner AI actions further. Manual mode requires approval.",
+    parameters: {
+      type: "object",
+      properties: {
+        courseSlug: { type: "string" },
+        starterId: { type: "string", enum: lessons.map((l) => l.id) },
+        title: { type: "string", maxLength: 140 },
+        instructions: { type: "string", maxLength: 5000 },
+        visibility: { type: "string", enum: ["course", "live"] },
+        pace: { type: "string", enum: ["guided", "independent"] },
+        steps: {
+          type: "array", minItems: 1, maxItems: 10,
+          items: { type: "string", maxLength: 500 },
+        },
+        ai: { type: "string", enum: [...levels] },
+        tools: {
+          type: "object",
+          properties: Object.fromEntries(
+            Object.entries(toolLabels).map(([name, description]) => [
+              name, { type: "boolean", description },
+            ]),
+          ),
+          additionalProperties: false,
+        },
+      },
+      required: ["courseSlug", "starterId"],
     },
   },
   {
@@ -935,6 +979,8 @@ async function runTool(
       return toolCourseAnalytics(ctx, args);
     case "list_assignments":
       return toolListAssignments(ctx, args);
+    case "list_studio_labs":
+      return toolListStudioLabs(ctx, args);
     case "list_live_sessions":
       return toolListLiveSessions(ctx, args);
     case "get_live_session":
@@ -953,6 +999,7 @@ async function runTool(
     case "create_skill_path":
     case "update_skill_path":
     case "update_skill_challenge":
+    case "create_studio_lab":
     case "create_live_session":
     case "update_live_session":
       return toolContentWrite(ctx, name, args);
@@ -1361,6 +1408,32 @@ async function toolGetLiveSession(
     parts: session.parts,
     settings: session.settings,
     facilitatorHref: `/educator/courses/${session.courseSlug}/live/${String(session._id)}`,
+  };
+}
+
+async function toolListStudioLabs(
+  ctx: CopilotToolContext,
+  args: Record<string, unknown>,
+) {
+  const courseSlug = cleanString(args.courseSlug);
+  if (!courseSlug) return { error: "courseSlug is required." };
+  const course = await findManagedCourse(ctx.user, courseSlug);
+  if (!course) return { error: "Course not found." };
+  const labs = await LabWorkspace.find({
+    courseId: course._id,
+    studio: { $exists: true },
+  }).select("title visibility studio.pace studio.ai studio.tools studio.step studio.paused")
+    .sort({ createdAt: -1 }).lean();
+  return {
+    starters: lessons.map(({ id, title, goal, starter }) => ({
+      id, title, goal, board: starter.board,
+    })),
+    labs: labs.map(({ _id, title, visibility, studio }) => ({
+      labWorkspaceId: String(_id), title, visibility,
+      href: `/labs/${_id}`,
+      pace: studio?.pace, paused: studio?.paused, step: (studio?.step ?? 0) + 1,
+      ai: studio?.ai, tools: studio?.tools,
+    })),
   };
 }
 
@@ -2146,6 +2219,7 @@ type ContentWriteAction = Extract<
       | "create_skill_path"
       | "update_skill_path"
       | "update_skill_challenge"
+      | "create_studio_lab"
       | "create_live_session"
       | "update_live_session";
   }
@@ -2164,6 +2238,28 @@ function buildContentAction(
     status: "proposed" as const,
     safety: "content_write" as const,
   };
+
+  if (name === "create_studio_lab") {
+    const parsed = studioDraft.safeParse(args);
+    if (!parsed.success) return null;
+    const lab = parsed.data;
+    const { title, studio } = studioWorkspace(lab);
+    return {
+      ...base,
+      type: "create_studio_lab",
+      label: `Create lab “${title}”`,
+      courseSlug,
+      lab,
+      preview: [
+        `${studio.starter.board} · ${lab.visibility} · ${lab.pace} · AI ${lab.ai}`,
+        ...Object.entries(lab.tools ?? {}).map(([key, enabled]) =>
+          `${key} ${enabled ? "enabled" : "disabled"}`,
+        ),
+        lab.instructions,
+        ...studio.steps.map((step, i) => `${i + 1}. ${step}`),
+      ].filter(Boolean).join("\n"),
+    };
+  }
 
   if (name === "create_live_session") {
     const title = cleanString(args.title);
@@ -2630,6 +2726,19 @@ export async function applyEducatorCopilotAction({
   }
 
   try {
+    if (action.type === "create_studio_lab") {
+      const lab = await LabWorkspace.create({
+        courseId: course._id,
+        courseSlug: course.slug,
+        ownerUserId: ctxUserObjectId(user),
+        ...studioWorkspace(action.lab),
+      });
+      return {
+        ...action,
+        status: "applied",
+        result: `Created “${lab.title}” at /labs/${lab._id}`,
+      };
+    }
     if (action.type === "create_live_session") {
       await ensureCourseMaterials(
         course,

@@ -1,3 +1,4 @@
+import { removeSignal } from "./model.ts";
 import {
   boards,
   parts,
@@ -200,6 +201,7 @@ export function removePart(p: CircuitProject, index: number): CircuitProject {
   return {
     ...p,
     components: p.components.filter((_, i) => i !== index),
+    ...(p.model ? { model: removeSignal(p.model, p.components, index) } : {}),
     wires: p.wires
       .filter((w) => ![w.from, w.to].some((s) => s.startsWith(index + ".")))
       .map((w) => ({ ...w, from: shift(w.from), to: shift(w.to) })),

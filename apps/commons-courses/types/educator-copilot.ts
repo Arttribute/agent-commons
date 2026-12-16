@@ -1,3 +1,4 @@
+import type { StudioDraft } from "@/lib/code-lab/studio-draft";
 import type { ExperienceDocument } from "@/types/experience";
 import type { SkillChallenge, SkillPack } from "@/types/skills";
 import type { ProgrammeOperation } from "@/lib/educator-programme-schema";
@@ -150,6 +151,11 @@ export type EducatorCopilotAction =
       experienceId: string;
       baseVersion: number;
       document: ExperienceDocument;
+    })
+  | (ActionBase & {
+      type: "create_studio_lab";
+      courseSlug: string;
+      lab: StudioDraft;
     })
   | (ActionBase & {
       type: "create_live_session";

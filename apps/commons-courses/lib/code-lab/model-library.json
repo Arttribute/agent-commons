@@ -1,0 +1,142 @@
+{
+  "models": {
+    "blank": {
+      "name":"Blank grid",
+      "items": []
+    },
+    "tag": {
+      "name":"Key tag",
+      "items": [
+        {"shape":"tag","name":"Key tag","position":[0,2,0],"size":[62,4,26],"color":"#2cb7ae","rotation":[0,0,0]},
+        {"shape":"ball","name":"Raised dot","position":[15,4,0],"size":[11,3,11],"color":"#f4f5ee","rotation":[0,0,0]}
+      ]
+    },
+    "rover": {
+      "name":"Rover",
+      "items": [
+        {"shape":"round","name":"Chassis","position":[0,16,0],"size":[41,9,69],"color":"#263853","rotation":[0,0,0]},
+        {"shape":"round","name":"Body","position":[0,8,0],"size":[45,15,71],"color":"#10af9d","rotation":[0,0,0],"parent":1},
+        {"shape":"round","name":"Cabin","position":[0,11,-5],"size":[38,17,38],"color":"#f4f5ee","rotation":[0,0,0],"parent":2},
+        {"shape":"round","name":"Windscreen","position":[0,1,6],"size":[38.5,10,30],"color":"#142235","rotation":[0,0,0],"parent":3},
+        {"shape":"round","name":"Roof","position":[0,8,0],"size":[38,4,38],"color":"#10af9d","rotation":[0,0,0],"parent":3},
+        {"shape":"round","name":"Front bumper","position":[0,-1,36],"size":[43,6,6],"color":"#142235","rotation":[0,0,0],"parent":1},
+        {"shape":"round","name":"Grille","position":[0,0,35],"size":[21,7,3],"color":"#263853","rotation":[0,0,0],"parent":2},
+        {"shape":"lens","name":"Right headlight","position":[-15,0,35],"size":[9,8,4],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"buzzer","effect":"glow","axis":"x","reverse":false,"channel":0},"parent":2},
+        {"shape":"wheel","name":"Rear right wheel","position":[-24,-2,-22],"size":[12,28,28],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"motor","effect":"spin","drive":true,"axis":"x","reverse":false,"channel":0},"parent":1},
+        {"shape":"wheel","name":"Front right wheel","position":[-24,-2,22],"size":[12,28,28],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"motor","effect":"spin","drive":true,"axis":"x","reverse":false,"channel":0},"parent":1},
+        {"shape":"lens","name":"Left headlight","position":[15,0,35],"size":[9,8,4],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"buzzer","effect":"glow","axis":"x","reverse":false,"channel":0},"parent":2},
+        {"shape":"wheel","name":"Rear left wheel","position":[24,-2,-22],"size":[12,28,28],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"motor","effect":"spin","drive":true,"axis":"x","reverse":false,"channel":0},"parent":1},
+        {"shape":"wheel","name":"Front left wheel","position":[24,-2,22],"size":[12,28,28],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"motor","effect":"spin","drive":true,"axis":"x","reverse":false,"channel":0},"parent":1},
+        {"shape":"round","name":"Roof light bar","position":[0,3,-1],"size":[24,3,6],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"buzzer","effect":"glow","axis":"x","reverse":false,"channel":0},"parent":5}
+      ]
+    },
+    "robot": {
+      "name":"Humanoid",
+      "items": [
+        {"shape":"round","name":"Torso","position":[0,56,0],"size":[34,31,21],"color":"#10af9d","rotation":[0,0,0]},
+        {"shape":"round","name":"Chest plate","position":[0,2,8],"size":[28,20,8],"color":"#f4f5ee","rotation":[0,0,0],"parent":1},
+        {"shape":"lens","name":"Status light","position":[0,1,4],"size":[10,10,4],"color":"#ffb338","rotation":[0,0,0],"motion":{"signal":"led","effect":"glow","axis":"x","reverse":false,"channel":0},"parent":2},
+        {"shape":"round","name":"Hip joint","position":[0,-17,0],"size":[27,10,16],"color":"#263853","rotation":[0,0,0],"parent":1},
+        {"shape":"cylinder","name":"Neck","position":[0,17,0],"size":[13,11,13],"color":"#263853","rotation":[0,0,0],"parent":1},
+        {"shape":"head","name":"Head","position":[0,16,0],"size":[43,28,30],"color":"#f4f5ee","rotation":[0,0,0],"parent":5},
+        {"shape":"arm","name":"Resting arm","position":[-23,-8,0],"size":[12,39,14],"color":"#f4f5ee","rotation":[0,0,0],"parent":1},
+        {"shape":"leg","name":"Right leg","position":[-9,-21,2],"size":[15,36,23],"color":"#f4f5ee","rotation":[0,0,0],"parent":4},
+        {"shape":"arm","name":"Waving arm","position":[23,-8,0],"size":[12,39,14],"color":"#f4f5ee","rotation":[0,0,0],"motion":{"signal":"servo","effect":"swing","axis":"x","reverse":true,"channel":0},"parent":1},
+        {"shape":"leg","name":"Left leg","position":[9,-21,2],"size":[15,36,23],"color":"#f4f5ee","rotation":[0,0,0],"parent":4}
+      ]
+    },
+    "lamp": {
+      "name":"Beacon",
+      "items": [
+        {"shape":"cylinder","name":"Foot","position":[0,4,0],"size":[46,8,46],"color":"#263853","rotation":[0,0,0]},
+        {"shape":"cylinder","name":"Stand","position":[0,19,0],"size":[11,32,11],"color":"#10af9d","rotation":[0,0,0],"parent":1},
+        {"shape":"cylinder","name":"Socket","position":[0,19,0],"size":[29,9,29],"color":"#263853","rotation":[0,0,0],"parent":2},
+        {"shape":"cylinder","name":"Trim","position":[0,4,0],"size":[30,3,30],"color":"#ffb338","rotation":[0,0,0],"parent":3},
+        {"shape":"ball","name":"Bulb","position":[0,17,0],"size":[42,42,42],"color":"#ff6533","rotation":[0,0,0],"motion":{"signal":"led","effect":"glow","axis":"x","reverse":false,"channel":0},"parent":3}
+      ]
+    }
+  },
+  "parts": {
+    "head": {
+      "name":"Robot head","size":[43,28,30],"color":"#f4f5ee","pivot":[0,0,0],
+      "pieces": [
+        {"shape":"round","name":"Head shell","position":[0,0,-1],"size":[39,28,28],"color":"#f4f5ee","rotation":[0,0,0],"bevel":8,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Visor","position":[0,0,10],"size":[35,20,10],"color":"#102234","rotation":[0,0,0],"bevel":6,"metal":0.38,"luminous":false},
+        {"shape":"cylinder","name":"Right ear","position":[-19,0,0],"size":[14,5,14],"color":"#303c50","rotation":[0,0,90],"metal":0.42},
+        {"shape":"cylinder","name":"Right ear cap","position":[-21.1,0,0],"size":[10,1,10],"color":"#f4f5ee","rotation":[0,0,90],"metal":0.15},
+        {"shape":"round","name":"Right eye","position":[-8,1,14.8],"size":[4,8,1.4],"color":"#43ecf0","rotation":[0,0,0],"bevel":1.5,"metal":0.08,"luminous":true},
+        {"shape":"cylinder","name":"Left ear","position":[19,0,0],"size":[14,5,14],"color":"#303c50","rotation":[0,0,90],"metal":0.42},
+        {"shape":"cylinder","name":"Left ear cap","position":[21.1,0,0],"size":[10,1,10],"color":"#f4f5ee","rotation":[0,0,90],"metal":0.15},
+        {"shape":"round","name":"Left eye","position":[8,1,14.8],"size":[4,8,1.4],"color":"#43ecf0","rotation":[0,0,0],"bevel":1.5,"metal":0.08,"luminous":true},
+        {"shape":"round","name":"Mouth","position":[0,-4,14.96],"size":[6,1.1,0.6],"color":"#43ecf0","rotation":[0,0,0],"bevel":0.25,"metal":0.08,"luminous":false}
+      ]
+    },
+    "wheel": {
+      "name":"Wheel","size":[12,28,28],"color":"#ffb338","pivot":[0,0,0],
+      "pieces": [
+        {"shape":"cylinder","name":"Tire","position":[0,0,0],"size":[26,11,26],"color":"#172030","rotation":[0,0,90],"metal":0},
+        {"shape":"round","name":"Tread 1","position":[0,13.32,0],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[0,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 2","position":[0,12.8661,3.4475],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[15,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 3","position":[0,11.5355,6.66],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[30,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 4","position":[0,9.4187,9.4187],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[45,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 5","position":[0,6.66,11.5355],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[60,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 6","position":[0,3.4475,12.8661],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[75,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 7","position":[0,0,13.32],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[90,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 8","position":[0,-3.4475,12.8661],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[105,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 9","position":[0,-6.66,11.5355],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[120,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 10","position":[0,-9.4187,9.4187],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[135,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 11","position":[0,-11.5355,6.66],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[150,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 12","position":[0,-12.8661,3.4475],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[165,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 13","position":[0,-13.32,0],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[180,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 14","position":[0,-12.8661,-3.4475],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[195,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 15","position":[0,-11.5355,-6.66],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[210,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 16","position":[0,-9.4187,-9.4187],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[225,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 17","position":[0,-6.66,-11.5355],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[240,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 18","position":[0,-3.4475,-12.8661],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[255,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 19","position":[0,0,-13.32],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[270,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 20","position":[0,3.4475,-12.8661],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[285,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 21","position":[0,6.66,-11.5355],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[300,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 22","position":[0,9.4187,-9.4187],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[315,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 23","position":[0,11.5355,-6.66],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[330,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Tread 24","position":[0,12.8661,-3.4475],"size":[11.8,1.2,2.5],"color":"#263143","rotation":[345,0,0],"bevel":0.36,"metal":0.08,"luminous":false},
+        {"shape":"cylinder","name":"Right rim","position":[-5.5,0,0],"size":[20,0.5,20],"color":"#303c50","rotation":[0,0,90],"metal":0.4},
+        {"shape":"cylinder","name":"Right hub","position":[-5.8,0,0],"size":[14.8,0.3,14.8],"color":"#ffb338","rotation":[0,0,90],"metal":0.35},
+        {"shape":"cylinder","name":"Right cap","position":[-5.95,0,0],"size":[6,0.25,6],"color":"#bec9d3","rotation":[0,0,90],"metal":0.6},
+        {"shape":"cylinder","name":"Right bolt 1","position":[-5.98,5,0],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Right bolt 2","position":[-5.98,1.5451,4.7553],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Right bolt 3","position":[-5.98,-4.0451,2.9389],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Right bolt 4","position":[-5.98,-4.0451,-2.9389],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Right bolt 5","position":[-5.98,1.5451,-4.7553],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Left rim","position":[5.5,0,0],"size":[20,0.5,20],"color":"#303c50","rotation":[0,0,90],"metal":0.4},
+        {"shape":"cylinder","name":"Left hub","position":[5.8,0,0],"size":[14.8,0.3,14.8],"color":"#ffb338","rotation":[0,0,90],"metal":0.35},
+        {"shape":"cylinder","name":"Left cap","position":[5.95,0,0],"size":[6,0.25,6],"color":"#bec9d3","rotation":[0,0,90],"metal":0.6},
+        {"shape":"cylinder","name":"Left bolt 1","position":[5.98,5,0],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Left bolt 2","position":[5.98,1.5451,4.7553],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Left bolt 3","position":[5.98,-4.0451,2.9389],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Left bolt 4","position":[5.98,-4.0451,-2.9389],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"cylinder","name":"Left bolt 5","position":[5.98,1.5451,-4.7553],"size":[2.4,0.13,2.4],"color":"#142235","rotation":[0,0,90],"metal":0.15}
+      ]
+    },
+    "arm": {
+      "name":"Robot arm","size":[12,39,14],"color":"#f4f5ee","pivot":[0,0.38,0],
+      "pieces": [
+        {"shape":"cylinder","name":"Shoulder","position":[0,14.7,0],"size":[9.6,12,9.6],"color":"#303c50","rotation":[0,0,90],"metal":0.25},
+        {"shape":"round","name":"Upper arm","position":[0,7.4,0],"size":[11,13,12],"color":"#f4f5ee","rotation":[0,0,0],"bevel":3,"metal":0.08,"luminous":false},
+        {"shape":"cylinder","name":"Elbow","position":[0,0,0],"size":[8,9,8],"color":"#142235","rotation":[0,0,90],"metal":0.4},
+        {"shape":"round","name":"Forearm","position":[0,-8,0],"size":[12,13,14],"color":"#f4f5ee","rotation":[0,0,0],"bevel":3,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Cuff","position":[0,-12,0],"size":[12.2,2.7,14.2],"color":"#0b9b8b","rotation":[0,0,0],"bevel":0.8,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Hand","position":[0,-16.6,0.4],"size":[9,5.8,10],"color":"#303c50","rotation":[0,0,0],"bevel":2,"metal":0.08,"luminous":false}
+      ]
+    },
+    "leg": {
+      "name":"Robot leg","size":[15,36,23],"color":"#f4f5ee","pivot":[0,0.38,0],
+      "pieces": [
+        {"shape":"round","name":"Thigh","position":[0,12,-2],"size":[13,12,15],"color":"#303c50","rotation":[0,0,0],"bevel":2,"metal":0.08,"luminous":false},
+        {"shape":"cylinder","name":"Knee","position":[0,5,-2],"size":[10,13,10],"color":"#142235","rotation":[0,0,90],"metal":0.15},
+        {"shape":"round","name":"Shin","position":[0,-3,-2],"size":[14,14,15],"color":"#f4f5ee","rotation":[0,0,0],"bevel":3,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Foot","position":[0,-12,0],"size":[15,9,23],"color":"#f4f5ee","rotation":[0,0,0],"bevel":3,"metal":0.08,"luminous":false},
+        {"shape":"round","name":"Sole","position":[0,-16.3,0],"size":[15,3.4,23],"color":"#142235","rotation":[0,0,0],"bevel":1,"metal":0.08,"luminous":false}
+      ]
+    }
+  }
+}

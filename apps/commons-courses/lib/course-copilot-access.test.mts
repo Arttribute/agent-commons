@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
 import ts from "typescript";
+import { lessons } from "./code-lab/lessons.ts";
+import { levels, toolLabels } from "./code-lab/project.ts";
+import { studioDraft, studioWorkspace } from "./code-lab/studio-draft.ts";
 const require = createRequire(import.meta.url);
 function load(file: string, mocks: Record<string, unknown>) {
   const source = readFileSync(new URL(file, import.meta.url), "utf8");
@@ -117,10 +120,17 @@ test("course copilot agents are isolated by user, course, role and linked princi
   assert.equal(created, 5);
 });
 
+const studioModules = {
+  "@/lib/code-lab/lessons": { lessons },
+  "@/lib/code-lab/project": { levels, toolLabels },
+  "@/lib/code-lab/studio-draft": { studioDraft, studioWorkspace },
+};
+
 test("educator resource reads enforce managed course and resource ownership and support full pagination", async () => {
   const body = "Source document\n".repeat(2000);
   const ctx = { user: { id: "educator", role: "educator" } };
   const mocks = {
+    ...studioModules,
     "@/lib/educator-programme-tools": { programmeToolCatalog: [] },
     "@/lib/educator-auth": {
       buildManagedCoursesFilter: () => ({ "educator.userId": "educator" }),
@@ -210,4 +220,46 @@ test("educator resource reads enforce managed course and resource ownership and 
       })
     ).error,
   );
+});
+
+test("creating a course lab requires authorization both at proposal and approval", async () => {
+  const actions: unknown[] = [];
+  const saved: ReturnType<typeof studioWorkspace>[] = [];
+  const user = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", role: "educator" };
+  const ctx = { user, actionMode: "manual", recordAction: (a: unknown) => actions.push(a) };
+  const { executeEducatorCopilotTool, applyEducatorCopilotAction } = load(
+    "./educator-copilot-tools.ts",
+    {
+      ...studioModules,
+      "@/lib/educator-programme-tools": { programmeToolCatalog: [] },
+      "@/lib/educator-auth": {
+        buildManagedCoursesFilter: ({ userId }: { userId: string }) => ({ owner: userId }),
+      },
+      "@/models/Course": {
+        findOne: async ({ owner, slug }: { owner: string; slug: string }) =>
+          owner === user.id && slug === "managed" ? { _id: "course", slug } : null,
+      },
+      "@/models/LabWorkspace": {
+        create: async (lab: ReturnType<typeof studioWorkspace>) => {
+          saved.push(lab);
+          return { ...lab, _id: "lab" };
+        },
+      },
+    },
+  );
+  const draft = { starterId: "assemble", ai: "build", tools: { code: false } };
+  const propose = async (courseSlug: string) =>
+    JSON.parse(await executeEducatorCopilotTool(ctx, "create_studio_lab", { ...draft, courseSlug }));
+  assert.ok((await propose("elsewhere")).error);
+  assert.equal(actions.length, 0);
+  assert.equal((await propose("managed")).status, "proposed");
+  const action = actions[0];
+  const denied = await applyEducatorCopilotAction({ user: { ...user, id: "bbbbbbbbbbbbbbbbbbbbbbbb" }, action });
+  assert.equal(denied.status, "failed");
+  assert.equal(saved.length, 0);
+  assert.equal((await applyEducatorCopilotAction({ user, action })).status, "applied");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].studio.ai, "build");
+  assert.equal(saved[0].studio.tools?.code, false);
+  assert.equal(saved[0].studio.starter.board, "model");
 });

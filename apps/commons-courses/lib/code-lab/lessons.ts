@@ -1,3 +1,4 @@
+import { template } from "./model.ts";
 import { models } from "./models.ts";
 import {
   generateSketch,
@@ -49,6 +50,92 @@ export const lessons: Lesson[] = [
     },
   },
   {
+    id: "studio",
+    title: "3D design studio",
+    goal: "Start on a blank workplane or explore a working model. Build with shapes measured in millimeters.",
+    steps: [
+      "Choose Add shape and pick a box. Drag the colored arrows to move it. Drag empty space to look around and scroll or pinch to zoom.",
+      "Select a shape. Try changing its size and color in Properties. Duplicate it and use the round rotation handles to turn the copy.",
+      "Try the Humanoid or Rover template. Select an arm or wheel, choose its motion and press Preview. Undo returns to your previous design.",
+      "Save an editable model to use in a circuit. Export an STL to inspect in a slicer, or choose GLB to share the color model.",
+    ],
+    starter: {
+      board: "model",
+      components: [],
+      code: "",
+      model: template("blank"),
+    },
+  },
+  {
+    id: "tag",
+    title: "Design a key tag",
+    goal: "Build a small, measured part with a hole for a key ring and a raised detail.",
+    steps: [
+      "Choose Top view. Select Key tag and find the through-hole. Set the width to 70 mm, keep the thickness at 4 mm and drop it to the bed.",
+      "Select Raised dot and duplicate it. Move the copy by 14 mm along X so the dots sit apart and the hole stays clear.",
+      "Choose Front view. Check that the dots intersect the top face. A floating detail would print separately.",
+      "Export STL, open it in a slicer and inspect the dimensions, hole and first layers. Keep a model file so you can revise the shapes later.",
+    ],
+    starter: {
+      board: "model",
+      components: [],
+      code: "",
+      model: template("tag"),
+    },
+  },
+  {
+    id: "assemble",
+    title: "Redesign a robot",
+    goal: "Take apart a robot, change a detail and fit a new piece that moves with it.",
+    steps: [
+      "Select Head on the model or in the shape list. Choose Assembly, then Edit 9 individual pieces. Select an eye and change its shape, color or size.",
+      "Select Head again. Under Assembly choose Top, pick a cylinder and attach it. Make the cylinder narrow, then fit it to the parent’s top again.",
+      "Select Waving arm and open its six pieces. Choose Hand. Under Assembly attach a sphere to the bottom. Press Preview to see the new piece follow the hand.",
+      "Select the head and export the selected part. Choose Insert model in another project, then use Attached to and Fit to parent to reuse it.",
+    ],
+    starter: {
+      board: "model",
+      components: [],
+      code: "",
+      model: template("robot"),
+    },
+  },
+  {
+    id: "wave",
+    title: "Wave with a robot",
+    goal: "Use a servo to wave a humanoid robot’s arm and an LED to control its chest light.",
+    steps: [
+      "Press Run. Watch the arm move and the chest light change. Open Circuit to trace D9 to the servo and D8 to the LED.",
+      "Open 3D and select Waving arm. Its pivot follows the servo angle. Change the 145 degree limit in the sketch to 75 and run again.",
+      "Select Resting arm. Under Motion choose Pivot with the same servo. Try reversing the direction. Predict what will change before you run it.",
+      "Change the delay to make a slower greeting and give your robot a new color.",
+    ],
+    starter: {
+      board: "uno",
+      components: [part("servo", 9), part("led", 8)],
+      model: template("robot"),
+      code: `#include <Servo.h>
+Servo arm;
+
+void setup() {
+  Serial.begin(9600);
+  arm.attach(9);
+  pinMode(8, OUTPUT);
+}
+
+void loop() {
+  for (int t = 0; t < 300; t += 3) {
+    int angle = min(145, 150 - abs(150 - t));
+    arm.write(angle);
+    digitalWrite(8, angle > 90);
+    Serial.println(angle);
+    delay(22);
+  }
+}
+`,
+    },
+  },
+  {
     id: "switch",
     title: "A light on demand",
     goal: "Read a pushbutton and use its state to control a light.",
@@ -81,7 +168,7 @@ void loop() {
     goal: "Use distance to slow a motor and sound a warning as the rover approaches a wall.",
     steps: [
       "Run the sketch. Slide the distance from 120 cm to 50 cm. Follow the pulse from D4 to TRIG and back to D5 from ECHO.",
-      "Move closer than 20 cm. Compare the motor duty cycle and buzzer pitch with the distance in the serial monitor.",
+      "Open 3D. Move closer than 20 cm. Compare the motor duty cycle and buzzer pitch with the distance in the serial monitor.",
       "Make the rover stop at 35 cm instead. Adjust the speed mapping as well as the warning threshold. Test on both sides of the boundary.",
       "Try a warning pitch that rises as the distance falls. Explain which sensor reading controls each output.",
     ],

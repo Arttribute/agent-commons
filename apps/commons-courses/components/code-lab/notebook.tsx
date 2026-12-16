@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useImperativeHandle, useState, useRef, useEffect } from "react";
 import {
   ArrowUp,
   ArrowDown,
@@ -69,7 +69,13 @@ function Plot({ values }: { values: number[] }) {
   );
 }
 
+export type NotebookControls = {
+  run: (index: number) => void;
+  stop: () => void;
+  clear: () => void;
+};
 export function Notebook({
+  controls,
   project,
   change,
   report,
@@ -80,6 +86,7 @@ export function Notebook({
   change: (next: Project) => void;
   report: (text: string) => void;
   autoRun: boolean;
+  controls: React.Ref<NotebookControls>;
   paused: boolean;
 }) {
   const [results, setResults] = useState<Record<number, CellResult>>({});
@@ -97,6 +104,16 @@ export function Notebook({
     queue.current = [];
     setRunning(null);
   }
+  useImperativeHandle(controls, () => ({
+    run,
+    stop,
+    clear: () => {
+      logs.current = "";
+      setMessage("");
+      setResults({});
+      report("");
+    },
+  }));
   function next() {
     const item = queue.current.shift();
     if (!item) {

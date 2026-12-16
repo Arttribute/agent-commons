@@ -1,3 +1,5 @@
+import { commandDetails, commandLabel } from "@/lib/code-lab/commands";
+import { shapes, template, suggestedKit, effects } from "@/lib/code-lab/model";
 import { Check, ChevronDown, Play, X } from "lucide-react";
 import {
   boards,
@@ -32,9 +34,65 @@ export function CoachReview({
   approve: () => void;
   dismiss: () => void;
 }) {
+  if (change.command) {
+    const label = commandLabel(change.command, change.recipient);
+    return (
+      <section
+        aria-label="Copilot proposal"
+        className="rounded-xl border border-stone-200 p-3 text-xs shadow-xs"
+      >
+        <h4 className="font-semibold">{label}</h4>
+        <div className="my-2 max-h-48 space-y-1 overflow-y-auto whitespace-pre-wrap text-stone-700">
+          {commandDetails(change.command).map((detail, i) => (
+            <p key={i}>{detail}</p>
+          ))}
+        </div>
+        {!fresh && (
+          <p className="mb-2 text-amber-800">
+            Your project or permissions changed. Ask again to update this
+            action.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {fresh && (
+            <button
+              className="rounded-lg bg-slate-950 px-3 py-2 font-medium text-white"
+              onClick={approve}
+            >
+              Confirm {label.toLowerCase()}
+            </button>
+          )}
+          <button
+            className="rounded-lg px-2 py-2 hover:bg-stone-100"
+            onClick={dismiss}
+          >
+            Dismiss
+          </button>
+        </div>
+      </section>
+    );
+  }
   const next = change.project;
   const { added, removed, partsChanged, codeChanged, blocksRemoved } =
     reviewChanges(base, next);
+  const oldModel =
+    base.model ??
+    (next.model ? template(suggestedKit(base.components)) : undefined);
+  const remaining = next.model?.items.map((p) => p.name) ?? [];
+  const missing =
+    next.model &&
+    oldModel?.items.filter(({ name }) => {
+      const index = remaining.indexOf(name);
+      if (index < 0) return true;
+      remaining.splice(index, 1);
+      return false;
+    });
+  const edits =
+    next.model?.items.flatMap((item, i) => {
+      const old = oldModel?.items[i];
+      if (JSON.stringify(item) === JSON.stringify(old)) return [];
+      return [{ item, i, old }];
+    }) ?? [];
   const lines = next.code.split("\n").length;
   return (
     <section
@@ -51,6 +109,85 @@ export function CoachReview({
         )}
       </header>
       <div className="space-y-2 px-3 py-2.5 leading-5">
+        {next.boardAt &&
+          JSON.stringify(base.boardAt) !== JSON.stringify(next.boardAt) && (
+            <p>
+              Move board to {next.boardAt.x}, {next.boardAt.y}
+            </p>
+          )}
+        {!!missing?.length && (
+          <p className="max-h-24 overflow-y-auto text-amber-900">
+            Removed or renamed · {missing.map((p) => p.name).join(", ")}
+          </p>
+        )}
+        {oldModel &&
+          next.model &&
+          oldModel.items.length > next.model.items.length && (
+            <p className="text-amber-900">
+              Shape count drops from {oldModel.items.length} to{" "}
+              {next.model.items.length}. Review the replacement before applying
+              it.
+            </p>
+          )}
+        {next.model && oldModel && oldModel.name !== next.model.name && (
+          <p>
+            Model · {oldModel.name} → {next.model.name}
+          </p>
+        )}
+        {edits.length > 0 && (
+          <details open>
+            <summary className="cursor-pointer font-medium">
+              3D shapes · {edits.length}
+            </summary>
+            <ul className="max-h-52 space-y-2 overflow-y-auto pt-1">
+              {edits.map(({ item, i, old }) => (
+                <li key={i}>
+                  <p className="flex items-center gap-2 font-medium">
+                    <span
+                      className="h-3 w-3 rounded-full border border-black/10"
+                      style={{ background: item.color }}
+                    />
+                    {old ? "Edit" : "Add"} {i + 1}. {item.name} ·{" "}
+                    {shapes[item.shape]}
+                  </p>
+                  <p>
+                    Size {item.size.join(" × ")} mm · {item.color}
+                  </p>
+                  <p>
+                    Position {item.position.join(", ")} mm · Rotation{" "}
+                    {item.rotation.join("°, ")}°
+                  </p>
+                  {item.pivot && <p>Pivot · {item.pivot.join(", ")} mm</p>}
+                  {item.opened && !old?.opened && <p>Open individual pieces</p>}
+                  {!item.parent && old?.parent && <p>Detach from parent</p>}
+                  {!item.motion && old?.motion && <p>Remove motion</p>}
+                  {item.metal !== undefined && <p>Metallic · {item.metal}</p>}
+                  {item.bevel !== undefined && (
+                    <p>Corner radius · {item.bevel} mm</p>
+                  )}
+                  {item.luminous !== old?.luminous && (
+                    <p>Glow · {item.luminous ? "on" : "off"}</p>
+                  )}
+                  {item.parent && (
+                    <p>
+                      Attached to {item.parent}.{" "}
+                      {next.model?.items[item.parent - 1]?.name}
+                    </p>
+                  )}
+                  {item.motion && (
+                    <p>
+                      {effects[item.motion.effect]} ·{" "}
+                      {item.motion.axis.toUpperCase()}
+                      {item.motion.reverse ? " reversed" : ""} ·{" "}
+                      {item.motion.signal} {item.motion.channel + 1}
+                      {item.motion.drive && " · Show travel"}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {next.wires && (
           <details open={Boolean(added.length + removed.length)}>
             <summary className="flex cursor-pointer items-center justify-between gap-1 font-medium">
@@ -133,7 +270,9 @@ export function CoachReview({
             </pre>
           </details>
         ) : (
-          <p className="text-stone-500">Use current code</p>
+          next.board !== "model" && (
+            <p className="text-stone-500">Use current code</p>
+          )
         )}
         {!fresh && (
           <p className="text-amber-800">
@@ -149,7 +288,11 @@ export function CoachReview({
             onClick={approve}
           >
             <Check size={14} />
-            {change.run ? "Apply and run" : "Apply changes"}
+            {change.run
+              ? next.board === "model"
+                ? "Apply and preview"
+                : "Apply and run"
+              : "Apply changes"}
           </button>
         )}
         <button
