@@ -1,6 +1,8 @@
 "use client";
 import {
   useEffect,
+  useImperativeHandle,
+  type Ref,
   memo,
   useRef,
   useState,
@@ -16,6 +18,8 @@ import {
   isLink,
   moveItems,
   nextId,
+  pencilPath,
+  sweepEraser,
   removeItems,
   resizeItem,
   resolved,
@@ -56,7 +60,7 @@ const tip: Record<Tool, string> = {
   select: "Double-click to label · Shift-click to select more · Space to pan",
   pan: "Drag the board to look around",
   pen: "Draw with a finger, stylus or mouse",
-  erase: "Tap or drag across objects to remove them",
+  erase: "Tap a mark or drag across several · Esc to cancel",
   arrow: "Drag between shapes to keep them connected",
   line: "Drag a line or connect two shapes",
   text: "Click to type",
@@ -67,6 +71,10 @@ const tip: Record<Tool, string> = {
 };
 function point(p: XY, v: View) {
   return { x: (p.x - v.x) / v.scale, y: (p.y - v.y) / v.scale };
+}
+function inkPoint(pos: XY, view: View) {
+  const { x, y } = point(pos, view);
+  return { x: round(x), y: round(y) };
 }
 function atZoom(v: View, by: number, anchor: XY) {
   const scale = within(v.scale * by),
@@ -105,14 +113,20 @@ function hit(p: XY, items: Sketch, except?: string) {
       p.y <= e.y + e.h + 6,
   );
 }
-function under(e: PointerEvent) {
-  return (
-    document
-      .elementFromPoint(e.clientX, e.clientY)
-      ?.closest("[data-id]")
-      ?.getAttribute("data-id") ?? undefined
-  );
+function samples(e: PointerEvent<SVGSVGElement>) {
+  const batch = e.nativeEvent.getCoalescedEvents?.() ?? [];
+  // Some browsers omit the dispatched endpoint, especially on pointerup.
+  const last = batch.at(-1);
+  if (!last || last.clientX !== e.clientX || last.clientY !== e.clientY)
+    return [...batch, e.nativeEvent];
+  return batch;
 }
+function trace(path: SVGPathElement, points: XY[]) {
+  // Keep the live pencil path independent of React's saved artwork.
+  const d = points.map(({ x, y }) => x + " " + y).join(" L");
+  path.setAttribute("d", "M" + d + (points.length === 1 ? "l0 0" : ""));
+}
+export type SketchControls = { cancelGesture: () => boolean };
 function rect(a: XY, b: XY) {
   return {
     x: Math.min(a.x, b.x),
@@ -122,23 +136,23 @@ function rect(a: XY, b: XY) {
   };
 }
 export function SketchBoard({
+  ref,
   shared,
   items,
   change,
   paused,
-  undo,
-  redo,
   ask,
 }: {
+  ref?: Ref<SketchControls>;
   shared?: boolean;
   items: Sketch;
   change: (next: Sketch) => void;
   paused: boolean;
-  undo: () => void;
-  redo: () => void;
   ask?: (target: string) => void;
 }) {
   const root = useRef<SVGSVGElement>(null);
+  const trail = useRef<SVGPathElement>(null);
+  const [erasing, fade] = useState(empty);
   const gesture = useRef<Gesture | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const space = useRef(false);
@@ -263,29 +277,42 @@ export function SketchBoard({
   const handles = bounds(drawn, selection);
   function commit(next: Sketch) {
     if (paused) return false;
-    const checked = sketchSchema.safeParse(next);
-    if (!checked.success) {
+    if (!sketchSchema.safeParse(next).success) {
       report(
         "This change exceeds the board limits. Try a smaller drawing or check the connectors.",
       );
       return false;
     }
     report("");
-    change(checked.data);
+    // These are already typed board edits (imports are parsed on load). Keep
+    // unchanged object references across history entries and render passes.
+    change(next);
     return true;
   }
   function choose(next: Tool) {
+    resetDrag();
     setTool(next);
     select(empty);
     root.current?.focus();
   }
   function resetDrag() {
     gesture.current = null;
+    trail.current?.removeAttribute("d");
+    fade(empty);
     setPanning(false);
     show(undefined);
     box(undefined);
     highlight(undefined);
   }
+  useImperativeHandle(ref, () => ({
+    cancelGesture() {
+      const pending = gesture.current !== null;
+      resetDrag();
+      select(empty);
+      setEdit(undefined);
+      return pending;
+    },
+  }));
   function duplicate() {
     const next = duplicateItems(items, selection);
     if (commit(next))
@@ -340,6 +367,8 @@ export function SketchBoard({
     const svg = e.currentTarget;
     e.preventDefault();
     if (e.pointerType === "touch") {
+      // Palm touches must not interrupt a stylus stroke.
+      if (gesture.current && !fingers.current.has(gesture.current.id)) return;
       fingers.current.set(e.pointerId, position(e, svg));
       svg.setPointerCapture(e.pointerId);
       if (fingers.current.size >= 2) {
@@ -351,10 +380,10 @@ export function SketchBoard({
     }
     if (gesture.current) return;
     svg.focus({ preventScroll: true });
-    const pos = position(e, svg),
-      p = snapped(point(pos, view));
     const target = e.target as SVGElement;
     let type: Gesture["type"] = space.current || e.button === 1 ? "pan" : tool;
+    const pos = position(e, svg),
+      p = type === "pen" ? inkPoint(pos, view) : snapped(point(pos, view));
     let ids = selection,
       source: string | undefined;
     const id = target.closest("[data-id]")?.getAttribute("data-id");
@@ -377,9 +406,11 @@ export function SketchBoard({
         ids = e.shiftKey ? new Set(selection) : new Set<string>();
         select(ids);
       }
+    } else if (type === "pen") {
+      trace(trail.current!, [p]);
     } else if (type === "erase") {
       ids = new Set(id ? [id] : []);
-      show(removeItems(items, ids));
+      if (id) fade(new Set(ids));
     } else if (type === "arrow" || type === "line") source = hit(p, items)?.id;
     svg.setPointerCapture(e.pointerId);
     if (type === "pan") setPanning(true);
@@ -391,7 +422,7 @@ export function SketchBoard({
       view,
       selection: ids,
       items,
-      path: [p],
+      path: type === "erase" ? [{ x: e.clientX, y: e.clientY }] : [p],
       source,
     };
   }
@@ -427,7 +458,58 @@ export function SketchBoard({
       resetDrag();
       return;
     }
-    const pos = position(e, e.currentTarget),
+    const svg = e.currentTarget;
+    if (g.type === "pen") {
+      const bounds = svg.getBoundingClientRect();
+      for (const event of samples(e)) {
+        const pt = inkPoint(
+          { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
+          g.view,
+        );
+        const last = g.path.at(-1)!;
+        const distance =
+          Math.hypot(pt.x - last.x, pt.y - last.y) * g.view.scale;
+        if (distance < (end ? 0.01 : 0.75)) continue;
+        g.path.push(pt);
+        if (g.path.length >= 3200) g.path = pencilPath(g.path, g.view.scale);
+      }
+      if (!end) {
+        trace(trail.current!, g.path);
+        return;
+      }
+      resetDrag();
+      const stroke = freehand(
+        g.unique ?? nextId(items),
+        pencilPath(g.path, g.view.scale),
+        style,
+      );
+      commit([...items, stroke]);
+      return;
+    }
+    if (g.type === "erase") {
+      // Leave faded objects in the hit stack until release. Otherwise a tap
+      // erases a second object when the first vanishes under the pointer.
+      const ids = g.selection,
+        before = ids.size;
+      const mark = (x: number, y: number) => {
+        const item = document.elementFromPoint(x, y)?.closest("[data-id]");
+        const id = item?.getAttribute("data-id");
+        if (item && id && svg.contains(item)) ids.add(id);
+      };
+      for (const event of samples(e)) {
+        const to = { x: event.clientX, y: event.clientY };
+        sweepEraser(g.path[0], to, mark);
+        g.path[0] = to;
+      }
+      if (!end) {
+        if (before !== ids.size) fade(new Set(ids));
+        return;
+      }
+      resetDrag();
+      if (ids.size) commit(removeItems(items, ids));
+      return;
+    }
+    const pos = position(e, svg),
       v = g.view;
     const p = snapped(point(pos, v)),
       a = g.origin,
@@ -456,10 +538,6 @@ export function SketchBoard({
       select(new Set([...ids, ...inside.map((e) => e.id)]));
     } else if (type === "move") {
       if (moved) next = moveItems(items, ids, dx, dy);
-    } else if (type === "erase") {
-      const id = under(e);
-      if (id) ids.add(id);
-      if (ids.size) next = removeItems(items, ids);
     } else if (type === "resize" && current) {
       const size = resizeItem(
         current,
@@ -487,15 +565,7 @@ export function SketchBoard({
     } else if (type !== "resize" && type !== "start" && type !== "end") {
       const id = g.unique ?? nextId(items),
         link = type === "line" || type === "arrow";
-      if (type === "pen") {
-        const last = g.path.at(-1)!;
-        if (
-          g.path.length < 1600 &&
-          (end || Math.hypot(p.x - last.x, p.y - last.y) * v.scale > 1.8)
-        )
-          g.path.push(p);
-        if (g.path.length >= 2) added = freehand(id, g.path, style);
-      } else if (link) {
+      if (link) {
         const to = hit(p, items, g.source)?.id;
         highlight(to);
         if (moved || !g.source)
@@ -540,7 +610,7 @@ export function SketchBoard({
     }
     resetDrag();
     if (next === items || !commit(next)) return;
-    if (added && type !== "pen") {
+    if (added) {
       setTool("select");
       select(new Set([added.id]));
       if (type === "note" || type === "text") setEdit(added);
@@ -566,10 +636,6 @@ export function SketchBoard({
     } else if (k === " ") {
       space.current = true;
       setHand(true);
-    } else if (mod && (k === "z" || k === "y")) {
-      resetDrag();
-      if (e.shiftKey || k === "y") redo();
-      else undo();
     } else if (mod && k === "a") {
       setTool("select");
       select(new Set(items.map((e) => e.id)));
@@ -619,6 +685,7 @@ export function SketchBoard({
     <div className="sketch-space">
       <svg
         className="sketch-canvas"
+        data-tool={tool}
         data-selection={[...selection].join(",")}
         aria-label="Sketch canvas"
         role="application"
@@ -649,7 +716,9 @@ export function SketchBoard({
               ? "grab"
               : tool === "select"
                 ? "default"
-                : "crosshair",
+                : tool === "erase"
+                  ? undefined
+                  : "crosshair",
         }}
         onKeyDown={key}
         onPointerDown={begin}
@@ -667,7 +736,22 @@ export function SketchBoard({
         }}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${scale})`}>
-          <Art items={drawn} interactive />
+          <Art
+            items={drawn}
+            interactive
+            erasePadding={tool === "erase" ? 6 / scale : undefined}
+            erasing={erasing}
+          />
+          <path
+            ref={trail}
+            pointerEvents="none"
+            fill="none"
+            stroke={style.stroke}
+            strokeWidth={style.width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={style.dashed ? "7 6" : undefined}
+          />
           {drawn
             .filter((e) => selection.has(e.id) || e.id === target)
             .map((item) => {
