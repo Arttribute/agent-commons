@@ -120,7 +120,7 @@ function simulate(cpu: CPU) {
     if (!paused) {
       for (const part of components) {
         const n = part.pins[0]!;
-        if (part.kind === "button") input(n, Boolean(part.value));
+        if (part.kind === "button" && n != null) input(n, Boolean(part.value));
         if (part.kind === "dial") adc.channelValues[n - 14] = part.value / 20;
       }
       const end = cpu.cycles + hz / 30;
@@ -130,7 +130,20 @@ function simulate(cpu: CPU) {
       }
       const t = cpu.cycles;
       const values = components.map(({ kind, pins }) => {
+        if (kind === "resistor" || kind === "breadboard" || kind === "button")
+          return 0;
+        function duty(n: number) {
+          if (n === 30) return 100;
+          const sig = signals[n];
+          if (!sig) return 0;
+          return Math.round(
+            (100 * (sig.highTime + (sig.high ? t - sig.last : 0))) /
+              (t - previous),
+          );
+        }
         const s = signals[pins[0]!];
+        const reference = pins[1] ?? 31;
+        if (kind === "buzzer" && (!s || pins[0] === reference)) return 0;
         if (kind === "servo")
           return Math.round(
             Math.max(0, Math.min(180, ((s.width / 16 - 544) * 180) / 1856)),
@@ -139,9 +152,8 @@ function simulate(cpu: CPU) {
           return s.period && t - s.rise < Math.max(hz / 25, s.period * 2)
             ? Math.round(hz / s.period)
             : 0;
-        return Math.round(
-          (100 * (s.highTime + (s.high ? t - s.last : 0))) / (t - previous),
-        );
+        const delta = duty(pins[0]!) - duty(reference);
+        return kind === "motor" ? Math.abs(delta) : Math.max(0, delta);
       });
       for (const s of signals) {
         s.highTime = 0;

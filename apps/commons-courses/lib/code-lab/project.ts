@@ -5,7 +5,9 @@ export const boards = {
     name: "Arduino Uno",
     language: "C++",
     file: "sketch.ino",
-    pins: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+    pins: [
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    ],
   },
   pico: {
     name: "Raspberry Pi Pico",
@@ -37,8 +39,18 @@ export const boards = {
 };
 export type Board = keyof typeof boards;
 export const parts = {
+  breadboard: {
+    name: "Mini breadboard",
+    ports: [],
+    help: "Each numbered column has two connected groups of five. The center gap separates A–E from F–J.",
+  },
+  resistor: {
+    name: "Resistor",
+    ports: [],
+    help: "Connect either end in series with an LED. The simulator traces the signal through it.",
+  },
   led: {
-    name: "LED + resistor",
+    name: "LED",
     ports: ["IN"],
     help: "A high output lights the LED. PWM adjusts brightness.",
   },
@@ -53,9 +65,9 @@ export const parts = {
     help: "Turn the dial to vary the voltage on an analog input.",
   },
   motor: {
-    name: "DC motor + driver",
+    name: "DC motor",
     ports: ["PWM"],
-    help: "The driver converts PWM duty cycle to motor speed.",
+    help: "Virtual PWM controls speed. Physical motors require a separate driver.",
   },
   buzzer: {
     name: "Piezo buzzer",
@@ -76,10 +88,23 @@ export const parts = {
 export type Kind = keyof typeof parts;
 const pin = z.number().int().min(0).max(28);
 const component = z.object({
-  kind: z.enum(["led", "button", "dial", "motor", "buzzer", "sonar", "servo"]),
+  kind: z.enum([
+    "breadboard",
+    "resistor",
+    "led",
+    "button",
+    "dial",
+    "motor",
+    "buzzer",
+    "sonar",
+    "servo",
+  ]),
   x: z.number().min(0).max(1).optional(),
   y: z.number().min(0).max(1).optional(),
-  pins: z.array(pin.nullable()).min(1).max(2),
+  rotation: z
+    .union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
+    .optional(),
+  pins: z.array(pin.nullable()).max(2),
   value: z.number().int().min(0).max(400),
 });
 export type Component = z.infer<typeof component>;
@@ -180,17 +205,95 @@ export function generateSketch(blocks: Block[]) {
   );
 }
 
+export const strips = Array.from({ length: 20 }, (_, i) =>
+  [...(i < 10 ? "ABCDE" : "FGHIJ")].map((letter) => letter + ((i % 10) + 1)),
+);
+export const terminals = {
+  breadboard: strips.flat(),
+  led: ["A", "K"],
+  resistor: ["1", "2"],
+  button: ["1A", "2A", "1B", "2B"],
+  dial: ["VCC", "WIPER", "GND"],
+  motor: ["+", "-"],
+  buzzer: ["+", "-"],
+  sonar: ["VCC", "TRIG", "ECHO", "GND"],
+  servo: ["GND", "VCC", "SIG"],
+} as const;
+export const maxParts = 16;
+export const maxWires = 64;
+export const colors = {
+  yellow: "#dc9300",
+  red: "#de4148",
+  black: "#384152",
+  green: "#009878",
+  blue: "#2875db",
+  orange: "#ed7021",
+  violet: "#8359cc",
+  pink: "#cf4284",
+};
+export const plane = { width: 720, height: 560 };
+const point = z.object({
+  x: z.number().min(0).max(plane.width),
+  y: z.number().min(0).max(plane.height),
+});
+export type Point = z.infer<typeof point>;
+const wire = z.object({
+  from: z.string().min(1).max(14),
+  to: z.string().min(1).max(14),
+  via: z.array(point).max(24).optional(),
+  color: z
+    .enum(
+      Object.keys(colors) as [keyof typeof colors, ...(keyof typeof colors)[]],
+    )
+    .optional(),
+});
+export type Wire = z.infer<typeof wire>;
+export function supplies(board: Board) {
+  return board === "uno"
+    ? ["5V", "3V3", "GND", "GND2", "GND3"]
+    : ["3V3", "GND", "GND2", "GND3", "GND4"];
+}
+function validWiring(board: Board, components: Component[], wires: Wire[]) {
+  if (!boards[board].pins.length) return false;
+  const ends = new Set([
+    ...supplies(board),
+    ...boards[board].pins.map((n) => pinName(board, n)),
+  ]);
+  for (const [i, c] of components.entries()) {
+    if (
+      (board === "pico" && c.kind === "sonar") ||
+      c.pins.length !== parts[c.kind].ports.length ||
+      (c.kind === "sonar"
+        ? c.value < 2
+        : c.value > (c.kind === "button" ? 1 : 100))
+    )
+      return false;
+    for (const port of terminals[c.kind]) ends.add(i + "." + port);
+  }
+  const edges = new Set<string>();
+  for (const { from, to } of wires) {
+    const key = [from, to].sort().join("|");
+    if (!ends.has(from) || !ends.has(to) || from === to || edges.has(key))
+      return false;
+    edges.add(key);
+  }
+  return true;
+}
 export const projectSchema = z
   .object({
     board: z.enum(["uno", "pico", "python", "javascript", "notebook"]),
-    components: z.array(component).max(8),
+    components: z.array(component).max(maxParts),
+    wires: z.array(wire).max(maxWires).optional(),
+    boardAt: point.optional(),
     code: z.string().max(24000),
     blocks: z.array(block).max(60).optional(),
   })
   .refine(
     (p) =>
       (p.board !== "notebook" || p.code.split(/^# %%/m).length <= 41) &&
-      !circuitIssue(p.board, p.components) &&
+      (p.wires
+        ? validWiring(p.board, p.components, p.wires)
+        : !circuitIssue(p.board, p.components)) &&
       (!p.blocks ||
         (p.board === "uno" &&
           p.code === generateSketch(p.blocks) &&

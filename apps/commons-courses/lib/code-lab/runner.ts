@@ -106,7 +106,7 @@ export function runProject(
         time: data.time,
         text: data.text.slice(0, 2048),
         values: data.values
-          .slice(0, 8)
+          .slice(0, 16)
           .map((n) => (Number.isFinite(n) ? n : 0)),
       });
     }
