@@ -624,6 +624,78 @@ test("the Paystack client rejects a success for a different reference", async (t
   );
 });
 
+test("admin diagnostics use the provider transaction ID and never fulfill or disclose a webhook payload", async (t) => {
+  const c = await course({ emailSettings: { receiptEnabled: true } });
+  const booking = await startRegistration(c.slug, input());
+  const before = receiptEmails.length;
+  const previous = process.env.ADMIN_SECRET;
+  const original = stubs["@/lib/paystack"];
+  process.env.ADMIN_SECRET = crypto.randomUUID();
+  stubs["@/lib/paystack"] = paystack;
+  const base = "https://commonlab.example.invalid/api/payments/webhook";
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    urls.push(url);
+    let data;
+    if (url.endsWith("/verify/" + booking.reference)) {
+      data = verified(booking.reference, { id: 123456, customer: "private" });
+    } else if (url.endsWith("/lookup?reference=123456")) {
+      data = {
+        category_row_id: 123456,
+        event_name: "charge.success",
+        status: "Failed",
+        response_code: 500,
+        trial_count: 3,
+        webhook_url: "https://other.example.invalid/private",
+        payload: "private",
+      };
+    } else if (url.endsWith("/webhooks/endpoints")) {
+      data = [{ enabled: true, webhook_url: base }];
+    }
+    return Response.json({ status: true, data });
+  });
+  try {
+    const { POST } = require("../app/api/admin/payments/paystack/route.ts");
+    const lookup = (secret, reference) =>
+      POST(
+        new Request(base, {
+          method: "POST",
+          headers: { "x-admin-secret": secret },
+          body: JSON.stringify({ reference }),
+        }),
+      );
+    assert.equal((await lookup("wrong", booking.reference)).status, 401);
+    assert.equal(
+      (await lookup(process.env.ADMIN_SECRET, "not-a-booking")).status,
+      400,
+    );
+    assert.equal(
+      (await lookup(process.env.ADMIN_SECRET, "ac_evt_" + "a".repeat(48)))
+        .status,
+      404,
+    );
+    assert.equal(urls.length, 0);
+    const result = await lookup(process.env.ADMIN_SECRET, booking.reference);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("Cache-Control"), "no-store");
+    const summary = await result.json();
+    assert.equal(summary.providerStatus, "success");
+    assert.equal(summary.webhook.delivery.responseCode, 500);
+    assert.equal(summary.webhook.delivery.toCommonLab, false);
+    assert.equal(summary.webhook.enabledCommonLabEndpoint, true);
+    assert(!JSON.stringify(summary).includes("private"));
+    assert.equal(
+      (await Payment.findOne({ courseId: c._id })).status,
+      "pending",
+    );
+    assert.equal(receiptEmails.length, before);
+  } finally {
+    stubs["@/lib/paystack"] = original;
+    if (previous === undefined) delete process.env.ADMIN_SECRET;
+    else process.env.ADMIN_SECRET = previous;
+  }
+});
+
 test("only a signed Paystack success can recover a registration without custom metadata", async () => {
   const c = await course(),
     p = await startRegistration(c.slug, input());

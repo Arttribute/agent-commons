@@ -30,6 +30,8 @@ New nonzero programme checkouts schedule their first check after one minute. Eac
 
 For an older booking or an immediate check, use **Check payment** on the original registration receipt. This can confirm a paid booking and send its normal receipt. A pending checkout alone is insufficient evidence to request another payment.
 
+For a read-only investigation, an administrator can POST `{"reference":"<booking reference>"}` to `/api/admin/payments/paystack` with the existing `x-admin-secret` header. It compares the stored payment state with Paystack and checks delivery by transaction ID. A null delivery or a failed lookup is inconclusive. The enabled endpoint check covers the provider’s first page of additional endpoints. The account’s default dashboard webhook can be configured separately.
+
 ## Custom landing pages and guides
 
 A Commons project page can link `registrationSlug` to the Common Courses programme slug. `openRegistration()` opens the host’s registration link in the same tab, so a page made with another tool can keep its own content and visual style. The public guide uses only approved published programme facts. It does not run an owner’s private agent or access registration records.
