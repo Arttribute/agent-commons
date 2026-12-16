@@ -37,7 +37,9 @@ export function videoSource(value: string) {
 export type Feed = {
   mode: "off" | "recording" | "live" | "tutor";
   url?: string;
+  placement?: "floating" | "guide";
 };
+const placement = z.enum(["floating", "guide"]).optional();
 const sourceUrl = z
   .string()
   .trim()
@@ -45,9 +47,13 @@ const sourceUrl = z
   .refine((s) => !!videoSource(s));
 export const feedSchema: z.ZodType<Feed> = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("off") }).strict(),
-  z.object({ mode: z.literal("tutor") }).strict(),
-  z.object({ mode: z.literal("recording"), url: sourceUrl }).strict(),
-  z.object({ mode: z.literal("live"), url: sourceUrl.optional() }).strict(),
+  z.object({ placement, mode: z.literal("tutor") }).strict(),
+  z
+    .object({ placement, mode: z.literal("recording"), url: sourceUrl })
+    .strict(),
+  z
+    .object({ placement, mode: z.literal("live"), url: sourceUrl.optional() })
+    .strict(),
 ]);
 export const guidanceFields = { feed: feedSchema.optional() };
 export const isCall = (feed?: Feed) => feed?.mode === "live" && !feed.url;

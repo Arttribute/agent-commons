@@ -15,6 +15,13 @@ export function FeedEditor({
   canTutor?: boolean;
   disabled?: boolean;
 }) {
+  function select(next: Feed) {
+    change(
+      next.mode === "off" || !feed?.placement
+        ? next
+        : { ...next, placement: feed.placement },
+    );
+  }
   const mode = feed?.mode ?? "off";
   const needsLink =
     mode === "recording" ||
@@ -32,7 +39,7 @@ export function FeedEditor({
           value={mode}
           onChange={(e) => {
             const mode = e.target.value as Feed["mode"];
-            change(
+            select(
               mode === "recording" || (!lab && mode === "live")
                 ? { mode, url: "" }
                 : { mode },
@@ -58,7 +65,7 @@ export function FeedEditor({
             className="mt-1 w-full rounded-lg border bg-white p-2 font-normal"
             value={needsLink ? "broadcast" : "call"}
             onChange={(e) =>
-              change(
+              select(
                 e.target.value === "broadcast"
                   ? { mode: "live", url: "" }
                   : { mode: "live" },
@@ -83,7 +90,7 @@ export function FeedEditor({
             maxLength={2000}
             placeholder="https://"
             value={feed?.url ?? ""}
-            onChange={(e) => change({ mode, url: e.target.value })}
+            onChange={(e) => select({ mode, url: e.target.value })}
           />
           <span
             className={
@@ -99,9 +106,28 @@ export function FeedEditor({
           </span>
         </label>
       )}
+      {feed && mode !== "off" && (
+        <label className="block font-medium">
+          Start player
+          <select
+            aria-label="Start player"
+            className="mt-1 w-full rounded-lg border bg-white p-2 font-normal"
+            value={feed.placement ?? "floating"}
+            onChange={(e) =>
+              change({
+                ...feed,
+                placement: e.target.value as Feed["placement"],
+              })
+            }
+          >
+            <option value="floating">Floating over the workspace</option>
+            <option value="guide">In the guide or instructions</option>
+          </select>
+        </label>
+      )}
       <p className="text-[11px] leading-4 text-stone-500">
         {mode === "off"
-          ? "Learners won’t see a floating feed."
+          ? "Learners won’t see a lesson feed."
           : mode === "tutor"
             ? canTutor
               ? "Learners opt in to short, spoken or written hints. The tutor follows your copilot settings."

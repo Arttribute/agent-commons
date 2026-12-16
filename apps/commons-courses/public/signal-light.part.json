@@ -1,0 +1,22 @@
+{
+  "format": "commonlab.part",
+  "version": 1,
+  "name": "Signal light",
+  "behavior": "led",
+  "shape": "board",
+  "color": "#0f766e",
+  "terminals": [
+    {
+      "id": "A",
+      "role": "A",
+      "edge": "bottom",
+      "slot": 2
+    },
+    {
+      "id": "K",
+      "role": "K",
+      "edge": "bottom",
+      "slot": 4
+    }
+  ]
+}

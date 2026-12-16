@@ -1,3 +1,9 @@
+import {
+  baseKind,
+  definitionSchema,
+  librarySchema,
+} from "./part-definition.ts";
+import { choices, languages, languageOf } from "./languages.ts";
 import { guidanceFields } from "./guidance.ts";
 import { z } from "zod";
 import { sketchSchema } from "./sketch.ts";
@@ -102,26 +108,32 @@ export const parts = {
 };
 export type Kind = keyof typeof parts;
 const pin = z.number().int().min(0).max(28);
-const component = z.object({
-  kind: z.enum([
-    "breadboard",
-    "resistor",
-    "led",
-    "button",
-    "dial",
-    "motor",
-    "buzzer",
-    "sonar",
-    "servo",
-  ]),
-  x: z.number().min(0).max(1).optional(),
-  y: z.number().min(0).max(1).optional(),
-  rotation: z
-    .union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
-    .optional(),
-  pins: z.array(pin.nullable()).max(2),
-  value: z.number().int().min(0).max(400),
-});
+const component = z
+  .object({
+    definition: definitionSchema.optional(),
+    kind: z.enum([
+      "breadboard",
+      "resistor",
+      "led",
+      "button",
+      "dial",
+      "motor",
+      "buzzer",
+      "sonar",
+      "servo",
+    ]),
+    x: z.number().min(0).max(1).optional(),
+    y: z.number().min(0).max(1).optional(),
+    rotation: z
+      .union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
+      .optional(),
+    pins: z.array(pin.nullable()).max(2),
+    value: z.number().int().min(0).max(400),
+  })
+  .refine(
+    (c) => !c.definition || c.kind === baseKind(c.definition.behavior),
+    "Part behavior does not match its simulation.",
+  );
 export type Component = z.infer<typeof component>;
 export const block = z.object({
   action: z.enum([
@@ -234,6 +246,12 @@ export const terminals = {
   sonar: ["VCC", "TRIG", "ECHO", "GND"],
   servo: ["GND", "VCC", "SIG"],
 } as const;
+export function terminalIds(c: Component): readonly string[] {
+  return c.definition?.terminals.map((t) => t.id) ?? terminals[c.kind];
+}
+export function partName(c: Component) {
+  return c.definition?.name ?? parts[c.kind].name;
+}
 export const maxParts = 16;
 export const maxWires = 64;
 export const colors = {
@@ -283,7 +301,7 @@ function validWiring(board: Board, components: Component[], wires: Wire[]) {
         : c.value > (c.kind === "button" ? 1 : 100))
     )
       return false;
-    for (const port of terminals[c.kind]) ends.add(i + "." + port);
+    for (const port of terminalIds(c)) ends.add(i + "." + port);
   }
   const edges = new Set<string>();
   for (const { from, to } of wires) {
@@ -306,15 +324,45 @@ export const projectSchema = z
       "sketch",
     ]),
     components: z.array(component).max(maxParts),
+    library: librarySchema.optional(),
     wires: z.array(wire).max(maxWires).optional(),
     boardAt: point.optional(),
     model: modelSchema.optional(),
     sketch: sketchSchema.optional(),
+    language: z.enum(languages).optional(),
+    programs: z
+      .record(
+        z.enum(languages),
+        z
+          .object({
+            code: z.string().max(24000),
+            blocks: z.array(block).max(60).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     code: z.string().max(24000),
     blocks: z.array(block).max(60).optional(),
   })
   .refine(
     (p) =>
+      (!p.library ||
+        (boards[p.board].pins.length > 0 &&
+          !p.library.some(
+            (d) => p.board === "pico" && d.behavior === "sonar",
+          ))) &&
+      (p.wires || !p.components.some((c) => c.definition)) &&
+      (!p.language || choices(p.board).includes(p.language)) &&
+      (!p.programs ||
+        Object.entries(p.programs).every(
+          ([key, program]) =>
+            choices(p.board).some((lang) => lang === key) &&
+            languageOf(p) !== key &&
+            (!program.blocks ||
+              (key === "cpp" &&
+                generateSketch(program.blocks) === program.code &&
+                program.blocks.every((b) => b.pin <= 19))),
+        )) &&
       (p.board !== "sketch" ||
         (!!p.sketch &&
           !p.code &&
@@ -330,6 +378,7 @@ export const projectSchema = z
         : !circuitIssue(p.board, p.components)) &&
       (!p.blocks ||
         (p.board === "uno" &&
+          languageOf(p) === "cpp" &&
           p.code === generateSketch(p.blocks) &&
           p.blocks.every((b) => available("uno", "led").includes(b.pin)))),
     "Invalid wiring or blocks",

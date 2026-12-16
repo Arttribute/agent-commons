@@ -1,4 +1,12 @@
 "use client";
+import type { PartDefinition } from "@/lib/code-lab/part-definition";
+import { paletteDefinitions } from "@/lib/code-lab/part-library";
+import {
+  languageOf,
+  languageInfo,
+  languageHelp,
+  usesAVR,
+} from "@/lib/code-lab/languages";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -226,7 +234,12 @@ function Workbench({
   }
   const [tab, setTab] = useState("Guide");
   const [mode, setMode] = useState(start3D ? "3D" : "Circuit");
-  const [panel, setPanel] = useState("Lab");
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState(
+    room?.settings.feed?.placement === "guide" && !room.manages
+      ? "Help"
+      : "Lab",
+  );
   const [selected, select] = useState(-1);
   const [output, setOutput] = useState("");
   const [info, setInfo] = useState("");
@@ -259,6 +272,10 @@ function Workbench({
   const title = room?.title ?? lesson!.title;
   const steps = room?.settings.steps ?? lesson!.steps;
   const starter = room?.settings.starter ?? lesson!.starter;
+  const definitions = paletteDefinitions(
+    project,
+    room && !room.manages ? starter : undefined,
+  );
   const guided = room?.settings.pace === "guided";
   const step = Math.min(
     steps.length - 1,
@@ -351,11 +368,14 @@ function Workbench({
     if (paused) return;
     const layoutOnly =
       hardware &&
+      languageOf(next) === languageOf(project) &&
       next.code === project.code &&
       next.components.length === components.length &&
       next.components.every(
         (c, i) =>
-          c.kind === components[i].kind && c.value === components[i].value,
+          c.kind === components[i].kind &&
+          c.value === components[i].value &&
+          c.definition === components[i].definition,
       ) &&
       next.wires?.length === project.wires?.length &&
       next.wires?.every(
@@ -454,9 +474,9 @@ function Workbench({
       }
     });
   }
-  function add(kind: Kind, at?: Point) {
+  function add(kind: Kind, at?: Point, definition?: PartDefinition) {
     if (paused || components.length >= maxParts) return;
-    change(addPart(withWiring(project), kind, at));
+    change(addPart(withWiring(project), kind, at, definition));
     select(components.length);
     setPanel("Lab");
   }
@@ -586,7 +606,12 @@ function Workbench({
           download("commonlab-project.json", JSON.stringify(project, null, 2));
           return;
         case "code":
-          download(boards[board].file, project.code);
+          download(
+            notebook
+              ? boards[board].file
+              : languageInfo[languageOf(project)].file,
+            project.code,
+          );
           return;
         case "parts":
           download("parts.csv", partsCSV(project));
@@ -719,7 +744,9 @@ function Workbench({
           ) : (
             <Code2 size={14} />
           )}
-          {boards[board].name}
+          {board === "javascript" || board === "python"
+            ? languageInfo[languageOf(project)].name
+            : boards[board].name}
         </span>
         <div className="ml-auto flex items-center gap-1">
           <div className="hidden items-center gap-1 border-r border-stone-200 pr-2 lg:flex">
@@ -760,6 +787,8 @@ function Workbench({
             )}
           </div>
           <Guidance
+            guide={guideSlot}
+            showGuide={() => show("Guide")}
             context={{
               work,
               lesson: lesson?.id,
@@ -852,7 +881,7 @@ function Workbench({
               {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </button>
           )}
-          {active && board === "uno" && !loading && (
+          {active && usesAVR(project) && !loading && (
             <button
               className="lab-tool"
               aria-label={frozen ? "Resume" : "Pause"}
@@ -978,6 +1007,7 @@ function Workbench({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <div hidden={tab !== "Guide"}>
+              <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
               <details open>
                 <summary className="mb-2 cursor-pointer text-[11px] font-semibold tracking-wide text-teal-700 uppercase">
                   {room
@@ -1082,7 +1112,14 @@ function Workbench({
                     </span>
                   </summary>
                   <fieldset disabled={paused}>
-                    <Palette project={project} add={add} />
+                    <Palette
+                      project={project}
+                      add={add}
+                      definitions={definitions}
+                      change={change}
+                      editable={!room || room.manages}
+                      classroom={!!room}
+                    />
                   </fieldset>
                 </details>
               )}
@@ -1100,14 +1137,9 @@ function Workbench({
                         : ""}
                   {modeling || sketching
                     ? null
-                    : board === "uno"
-                      ? "AVR GCC compiles your C++ in the browser. The first run downloads the compiler from npm (about 11 MB). Use setup and loop, and declare helper functions before calling them."
-                      : board === "javascript"
-                        ? "Use console.log to print. This worker has no page or network access."
-                        : "MicroPython runs in your browser. There is no pip or network access. " +
-                          (board === "pico"
-                            ? "Use Pin, ADC, PWM and asyncio.sleep to keep the controls responsive."
-                            : "Numerical arrays are available in notebooks via ulab.")}
+                    : notebook
+                      ? "Use MicroPython and ulab for numerical arrays."
+                      : languageHelp(project)}
                 </p>
                 {!modeling && !sketching && (
                   <a
@@ -1141,7 +1173,8 @@ function Workbench({
                   accept={
                     notebook || modeling || sketchOnly
                       ? ".json"
-                      : ".json,." + boards[board].file.split(".").pop()
+                      : ".json,." +
+                        languageInfo[languageOf(project)].file.split(".").pop()
                   }
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1209,6 +1242,7 @@ function Workbench({
             <Circuit
               key={kernel.key}
               add={add}
+              definitions={definitions}
               active={active}
               paused={paused}
               focus={focus}
@@ -1329,7 +1363,7 @@ function Workbench({
           {error
             ? "Check output"
             : loading
-              ? board === "uno"
+              ? usesAVR(project)
                 ? "Loading AVR GCC · compiling…"
                 : "Starting…"
               : sketching

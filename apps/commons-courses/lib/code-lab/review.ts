@@ -1,3 +1,4 @@
+import { languageOf } from "./languages.ts";
 import type { Project, Wire } from "./project.ts";
 import { terminalName, wireColor } from "./wiring.ts";
 
@@ -24,7 +25,8 @@ function difference(a: Project, b: Project) {
 // add a second change to the list of components.
 function partsKey(p: Project) {
   return JSON.stringify(
-    p.components.map(({ kind, value, x, y, rotation }) => [
+    p.components.map(({ kind, value, x, y, rotation, definition }) => [
+      definition,
       kind,
       value,
       x,
@@ -39,7 +41,8 @@ export function reviewChanges(base: Project, next: Project) {
     added: difference(next, base),
     removed: difference(base, next),
     partsChanged: partsKey(base) !== partsKey(next),
-    codeChanged: base.code !== next.code,
+    codeChanged:
+      languageOf(base) !== languageOf(next) || base.code !== next.code,
     blocksRemoved: !!base.blocks && !next.blocks,
   };
 }

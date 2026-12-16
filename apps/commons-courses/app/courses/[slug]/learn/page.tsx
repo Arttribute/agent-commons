@@ -88,6 +88,7 @@ export default function LearnPage({ params }: Props) {
   const [hasStarted, setHasStarted] = useState(true);
   const [startDateLabel, setStartDateLabel] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
+  const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contentTab, setContentTab] = useState<"lesson" | "assignment">("lesson");
   const track = useAnalytics();
@@ -538,6 +539,7 @@ export default function LearnPage({ params }: Props) {
             <h1 className="truncate text-sm font-medium">{currentLesson.title}</h1>
           </div>
           <Guidance
+            guide={guideSlot}
             key={moduleIdx + "-" + lessonIdx}
             feed={currentLesson.feed}
             course={{ courseSlug: slug, agents: course.agents, context: tutorContext, step: lessonIdx }}
@@ -622,6 +624,7 @@ export default function LearnPage({ params }: Props) {
             </div>
           }
         >
+          <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
           {contentTab === "assignment" && hasAssignment ? (
             <div>
               <RichTextRenderer value={currentModule.assignment || ""} />
