@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lessonById } from "@/lib/code-lab/lessons";
 import { z } from "zod";
-import { boards, levels } from "@/lib/code-lab/project";
+import { studioWorkspace } from "@/lib/code-lab/studio-draft";
+import { levels } from "@/lib/code-lab/project";
 import { parseLabArchive } from "@/lib/lab-archive";
 import { serializeLabWorkspace } from "@/lib/lab-workspace-data";
 import { deleteLabFiles, uploadLabFile } from "@/lib/lab-workspace-storage";
@@ -48,28 +49,18 @@ export async function POST(
       courseId: result.course._id,
       courseSlug: result.course.slug,
       ownerUserId: result.session.userId,
-      title:
-        String(form.get("title") || "")
+      ...studioWorkspace({
+        starterId: lesson.id,
+        title: String(form.get("title") || "")
           .trim()
-          .slice(0, 140) || lesson.title,
-      description: lesson.goal,
-      instructions: String(form.get("instructions") || "")
-        .trim()
-        .slice(0, 5000),
-      visibility: form.get("visibility") === "live" ? "live" : "course",
-      studio: {
-        starter: lesson.starter,
-        steps: lesson.steps,
+          .slice(0, 140),
+        instructions: String(form.get("instructions") || "")
+          .trim()
+          .slice(0, 5000),
+        visibility: form.get("visibility") === "live" ? "live" : "course",
         pace: form.get("pace") === "guided" ? "guided" : "independent",
-        step: 0,
-        paused: false,
         ai: z.enum(levels).catch("off").parse(form.get("ai")),
-      },
-      revision: 1,
-      sourceFileName: boards[lesson.starter.board].file,
-      sourcePackSize: 0,
-      learnerPackSize: 0,
-      files: [],
+      }),
     });
     return NextResponse.json(
       { workspace: serializeLabWorkspace(workspace, { educator: true }) },

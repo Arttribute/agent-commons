@@ -66,6 +66,8 @@ const TOOL_LABELS: Record<string, string> = {
   update_skill_path: "Drafting a skill path edit",
   update_skill_challenge: "Drafting a challenge edit",
   update_experience_world: "Validating a world edit",
+  list_studio_labs: "Checking course labs",
+  create_studio_lab: "Preparing a lab",
   create_live_session: "Designing a live session",
   update_live_session: "Updating the live programme",
   navigate: "Preparing navigation",

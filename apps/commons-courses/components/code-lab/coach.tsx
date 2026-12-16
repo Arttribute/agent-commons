@@ -20,6 +20,9 @@ import {
   type Assistance,
   type Work,
   type Project,
+  type Room,
+  toolLabels,
+  type LabTool,
 } from "@/lib/code-lab/project";
 import {
   allowedLevel,
@@ -27,6 +30,8 @@ import {
   type Answer,
   type Proposal,
 } from "@/lib/code-lab/assistance";
+import { template, suggestedKit } from "@/lib/code-lab/model";
+import { commandLabel, type Recipient } from "@/lib/code-lab/commands";
 import { CoachComposer } from "./coach-composer";
 import { CoachReview } from "./coach-review";
 
@@ -35,11 +40,14 @@ type CoachProps = {
   id?: string;
   lesson?: string;
   title: string;
+  design: boolean;
   work: Work;
   output: string;
   ceiling: Assistance;
   paused: boolean;
-  apply: (p: Proposal) => void;
+  room?: Room;
+  review?: Recipient;
+  apply: (p: Proposal, level: Assistance) => Promise<void>;
   dock: Dock;
   setDock: (dock: Dock) => void;
   target: string;
@@ -55,6 +63,8 @@ type Review = {
   change: Proposal;
   level: Assistance;
   step: number;
+  revision?: number;
+  note: string;
 };
 const descriptions = {
   off: "Pause help until you turn it back on.",
@@ -74,10 +84,13 @@ function LabChat({
   id,
   lesson,
   title,
+  design,
   work,
   output,
   ceiling,
   paused,
+  room,
+  review,
   apply,
   dock,
   setDock,
@@ -90,6 +103,7 @@ function LabChat({
   const view = signedIn ? dock : "panel";
   const [choice, setChoice] = useState<Assistance>("hint");
   const level = allowedLevel(choice, ceiling);
+  const [applying, setApplying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [issue, setIssue] = useState("");
@@ -105,6 +119,8 @@ function LabChat({
     pending?.base === work.project &&
     pending.step === work.step &&
     pending.level === level &&
+    pending.note === work.note &&
+    pending.revision === room?.revision &&
     !paused;
 
   useEffect(() => () => request.current?.abort(), []);
@@ -118,6 +134,7 @@ function LabChat({
     if (expanded) setDock("panel");
   }
   function openThread(thread: Message[] = []) {
+    if (applying) return;
     request.current?.abort();
     request.current = null;
     setBusy(false);
@@ -134,21 +151,44 @@ function LabChat({
     setChat(thread);
     if (expanded) setDock("panel");
   }
-  function finishReview(approved: boolean) {
+  async function finishReview(approved: boolean) {
     if (!pending || (approved && !fresh)) return;
-    if (approved) apply(pending.change);
+    if (applying) return;
+    if (approved) {
+      setApplying(true);
+      setIssue("");
+      try {
+        await apply(pending.change, level);
+      } catch (e) {
+        setIssue(
+          e instanceof Error ? e.message : "Could not apply this action.",
+        );
+        return;
+      } finally {
+        setApplying(false);
+      }
+    }
     const decision = !approved
       ? "Suggestion dismissed"
-      : pending.change.run
-        ? "Applied and requested a test run"
-        : "Changes applied";
+      : pending.change.command
+        ? commandLabel(pending.change.command, pending.change.recipient) +
+          " · Done"
+        : pending.change.run
+          ? "Applied and requested a test run"
+          : "Changes applied";
     setChat(
       chat.map((m, i) => (i === chat.length - 1 ? { ...m, decision } : m)),
     );
     setPending(null);
   }
   async function ask(question: string) {
-    if (request.current || !question.trim() || paused || level === "off")
+    if (
+      applying ||
+      request.current ||
+      !question.trim() ||
+      paused ||
+      level === "off"
+    )
       return;
     const message = (target ? "[" + target + "]\n" : "") + question.trim();
     const controller = new AbortController();
@@ -169,18 +209,26 @@ function LabChat({
         body: JSON.stringify({
           id,
           lesson,
-          work,
+          review,
+          work:
+            design && !work.project.model
+              ? {
+                  ...work,
+                  project: {
+                    ...work.project,
+                    model: template(suggestedKit(work.project.components)),
+                  },
+                }
+              : work,
           level,
           output: output.slice(-2000),
           message,
-          history: chat
-            .slice(-8)
-            .map(({ role, content, decision }) => ({
-              role,
-              content: decision
-                ? content.slice(0, 3400) + "\n[" + decision + "]"
-                : content.slice(0, 3500),
-            })),
+          history: chat.slice(-8).map(({ role, content, decision }) => ({
+            role,
+            content: decision
+              ? content.slice(0, 3400) + "\n[" + decision + "]"
+              : content.slice(0, 3500),
+          })),
         }),
       });
       const answer: Answer & { error?: string } = await response.json();
@@ -194,6 +242,8 @@ function LabChat({
           change: answer.proposal,
           level,
           step: work.step,
+          revision: room?.revision,
+          note: work.note,
         });
     } catch (e) {
       if (request.current !== controller) return;
@@ -209,33 +259,56 @@ function LabChat({
     }
   }
   if (dock === "closed" || (!expanded && !signedIn)) return null;
-  const prompts = [
-    "Guide me through this step.",
-    ...(output
-      ? ["Help me debug my last run."]
-      : hardware
-        ? ["Trace the connections in this circuit."]
-        : notebook
-          ? ["Explain the training data."]
-          : ["Walk me through the code."]),
-    ...(level === "run"
+  const prompts = review
+    ? [
+        "Help me review this submission.",
+        ...(level === "build" || level === "run"
+          ? ["Draft feedback for this learner."]
+          : []),
+      ]
+    : room?.manages
       ? [
-          hardware
-            ? "Wire this circuit and run a test."
-            : notebook
-              ? "Run the notebook and help me compare results."
-              : "Run a small test of my code.",
+          "Help me teach this step.",
+          "Suggest a checkpoint for my class.",
+          ...(level === "build" || level === "run"
+            ? ["Use this project as the class starter."]
+            : []),
         ]
-      : level === "build"
+      : design
         ? [
-            hardware
-              ? "Help connect these parts."
-              : notebook
-                ? "Help me add a training cell."
-                : "Help me write a test.",
+            "Guide me through this step.",
+            "Help me check the dimensions.",
+            ...(level === "build" || level === "run"
+              ? ["Suggest a small change to this model."]
+              : []),
           ]
-        : []),
-  ];
+        : [
+            "Guide me through this step.",
+            ...(output
+              ? ["Help me debug my last run."]
+              : hardware
+                ? ["Trace the connections in this circuit."]
+                : notebook
+                  ? ["Explain the training data."]
+                  : ["Walk me through the code."]),
+            ...(level === "run"
+              ? [
+                  hardware
+                    ? "Wire this circuit and run a test."
+                    : notebook
+                      ? "Run the notebook and help me compare results."
+                      : "Run a small test of my code.",
+                ]
+              : level === "build"
+                ? [
+                    hardware
+                      ? "Help connect these parts."
+                      : notebook
+                        ? "Help me add a training cell."
+                        : "Help me write a test.",
+                  ]
+                : []),
+          ];
   const signIn =
     "/auth/signin?callbackUrl=" +
     encodeURIComponent(id ? "/labs/" + id : "/labs?lesson=" + lesson);
@@ -254,8 +327,8 @@ function LabChat({
         <header className="flex shrink-0 items-center gap-1 border-b border-stone-200 px-3 py-3">
           <CopilotAvatar />
           <div className="ml-1.5 min-w-0 flex-1">
-            <h2 className="text-sm font-semibold tracking-tight text-slate-950">
-              Copilot
+            <h2 className="truncate text-sm font-semibold tracking-tight text-slate-950">
+              {room?.manages ? "Educator copilot" : "Copilot"}
             </h2>
             <p className="truncate text-xs text-stone-500" title={title}>
               {title}
@@ -355,14 +428,30 @@ function LabChat({
                 {l === level && <Check size={16} />}
               </button>
             ))}
-            {id && (
+            {id && !room?.manages && (
               <p className="pt-2 text-xs text-stone-600">
                 Your educator allows up to <strong>{levelText[ceiling]}</strong>
                 .
               </p>
             )}
+            {room && !room.manages && (
+              <ul className="space-y-1 text-xs text-stone-600">
+                {Object.entries(toolLabels).map(([k, l]) => (
+                  <li className="flex justify-between gap-2" key={k}>
+                    {l}
+                    <span>
+                      {room.settings.tools?.[k as LabTool] === false
+                        ? "Off"
+                        : "On"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="text-xs leading-5 text-stone-500">
-              Messages include this step, your code,{" "}
+              Messages include this step, your{" "}
+              {work.project.model || design ? "3D model, " : ""}
+              {work.project.board !== "model" ? "code, " : ""}
               {hardware ? "wiring, " : ""}notes and recent output.
             </p>
             <button
@@ -419,11 +508,13 @@ function LabChat({
                 <h3 className="text-lg font-semibold tracking-tight text-slate-950">
                   {level === "off"
                     ? "Copilot is off"
-                    : hardware
-                      ? "What are you building?"
-                      : notebook
-                        ? "What do you want to test?"
-                        : "What are you working on?"}
+                    : design
+                      ? "What would you like to make?"
+                      : hardware
+                        ? "What are you building?"
+                        : notebook
+                          ? "What do you want to test?"
+                          : "What are you working on?"}
                 </h3>
                 <p className="mt-1.5 max-w-72 text-[13px] leading-5 text-stone-500">
                   {level === "off"
@@ -433,11 +524,13 @@ function LabChat({
                 {!signedIn ? (
                   <div className="mt-4 max-w-72 space-y-5">
                     <p className="text-[13px] leading-5 text-stone-600">
-                      {hardware
-                        ? "Ask about a wire, check your code or review changes before a test run."
-                        : notebook
-                          ? "Ask about a cell, explore your training data or compare model results."
-                          : "Get a hint, check your code or review a test run."}
+                      {design
+                        ? "Learn how to place and size shapes, explore motion or review suggested changes."
+                        : hardware
+                          ? "Ask about a wire, check your code or review changes before a test run."
+                          : notebook
+                            ? "Ask about a cell, explore your training data or compare model results."
+                            : "Get a hint, check your code or review a test run."}
                     </p>
                     {status === "loading" ? (
                       <LoaderCircle
@@ -532,13 +625,15 @@ function LabChat({
                   </p>
                 )}
                 {pending && (
-                  <CoachReview
-                    base={pending.base}
-                    change={pending.change}
-                    fresh={fresh}
-                    approve={() => finishReview(true)}
-                    dismiss={() => finishReview(false)}
-                  />
+                  <fieldset disabled={applying} className="min-w-0">
+                    <CoachReview
+                      base={pending.base}
+                      change={pending.change}
+                      fresh={fresh}
+                      approve={() => finishReview(true)}
+                      dismiss={() => finishReview(false)}
+                    />
+                  </fieldset>
                 )}
               </div>
             )}
@@ -562,12 +657,15 @@ function LabChat({
           <>
             {expanded && !chat.length && level !== "off" && (
               <p className="px-5 text-center text-[11px] leading-4 text-stone-500">
-                Copilot sees your step, code, {hardware ? "wiring, " : ""}notes
-                and recent output.
+                Copilot sees your step,{" "}
+                {work.project.model || design ? "3D model, " : ""}
+                {work.project.board !== "model" ? "code, " : ""}
+                {hardware ? "wiring, " : ""}notes and recent output.
               </p>
             )}
             <CoachComposer
               work={work}
+              design={design}
               level={level}
               ceiling={ceiling}
               choose={choose}

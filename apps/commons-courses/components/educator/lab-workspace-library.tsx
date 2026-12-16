@@ -226,7 +226,7 @@ export function LabWorkspaceLibrary({ slug }: { slug: string }) {
         <EmptyState
           icon={Archive}
           title="No labs yet"
-          description="Create a robotics or coding lab, or share a ZIP of practice files. Attach it to a lesson or a live activity."
+          description="Create a 3D design, robotics or coding lab, or share a ZIP of practice files. Attach it to a lesson or a live activity."
           action={
             <Button
               variant="primary"

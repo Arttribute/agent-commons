@@ -1,3 +1,5 @@
+import type { ModelControls } from "./model-studio";
+import dynamic from "next/dynamic";
 import {
   useState,
   useRef,
@@ -55,6 +57,15 @@ import {
   closestEdge,
   type Socket,
 } from "./geometry";
+export const ModelStudio = dynamic(() => import("./model-studio"), {
+  ssr: false,
+  loading: () => (
+    <p role="status" className="m-auto p-5 text-xs text-stone-500">
+      Opening the 3D workplane…
+    </p>
+  ),
+});
+
 export function download(name: string, content: string) {
   const url = URL.createObjectURL(
     new Blob([content], { type: "text/plain;charset=utf-8" }),
@@ -213,6 +224,30 @@ function handlePoint(
   return via;
 }
 
+function wiring({ components, wires }: CircuitProject, i: number) {
+  return terminals[components[i].kind]
+    .map((t) => {
+      const key = i + "." + t;
+      const linked = wires
+        .filter((w) => w.from === key || w.to === key)
+        .map((w) => (w.from === key ? w.to : w.from));
+      if (!linked.length && components[i].kind === "breadboard") return "";
+      return t + " → " + (linked.join(" + ") || "open");
+    })
+    .filter(Boolean)
+    .join("  ·  ");
+}
+
+export function partsCSV(project: Project) {
+  const circuit = withWiring(project);
+  return [
+    "Part,Terminals",
+    ...circuit.components.map(
+      (c, i) => i + 1 + ". " + parts[c.kind].name + "," + wiring(circuit, i),
+    ),
+  ].join("\n");
+}
+
 export function Circuit({
   project,
   values,
@@ -223,6 +258,10 @@ export function Circuit({
   add,
   focus,
   toggleFocus,
+  controls,
+  mode,
+  setMode,
+  frozen,
   ask,
   paused,
   active,
@@ -235,12 +274,15 @@ export function Circuit({
   input: (index: number, value: number) => void;
   add: (k: Kind, p?: Point) => void;
   focus: boolean;
+  controls: React.Ref<ModelControls>;
   toggleFocus: () => void;
+  mode: string;
+  setMode: (mode: string) => void;
+  frozen: boolean;
   ask?: (subject: string) => void;
   paused: boolean;
   active: boolean;
 }) {
-  const [mode, setMode] = useState("Circuit");
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [wireIndex, chooseWire] = useState(-1);
@@ -558,19 +600,6 @@ export function Circuit({
       : part
         ? parts[part.kind].help
         : "Drag parts to move them. Connect two terminals to wire them.";
-  function wiring(i: number) {
-    return terminals[components[i].kind]
-      .map((t) => {
-        const key = i + "." + t;
-        const linked = wires
-          .filter((w) => w.from === key || w.to === key)
-          .map((w) => (w.from === key ? w.to : w.from));
-        if (!linked.length && components[i].kind === "breadboard") return "";
-        return t + " → " + (linked.join(" + ") || "open");
-      })
-      .filter(Boolean)
-      .join("  ·  ");
-  }
   const heading = mode === "Parts list";
   return (
     <div className="flex h-full min-h-0 flex-col bg-white text-xs">
@@ -578,7 +607,7 @@ export function Circuit({
         <HardwareDefs />
       </svg>
       <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 p-2">
-        {["Circuit", "Schematic", "Parts list"].map((m) => (
+        {["Circuit", "3D", "Schematic", "Parts list"].map((m) => (
           <button
             key={m}
             aria-pressed={m === mode}
@@ -605,22 +634,22 @@ export function Circuit({
           {focus ? <Minimize size={15} /> : <Maximize size={15} />}
         </button>
       </div>
-      {heading ? (
+      {mode === "3D" ? (
+        <ModelStudio
+          controls={controls}
+          project={project}
+          change={change}
+          active={active}
+          frozen={frozen}
+          values={values}
+          paused={paused}
+          ask={ask}
+        />
+      ) : heading ? (
         <div className="flex-1 overflow-auto p-4">
           <button
             className="mb-3 flex gap-2 font-medium text-teal-800"
-            onClick={() =>
-              download(
-                "parts.csv",
-                [
-                  "Part,Terminals",
-                  ...components.map(
-                    (c, i) =>
-                      i + 1 + ". " + parts[c.kind].name + "," + wiring(i),
-                  ),
-                ].join("\n"),
-              )
-            }
+            onClick={() => download("parts.csv", partsCSV(current))}
           >
             <Download size={14} />
             Download CSV
@@ -630,7 +659,9 @@ export function Circuit({
               <strong>
                 {i + 1}. {parts[c.kind].name}
               </strong>
-              <div className="mt-1 leading-5 text-stone-500">{wiring(i)}</div>
+              <div className="mt-1 leading-5 text-stone-500">
+                {wiring(current, i)}
+              </div>
             </article>
           ))}
         </div>
@@ -1077,53 +1108,52 @@ export function Circuit({
               {issue}
             </p>
           )}
-          {components.some((c) =>
-            ["dial", "sonar", "button"].includes(c.kind),
-          ) && (
-            <div className="max-h-28 overflow-y-auto border-t border-stone-200">
-              {components.map((c, i) =>
-                c.kind === "button" ? (
-                  <button
-                    key={i}
-                    className="m-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 active:bg-teal-100"
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      input(i, 1);
-                    }}
-                    onPointerUp={() => input(i, 0)}
-                    onPointerCancel={() => input(i, 0)}
-                    onKeyDown={(e) => {
-                      if (e.key === " " || e.key === "Enter") input(i, 1);
-                    }}
-                    onKeyUp={() => input(i, 0)}
-                    onBlur={() => {
-                      if (c.value) input(i, 0);
-                    }}
-                  >
-                    Hold button {i + 1} · {c.value ? "HIGH" : "LOW"}
-                  </button>
-                ) : c.kind === "dial" || c.kind === "sonar" ? (
-                  <label key={i} className="flex items-center gap-3 px-4 py-3">
-                    {c.kind === "dial" ? "Dial" : "Distance"}
-                    <input
-                      aria-label={c.kind === "dial" ? "Dial" : "Distance"}
-                      className="min-w-0 flex-1 accent-teal-700"
-                      type="range"
-                      value={c.value}
-                      min={c.kind === "dial" ? 0 : 2}
-                      max={c.kind === "dial" ? 100 : 400}
-                      onChange={(e) => input(i, Number(e.target.value))}
-                    />
-                    <strong className="min-w-12 text-right">
-                      {reading(c)}
-                    </strong>
-                  </label>
-                ) : null,
-              )}
-            </div>
-          )}
         </>
       )}
+      {!heading &&
+        components.some((c) =>
+          ["dial", "sonar", "button"].includes(c.kind),
+        ) && (
+          <div className="max-h-28 overflow-y-auto border-t border-stone-200">
+            {components.map((c, i) =>
+              c.kind === "button" ? (
+                <button
+                  key={i}
+                  className="m-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 active:bg-teal-100"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    input(i, 1);
+                  }}
+                  onPointerUp={() => input(i, 0)}
+                  onPointerCancel={() => input(i, 0)}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") input(i, 1);
+                  }}
+                  onKeyUp={() => input(i, 0)}
+                  onBlur={() => {
+                    if (c.value) input(i, 0);
+                  }}
+                >
+                  Hold button {i + 1} · {c.value ? "HIGH" : "LOW"}
+                </button>
+              ) : c.kind === "dial" || c.kind === "sonar" ? (
+                <label key={i} className="flex items-center gap-3 px-4 py-3">
+                  {c.kind === "dial" ? "Dial" : "Distance"}
+                  <input
+                    aria-label={c.kind === "dial" ? "Dial" : "Distance"}
+                    className="min-w-0 flex-1 accent-teal-700"
+                    type="range"
+                    value={c.value}
+                    min={c.kind === "dial" ? 0 : 2}
+                    max={c.kind === "dial" ? 100 : 400}
+                    onChange={(e) => input(i, Number(e.target.value))}
+                  />
+                  <strong className="min-w-12 text-right">{reading(c)}</strong>
+                </label>
+              ) : null,
+            )}
+          </div>
+        )}
     </div>
   );
 }

@@ -1,0 +1,391 @@
+import * as T from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import type { Component } from "@/lib/code-lab/project";
+import {
+  signalLevel,
+  type Model3D,
+  type ModelItem,
+  type Triple,
+} from "@/lib/code-lab/model";
+import { disposeObject, makeObject } from "./model-objects";
+
+export type View = "Home" | "Top" | "Front" | "Right";
+export type Tool = "translate" | "rotate" | "scale";
+export type SceneState = {
+  model: Model3D;
+  selected: number;
+  tool: Tool;
+  snap: boolean;
+  grid: boolean;
+  locked: boolean;
+  active: boolean;
+  frozen: boolean;
+  preview: boolean;
+  components: Component[];
+  values: number[];
+  select: (i: number) => void;
+  edit: (index: number, patch: Partial<ModelItem>) => void;
+};
+const rnd = (n: number) => Math.round(n * 100) / 100;
+function triple(v: T.Vector3, min: number, max: number): Triple {
+  return v.toArray().map((n) => T.MathUtils.clamp(rnd(n), min, max)) as Triple;
+}
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = url;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function createScene(canvas: HTMLCanvasElement) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const scene = new T.Scene();
+  const camera = new T.OrthographicCamera(-70, 70, 70, -70, 0.1, 5000);
+  const orbit = new OrbitControls(camera, canvas);
+  orbit.minZoom = 0.09;
+  orbit.maxZoom = 30;
+  orbit.zoomToCursor = true;
+  const handle = new TransformControls(camera, canvas);
+  handle.size = 0.76;
+  const model = new T.Group();
+  const grid = new T.GridHelper(1800, 180, 0x99adb8, 0xbecfd6);
+  const mat = grid.material as T.LineBasicMaterial;
+  mat.transparent = true;
+  mat.opacity = 0.53;
+  const floor = new T.Mesh(
+    new T.PlaneGeometry(3000, 3000),
+    new T.ShadowMaterial({ opacity: 0.18, color: 0x24374f }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.07;
+  floor.receiveShadow = true;
+  const shadow = new T.DirectionalLight(0xfff5de, 2.25);
+  shadow.castShadow = true;
+  shadow.shadow.mapSize.set(1024, 1024);
+  shadow.shadow.normalBias = 0.08;
+  shadow.shadow.bias = -0.00015;
+  shadow.shadow.radius = 4;
+  const rim = new T.DirectionalLight(0xc6e4ff, 1.7);
+  rim.position.set(65, 90, -145);
+  const fill = new T.DirectionalLight(0xe0f5ff, 1.15);
+  fill.position.set(30, 15, 100);
+  const lane = new T.Group();
+  for (const side of [-1, 1]) {
+    for (let i = -6; i <= 6; i++) {
+      const stripe = new T.Mesh(
+        new T.BoxGeometry(2, 0.2, 14),
+        new T.MeshBasicMaterial({ color: 0xffffff }),
+      );
+      stripe.position.set(side * 41, 0.16, i * 29);
+      lane.add(stripe);
+    }
+  }
+  scene.add(
+    new T.HemisphereLight(0xffffff, 0xdbedff, 1.65),
+    shadow,
+    shadow.target,
+    rim,
+    fill,
+    floor,
+    grid,
+    model,
+    lane,
+    handle.getHelper(),
+  );
+  let parts: ReturnType<typeof makeObject>[] = [];
+  let state: SceneState;
+  let height = 140,
+    frame = 0,
+    last = 0,
+    elapsed = 0,
+    travel = 0,
+    disposed = false;
+  let down: T.Vector2 | undefined;
+  let handled = false;
+
+  function resize() {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.left = (-height * w) / (2 * h);
+    camera.right = -camera.left;
+    camera.bottom = -height / 2;
+    camera.top = height / 2;
+    camera.updateProjectionMatrix();
+    request();
+  }
+  function fit(view: View = "Home", selection = false) {
+    model.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(
+      selection ? (parts[state.selected]?.root ?? model) : model,
+      true,
+    );
+    const center = box.getCenter(new T.Vector3());
+    const size = box.getSize(new T.Vector3());
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const span = Math.max(selection ? 12 : 45, size.length());
+    height =
+      (box.isEmpty() ? 125 : span * 1.14) / Math.min(1, Math.max(0.25, aspect));
+    const direction =
+      view === "Top"
+        ? [0, 1, 0.0001]
+        : view === "Front"
+          ? [0, 0, 1]
+          : view === "Right"
+            ? [1, 0, 0]
+            : [0.75, size.y > size.x * 1.4 ? 0.43 : 0.87, 1.36];
+    camera.position
+      .fromArray(direction)
+      .normalize()
+      .multiplyScalar(1600)
+      .add(center);
+    camera.zoom = 1;
+    orbit.target.copy(center);
+    orbit.update();
+    shadow.position.copy(center).add(new T.Vector3(-350, 620, 280));
+    shadow.target.position.copy(center);
+    Object.assign(shadow.shadow.camera, {
+      left: -span,
+      right: span,
+      top: span,
+      bottom: -span,
+      far: 2600,
+    });
+    shadow.shadow.camera.updateProjectionMatrix();
+    resize();
+  }
+  function request() {
+    if (!frame && !disposed) frame = requestAnimationFrame(render);
+  }
+  function render(now: number) {
+    frame = 0;
+    if (!state || disposed) return;
+    const playing = state.active && !state.frozen;
+    const dt = playing && last ? Math.min((now - last) / 1000, 0.065) : 0;
+    last = playing ? now : 0;
+    elapsed += dt;
+    let speed = 0;
+    let animated = false;
+    for (const node of parts) {
+      const m = node.part.motion;
+      if (!m) continue;
+      animated = true;
+      const ratio = state.active
+        ? state.preview
+          ? m.effect === "spin"
+            ? 0.75
+            : (Math.sin(elapsed * 2.1) + 1) / 2
+          : signalLevel(state.components, state.values, m)
+        : 0;
+      const dir = m.reverse ? -1 : 1;
+      const joint = node.joint;
+      if (!state.active) node.angle = 0;
+      joint.rotation.set(0, 0, 0);
+      joint.position.copy(node.rest);
+      if (m.effect === "spin") {
+        node.angle =
+          (node.angle + dt * dir * ratio * 2 * Math.PI) % (2 * Math.PI);
+        joint.rotation[m.axis] = node.angle;
+        if (m.drive) {
+          const diameter = node.part.size[m.axis === "y" ? 2 : 1];
+          const rate = dir * diameter * Math.PI * ratio;
+          if (Math.abs(rate) > Math.abs(speed)) speed = rate;
+        }
+      } else if (m.effect === "swing") {
+        joint.rotation[m.axis] = ratio * Math.PI * dir;
+      } else if (m.effect === "slide") {
+        joint.position[m.axis] += ratio * dir * 30;
+      } else
+        for (const mat of node.lights) {
+          mat.emissive.set(node.part.color);
+          mat.emissiveIntensity = ratio * 1.8;
+          mat.color
+            .set(node.part.color)
+            .multiplyScalar(state.active ? 0.22 + ratio * 0.78 : 1);
+        }
+    }
+    lane.visible =
+      state.active &&
+      parts.some(
+        (p) => p.part.motion?.drive && p.part.motion.effect === "spin",
+      );
+    travel = (travel + speed * dt) % 29;
+    lane.position.z = -travel;
+    orbit.autoRotate =
+      playing &&
+      state.preview &&
+      !animated &&
+      parts.length > 0 &&
+      !handle.dragging;
+    if (orbit.autoRotate) orbit.update(dt);
+    renderer.render(scene, camera);
+    if (playing && (animated || orbit.autoRotate)) request();
+  }
+
+  function selectAt(e: PointerEvent) {
+    if (
+      !down ||
+      handled ||
+      state.locked ||
+      down.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5
+    )
+      return;
+    down = undefined;
+    const r = canvas.getBoundingClientRect();
+    const point = new T.Vector2(
+      ((e.clientX - r.left) / r.width) * 2 - 1,
+      1 - ((e.clientY - r.top) / r.height) * 2,
+    );
+    const ray = new T.Raycaster();
+    ray.setFromCamera(point, camera);
+    let target: T.Object3D | undefined = ray.intersectObject(model, true)[0]
+      ?.object;
+    while (target && target.userData.partIndex === undefined)
+      target = target.parent ?? undefined;
+    state.select(target?.userData.partIndex ?? -1);
+  }
+  function start(e: PointerEvent) {
+    if (!e.isPrimary || e.button !== 0) {
+      down = undefined;
+      return;
+    }
+    down = new T.Vector2(e.clientX, e.clientY);
+    handled = false;
+  }
+  canvas.addEventListener("pointerdown", start, true);
+  canvas.addEventListener("pointerup", selectAt);
+  handle.addEventListener("mouseDown", () => {
+    handled = true;
+    orbit.enabled = false;
+  });
+  handle.addEventListener("mouseUp", () => {
+    orbit.enabled = true;
+    const i = state.selected,
+      node = parts[i];
+    if (!node || state.locked) return;
+    const { root, part } = node;
+    const rotation = new T.Vector3(
+      root.rotation.x,
+      root.rotation.y,
+      root.rotation.z,
+    ).multiplyScalar(180 / Math.PI);
+    const size = new T.Vector3().fromArray(part.size).multiply(root.scale);
+    const patch = {
+      position: triple(root.position, -500, 500),
+      rotation: triple(rotation, -360, 360),
+      size: triple(size, 0.01, 500),
+    };
+    root.scale.setScalar(1);
+    state.edit(i, patch);
+  });
+  orbit.addEventListener("change", request);
+  handle.addEventListener("change", request);
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+
+  function update(next: SceneState) {
+    const previous = state;
+    state = next;
+    if (previous?.model !== state.model) {
+      handle.detach();
+      const old = parts;
+      for (const node of old) node.root.removeFromParent();
+      parts = state.model.items.map((item, i) =>
+        item === old[i]?.part ? old[i] : makeObject(item),
+      );
+      for (const node of old)
+        if (!parts.includes(node)) disposeObject(node.root);
+      model.clear();
+      parts.forEach((node, i) => {
+        node.root.userData.partIndex = i;
+        const parent = node.part.parent;
+        (parent ? parts[parent - 1].body : model).add(node.root);
+      });
+      if (
+        !previous ||
+        previous.model.name !== state.model.name ||
+        !previous.model.items.length
+      )
+        fit();
+    }
+    const target = parts[state.selected]?.root;
+    if (!target || state.locked) {
+      if (handle.object) handle.detach();
+      orbit.enabled = true;
+    } else if (handle.object !== target) handle.attach(target);
+    if (handle.mode !== state.tool) handle.setMode(state.tool);
+    handle.translationSnap = state.snap ? 1 : null;
+    handle.rotationSnap = state.snap ? Math.PI / 12 : null;
+    handle.scaleSnap = state.snap ? 0.05 : null;
+    grid.visible = state.grid;
+    request();
+  }
+  function drop(index: number) {
+    const node = parts[index];
+    if (!node) return;
+    const y = new T.Box3().setFromObject(node.root, true).min.y;
+    if (!Number.isFinite(y)) return;
+    const v = node.root.getWorldPosition(new T.Vector3());
+    v.y -= y;
+    node.root.parent?.worldToLocal(v);
+    state.edit(index, { position: triple(v, -500, 500) });
+  }
+
+  async function exportFile(format: "stl" | "glb") {
+    const copy = model.clone();
+    if (new T.Box3().setFromObject(copy).isEmpty()) throw Error("No geometry");
+    const name = state.model.name.replace(/[^a-z0-9_-]+/gi, "-");
+    if (format === "stl") {
+      // Three is Y-up. Slicers expect Z-up and millimeters.
+      copy.rotation.x = Math.PI / 2;
+      copy.position.z = -new T.Box3().setFromObject(copy, true).min.z;
+      copy.updateMatrixWorld(true);
+      const { STLExporter } =
+        await import("three/examples/jsm/exporters/STLExporter.js");
+      const file = new STLExporter().parse(copy, { binary: true });
+      saveBlob(
+        new Blob([file.buffer as ArrayBuffer], { type: "model/stl" }),
+        name + ".stl",
+      );
+    } else {
+      // glTF represents distances in meters.
+      copy.scale.setScalar(0.001);
+      copy.updateMatrixWorld(true);
+      const { GLTFExporter } =
+        await import("three/examples/jsm/exporters/GLTFExporter.js");
+      const file = await new GLTFExporter().parseAsync(copy, { binary: true });
+      saveBlob(
+        new Blob([file as ArrayBuffer], { type: "model/gltf-binary" }),
+        name + ".glb",
+      );
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    canvas.removeEventListener("pointerdown", start, true);
+    canvas.removeEventListener("pointerup", selectAt);
+    handle.detach();
+    scene.remove(handle.getHelper());
+    handle.dispose();
+    orbit.dispose();
+    disposeObject(scene);
+    shadow.shadow.dispose();
+    renderer.dispose();
+  }
+  return { update, dispose, fit, drop, exportFile };
+}
