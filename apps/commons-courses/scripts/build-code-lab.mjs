@@ -1,3 +1,4 @@
+import { browserTypeScript } from "./browser-typescript.mjs";
 import { build } from "esbuild";
 import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -25,8 +26,11 @@ for (const file of [
   await copyFile(mp + "/" + file, outdir + "/" + file);
 }
 // Lazy-loaded only for TypeScript programs in the opaque browser sandbox.
+await writeFile(
+  outdir + "/typescript.js",
+  await browserTypeScript(require.resolve("typescript")),
+);
 for (const [src, dest] of [
-  ["lib/typescript.js", "typescript.js"],
   ["LICENSE.txt", "typescript-license.txt"],
   ["ThirdPartyNoticeText.txt", "typescript-third-party.txt"],
 ]) {
