@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { authorizeLabWorkspace } from "@/lib/lab-workspace-access";
 import { serializeLabWorkspace } from "@/lib/lab-workspace-data";
 import { deleteLabFiles } from "@/lib/lab-workspace-storage";
+import CodeLabWork from "@/models/CodeLabWork";
 import type { ILabWorkspaceFile } from "@/models/LabWorkspace";
 
 export async function PATCH(
@@ -56,6 +57,7 @@ export async function DELETE(
     ...result.workspace.files.map((file: ILabWorkspaceFile) => file.gridFsId),
   ];
   await result.workspace.deleteOne();
-  await deleteLabFiles(storageIds);
+  if (result.workspace.studio) await CodeLabWork.deleteMany({workspaceId:id});
+  else await deleteLabFiles(storageIds);
   return NextResponse.json({ ok: true });
 }

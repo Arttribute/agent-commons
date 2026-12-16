@@ -1,0 +1,48 @@
+.code-lab button:not(:disabled),
+.code-lab select:not(:disabled) {
+  cursor: pointer;
+}
+.code-lab button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.code-lab .lab-tool {
+  border-radius: 7px;
+  padding: 8px;
+  color: #57534e;
+}
+.code-lab .lab-tool:hover {
+  background: #f5f5f4;
+}
+.lab-grid {
+  background-color: #f4f6f4;
+  background-image: radial-gradient(#cbd4d2 0.85px, transparent 0.95px);
+  background-size: 16px 16px;
+}
+.code-lab .lab-source,
+.code-lab code,
+.code-lab pre {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-ligatures: none;
+}
+.code-lab .lab-source {
+  font-size: 13px;
+  line-height: 21px;
+  padding-top: 14px;
+  padding-bottom: 16px;
+  tab-size: 2;
+  white-space: pre;
+}
+.lab-reply > * + * {
+  margin-top: 8px;
+}
+.lab-reply pre {
+  overflow: auto;
+  background: #f5f5f4;
+  padding: 8px;
+}
+.lab-reply ul,
+.lab-reply ol {
+  padding-left: 18px;
+  list-style: revert;
+}

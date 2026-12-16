@@ -22,6 +22,7 @@ import {
   Save,
   X,
 } from "lucide-react";
+import { boards } from "@/lib/code-lab/project";
 import { cn } from "@/lib/utils";
 import { resolveLabWorkspaceEntry } from "@/lib/lab-workspace-entry";
 import type {
@@ -110,13 +111,21 @@ export function LearnerLabWorkspace({
         {error}
       </div>
     );
-  if (!workspace)
+  if (!workspace || workspace.id!==workspaceId)
     return (
       <div className="flex min-h-52 items-center justify-center rounded-2xl border border-stone-200 bg-white text-sm text-stone-500">
         <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
         Preparing your lab workspace…
       </div>
     );
+
+  if(workspace.codeBoard) return <section className="mx-auto my-4 max-w-xl rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+    <p className="flex items-center gap-2 text-xs font-semibold text-stone-600"><FileCode2 size={17}/>{boards[workspace.codeBoard].name} · Code lab</p>
+    <h2 className="mb-2 mt-4 text-xl font-semibold">{workspace.title}</h2>
+    <p className="mb-3 text-sm text-stone-600">{workspace.description}</p>
+    <p className="mb-5 whitespace-pre-wrap text-sm">{workspace.instructions}</p>
+    <a href={"/labs/"+workspaceId} target="_blank" rel="noopener" className="inline-flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white">Open code lab <ExternalLink size={15}/></a>
+  </section>;
 
   function openArtifact(file: LabWorkspaceFileRecord) {
     setOpenFile(file);

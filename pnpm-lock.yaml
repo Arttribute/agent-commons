@@ -889,6 +889,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1073.0
         version: 3.1073.0
+      '@micropython/micropython-webassembly-pyscript':
+        specifier: 1.29.0-6
+        version: 1.29.0-6
       '@react-email/render':
         specifier: ^2.0.8
         version: 2.0.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -907,6 +910,9 @@ importers:
       '@vercel/oidc-aws-credentials-provider':
         specifier: ^3.2.1
         version: 3.2.1
+      avr8js:
+        specifier: 0.21.1
+        version: 0.21.1
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -986,6 +992,9 @@ importers:
       '@types/three':
         specifier: ^0.184.1
         version: 0.184.1
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
       eslint:
         specifier: ^9
         version: 9.24.0(jiti@2.6.1)
@@ -3419,6 +3428,9 @@ packages:
   '@metamask/utils@9.3.0':
     resolution: {integrity: sha512-w8CVbdkDrVXFJbfBSlDfafDR6BAkpDmv1bC1UJVCoVny5tW2RKAdn9i68Xf7asYT4TnUhl/hN4zfUiKQq9II4g==}
     engines: {node: '>=16.0.0'}
+
+  '@micropython/micropython-webassembly-pyscript@1.29.0-6':
+    resolution: {integrity: sha512-kLwGPJFsLY/2aUPmzZxpvauFSmKc0SlJWVvvEttULR0poVQ6W9HV//1fUJyxrGWAxCVDw9aYqJ0LAog0ZLjYVA==}
 
   '@microsoft/tsdoc@0.15.1':
     resolution: {integrity: sha512-4aErSrCR/On/e5G2hDP0wjooqDdauzEbIq8hIkIe5pXV0rtWJZvdCEKL0ykZxex+IxIwBp0eGeV48hQN07dXtw==}
@@ -8032,6 +8044,10 @@ packages:
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
+
+  avr8js@0.21.1:
+    resolution: {integrity: sha512-lS1vPaB0gB2GXoPrHFQOUG/5CRORjvnmjbs8SiPZdJpt4HkV0+v6HnNeXxo/X9lPqumqphls2Qyql8zsw9rBaw==}
+    engines: {node: '>= 20.19.0', npm: '>= 10.0.0'}
 
   aws4@1.13.2:
     resolution: {integrity: sha512-lHe62zvbTB5eEABUVi/AwVh0ZKY9rMMDhmm+eeyuuUQbQ3+J+fONVQOZyj+DdrvD4BY33uYniyRJ4UJIaSKAfw==}
@@ -18866,6 +18882,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@micropython/micropython-webassembly-pyscript@1.29.0-6': {}
+
   '@microsoft/tsdoc@0.15.1': {}
 
   '@mistralai/mistralai@1.15.1(bufferutil@4.0.9)(utf-8-validate@5.0.10)':
@@ -24573,6 +24591,8 @@ snapshots:
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
+
+  avr8js@0.21.1: {}
 
   aws4@1.13.2: {}
 
