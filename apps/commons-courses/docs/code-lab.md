@@ -2,6 +2,15 @@
 
 Open `/labs` and choose **Lessons**. Each public lesson keeps a working copy in this browser. For a shared device, export the project and reset the starter before leaving. Sign in with Commons for the copilot.
 
+## Wire a circuit
+
+- Click or drag a component from the palette. Drag the part itself to reposition it. Select it to rotate or remove it. Its wires follow its terminals.
+- Drag from one terminal to another, or click the first terminal, click any bends, then click the other terminal. Press Escape to cancel. Wires can share a terminal. Crossing wires stay independent.
+- Select a wire to change its color, move a segment or drag either end to a different terminal. Double-click a wire to add a bend and double-click a bend to remove it. Use Undo or Redo to revisit edits.
+- Try a mini breadboard. The five holes A–E in each numbered column are connected. F–J form a separate group. Hover to highlight a group.
+- Use the sidebar and Code toggles to make space. Expand the canvas to hide both panels, then restore them. The lesson, components and serial monitor also fold individually. Use the wheel or zoom controls for fine work. Drag empty space to pan.
+- The simulator follows terminal connections through resistors and breadboard strips. Check the console for open connections or conflicting signals. The model covers basic logic, sensor inputs and PWM. It does not calculate resistance, current or component damage. Motor control is virtual. Physical motors require a driver.
+
 ## Run a class
 
 1. Open the course in **Teach → Content → Labs**. Choose **New code lab**, a starter, the audience, the pace and the maximum learner assistance.
@@ -14,7 +23,7 @@ The assistance options are off, hints, help building, and help building and runn
 
 ## Runtime notes
 
-- The Uno compiles C++ with AVR GCC and executes the firmware in AVR8js. The first compile fetches the integrity-pinned compiler package from the npm registry. Source stays in the browser during compilation. Declare helper functions before use. The simulator supports signal pins on modules with implicit power, ground, LED resistors and motor drivers. It does not validate physical connections, voltages or current.
+- The Uno compiles C++ with AVR GCC and executes the firmware in AVR8js. The first compile fetches the integrity-pinned compiler package from the npm registry. Source stays in the browser during compilation. Declare helper functions before use. Older projects open with their signal pins converted to editable leads, including ground and power where needed.
 - The Pico uses MicroPython with simulated Pin, ADC and PWM interfaces. Use the starter’s asyncio pattern so running loops yield to input changes. General Python and JavaScript programs have a 10 second limit. Board runs stop after three minutes.
 - Model notebooks run in a shared MicroPython session with ulab. Try `from ulab import numpy as np` and `plot(values)`. Run all starts fresh. Run a single cell with Shift+Enter. Import accepts small CSV text or Python/Markdown cells from a Jupyter notebook. Imported outputs are ignored. Keep notebooks within 40 cells and 24,000 characters. This environment has no pip, GPU, host files or external network access.
 - The copilot receives the current project, notes and recent output on request. Use practice data. Self-guided work stays in browser storage unless shared with the copilot. Class drafts and submissions use the CommonLab database.

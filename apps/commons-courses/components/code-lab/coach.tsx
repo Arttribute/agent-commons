@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { terminalName } from "@/lib/code-lab/wiring";
 import { useSession } from "next-auth/react";
 import ReactMarkdown from "react-markdown";
 import { Send, Sparkles } from "lucide-react";
@@ -201,14 +202,27 @@ export function Coach({
                 <Sparkles size={14} />
                 Review changes
               </strong>
-              {next.components.map((p, i) => (
-                <p key={i}>
-                  {parts[p.kind].name} ·{" "}
-                  {p.pins
-                    .map((n) => (n === null ? "Open" : pinName(next.board, n)))
-                    .join(" / ")}
-                </p>
-              ))}
+              {next.wires ? (
+                <div className="max-h-44 space-y-1 overflow-auto">
+                  {next.wires.map((w, i) => (
+                    <p key={i}>
+                      {terminalName(w.from, next.components)} →{" "}
+                      {terminalName(w.to, next.components)}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                next.components.map((p, i) => (
+                  <p key={i}>
+                    {parts[p.kind].name} ·{" "}
+                    {p.pins
+                      .map((n) =>
+                        n === null ? "Open" : pinName(next.board, n),
+                      )
+                      .join(" / ")}
+                  </p>
+                ))
+              )}
               {next.code !== work.project.code ? (
                 <pre className="max-h-56 overflow-auto rounded bg-white p-2">
                   {next.code}
