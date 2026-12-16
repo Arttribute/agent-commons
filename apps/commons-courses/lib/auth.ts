@@ -1,4 +1,5 @@
 import NextAuth from "next-auth";
+import { refreshSession, REFRESH_RETRY_MS } from "./auth-renewal";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
@@ -15,80 +16,6 @@ const commonsIdentityEnabled = commonsIdentityConfigured(process.env);
 const AUTH_SESSION_VERSION = (
   process.env.COMMONS_AUTH_SESSION_VERSION ?? "v2"
 ).replace(/[^a-zA-Z0-9_-]/g, "-");
-
-type AuthToken = {
-  [key: string]: unknown;
-  accessToken?: string;
-  refreshToken?: string;
-  accessTokenExpiresAt?: number;
-  accessTokenError?: string;
-  refreshRetryAt?: number;
-};
-
-// A failed refresh must not be retried by every request that follows: each
-// page fires several API calls, and Commons Identity rate limits its token
-// endpoint. Retrying a dead grant on each of them used up that limit for
-// everyone else.
-const REFRESH_RETRY_MS = 30_000;
-
-function refreshFailure(token: AuthToken, response?: Response) {
-  // invalid_grant / invalid_client: only a new sign-in restores the token.
-  if (response?.status === 400 || response?.status === 401) {
-    return { ...token, accessTokenError: "RefreshTokenRejected", refreshRetryAt: undefined };
-  }
-  const retryAfter = Number(
-    response?.headers.get("retry-after") ?? response?.headers.get("x-retry-after"),
-  );
-  return {
-    ...token,
-    accessTokenError:
-      response?.status === 429 ? "RefreshRateLimited" : "RefreshAccessTokenError",
-    refreshRetryAt:
-      Date.now() +
-      (Number.isFinite(retryAfter) && retryAfter > 0
-        ? retryAfter * 1000
-        : REFRESH_RETRY_MS),
-  };
-}
-
-async function refreshAccessToken(token: AuthToken) {
-  const issuer = process.env.COMMONS_IDENTITY_ISSUER;
-  if (!issuer || !token.refreshToken) return token;
-  if (token.accessTokenError === "RefreshTokenRejected") return token;
-  if (token.refreshRetryAt && Date.now() < Number(token.refreshRetryAt)) {
-    return token;
-  }
-  try {
-    const response = await fetch(`${issuer}/oauth2/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token.refreshToken,
-        client_id: process.env.COMMONS_IDENTITY_CLIENT_ID ?? "",
-        ...(process.env.COMMONS_IDENTITY_CLIENT_SECRET
-          ? { client_secret: process.env.COMMONS_IDENTITY_CLIENT_SECRET }
-          : {}),
-      }),
-    });
-    if (!response.ok) return refreshFailure(token, response);
-    const refreshed = (await response.json()) as {
-      access_token: string;
-      expires_in?: number;
-      refresh_token?: string;
-    };
-    return {
-      ...token,
-      accessToken: refreshed.access_token,
-      refreshToken: refreshed.refresh_token ?? token.refreshToken,
-      accessTokenExpiresAt: Date.now() + (refreshed.expires_in ?? 3600) * 1000,
-      accessTokenError: undefined,
-      refreshRetryAt: undefined,
-    };
-  } catch {
-    return refreshFailure(token);
-  }
-}
 
 async function activateProduct(accessToken: unknown) {
   const issuer = process.env.COMMONS_IDENTITY_ISSUER;
@@ -108,7 +35,7 @@ async function activateProduct(accessToken: unknown) {
   }>;
 }
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+export const { handlers, signIn, signOut, auth } = NextAuth((request) => ({
   secret: authSecret,
   trustHost: true,
   providers: [
@@ -389,13 +316,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
         if (identity?.image) token.picture = identity.image;
       }
-      if (
-        token.accessTokenExpiresAt &&
-        Date.now() >= Number(token.accessTokenExpiresAt) - 30_000
-      ) {
-        return refreshAccessToken(token);
-      }
-      return token;
+      // auth() can be called many times while rendering a single workspace.
+      // Only the browser session endpoint can save the rotated refresh token.
+      return refreshSession(token, request?.nextUrl?.pathname === "/api/auth/session");
     },
     session({ session, token }) {
       session.authSessionVersion = token.authSessionVersion as string | undefined;
@@ -417,7 +340,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.workspaceId) as string;
         session.user.workspaceId = session.user.identityWorkspaceId;
       }
-      if (token?.accessToken) {
+      if (typeof token.accessTokenExpiresAt === "number") {
+        session.accessTokenExpiresAt = token.accessTokenExpiresAt;
+      }
+      if (typeof token.refreshRetryAt === "number") {
+        session.refreshRetryAt = token.refreshRetryAt;
+      }
+      if (token?.accessToken && !token.accessTokenError) {
         session.accessToken = token.accessToken as string;
       }
       if (token?.accessTokenError) {
@@ -443,4 +372,4 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       name: `authjs.common-courses.session-token.${AUTH_SESSION_VERSION}`,
     },
   },
-});
+}));

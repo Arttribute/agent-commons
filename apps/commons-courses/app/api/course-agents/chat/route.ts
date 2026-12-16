@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
+import { connectionIssue, reconnect } from "@/lib/commons-session";
 import { auth } from "@/lib/auth";
 import { defaultCourseAgents } from "@/lib/course-agent-defaults";
 import { connectDB } from "@/lib/db";
@@ -59,9 +60,9 @@ export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
-  }
+  const issue = connectionIssue(session, false);
+  if (issue) return issue;
+  if (!session?.user.id) return reconnect();
 
   const body = (await req.json()) as ChatBody;
   if (
@@ -267,7 +268,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Your learning copilot could not connect. Sign in with Commons, then retry.",
+          "Your learning copilot is temporarily unavailable. Try again shortly.",
       },
       { status: 503 },
     );

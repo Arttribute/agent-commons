@@ -11,6 +11,7 @@ import {
 } from "@/lib/code-lab/languages";
 import { z } from "zod";
 import CodeLabWork from "@/models/CodeLabWork";
+import { connectionIssue, reconnect } from "@/lib/commons-session";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { studioAccess, problem } from "@/lib/code-lab/access";
@@ -73,8 +74,9 @@ const schema = z.object({
 
 export async function POST(req: Request) {
   const session = await auth();
-  if (!session?.user.id)
-    return problem("Sign in with Commons to ask the copilot.", 401);
+  const issue = connectionIssue(session, false);
+  if (issue) return issue;
+  if (!session?.user.id) return reconnect();
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return problem("Check the question and project.");
   const { id, lesson, work, history, message, output } = parsed.data;
@@ -387,7 +389,7 @@ export async function POST(req: Request) {
     return problem(
       labModel
         ? "Could not run this model. Check your plan or choose a different Copilot model."
-        : "The copilot could not connect. Sign in with Commons and retry. The lesson steps are still available.",
+        : "Copilot is temporarily unavailable. Try again shortly. Your project is unchanged.",
       503,
     );
   }

@@ -1,3 +1,4 @@
+import { commonsRequest } from "../commons-connection";
 import { useEffect, useRef, useState } from "react";
 import type {
   CloudAction,
@@ -18,7 +19,7 @@ export async function cloud<T>(
   id: string | undefined,
   action: CloudAction,
 ): Promise<T> {
-  const response = await fetch("/api/code-lab/artifacts", {
+  const response = await commonsRequest("/api/code-lab/artifacts", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-commonlab-studio": "1" },
     body: JSON.stringify({ id, action }),

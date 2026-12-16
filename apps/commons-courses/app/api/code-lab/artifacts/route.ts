@@ -1,3 +1,4 @@
+import { connectionIssue, reconnect } from "@/lib/commons-session";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { studioAccess, problem } from "@/lib/code-lab/access";
@@ -19,9 +20,10 @@ export async function POST(req: Request) {
   )
     return problem("Open this action from your own lab.", 403);
   const session = await auth();
-  const principal = session?.user.identityUserId;
-  if (!principal || !session?.accessToken || session.accessTokenError)
-    return problem("Sign in with Commons to use your Library or Arcade.", 401);
+  const issue = connectionIssue(session, true);
+  if (issue) return issue;
+  if (!session?.user.identityUserId || !session.accessToken) return reconnect();
+  const principal = session.user.identityUserId;
   const parsed = requestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return problem("Check the selected file, size or generation settings.");
@@ -60,17 +62,16 @@ export async function POST(req: Request) {
       body: upload ? body : body ? JSON.stringify(body) : undefined,
     });
     const result = await response.json().catch(() => null);
+    if (response.status === 401) throw reconnect();
     if (!response.ok)
       throw new StudioError(
-        response.status === 401
-          ? "Sign in again with Commons."
-          : response.status === 402
-            ? "Check your available Commons credits."
-            : response.status === 403
-              ? "Your account does not have access to this item."
-              : response.status === 429
-                ? "Please wait a moment before trying again."
-                : "Commons could not process this request. Check the file and model settings.",
+        response.status === 402
+          ? "Check your available Commons credits."
+          : response.status === 403
+            ? "Your account does not have access to this item."
+            : response.status === 429
+              ? "Please wait a moment before trying again."
+              : "Commons could not process this request. Check the file and model settings.",
       );
     return result?.data ?? result;
   };
@@ -92,6 +93,7 @@ export async function POST(req: Request) {
     });
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
+    if (e instanceof Response && e.status === 401) return e;
     return problem(
       e instanceof StudioError
         ? e.message

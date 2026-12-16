@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { StudioDirectory } from "@/lib/code-lab/directory";
 import type { Lesson } from "@/lib/code-lab/lessons";
 import { levelText } from "@/lib/code-lab/assistance";
-import { levels, type Project } from "@/lib/code-lab/project";
+import { firstCodeView, levels, type Project } from "@/lib/code-lab/project";
 
 export function useLessonLibrary() {
   const { data: session, status } = useSession();
@@ -272,6 +272,17 @@ export function CreateLesson({
               </select>
             </label>
           </div>
+          <label className="block font-medium">
+            Default code view
+            <select
+              className={field}
+              name="defaultCodeView"
+              defaultValue={firstCodeView(project.board)}
+            >
+              <option value="blocks">Blocks</option>
+              <option value="code">Code</option>
+            </select>
+          </label>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -287,7 +298,9 @@ export function CreateLesson({
             <p>
               {live ? "Live participants" : "Enrolled learners"} can open a copy
               of this project
-              {project.programs ? ", including other language drafts," : ""}{" "}
+              {project.programs
+                ? ", including other language drafts,"
+                : ""}{" "}
               {course.published
                 ? "in this course"
                 : "once this course is published"}

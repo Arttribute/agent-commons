@@ -6,6 +6,8 @@ declare module "next-auth" {
     authSessionVersion?: string;
     accessToken?: string;
     accessTokenError?: string;
+    accessTokenExpiresAt?: number;
+    refreshRetryAt?: number;
     user: {
       id: string;
       role?: "learner" | "educator" | "admin";
