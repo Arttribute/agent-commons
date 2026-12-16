@@ -267,6 +267,11 @@ function Workbench({
   } | null>(null);
   const library = useLessonLibrary();
   const picker = useRef<HTMLDialogElement>(null);
+  function openPicker() {
+    // Another class member may have published a lab since this tab opened.
+    if (library.directory) library.refresh();
+    picker.current?.showModal();
+  }
   const { project } = draft;
   const { board, components } = project;
   const notebook = board === "notebook";
@@ -725,7 +730,7 @@ function Workbench({
         </Link>
         <span className="h-6 w-px bg-stone-200" />
         <button
-          onClick={() => picker.current?.showModal()}
+          onClick={openPicker}
           className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-stone-100"
           aria-label="Choose a lesson"
         >
@@ -1093,9 +1098,7 @@ function Workbench({
                       ) : (
                         <button
                           className="text-xs font-semibold"
-                          onClick={() =>
-                            room ? show("Class") : picker.current?.showModal()
-                          }
+                          onClick={() => (room ? show("Class") : openPicker())}
                         >
                           {room ? "Visit class" : "More templates"} →
                         </button>

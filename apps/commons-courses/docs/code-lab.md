@@ -1,6 +1,14 @@
 # CommonLab code lab
 
-Open `/labs` and choose **Lessons**. Each public lesson keeps a working copy in this browser. For a shared device, export the project and reset the starter before leaving. Sign in with Commons for the copilot.
+Open [the studio](https://commonlab.agentcommons.io/labs) and choose **Templates** or **Lessons** in the toolbar. CommonLab provides the practice templates. Each keeps a separate working copy in this browser. On a shared device, export your work and reset the starter before leaving. Sign in with Commons to see course lessons and use the copilot.
+
+## Turn a practice project into a course lesson
+
+1. Open a template, then edit the circuit, model, drawing, notebook or code. In **Guide**, choose **Create lesson**. This action is available to managers of a course with an assigned educator.
+2. Pick a course and check the owner. The course educator owns the new lesson. CommonLab records who created it separately, including when a collaborator approves a copilot action. The original practice template stays available to everyone.
+3. Set the title, instructions, pace and maximum copilot assistance. Choose **Limit to live session participants** for a lab that should only open through a linked session.
+4. Choose **Create and open**. This copies the project, custom parts and language drafts. Personal notes and progress stay in the browser. Enrolled learners can open course labs once the course is published.
+5. In **Class**, edit the steps or set the lesson feed. To include the lab in the course outline, attach it to the relevant lesson in the course editor. Creating a studio lab on its own leaves the outline unchanged.
 
 ## Wire a circuit
 
