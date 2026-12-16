@@ -38,6 +38,7 @@ export type PaystackEvent = {
   data: {
     reference: string;
     id?: number | string;
+    paid_at?: string | null;
     domain?: "live" | "test";
     status: string;
     amount: number;
@@ -105,6 +106,7 @@ export async function verifyPaystackTransaction(reference: string) {
         Authorization: `Bearer ${getPaystackSecretKey()}`,
       },
       cache: "no-store",
+      signal: AbortSignal.timeout(8000),
     },
   );
 
@@ -115,5 +117,60 @@ export async function verifyPaystackTransaction(reference: string) {
     );
   }
 
+  if (json.data?.reference !== reference) {
+    throw new Error("Paystack returned a different transaction reference.");
+  }
   return json.data as PaystackVerifiedTransaction;
+}
+
+// Keep webhook payloads, merchant URLs and payer details inside the provider
+// boundary. A failed lookup is different from a successful delivery.
+export async function paystackWebhookDelivery(
+  transactionId: number | string,
+  expectedUrl: string,
+) {
+  const headers = { Authorization: `Bearer ${getPaystackSecretKey()}` };
+  async function read(path: string) {
+    const response = await fetch(
+      `${PAYSTACK_BASE_URL}/integration/webhooks/${path}`,
+      {
+        headers,
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!response.ok) return { http: response.status, data: null };
+    const json = await response.json();
+    return { http: response.status, data: json.status ? json.data : null };
+  }
+  const [lookup, endpoints] = await Promise.allSettled([
+    read(
+      "events/lookup?reference=" + encodeURIComponent(String(transactionId)),
+    ),
+    read("endpoints"),
+  ]);
+  const event = lookup.status === "fulfilled" ? lookup.value.data : null;
+  const list = endpoints.status === "fulfilled" ? endpoints.value.data : null;
+  return {
+    lookupHttp: lookup.status === "fulfilled" ? lookup.value.http : null,
+    delivery:
+      event && String(event.category_row_id) === String(transactionId)
+        ? {
+            event: event.event_name,
+            status: event.status,
+            responseCode: event.response_code,
+            attempts: event.trial_count,
+            toCommonLab: event.webhook_url === expectedUrl,
+          }
+        : null,
+    endpointsHttp:
+      endpoints.status === "fulfilled" ? endpoints.value.http : null,
+    enabledCommonLabEndpoint: Array.isArray(list)
+      ? list.some(
+          (endpoint) =>
+            endpoint.enabled && endpoint.webhook_url === expectedUrl,
+        )
+      : null,
+  };
 }

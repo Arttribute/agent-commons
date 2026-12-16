@@ -348,6 +348,11 @@ export async function startRegistration(
                 agreedAt: nowISO(),
               },
               expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
+              // Schedule before contacting Paystack. Initialization can time out
+              // locally even when the provider has accepted the reference.
+              ...(amountMinor > 0 && {
+                nextVerificationAt: new Date(Date.now() + 60_000).toISOString(),
+              }),
             },
           },
         },
@@ -478,9 +483,9 @@ export async function completeRegistration(
       { session },
     );
     const r = payment.metadata.registration;
-    if (payment.status === "completed") {
+    if (payment.status !== "pending") {
       result = {
-        fulfilled: r.status === "confirmed",
+        fulfilled: payment.status === "completed" && r.status === "confirmed",
         payment,
         course,
         reason: r.reviewReason,
@@ -534,7 +539,11 @@ export async function completeRegistration(
     }
     r.status = reason ? "review" : "confirmed";
     r.reviewReason = reason;
-    r.paidAt = nowISO();
+    delete r.nextVerificationAt;
+    const paidAt = Date.parse(verified?.paid_at || "");
+    r.paidAt = Number.isFinite(paidAt)
+      ? new Date(paidAt).toISOString()
+      : nowISO();
     r.transactionId = verified?.id;
     r.expectedAmountMinor = expectedAmountMinor;
     r.receivedAmountMinor = verified?.amount ?? 0;
@@ -598,6 +607,13 @@ export async function completeRegistration(
   await afterPaymentReceipt(result?.payment, result?.course);
   return result;
 }
+
+export async function verifyRegistrationPayment(reference: string) {
+  const transaction = await verifyPaystackTransaction(reference);
+  if (transaction.status !== "success") return null;
+  return completeRegistration(reference, transaction);
+}
+
 export async function getRegistrationReceipt(
   slug: string,
   reference: string,
@@ -612,9 +628,7 @@ export async function getRegistrationReceipt(
   });
   if (!payment) throw new RegistrationError("Booking not found", 404);
   if (verify && payment.status === "pending" && payment.amount > 0) {
-    const transaction = await verifyPaystackTransaction(reference);
-    if (transaction.status === "success") {
-      await completeRegistration(reference, transaction);
+    if (await verifyRegistrationPayment(reference)) {
       payment = await Payment.findById(payment._id);
     }
   }

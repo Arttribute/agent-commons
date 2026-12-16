@@ -4,6 +4,9 @@
   "installCommand": "cd ../.. && corepack pnpm@9.15.3 install --frozen-lockfile",
   "framework": "nextjs",
   "ignoreCommand": "node ../../scripts/vercel-ignore-build.mjs apps/commons-courses",
+  "crons": [
+    { "path": "/api/cron/registration-payments", "schedule": "*/2 * * * *" }
+  ],
   "git": {
     "deploymentEnabled": { "**": false, "main": true, "staging": true }
   }

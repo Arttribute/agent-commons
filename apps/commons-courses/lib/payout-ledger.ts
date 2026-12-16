@@ -27,7 +27,8 @@ export async function recordSaleLedger(paymentId: string) {
       platformFee,
       netAmount,
       currency: payment.currency,
-      status: "available",
+      // A delayed verification or repeated webhook must not reopen a paid sale.
+      $setOnInsert: { status: "available" },
       provider: payment.provider,
       providerReference: payment.providerReference,
     },

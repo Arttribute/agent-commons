@@ -20,6 +20,18 @@ Transactions serialize on the course before checking capacity or code reservatio
 
 Paystack uses the existing Common Courses secret, callback and webhook. No second payment account or payment database is required. The API never accepts a client-provided price as authority, and checks reference, successful status, amount, currency and test/live domain before confirmation.
 
+## Recovering missed Paystack confirmations
+
+Set the Paystack live webhook to `https://commonlab.agentcommons.io/api/payments/webhook`. If the account already routes events to a shared service, have that service forward the original signed body and signature to CommonLab. Check the provider delivery log and the HTTP response for a real charge. A browser redirect to `/api/payments/paystack/callback` is independent of webhook delivery.
+
+Set a random `CRON_SECRET` on the CommonLab Vercel production project before deploying. Vercel calls `GET /api/cron/registration-payments` every two minutes. The route requires the bearer secret. Verify a scheduled 200 response in production. Check the function logs for aggregate counts and investigate any 503 responses by internal payment ID.
+
+New nonzero programme checkouts schedule their first check after one minute. Each run claims up to 24 due payments, oldest due first. Checks continue every two minutes during the hold, then every 15 minutes, hourly after two hours, and every six hours after one day. Automatic checks end with a final attempt after seven days. A check never creates another charge or extends a hold. Only a successful transaction can enter the usual confirmation or review process.
+
+For an older booking or an immediate check, use **Check payment** on the original registration receipt. This can confirm a paid booking and send its normal receipt. A pending checkout alone is insufficient evidence to request another payment.
+
+For a read-only investigation, an administrator can POST `{"reference":"<booking reference>"}` to `/api/admin/payments/paystack` with the existing `x-admin-secret` header. It compares the stored payment state with Paystack and checks delivery by transaction ID. A null delivery or a failed lookup is inconclusive. The enabled endpoint check covers the provider’s first page of additional endpoints. The account’s default dashboard webhook can be configured separately.
+
 ## Custom landing pages and guides
 
 A Commons project page can link `registrationSlug` to the Common Courses programme slug. `openRegistration()` opens the host’s registration link in the same tab, so a page made with another tool can keep its own content and visual style. The public guide uses only approved published programme facts. It does not run an owner’s private agent or access registration records.
