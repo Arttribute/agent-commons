@@ -5,6 +5,7 @@ import {
 } from "@/lib/course-agent-defaults";
 import type { CourseAgentConfig } from "@/types/course-agent";
 import type { SkillPack } from "@/types/skills";
+import type { AppPath } from "@/lib/app-paths";
 import type { CourseTheme } from "@/lib/course-theme";
 import type { EmailBranding } from "@/lib/email/branding";
 
@@ -156,6 +157,7 @@ export interface ICourse extends Document {
   previewImageUrl?: string;
   theme: CourseTheme;
   modules: IModule[];
+  appPaths?: AppPath[];
   skillPack?: SkillPack;
   skillPacks?: SkillPack[];
   agents: CourseAgentConfig[];
@@ -172,7 +174,7 @@ export interface ICourse extends Document {
   liveSchedule?: ICourseLiveSchedule;
   maxEnrollments?: number;
   /** Optional branded programme registration. Price and codes use this course. */
-  registration?: Record<string, any>;
+  registration?: { enabled?: boolean; [key: string]: unknown };
   registrationRevision?: number;
   programmeWorkspace?: {
     projectId?: string;
@@ -794,6 +796,14 @@ const CourseSchema = new Schema<ICourse>(
     previewImageUrl: String,
     theme: { type: CourseThemeSchema, default: () => ({}) },
     modules: [ModuleSchema],
+    appPaths: {
+      type: [new Schema<AppPath>({
+        id: { type: String, required: true },
+        label: { type: String, required: true },
+        lessonKeys: [String],
+      }, { _id: false })],
+      default: undefined,
+    },
     skillPack: SkillPackSchema,
     skillPacks: { type: [SkillPackSchema], default: [] },
     agents: {

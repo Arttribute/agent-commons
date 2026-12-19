@@ -9,7 +9,7 @@ import { getCourseStartStatus } from "@/lib/course-schedule";
 import { isInstallmentOverdue } from "@/lib/installment-enforcement";
 import User from "@/models/User";
 import { claimCommonLabReward } from "@/lib/credits";
-import { lessonCompletionProgress } from "@/lib/certificate-policy";
+import { courseLessonProgress, type AppPath } from "@/lib/app-paths";
 
 interface EnrollmentProgress {
   _id: mongoose.Types.ObjectId;
@@ -34,7 +34,8 @@ interface CourseIdOnly {
 }
 
 interface CourseWithModules extends CourseIdOnly {
-  modules?: { lessons?: unknown[] }[];
+  modules: { lessons: unknown[] }[];
+  appPaths?: AppPath[];
 }
 
 /**
@@ -126,7 +127,7 @@ export async function POST(req: NextRequest) {
   await connectDB();
 
   const course = (await Course.findOne({ slug: courseSlug, published: true })
-    .select("_id modules startDate")
+    .select("_id modules appPaths startDate")
     .lean()) as unknown as CourseWithModules | null;
   if (!course) {
     return NextResponse.json({ error: "Course not found" }, { status: 404 });
@@ -172,13 +173,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const totalLessons =
-    course.modules?.reduce(
-      (sum: number, module: { lessons?: unknown[] }) =>
-        sum + (module.lessons?.length ?? 0),
-      0,
-    ) || 1;
-
   const [moduleIndex, lessonIndex] = lessonKey
     .split(":")
     .map((part: string) => Number.parseInt(part, 10));
@@ -197,7 +191,7 @@ export async function POST(req: NextRequest) {
   const updated = existing.includes(lessonKey)
     ? existing
     : [...existing, lessonKey];
-  const progress = lessonCompletionProgress(updated.length, totalLessons, match.completionSource);
+  const progress = courseLessonProgress(course, updated, match.completionSource);
   const status = progress >= 100 ? "completed" : "active";
 
   await Enrollment.updateOne(
