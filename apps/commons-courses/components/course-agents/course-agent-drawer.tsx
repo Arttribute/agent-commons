@@ -31,6 +31,8 @@ type Props = {
   agents?: CourseAgentConfig[];
   context: CourseAgentViewContext;
   aboveFooter?: boolean;
+  /** Render the launcher inline and keep the drawer within the positioned lesson area. */
+  inToolbar?: boolean;
 };
 
 export function CourseAgentDrawer({
@@ -39,6 +41,7 @@ export function CourseAgentDrawer({
   agents = [],
   context,
   aboveFooter = false,
+  inToolbar = false,
 }: Props) {
   const configuredAgents = agents.length > 0 ? agents : defaultCourseAgents;
   const availableAgents = useMemo(
@@ -53,6 +56,7 @@ export function CourseAgentDrawer({
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const [agentId, setAgentId] = useState(availableAgents[0]?.id || "");
@@ -64,9 +68,9 @@ export function CourseAgentDrawer({
     availableAgents.find((agent) => agent.id === agentId) || availableAgents[0];
 
   useEffect(() => {
-    if (!open) return;
-    inputRef.current?.focus();
-    return () => { launcherRef.current?.focus(); };
+    if (open) inputRef.current?.focus();
+    else if (wasOpen.current) launcherRef.current?.focus();
+    wasOpen.current = open;
   }, [open]);
   useEffect(() => {
     const container = conversationRef.current;
@@ -128,7 +132,21 @@ export function CourseAgentDrawer({
 
   return (
     <>
-      {!open ? (
+      {inToolbar ? (
+        <button
+          ref={launcherRef}
+          type="button"
+          aria-label="Open learning copilot"
+          aria-expanded={open}
+          aria-controls="course-copilot-panel"
+          title="Learning copilot"
+          onClick={() => setOpen(true)}
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-1.5 text-xs text-stone-700 transition-colors hover:bg-muted sm:pr-2.5"
+        >
+          <LearnerCopilotAvatar size={24} />
+          <span className="hidden sm:inline">Copilot</span>
+        </button>
+      ) : !open ? (
         <button
           ref={launcherRef}
           type="button"
@@ -145,13 +163,17 @@ export function CourseAgentDrawer({
             <Sparkles className="h-3 w-3" />
           </span>
         </button>
-      ) : (
+      ) : null}
+      {open ? (
         <aside
           id="course-copilot-panel"
           role="dialog"
           aria-label={role === "learner" ? "Learning copilot" : "Course assistant"}
           aria-modal={false}
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-slate-200 bg-white text-slate-950 shadow-xl sm:w-[380px]"
+          className={cn(
+            "inset-y-0 right-0 z-40 flex w-full flex-col border-l border-slate-200 bg-white text-slate-950 shadow-xl sm:w-[380px]",
+            inToolbar ? "absolute" : "fixed",
+          )}
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented && (event.target as HTMLElement).closest('[role="dialog"]') === event.currentTarget) {
               event.preventDefault(); setOpen(false);
@@ -237,7 +259,7 @@ export function CourseAgentDrawer({
             <p className="mt-2 text-center text-[10px] text-slate-400">Enter to send · Shift + Enter for a new line</p>
           </form>
         </aside>
-      )}
+      ) : null}
       {role === "learner" ? <LearnerProfileDialog controlledOpen={profileOpen} onControlledOpenChange={setProfileOpen} showTrigger={false} /> : null}
     </>
   );
