@@ -93,7 +93,7 @@ export function CourseOutline({
                   <p className="truncate text-sm font-semibold text-slate-900">
                     {module.title}
                   </p>
-                  {module.description && (
+                  {module.description && !(i === 0 && appPaths.length) && (
                     <p className="text-xs text-slate-400 mt-0.5 hidden truncate sm:block">
                       {stripRichTextHtml(module.description)}
                     </p>
