@@ -8,6 +8,10 @@ import { Nav } from "@/components/nav";
 import { AssignmentSubmissions } from "@/components/courses/assignment-submissions";
 import { AnalyticsTracker, useAnalytics } from "@/components/analytics/analytics-tracker";
 import { CourseAgentDrawer } from "@/components/course-agents/course-agent-drawer";
+import { AppPathPicker } from "@/components/learning/app-path-picker";
+import {
+  appPathProgress, courseAppPaths, lessonForApp, resolveAppPath, type AppPath,
+} from "@/lib/app-paths";
 import { LearningStudio } from "@/components/learning/learning-studio";
 import { StageMedia, StudyShell } from "@/components/learning/study-shell";
 import { LearnerLabWorkspace } from "@/components/labs/learner-lab-workspace";
@@ -62,6 +66,7 @@ interface CourseLearnData {
   startDateLabel?: string | null;
   hasStarted?: boolean;
   modules: ModuleData[];
+  appPaths?: AppPath[];
   agents?: CourseAgentConfig[];
   theme?: CourseTheme;
 }
@@ -71,6 +76,8 @@ export default function LearnPage({ params }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [course, setCourse] = useState<CourseLearnData | null>(null);
+  const [savedApp, setSavedApp] = useState<string | null>(null);
+  const storageKey = `commonlab:app:${slug}`;
   const [courseLoading, setCourseLoading] = useState(true);
   const [courseMissing, setCourseMissing] = useState(false);
 
@@ -98,6 +105,9 @@ export default function LearnPage({ params }: Props) {
   const track = useAnalytics();
 
   const lessonKey = `${moduleIdx}:${lessonIdx}`;
+  const paths = course?.appPaths ?? [];
+  const app = resolveAppPath(paths, lessonKey, searchParams.get("app"), savedApp);
+  const choosing = paths.length > 0 && !app;
   const isCompleted = completedLessons.includes(lessonKey);
   const currentModule = course?.modules[moduleIdx];
   const currentLesson = currentModule?.lessons[lessonIdx];
@@ -114,7 +124,15 @@ export default function LearnPage({ params }: Props) {
         }
         const data = (await res.json()) as CourseLearnData;
         if (!cancelled) {
-          setCourse(data);
+          const appPaths = courseAppPaths(data);
+          setCourse({ ...data, appPaths });
+          if (appPaths.length) {
+            try {
+              setSavedApp(localStorage.getItem(storageKey));
+            } catch {
+              // The URL carries the choice when storage is unavailable.
+            }
+          }
           setCourseMissing(false);
         }
       } catch {
@@ -127,7 +145,16 @@ export default function LearnPage({ params }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, storageKey]);
+
+  useEffect(() => {
+    if (!app) return;
+    try {
+      localStorage.setItem(storageKey, app.id);
+    } catch {
+      // Browsing without storage still supports app-specific links.
+    }
+  }, [app, storageKey]);
 
   // Fetch enrollment + progress
   const fetchProgress = useCallback(async () => {
@@ -221,6 +248,17 @@ export default function LearnPage({ params }: Props) {
     );
   }
 
+  const lessonUrl = (mi: number, li: number, path?: AppPath) =>
+    `/courses/${slug}/learn?m=${mi}&l=${li}${path ? "&app=" + path.id : ""}`;
+
+  const chooseApp = (path: AppPath) => {
+    const [mi, li] = lessonForApp(path, lessonKey).split(":").map(Number);
+    // The player already has the lessons. Choosing an app needs no server round trip.
+    window.history.replaceState(null, "", lessonUrl(mi, li, path));
+    setAssignmentKey(null);
+    setSidebarOpen(false);
+  };
+
   // Navigate to a specific lesson
   const navigate = (mi: number, li: number) => {
     track({
@@ -231,15 +269,18 @@ export default function LearnPage({ params }: Props) {
       lessonIndex: li,
       metadata: { fromModuleIndex: moduleIdx, fromLessonIndex: lessonIdx },
     });
-    router.push(`/courses/${slug}/learn?m=${mi}&l=${li}`);
+    router.push(lessonUrl(mi, li, app));
     setSidebarOpen(false);
     setAssignmentKey(null);
   };
 
   // Next / previous lesson helpers
-  const allLessons = course.modules.flatMap((mod, mi) =>
-    mod.lessons.map((les, li) => ({ mi, li, lesson: les })),
+  // Keep original indices for access, assignments, progress and existing bookmarks.
+  const outline = course.modules.map((mod, mi) =>
+    mod.lessons.map((lesson, li) => ({ mi, li, lesson }))
+      .filter(({ li }) => app ? app.lessonKeys.includes(`${mi}:${li}`) : !choosing || (mi === moduleIdx && li === lessonIdx)),
   );
+  const allLessons = outline.flat();
   const currentFlatIdx = allLessons.findIndex(
     (x) => x.mi === moduleIdx && x.li === lessonIdx,
   );
@@ -395,12 +436,32 @@ export default function LearnPage({ params }: Props) {
   }
 
   const totalLessons = allLessons.length;
-  const progressPct =
-    totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0;
-  const isLastLessonOfModule = lessonIdx === currentModule.lessons.length - 1;
+  const progressPct = app
+    ? appPathProgress(app, completedLessons)
+    : totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0;
+  const positionInModule = outline[moduleIdx].findIndex(({ li }) => li === lessonIdx) + 1;
+  const isLastLessonOfModule = !choosing && positionInModule === outline[moduleIdx].length;
   const hasAssignment = Boolean(isLastLessonOfModule && currentModule.assignment);
 
   const showAssignment = hasAssignment && assignmentKey === lessonKey;
+
+  const appMenu = (
+    <select
+      value={app?.id ?? ""}
+      aria-label={app ? "Change app" : "Choose app to continue"}
+      className={cn(
+        "rounded-lg border border-border bg-white px-2 text-sm font-medium text-foreground",
+        app ? "mt-1 h-9 w-full" : "h-10 max-w-[45%]",
+      )}
+      onChange={(event) => {
+        const selected = paths.find((path) => path.id === event.target.value);
+        if (selected) chooseApp(selected);
+      }}
+    >
+      {!app ? <option disabled value="">Choose app</option> : null}
+      {paths.map((path) => <option key={path.id} value={path.id}>{path.label}</option>)}
+    </select>
+  );
 
   const lessonNav = (
     <>
@@ -416,15 +477,27 @@ export default function LearnPage({ params }: Props) {
         {course.educator?.name && (
           <p className="mt-1 truncate text-xs text-muted-foreground">Educator · {course.educator.name}</p>
         )}
-        <div className="mt-2 flex items-center gap-2">
-          <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-            <span
-              className="block h-full rounded-full bg-stone-800 transition-all"
-              style={{ width: `${progressPct}%` }}
-            />
-          </span>
-          <span className="text-xs text-muted-foreground">{progressPct}%</span>
-        </div>
+        {app ? (
+          <label className="mt-3 block text-xs text-muted-foreground">
+            Change app
+            {appMenu}
+          </label>
+        ) : null}
+        {choosing ? (
+          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+            Choose an app to see the lessons for each topic.
+          </p>
+        ) : (
+          <div className="mt-2 flex items-center gap-2">
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+              <span
+                className="block h-full rounded-full bg-stone-800 transition-all"
+                style={{ width: `${progressPct}%` }}
+              />
+            </span>
+            <span className="text-xs text-muted-foreground">{progressPct}%</span>
+          </div>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
         {course.modules.map((mod, mi) => (
@@ -432,7 +505,7 @@ export default function LearnPage({ params }: Props) {
             <p className="px-4 py-2 text-xs text-muted-foreground">
               {mi + 1}. {mod.title}
             </p>
-            {mod.lessons.map((les, li) => {
+            {outline[mi].map(({ lesson: les, li }) => {
               const key = `${mi}:${li}`;
               const done = completedLessons.includes(key);
               const active = mi === moduleIdx && li === lessonIdx;
@@ -479,10 +552,12 @@ export default function LearnPage({ params }: Props) {
 
   const tutorContext = {
     page: "course.learn",
+    appPath: app?.id,
     title: currentLesson?.title,
     moduleIndex: moduleIdx,
     lessonIndex: lessonIdx,
     visibleText: [
+      app ? `The learner is using ${app.label}. Keep examples and instructions in this app.` : "",
       currentModule?.title,
       currentLesson?.title,
       currentLesson?.description,
@@ -537,7 +612,7 @@ export default function LearnPage({ params }: Props) {
           </button>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs text-muted-foreground">
-              {currentModule.title} · Lesson {lessonIdx + 1}
+              {app ? `${app.label} · ` : ""}{currentModule.title} · Lesson {positionInModule}
             </p>
             <h1 className="truncate text-sm font-medium">{currentLesson.title}</h1>
           </div>
@@ -600,6 +675,12 @@ export default function LearnPage({ params }: Props) {
             ) : null
           }
         >
+          {paths.length > 0 && (lessonKey === "0:0" || choosing) ? (
+            <div className="mb-5 border-b border-border pb-5">
+              <p className="mb-1 text-xs font-medium text-muted-foreground lg:hidden">{course.title}</p>
+              <AppPathPicker paths={paths} selected={app} onSelect={chooseApp} modules={course.modules} />
+            </div>
+          ) : null}
           <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
           {showAssignment ? (
             <div>
@@ -662,34 +743,38 @@ export default function LearnPage({ params }: Props) {
               "Mark complete"
             )}
           </button>
-          <div className="flex items-center gap-1.5">
-            <span className="mr-2 hidden text-sm tabular-nums text-muted-foreground sm:inline">
-              Lesson {currentFlatIdx + 1} of {totalLessons}
-            </span>
-            <button
-              onClick={() => prevLesson && navigate(prevLesson.mi, prevLesson.li)}
-              disabled={!prevLesson}
-              aria-label="Previous lesson"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-stone-600 disabled:opacity-30"
-            >
-              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-            {nextLesson ? (
+          {choosing ? (
+            appMenu
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <span className="mr-2 hidden text-sm tabular-nums text-muted-foreground sm:inline">
+                Lesson {currentFlatIdx + 1} of {totalLessons}
+              </span>
               <button
-                onClick={() => navigate(nextLesson.mi, nextLesson.li)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
+                onClick={() => prevLesson && navigate(prevLesson.mi, prevLesson.li)}
+                disabled={!prevLesson}
+                aria-label="Previous lesson"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-stone-600 disabled:opacity-30"
               >
-                Next <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+                <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
               </button>
-            ) : (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
-              >
-                Finish <CheckCircle className="h-4 w-4" strokeWidth={1.75} />
-              </Link>
-            )}
-          </div>
+              {nextLesson ? (
+                <button
+                  onClick={() => navigate(nextLesson.mi, nextLesson.li)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
+                >
+                  Next <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              ) : (
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
+                >
+                  Finish <CheckCircle className="h-4 w-4" strokeWidth={1.75} />
+                </Link>
+              )}
+            </div>
+          )}
         </div>
       </footer>
 
