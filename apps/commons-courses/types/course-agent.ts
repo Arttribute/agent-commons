@@ -24,6 +24,7 @@ export interface CourseAgentConfig {
 
 export interface CourseAgentViewContext {
   page: string;
+  appPath?: string;
   liveSessionId?: string;
   activityId?: string;
   surface?: "slides" | "lab" | "workbook";

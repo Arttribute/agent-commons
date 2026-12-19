@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Nav } from "@/components/nav";
 import { SiteFooter } from "@/components/site-footer";
 import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
+import { courseAppPaths, type AppPath } from "@/lib/app-paths";
 import { CourseOutline } from "@/components/courses/course-outline";
 import { CoursePaymentOptions } from "@/components/courses/course-payment-options";
 import { EnrolledBanner } from "@/components/courses/enrolled-banner";
@@ -113,6 +114,7 @@ interface CourseDetailData {
     }>;
   };
   modules: ModuleData[];
+  appPaths?: AppPath[];
   accessProgram?: {
     discounts?: unknown[];
     earlyPaymentDiscounts?: Array<{
@@ -399,6 +401,7 @@ export default async function CoursePage({ params, searchParams }: Props) {
       : [];
   const presentation = getCoursePresentation(course);
   const isAiQuickWins = isAiQuickWinsCourse(course);
+  const appPaths = courseAppPaths(course);
   const outlineModules = toOutlineModules(course.modules);
   const experienceProjects = (await ExperienceProject.find({
     courseId: course._id,
@@ -597,13 +600,13 @@ export default async function CoursePage({ params, searchParams }: Props) {
                   title="Course outline"
                   meta={[
                     `${course.modulesCount} modules`,
-                    `${course.lessonsCount} lessons`,
-                    totalMinutes > 0 ? `about ${totalMinutes} min` : null,
+                    appPaths.length ? `${appPaths.length} apps` : `${course.lessonsCount} lessons`,
+                    appPaths.length ? course.duration : totalMinutes > 0 ? `about ${totalMinutes} min` : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 >
-                  <CourseOutline modules={outlineModules} enrolled={isEnrolled} />
+                  <CourseOutline modules={outlineModules} enrolled={isEnrolled} appPaths={appPaths} courseSlug={course.slug} />
                 </SectionFrame>
               ),
             },

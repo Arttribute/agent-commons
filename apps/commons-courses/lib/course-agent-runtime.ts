@@ -1,5 +1,6 @@
 import { courseCopilotConnection } from "@/lib/course-copilot-connection";
 import { agentSupportsRole } from "@/lib/course-agent-defaults";
+import type { AppPath } from "@/lib/app-paths";
 import type { ScopedSearchResult } from "@/types/vector-search";
 import type {
   CourseAgentConfig,
@@ -12,6 +13,7 @@ import type { LiveLearnerCopilotPolicy } from "@/types/live-session";
 export type RuntimeCourse = {
   title: string;
   tagline?: string;
+  appPaths?: AppPath[];
   modules?: Array<{
     title: string;
     assignment?: string;
@@ -280,6 +282,15 @@ function buildAgentPolicy(input: RuntimeInput) {
 
 function buildScopedContext(input: RuntimeInput) {
   const liveVisibleOnly = input.liveCopilotPolicy?.useCourseMaterials === false;
+  const path = input.role === "learner" && input.context.page === "course.learn"
+    ? input.course.appPaths?.find((option) => option.id === input.context.appPath)
+    : undefined;
+  const modules = path
+    ? input.course.modules?.map((mod, mi) => ({
+        ...mod,
+        lessons: mod.lessons?.filter((_, li) => path.lessonKeys.includes(`${mi}:${li}`)),
+      }))
+    : input.course.modules;
   const base = {
     course: {
       title: input.course.title,
@@ -288,7 +299,7 @@ function buildScopedContext(input: RuntimeInput) {
         ? undefined
         : input.agent.dataScope === "course_overview"
           ? input.course.modules?.map((module) => ({ title: module.title }))
-          : input.course.modules,
+          : modules,
     },
     view: input.context,
     semanticSearchResults: input.searchResults || [],
