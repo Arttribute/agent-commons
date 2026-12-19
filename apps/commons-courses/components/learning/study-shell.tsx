@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useReadingDivider } from "./reading-divider";
 
 /**
  * One learning surface, laid out the same way everywhere.
@@ -44,6 +45,8 @@ export function StudyShell({
   footer,
   children,
   contentWidth = "md",
+  readingPanel,
+  contentKey,
   onSurfaceChange,
 }: {
   rail?: ReactNode;
@@ -55,12 +58,17 @@ export function StudyShell({
   footer?: ReactNode;
   children: ReactNode;
   contentWidth?: "md" | "wide" | "full";
+  /** Opt in to an adjustable reading pane on wide split layouts only. */
+  readingPanel?: { id: string; collapsed: boolean };
+  contentKey?: string;
   onSurfaceChange?: (surface: string) => void;
 }) {
   const stages = stage.filter(Boolean);
   const [stageKey, setStageKey] = useState(stages[0]?.key || "");
   const [view, setView] = useState("content");
   const split = layout === "split" && stages.length > 0;
+  const adjustable = split ? readingPanel : undefined;
+  const divider = useReadingDivider(adjustable?.collapsed ? undefined : adjustable?.id);
   const activeStageKey = stages.some((item) => item.key === stageKey)
     ? stageKey
     : stages[0]?.key || "";
@@ -70,7 +78,9 @@ export function StudyShell({
   // in the reading column instead.
   const paneStages = split ? stages : tabStages;
   const surfaceChangeRef = useRef(onSurfaceChange);
-  surfaceChangeRef.current = onSurfaceChange;
+  useEffect(() => {
+    surfaceChangeRef.current = onSurfaceChange;
+  }, [onSurfaceChange]);
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1024px)");
     const updateSurface = () => surfaceChangeRef.current?.(
@@ -123,7 +133,7 @@ export function StudyShell({
               onFocusCapture={() => surfaceChangeRef.current?.(item.key)}
               className={cn(
                 "min-h-0 min-w-0 flex-1 flex-col border-border bg-page",
-                split && "lg:border-r",
+                split && !adjustable && "lg:border-r",
                 item.flush ? "" : "p-4 sm:p-6",
                 !item.inline && view === item.key ? "flex" : "hidden",
                 split && (activeStageKey === item.key ? "lg:flex" : "lg:hidden"),
@@ -153,24 +163,25 @@ export function StudyShell({
             </section>
           ))}
 
+          {divider.handle}
           <div
+            id={readingPanel?.id}
+            style={divider.width ? { "--reading-width": `${divider.width}px` } as CSSProperties : undefined}
             onPointerDownCapture={() => surfaceChangeRef.current?.("workbook")}
             onFocusCapture={() => surfaceChangeRef.current?.("workbook")}
             className={cn(
               "min-h-0 min-w-0 flex-col bg-white",
-              split
-                ? contentWidth === "wide"
-                  ? "lg:w-[34rem] lg:shrink-0"
-                  : "lg:w-[26rem] lg:shrink-0"
-                : "flex-1",
+              split ? "lg:shrink-0" : "flex-1",
+              adjustable && "lg:w-[var(--reading-width,min(46%,34rem))]",
+              split && !adjustable && (contentWidth === "wide" ? "lg:w-[34rem]" : "lg:w-[26rem]"),
               view === "content" || !tabStages.length ? "flex" : "hidden",
-              split && "lg:flex",
+              split && (adjustable?.collapsed ? "lg:hidden" : "lg:flex"),
             )}
           >
             {contentHeader ? (
               <div className="shrink-0 border-b border-border px-5 py-3">{contentHeader}</div>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div key={contentKey} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <div
                 className={cn(
                   "px-5 py-6",
