@@ -60,6 +60,7 @@ interface CourseLearnData {
   educator?: { name?: string };
   title: string;
   slug: string;
+  duration?: string;
   currency?: string;
   paymentProviders?: ("stripe" | "paystack")[];
   startDate?: string | Date | null;
@@ -485,7 +486,7 @@ export default function LearnPage({ params }: Props) {
         ) : null}
         {choosing ? (
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-            Choose an app to see the lessons for each topic.
+            {course.modules.length} topics{course.duration ? ` · ${course.duration}` : ""}
           </p>
         ) : (
           <div className="mt-2 flex items-center gap-2">
@@ -677,7 +678,7 @@ export default function LearnPage({ params }: Props) {
         >
           {paths.length > 0 && (lessonKey === "0:0" || choosing) ? (
             <div className="mb-5 border-b border-border pb-5">
-              <p className="mb-1 text-xs font-medium text-muted-foreground lg:hidden">{course.title}</p>
+              <p className="mb-3 text-sm font-medium text-muted-foreground lg:hidden">{course.title}</p>
               <AppPathPicker paths={paths} selected={app} onSelect={chooseApp} modules={course.modules} />
             </div>
           ) : null}
