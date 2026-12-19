@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ZoomableImage } from "./image-viewer";
 import { useReadingDivider } from "./reading-divider";
 
 /**
@@ -252,10 +253,7 @@ export function StageMedia({
 }) {
   return (
     <figure className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-border bg-white">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={alt || ""} className="max-h-full w-full object-contain" />
-      </div>
+      <ZoomableImage key={src} src={src} alt={alt || ""} />
       {caption ? (
         <figcaption className="shrink-0 text-xs text-muted-foreground">{caption}</figcaption>
       ) : null}

@@ -23,6 +23,7 @@ import type {
   MindMapNode,
 } from "@/types/learner-profile";
 import { LearnerProfileDialog } from "./learner-profile-dialog";
+import { LessonImageLinks } from "./image-viewer";
 
 type Props = {
   courseSlug: string;
@@ -244,7 +245,7 @@ export function LearningStudio({
         <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       ) : null}
 
-      {view === "original" ? children : null}
+      {view === "original" ? <LessonImageLinks>{children}</LessonImageLinks> : null}
 
       {view !== "original" && authenticated === false ? (
         <Prompt
