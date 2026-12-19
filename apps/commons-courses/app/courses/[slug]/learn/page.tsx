@@ -21,6 +21,8 @@ import {
   Image as ImageIcon,
   Lock,
   Menu,
+  PanelRightClose,
+  PanelRightOpen,
   Presentation,
   X,
 } from "lucide-react";
@@ -91,7 +93,8 @@ export default function LearnPage({ params }: Props) {
   const [marking, setMarking] = useState(false);
   const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [contentTab, setContentTab] = useState<"lesson" | "assignment">("lesson");
+  const [assignmentKey, setAssignmentKey] = useState<string | null>(null);
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
   const track = useAnalytics();
 
   const lessonKey = `${moduleIdx}:${lessonIdx}`;
@@ -230,6 +233,7 @@ export default function LearnPage({ params }: Props) {
     });
     router.push(`/courses/${slug}/learn?m=${mi}&l=${li}`);
     setSidebarOpen(false);
+    setAssignmentKey(null);
   };
 
   // Next / previous lesson helpers
@@ -396,6 +400,8 @@ export default function LearnPage({ params }: Props) {
   const isLastLessonOfModule = lessonIdx === currentModule.lessons.length - 1;
   const hasAssignment = Boolean(isLastLessonOfModule && currentModule.assignment);
 
+  const showAssignment = hasAssignment && assignmentKey === lessonKey;
+
   const lessonNav = (
     <>
       <div className="shrink-0 border-b border-border px-4 py-3">
@@ -519,15 +525,8 @@ export default function LearnPage({ params }: Props) {
         metadata={{ moduleIndex: moduleIdx, lessonIndex: lessonIdx }}
       />
       <Nav />
-      <CourseAgentDrawer
-        courseSlug={slug}
-        role="learner"
-        agents={course.agents}
-        context={tutorContext}
-      />
-
-      <div className="flex min-h-0 flex-1 flex-col pt-16">
-        <header className="flex shrink-0 items-center gap-3 border-b border-border bg-white px-4 py-2.5 sm:px-6">
+      <div className="relative mt-16 flex min-h-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b border-border bg-white px-3 py-2.5 sm:px-6">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
@@ -549,87 +548,60 @@ export default function LearnPage({ params }: Props) {
             course={{ courseSlug: slug, agents: course.agents, context: tutorContext, step: lessonIdx }}
           />
           <Link
+            aria-label="Materials"
             href={`/courses/${slug}/materials`}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-stone-600 transition-colors hover:bg-muted"
           >
             <Presentation className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span className="hidden sm:inline">Materials</span>
           </Link>
+          <CourseAgentDrawer
+            inToolbar
+            courseSlug={slug}
+            role="learner"
+            agents={course.agents}
+            context={tutorContext}
+          />
+          {stage.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={!panelCollapsed}
+              aria-controls="lesson-panel"
+              title={panelCollapsed ? "Show lesson panel" : "Hide lesson panel"}
+              onClick={() => setPanelCollapsed((hidden) => !hidden)}
+              className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-stone-700 transition-colors hover:bg-muted lg:inline-flex"
+            >
+              {panelCollapsed ? <PanelRightOpen className="h-4 w-4" /> : <PanelRightClose className="h-4 w-4" />}
+              {panelCollapsed ? "Show lesson" : "Hide lesson"}
+            </button>
+          ) : null}
         </header>
 
         <StudyShell
           rail={lessonNav}
           stage={stage}
           contentLabel="Lesson"
-          contentWidth={stage.length ? "wide" : "md"}
+          contentKey={lessonKey}
+          readingPanel={{ id: "lesson-panel", collapsed: panelCollapsed }}
           contentHeader={
             hasAssignment ? (
               <div className="flex items-center gap-1">
                 <ContentTab
-                  active={contentTab === "lesson"}
+                  active={!showAssignment}
                   label="Lesson"
-                  onClick={() => setContentTab("lesson")}
+                  onClick={() => setAssignmentKey(null)}
                 />
                 <ContentTab
-                  active={contentTab === "assignment"}
+                  active={showAssignment}
                   label="Assignment"
-                  onClick={() => setContentTab("assignment")}
+                  onClick={() => setAssignmentKey(lessonKey)}
                 />
               </div>
             ) : null
           }
-          footer={
-            <div className="flex items-center justify-between gap-2">
-              <button
-                onClick={markComplete}
-                disabled={isCompleted || marking || enrolled === false}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
-                  isCompleted
-                    ? "cursor-default bg-emerald-50 text-emerald-700"
-                    : "bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-40",
-                )}
-              >
-                {isCompleted ? (
-                  <>
-                    <CheckCircle className="h-4 w-4" strokeWidth={1.75} /> Completed
-                  </>
-                ) : marking ? (
-                  "Saving"
-                ) : (
-                  "Mark complete"
-                )}
-              </button>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => prevLesson && navigate(prevLesson.mi, prevLesson.li)}
-                  disabled={!prevLesson}
-                  aria-label="Previous lesson"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-stone-600 disabled:opacity-30"
-                >
-                  <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-                </button>
-                {nextLesson ? (
-                  <button
-                    onClick={() => navigate(nextLesson.mi, nextLesson.li)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
-                  >
-                    Next <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-                  </button>
-                ) : (
-                  <Link
-                    href="/dashboard"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
-                  >
-                    Finish <CheckCircle className="h-4 w-4" strokeWidth={1.75} />
-                  </Link>
-                )}
-              </div>
-            </div>
-          }
         >
           <div ref={setGuideSlot} className="min-w-0 empty:hidden" />
-          {contentTab === "assignment" && hasAssignment ? (
+          {showAssignment ? (
             <div>
               <RichTextRenderer value={currentModule.assignment || ""} />
               <AssignmentSubmissions
@@ -667,6 +639,59 @@ export default function LearnPage({ params }: Props) {
           )}
         </StudyShell>
       </div>
+
+      <footer className="shrink-0 border-t border-border bg-white px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            onClick={markComplete}
+            disabled={isCompleted || marking || enrolled === false}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+              isCompleted
+                ? "cursor-default bg-emerald-50 text-emerald-700"
+                : "bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-40",
+            )}
+          >
+            {isCompleted ? (
+              <>
+                <CheckCircle className="h-4 w-4" strokeWidth={1.75} /> Completed
+              </>
+            ) : marking ? (
+              "Saving"
+            ) : (
+              "Mark complete"
+            )}
+          </button>
+          <div className="flex items-center gap-1.5">
+            <span className="mr-2 hidden text-sm tabular-nums text-muted-foreground sm:inline">
+              Lesson {currentFlatIdx + 1} of {totalLessons}
+            </span>
+            <button
+              onClick={() => prevLesson && navigate(prevLesson.mi, prevLesson.li)}
+              disabled={!prevLesson}
+              aria-label="Previous lesson"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-stone-600 disabled:opacity-30"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+            {nextLesson ? (
+              <button
+                onClick={() => navigate(nextLesson.mi, nextLesson.li)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
+              >
+                Next <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            ) : (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-muted"
+              >
+                Finish <CheckCircle className="h-4 w-4" strokeWidth={1.75} />
+              </Link>
+            )}
+          </div>
+        </div>
+      </footer>
 
       {sidebarOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
