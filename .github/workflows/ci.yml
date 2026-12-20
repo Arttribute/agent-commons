@@ -199,6 +199,9 @@ jobs:
       - name: Test agent reply text
         run: node --experimental-strip-types --test apps/commons-app/lib/message-text.test.mjs
 
+      - name: Test calendar results and overlap layout
+        run: node --experimental-strip-types --test apps/commons-app/components/calendar/calendar.test.mjs
+
       - name: Test session token refresh backoff
         run: node --experimental-strip-types --test apps/commons-app/lib/token-refresh.test.mjs
 

@@ -32,6 +32,9 @@ import {
   toWorkflowValues,
 } from "@/lib/workflows/workflow-value";
 
+import { resultEvents } from "@/components/calendar/result-events";
+import { ResultCalendar } from "@/components/calendar/result-calendar";
+
 interface WorkflowResultProps {
   /** Pre-normalized envelopes from the backend (nodeResults[*].value). */
   value?: WorkflowValue[] | null;
@@ -50,6 +53,7 @@ export function WorkflowResult({ value, raw, label, compact, className }: Workfl
   }
   return (
     <div className={cn("space-y-2", className)}>
+      <ResultCalendar events={resultEvents(values)} />
       {values.map((v, i) => (
         <ValueRenderer key={i} value={v} compact={compact} />
       ))}

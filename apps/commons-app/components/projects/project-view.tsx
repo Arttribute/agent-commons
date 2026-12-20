@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Brain,
+  CalendarDays,
   Clock,
   Cloud,
   FolderInput,
@@ -67,7 +68,11 @@ import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { InfoHint } from "@/components/ui/info-hint";
 import { ProjectNavigationToggle } from "./project-navigation";
 
+import dynamic from "next/dynamic";
+import { format } from "date-fns";
 import { ProjectPagesSection } from "@/components/project-pages/project-pages-section";
+
+const ProjectTasks = dynamic(() => import("@/components/tasks/task-management-view").then(m => m.TaskManagementView));
 
 type ProjectSession = Awaited<ReturnType<typeof projectsApi.sessions>>[number];
 
@@ -86,6 +91,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState<Date>();
+  function schedule(date?: Date) {
+    setScheduleDate(date);
+    setScheduleOpen(true);
+  }
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const load = useCallback(async () => {
@@ -269,9 +280,14 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <PanelSection
             title="Scheduled"
             action={
-              <button type="button" onClick={() => setScheduleOpen(true)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Schedule a task">
-                <Plus className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setCalendarOpen(true)}>
+                  <CalendarDays /> Calendar
+                </Button>
+                <Button type="button" size="icon" variant="ghost" onClick={() => schedule()} aria-label="Schedule a task">
+                  <Plus />
+                </Button>
+              </div>
             }
             last
           >
@@ -279,7 +295,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
               <ul className="space-y-1.5">
                 {project.tasks.map((task) => (
                   <li key={task.taskId}>
-                    <Link href="/studio/tasks" className="flex items-center gap-2 rounded-md py-1 text-sm hover:text-foreground">
+                    <Link href={`/studio/tasks/${encodeURIComponent(task.taskId)}`} className="flex items-center gap-2 rounded-md py-1 text-sm hover:text-foreground">
                       <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate">{task.title}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">{scheduleLabel(task)}</span>
@@ -307,13 +323,29 @@ export function ProjectView({ projectId }: { projectId: string }) {
         description={project.description ?? ""}
         onSave={async (name, description) => update({ name, description })}
       />
+      <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
+        <DialogContent className="flex h-[92dvh] max-w-6xl flex-col gap-2 p-2 sm:p-4">
+          <DialogHeader className="min-w-0 px-2 pr-8 text-left">
+            <DialogTitle className="truncate">{project.name}</DialogTitle>
+            <DialogDescription>Scheduled tasks in this project</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1">
+            <ProjectTasks userAddress={userAddress} project={{
+              taskIds: new Set(project.tasks?.map(task => task.taskId)),
+              sessionIds: new Set(sessions.map(session => session.sessionId)),
+              schedule,
+            }} />
+          </div>
+        </DialogContent>
+      </Dialog>
       <ScheduleDialog
+        date={scheduleDate}
         open={scheduleOpen}
         onOpenChange={setScheduleOpen}
         project={project}
         agents={launcherAgents}
         local={local}
-        onCreated={() => void load()}
+        onCreated={() => { setCalendarOpen(false); void load(); }}
       />
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent className="sm:max-w-md">
@@ -709,7 +741,8 @@ function scheduleLabel(task: ProjectDetail["tasks"][number]) {
   return when ? relativeTime(when) : task.status;
 }
 
-function ScheduleDialog({ open, onOpenChange, project, agents, local, onCreated }: {
+function ScheduleDialog({ open, onOpenChange, project, agents, local, onCreated, date }: {
+  date?: Date;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: ProjectDetail;
@@ -729,9 +762,9 @@ function ScheduleDialog({ open, onOpenChange, project, agents, local, onCreated 
     if (!open) return;
     setTitle("Weekly brief");
     setPrompt(DEFAULT_SCHEDULE_PROMPT);
-    setRepeat("weekly");
-    setStart(nextMondayMorning());
-  }, [open]);
+    setRepeat(date ? "once" : "weekly");
+    setStart(date ? format(date, "yyyy-MM-dd'T'HH:mm") : nextMondayMorning());
+  }, [open, date]);
 
   const create = async () => {
     if (!agentId) return;

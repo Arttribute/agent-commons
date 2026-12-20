@@ -40,6 +40,9 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { resultEvents } from "@/components/calendar/result-events";
+import { ResultCalendar } from "@/components/calendar/result-calendar";
+
 interface ToolCall {
   name: string;
   args: any;
@@ -150,6 +153,11 @@ export default function AgentOutput({
     ...(metadata?.toolCalls ?? []).map((call) => call.result),
     ...(metadata?.activity ?? []).map((activity) => (activity as any).result),
   ]);
+  const calendarItems = useMemo(() => resultEvents([
+    ...(metadata?.toolCalls ?? []).filter(call => call.status !== "error").map(call => call.result),
+    ...(metadata?.activity ?? []).filter(a => a.status === "completed" && a.toolName)
+      .map(a => a.payload?.output ?? a.payload?.result),
+  ]), [metadata?.activity, metadata?.toolCalls]);
   const entities = useMemo(
     () =>
       collectEntityRefs([
@@ -193,6 +201,7 @@ export default function AgentOutput({
     computerToolCalls.length === 0 &&
     activities.length === 0 &&
     generatedArtifacts.length === 0 &&
+    calendarItems.length === 0 &&
     entities.length === 0
     && resourceApprovals.length === 0
   ) {
@@ -377,6 +386,7 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {!isStreaming && <ResultCalendar events={calendarItems} />}
           {entities.map((entity) => (
             <EntityCard key={entity.key} entity={entity} />
           ))}
