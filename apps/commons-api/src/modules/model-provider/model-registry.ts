@@ -71,6 +71,13 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   },
   // ── OpenAI ─────────────────────────────────────────────────────────────────
   {
+    provider: 'openai', modelId: 'gpt-6.3-astra', displayName: 'GPT-6.3 Astra',
+    contextWindow: 1050000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.008, cachedInputPricePer1kTokens: 0.0004, outputPricePer1kTokens: 0.04,
+    longContextThreshold: 272000, longContextInputMultiplier: 2, longContextOutputMultiplier: 1.5,
+    tier: 'frontier',
+  },
+  {
     provider: 'openai', modelId: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra',
     contextWindow: 1050000, supportsTools: true, supportsStreaming: true, supportsVision: true,
     inputPricePer1kTokens: 0.008, cachedInputPricePer1kTokens: 0.0004, outputPricePer1kTokens: 0.04,
