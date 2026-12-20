@@ -376,12 +376,14 @@ export function TaskManagementView({
   agentId,
   hideAgentFilter = false,
   preSelectedAgentId,
+  project,
 }: {
   userAddress: string;
   onRegisterCreate?: (fn: () => void) => void;
   agentId?: string;
   hideAgentFilter?: boolean;
   preSelectedAgentId?: string;
+  project?: { taskIds: Set<string>; sessionIds: Set<string>; schedule: (date?: Date) => void };
 }) {
   const router = useRouter();
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -389,7 +391,29 @@ export function TaskManagementView({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedAgent, setSelectedAgent] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [viewMode, setViewMode] = useState<ViewMode>(project ? "calendar" : "list");
+  useEffect(() => {
+    if (project) return;
+    const query = new URLSearchParams(window.location.search).get("view");
+    if (query === "calendar" || query === "board" || query === "list") {
+      setViewMode(query);
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem("commons.tasks.view");
+      if (saved === "calendar" || saved === "board" || saved === "list") setViewMode(saved);
+    } catch { /* Storage may be disabled. */ }
+  }, [project]);
+  function chooseView(mode: ViewMode) {
+    setViewMode(mode);
+    if (project) return;
+    try { window.localStorage.setItem("commons.tasks.view", mode); } catch { /* Storage may be disabled. */ }
+    if (!agentId && window.location.pathname === "/studio/tasks") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", mode);
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
   const [groupBy, setGroupBy] = useState<GroupBy>("status");
   const [ordering, setOrdering] = useState<Ordering>("priority");
   const [showEmptyColumns, setShowEmptyColumns] = useState(false);
@@ -400,10 +424,13 @@ export function TaskManagementView({
   }, [onRegisterCreate]);
 
   const { agents } = useAgents(userAddress);
-  const { tasks, loading, refresh, updateTask, rescheduleTask } = useTasks(
+  const { tasks: allTasks, loading, refresh, updateTask, rescheduleTask, error } = useTasks(
     agentId ? { agentId } : { ownerId: userAddress, ownerType: "user" }
   );
 
+  const tasks = useMemo(() => project
+    ? allTasks.filter(t => project.taskIds.has(t.taskId) || project.sessionIds.has(t.sessionId))
+    : allTasks, [allTasks, project]);
   const agentMap = useMemo(
     () => new Map(agents.map((agent) => [agent.agentId, agent.name])),
     [agents]
@@ -519,9 +546,9 @@ export function TaskManagementView({
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-background">
-      <div className="border-b border-border/70 px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
+      <div className="border-b border-border/70 px-2 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button
               variant={statusFilter === "all" ? "secondary" : "outline"}
               size="sm"
@@ -628,13 +655,14 @@ export function TaskManagementView({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="flex rounded-md border border-border bg-muted/40 p-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Task view" className="flex rounded-md border border-border bg-muted/40 p-0.5">
               <Button
                 variant={viewMode === "list" ? "secondary" : "ghost"}
                 size="icon"
                 className="h-7 w-8 rounded"
-                onClick={() => setViewMode("list")}
+                aria-pressed={viewMode === "list"}
+                onClick={() => chooseView("list")}
                 aria-label="List view"
               >
                 <List className="h-4 w-4" />
@@ -643,7 +671,8 @@ export function TaskManagementView({
                 variant={viewMode === "board" ? "secondary" : "ghost"}
                 size="icon"
                 className="h-7 w-8 rounded"
-                onClick={() => setViewMode("board")}
+                aria-pressed={viewMode === "board"}
+                onClick={() => chooseView("board")}
                 aria-label="Board view"
               >
                 <LayoutGrid className="h-4 w-4" />
@@ -651,17 +680,18 @@ export function TaskManagementView({
               <Button
                 variant={viewMode === "calendar" ? "secondary" : "ghost"}
                 size="icon"
-                className="h-7 w-8 rounded"
-                onClick={() => setViewMode("calendar")}
+                className="h-7 w-auto gap-1 rounded px-2"
+                aria-pressed={viewMode === "calendar"}
+                onClick={() => chooseView("calendar")}
                 aria-label="Calendar view"
               >
-                <Calendar className="h-4 w-4" />
+                <Calendar className="h-4 w-4" /><span className="text-xs">Calendar</span>
               </Button>
             </div>
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" className="h-8 w-8">
+                <Button aria-label="View options" variant="outline" size="icon" className="h-8 w-8">
                   <SlidersHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -716,7 +746,7 @@ export function TaskManagementView({
             {/* The studio page header owns task creation; only show a button
                 when no external trigger was registered (e.g. agent page). */}
             {!onRegisterCreate && (
-              <Button size="sm" className="h-8 gap-1.5" onClick={() => setShowCreateDialog(true)}>
+              <Button size="sm" className="h-8 gap-1.5" onClick={() => project ? project.schedule() : setShowCreateDialog(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 New task
               </Button>
@@ -739,6 +769,8 @@ export function TaskManagementView({
           <div className="flex h-64 items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
+        ) : error && !allTasks.length ? (
+          <p role="alert" className="p-5 text-sm">Couldn’t load tasks. <button className="underline" onClick={refresh}>Try again</button></p>
         ) : viewMode === "calendar" ? (
           <TaskCalendarView
             tasks={filteredTasks}
@@ -748,7 +780,7 @@ export function TaskManagementView({
             onExecute={handleExecute}
             onCancel={handleCancel}
             onDelete={handleDelete}
-            onCreateAt={openCreateAt}
+            onCreateAt={project?.schedule ?? openCreateAt}
             rescheduleTask={rescheduleTask}
             updateTask={updateTask}
           />
