@@ -11,6 +11,24 @@ const files = [
   { name: 'regression.png', fileId: 'new-plot' },
 ];
 describe('computed artifact completion', () => {
+  it.each([
+    'Use the portraits from our Library. Keep the other images in the Library. Save these placeholders privately. Create a booking website draft.',
+    'Save my website using the existing photos from the library.',
+    'Use my Library photos for the cover, then save the changes.',
+    'Read the Library document. Save the contact details to my address book.',
+  ])('treats the Library as input when saving in-app changes: %s', (prompt) => {
+    expect(preferManagedArtifactTools(prompt)).toBe(false);
+    expect(missingComputedArtifacts(prompt, [], [])).toEqual([]);
+  });
+  it.each([
+    'Use Library photos and save the website. Also save a copy to my Library.',
+    'Use my Library photos. Save a downloadable version of the site.',
+    'Read the Library document, then save a PDF.',
+    'Use photos from the Library and export the site.',
+    'Fit regression on the data and save the results.',
+  ])('still verifies unnamed requested outputs: %s', (prompt) => {
+    expect(missingComputedArtifacts(prompt, [], [])).toEqual(['a newly generated Library output']);
+  });
   it('requires the separately chosen image tool in mixed work, without accepting image generation as the data plot', () => {
     const mixed = 'Create an illustration using generateImage. Separately fit regression using input.csv. Save regression.json and regression.png and return their Library links.';
     const missingImage = 'a creative image saved by the requested image-generation tool';
