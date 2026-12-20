@@ -3,6 +3,7 @@ describe('application-paid model access', () => {
   const claim = { application: 'common-business', access: 'subscription', tenantId: '123456789012345678901234', userId: 'usr_owner' };
   it('accepts an authenticated, scoped application service for its delegated user', () => {
     const access = verifyApplicationModelAccess({ principalType: 'service', scopes: ['common-business:models'] }, claim, 'usr_owner');
+    expect(applicationAllowsModel(access, 'openai', 'gpt-6.3-astra')).toBe(true);
     expect(applicationAllowsModel(access, 'openai', 'gpt-6.2-astra')).toBe(true);
     expect(applicationAllowsModel(access, 'openai', 'gpt-5.6-sol')).toBe(true);
     expect(applicationAllowsModel(access, 'anthropic', 'claude-opus-4-6')).toBe(false);

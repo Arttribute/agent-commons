@@ -7,7 +7,7 @@ jest.mock('@langchain/openai', () => ({
 
 describe('OpenAI reasoning tool transport', () => {
   beforeEach(() => jest.clearAllMocks());
-  it.each(['gpt-5.5', 'gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'])(
+  it.each(['gpt-5.5', 'gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'])(
     'uses Responses for function tools with %s', (modelId) => {
       buildOpenAIModel({ provider: 'openai', modelId, apiKey: 'fixture-key', reasoningEffort: 'high' });
       expect(ChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({
@@ -27,7 +27,7 @@ describe('OpenAI reasoning tool transport', () => {
     buildOpenAIModel({ provider: 'openai', modelId: 'gpt-4.1', apiKey: 'fixture-key' });
     expect(ChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ useResponsesApi: false }));
   });
-  it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])('does not send rejected sampling or reasoning parameters to %s', modelId => {
+  it.each(['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'])('does not send rejected sampling or reasoning parameters to %s', modelId => {
     buildOpenAIModel({ provider: 'openai', modelId, apiKey: 'test-key', reasoningEffort: 'none', temperature: 0.4, topP: 0.9, presencePenalty: 1, frequencyPenalty: 1 });
     expect(ChatOpenAI).toHaveBeenCalledWith(expect.objectContaining({ model: modelId, reasoning: { effort: 'low' }, temperature: undefined, topP: undefined, presencePenalty: undefined, frequencyPenalty: undefined }));
   });
