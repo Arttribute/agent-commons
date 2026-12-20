@@ -1,6 +1,6 @@
 /** A symbol cannot be supplied through an HTTP JSON body. */
 export const APPLICATION_MODEL_ACCESS = Symbol('verified-application-model-access');
-export const COMMON_BUSINESS_PREMIUM_MODELS = ['gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'] as const;
+export const COMMON_BUSINESS_PREMIUM_MODELS = ['gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'] as const;
 export type ApplicationModelAccess = { application: 'common-business'; access: 'intro' | 'subscription'; tenantId: string; userId: string };
 
 /** Trusted application servers enforce their own plan and introductory limits. */

@@ -1,6 +1,13 @@
 import { calculateCost, getModelInfo } from './model-registry';
 
 describe('model registry billing', () => {
+  it('registers Astra 6.3 for setup with photos, tools and streaming', () => {
+    expect(getModelInfo('openai', 'gpt-6.3-astra')).toMatchObject({
+      tier: 'frontier', supportsVision: true, supportsStreaming: true, supportsTools: true,
+    });
+    expect(calculateCost('openai', 'gpt-6.3-astra', 100_000, 1_000, 80_000)).toBeCloseTo(0.232, 8);
+    expect(calculateCost('openai', 'gpt-6.3-astra', 1_000_000, 1_000_000)).toBe(76);
+  });
   it('prices the premium GPT families with their published cache and long-context rates', () => {
     expect(calculateCost('openai', 'gpt-6.2-astra', 1_000_000, 1_000_000)).toBe(76);
     expect(calculateCost('openai', 'gpt-6.2-sol', 1_000, 1_000)).toBeCloseTo(0.012, 8);
