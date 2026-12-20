@@ -44,9 +44,10 @@ export function missingComputedArtifacts(
     )
   )
     return [];
+  const computed = requiresComputedData(request);
   if (
     !/\b(?:library|artifacts?|downloads?|downloadable)\b/i.test(request) &&
-    (hasSelectedFolder || !requiresComputedData(request))
+    (hasSelectedFolder || !computed)
   )
     return [];
   const outputVerb = /\b(?:save|export|create|generate|write|produce|draft)\b/i.exec(request);
@@ -54,7 +55,16 @@ export function missingComputedArtifacts(
   const outputText = request.slice(outputVerb.index);
   const expected = requestedFileOutputs(request, inputNames).map(name => name.toLowerCase());
   const nativeImageRequired = requiresNativeImageGeneration(request);
-  const wantsComputedOutput = /\b(?:save|export)\b|\b(?:create|generate|write)\b[^;!?\n.]{0,100}\b(?:files?|outputs?|charts?|plots?|reports?)\b/i.test(outputText);
+  // "Use photos from my Library. Save my website." saves application state.
+  // Only infer an unnamed file from "save" with evidence of an output or
+  // destination. Named outputs and explicit exports are checked independently.
+  const savesFile = /\bsave\b/i.test(outputText) && (
+    computed ||
+    /\b(?:artifacts?|downloads?|downloadable)\b/i.test(request) ||
+    /\bsave\b[^;!?\n.]{0,240}\b(?:in|into|to|under)\s+(?:(?:the|my|our|your|a|shared|project)\s+){0,3}library\b/i.test(outputText) ||
+    /\bsave\b[^;!?\n.]{0,240}\b(?:files?|outputs?|charts?|plots?|reports?|documents?|spreadsheets?|presentations?|pdf|csv|xlsx|docx|pptx|html|json|png|jpe?g|zip)\b/i.test(outputText)
+  );
+  const wantsComputedOutput = savesFile || /\bexport\b|\b(?:create|generate|write)\b[^;!?\n.]{0,100}\b(?:files?|outputs?|charts?|plots?|reports?)\b/i.test(outputText);
   if (
     !expected.length &&
     !wantsComputedOutput && !nativeImageRequired
@@ -62,7 +72,6 @@ export function missingComputedArtifacts(
     return [];
   const produced = new Set<string>();
   let nativeImageSaved = false;
-  const computed = requiresComputedData(request);
   for (const call of calls) {
     const data = unwrap(call.result);
     // Approval requests legitimately end a turn without activating resources.
