@@ -1,23 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  addDays,
-  addMonths,
-  endOfWeek,
-  format,
-  startOfWeek,
-} from "date-fns";
 import type { Task } from "@agent-commons/sdk";
 import { useToast } from "@/hooks/use-toast";
-import { CalendarToolbar } from "./calendar-toolbar";
-import { MonthView } from "./month-view";
-import { WeekView } from "./week-view";
-import { DayView } from "./day-view";
+import { ScheduleCalendar } from "@/components/calendar/schedule-calendar";
 import { TaskEventPopover } from "./task-event-popover";
 import { EditTaskDialog } from "./edit-task-dialog";
 import { useTaskCalendarEvents } from "./use-task-calendar-events";
-import type { CalendarViewMode } from "./types";
 
 export function TaskCalendarView({
   tasks,
@@ -43,29 +32,13 @@ export function TaskCalendarView({
   updateTask: (taskId: string, patch: { title?: string; description?: string; priority?: number }) => Promise<Task | null>;
 }) {
   const { toast } = useToast();
-  const [view, setView] = useState<CalendarViewMode>("month");
-  const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 
   const events = useTaskCalendarEvents(tasks);
-  const eventsById = useMemo(() => new Map(events.map((e) => [e.taskId, e])), [events]);
+  const eventsById = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   const selectedEvent = selectedTaskId ? eventsById.get(selectedTaskId) : undefined;
   const editingTask = editingTaskId ? tasks.find((t) => t.taskId === editingTaskId) : undefined;
-
-  const rangeLabel = useMemo(() => {
-    if (view === "month") return format(anchorDate, "MMMM yyyy");
-    if (view === "day") return format(anchorDate, "EEEE, MMM d, yyyy");
-    const start = startOfWeek(anchorDate);
-    const end = endOfWeek(anchorDate);
-    return `${format(start, "MMM d")} – ${format(end, "MMM d, yyyy")}`;
-  }, [view, anchorDate]);
-
-  const goToday = () => setAnchorDate(new Date());
-  const goPrev = () =>
-    setAnchorDate((d) => (view === "month" ? addMonths(d, -1) : view === "week" ? addDays(d, -7) : addDays(d, -1)));
-  const goNext = () =>
-    setAnchorDate((d) => (view === "month" ? addMonths(d, 1) : view === "week" ? addDays(d, 7) : addDays(d, 1)));
 
   const handleReschedule = async (taskId: string, newStart: Date) => {
     if (newStart.getTime() < Date.now()) {
@@ -110,52 +83,20 @@ export function TaskCalendarView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <CalendarToolbar
-        rangeLabel={rangeLabel}
-        view={view}
-        onViewChange={setView}
-        onToday={goToday}
-        onPrev={goPrev}
-        onNext={goNext}
+      <ScheduleCalendar
+        events={events}
+        preferenceKey="tasks"
+        onEventClick={setSelectedTaskId}
+        onSlotClick={handleSlotClick}
+        onReschedule={handleReschedule}
+        onResize={handleResize}
       />
-
-      <div className="flex min-h-0 flex-1 flex-col">
-        {view === "month" && (
-          <MonthView
-            anchorDate={anchorDate}
-            events={events}
-            onSlotClick={handleSlotClick}
-            onEventClick={setSelectedTaskId}
-            onReschedule={handleReschedule}
-          />
-        )}
-        {view === "week" && (
-          <WeekView
-            anchorDate={anchorDate}
-            events={events}
-            onSlotClick={handleSlotClick}
-            onEventClick={setSelectedTaskId}
-            onReschedule={handleReschedule}
-            onResize={handleResize}
-          />
-        )}
-        {view === "day" && (
-          <DayView
-            anchorDate={anchorDate}
-            events={events}
-            onSlotClick={handleSlotClick}
-            onEventClick={setSelectedTaskId}
-            onReschedule={handleReschedule}
-            onResize={handleResize}
-          />
-        )}
-      </div>
 
       {selectedEvent && (
         <TaskEventPopover
           event={selectedEvent}
           agentName={agentMap.get(selectedEvent.task.agentId) ?? "Unknown agent"}
-          isActing={actionLoading === selectedEvent.taskId}
+          isActing={actionLoading === selectedEvent.id}
           onClose={() => setSelectedTaskId(null)}
           onEdit={(taskId) => {
             setSelectedTaskId(null);

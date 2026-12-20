@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { Task } from "@agent-commons/sdk";
-import { CalendarEvent, DEFAULT_EVENT_DURATION_MS } from "./types";
+import type { CalendarEvent } from "./types";
+import { DEFAULT_EVENT_DURATION_MS } from "../../calendar/types";
 
 const TERMINAL_STATUSES: Task["status"][] = ["completed", "failed", "cancelled"];
 const LOCKED_STATUSES: Task["status"][] = ["running", "started", "cancelled"];
@@ -32,10 +33,10 @@ export function deriveCalendarEvents(tasks: Task[]): CalendarEvent[] {
     if (task.isRecurring) {
       // Recurring tasks show only their next upcoming run, never a
       // cron-projected series — see plan decision on recurring events.
-      const start = nextRunAt;
+      const start = nextRunAt ?? (!isTerminal ? scheduledFor : undefined);
       if (!start) continue;
       events.push({
-        taskId: task.taskId,
+        id: task.taskId,
         task,
         title: task.title,
         status: task.status,
@@ -54,7 +55,7 @@ export function deriveCalendarEvents(tasks: Task[]): CalendarEvent[] {
       if (!start) continue;
       const end = actualEnd ?? new Date(start.getTime() + durationMs);
       events.push({
-        taskId: task.taskId,
+        id: task.taskId,
         task,
         title: task.title,
         status: task.status,
@@ -73,7 +74,7 @@ export function deriveCalendarEvents(tasks: Task[]): CalendarEvent[] {
     if (!start) continue;
     const end = actualEnd ?? new Date(start.getTime() + durationMs);
     events.push({
-      taskId: task.taskId,
+      id: task.taskId,
       task,
       title: task.title,
       status: task.status,

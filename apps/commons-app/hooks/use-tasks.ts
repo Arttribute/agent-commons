@@ -23,6 +23,7 @@ export function useTasks(filter: { sessionId?: string; agentId?: string; ownerId
       if (filter.agentId) params.set("agentId", filter.agentId);
       const res = await desktopApiFetch(`/api/tasks?${params.toString()}`);
       const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to load tasks");
       setTasks(data.data ?? []);
     } catch (err: any) {
       setError(err.message);
