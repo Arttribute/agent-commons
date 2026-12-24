@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.13.0
+
+### Minor Changes
+
+- 0b02504: Add checked chat turns, private tool shortcuts and request recovery for partner apps.
+
 ## 0.12.0
 
 ### Minor Changes
