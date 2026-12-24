@@ -42,34 +42,28 @@ function fixture() {
     read: async (key: string) => receipts.get(key),
   });
   const files = {
-    source: jest
-      .fn()
-      .mockResolvedValue({
-        ContentType: 'image/png',
-        ContentLength: png.length,
-        Metadata: { sha256: hash },
-        Body: { transformToByteArray: async () => png },
-      }),
-    put: jest
-      .fn()
-      .mockResolvedValue({
-        data: {
-          id: job.id,
-          sha256: hash,
-          bytes: png.length,
-          mimeType: 'image/png',
-        },
-      }),
+    source: jest.fn().mockResolvedValue({
+      ContentType: 'image/png',
+      ContentLength: png.length,
+      Metadata: { sha256: hash },
+      Body: { transformToByteArray: async () => png },
+    }),
+    put: jest.fn().mockResolvedValue({
+      data: {
+        id: job.id,
+        sha256: hash,
+        bytes: png.length,
+        mimeType: 'image/png',
+      },
+    }),
   };
   const provider = {
     isConfigured: () => true,
-    generate: jest
-      .fn()
-      .mockResolvedValue({
-        buffer: png,
-        mimeType: 'image/png',
-        billing: { actualCostUsd: 0.018 },
-      }),
+    generate: jest.fn().mockResolvedValue({
+      buffer: png,
+      mimeType: 'image/png',
+      billing: { actualCostUsd: 0.018 },
+    }),
   };
   Object.assign(ctl, { files, provider });
   return { usage, files, ctl, provider, receipts };
@@ -97,6 +91,35 @@ describe('scoped media jobs', () => {
       expect(ceiling).toBeLessThan(0.5);
     }
   });
+  it.each(['seedream-flash', 'seedream-5.5'])(
+    'renders a prompt with %s without fetching or inventing a reference',
+    async (model) => {
+      const { ctl, files, provider, usage, receipts } = fixture();
+      const text = { id: job.id, model, prompt: job.prompt, maxCostUsd: 0.1 };
+      expect(() => mediaPlan({ ...text, model: 'seedance-fast' })).toThrow();
+      expect(() => mediaPlan({ ...text, model: 'seedance-flash' })).toThrow();
+      expect(() => mediaPlan({ ...text, input: null })).toThrow();
+      expect(() => mediaPlan({ ...text, maxCostUsd: 0.001 })).toThrow();
+      await ctl.start(req, text);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect((await ctl.start(req, text)).data.status).toBe('ready');
+      expect(files.source).not.toHaveBeenCalled();
+      expect(provider.generate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'generate',
+          inputs: [],
+          prompt: job.prompt,
+        }),
+      );
+      expect(files.put).toHaveBeenCalledTimes(1);
+      expect(usage.authorizeCapability).toHaveBeenCalledTimes(1);
+      expect(usage.settleCapability).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify([...receipts.values()])).not.toContain(job.prompt);
+      await expect(
+        ctl.start(req, { ...text, input: job.input }),
+      ).rejects.toThrow('already used');
+    },
+  );
   it('checks each scope before reading any image', async () => {
     const { ctl, files } = fixture();
     for (const scope of principal.scopes)
@@ -153,6 +176,31 @@ describe('scoped media jobs', () => {
       output_token_details: { audio_tokens: 60 },
     };
     const pcm = Buffer.alloc(9600);
+    const pro = validateSpeech(
+      'Hello',
+      'Hello.',
+      usage,
+      pcm,
+      'gpt-realtime-2.1',
+    );
+    expect(pro.cost).toBeCloseTo((100 * 4 + 15 * 24 + 60 * 64) / 1e6, 10);
+    expect(() =>
+      validateSpeech(
+        'Hello',
+        'Hello',
+        { ...usage, input_token_details: { cached_tokens: 101 } },
+        pcm,
+      ),
+    ).toThrow();
+    expect(() =>
+      validateSpeech(
+        'Hello',
+        'Hello',
+        { ...usage, output_tokens: 5000 },
+        pcm,
+        'gpt-realtime-2.1',
+      ),
+    ).toThrow();
     expect(
       validateSpeech('Hi, there!', 'Hi there.', usage, pcm).audio.toString(
         'ascii',

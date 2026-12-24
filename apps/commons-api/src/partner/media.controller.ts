@@ -44,7 +44,7 @@ const models = {
 const request = z
   .object({
     id: uuid,
-    input: uuid,
+    input: uuid.optional(),
     prompt: z.string().trim().min(1).max(900),
     model: z.enum([
       'seedream-flash',
@@ -55,12 +55,16 @@ const request = z
     maxCostUsd: z.number().positive().max(1),
   })
   .strict()
-  .refine((v) => v.id !== v.input);
+  .refine(
+    (v) =>
+      v.id !== v.input &&
+      (v.input !== undefined || v.model.startsWith('seedream-')),
+  );
 export function mediaPlan(body: unknown) {
   const parsed = request.safeParse(body);
   if (!parsed.success)
     throw new BadRequestException(
-      'Supply a new job UUID, source UUID, model, prompt and USD limit',
+      'Supply a new job UUID, model, prompt and USD limit. Video needs a private source UUID.',
     );
   const job = parsed.data,
     model = getMediaModel('byteplus', models[job.model]);
@@ -75,15 +79,19 @@ export function mediaPlan(body: unknown) {
         aspectRatio: '16:9',
       }
     : { imageSize: '1K', background: 'opaque', aspectRatio: '1:1' };
-  const estimate = estimateMediaCost(model, job.prompt, settings, ['image']);
+  const references = job.input ? ['image'] : [];
+  const estimate = estimateMediaCost(model, job.prompt, settings, references);
   // Allow for video frame rounding and the provider's size-based image tiers.
   const ceiling = video
     ? Math.ceil(estimate * 115) / 100
     : Math.max(
         estimate,
-        estimateMediaCost(model, job.prompt, { ...settings, imageSize: '4K' }, [
-          'image',
-        ]),
+        estimateMediaCost(
+          model,
+          job.prompt,
+          { ...settings, imageSize: '4K' },
+          references,
+        ),
       );
   if (!Number.isFinite(ceiling) || ceiling <= 0 || ceiling > job.maxCostUsd)
     throw new BadRequestException(
@@ -217,22 +225,9 @@ export class PartnerMediaController {
       return this.status(req, job.id);
     }
     try {
-      const ref = await this.files.source(req, job.input);
-      if (
-        !ref.ContentLength ||
-        ref.ContentLength > 4 * 1024 * 1024 ||
-        !ref.ContentType?.startsWith('image/')
-      ) {
-        (ref.Body as { destroy?: () => void }).destroy?.();
-        throw new BadRequestException('Use a private image up to 4 MiB');
-      }
-      const buffer = Buffer.from(await ref.Body.transformToByteArray());
-      if (
-        mediaType(buffer) !== ref.ContentType ||
-        createHash('sha256').update(buffer).digest('hex') !==
-          ref.Metadata?.sha256
-      )
-        throw new BadRequestException('Check reference');
+      const buffer = job.input
+        ? await this.reference(req, job.input)
+        : undefined;
       const metadata = {
         projectId: p.projectId,
         model: model.modelId,
@@ -261,12 +256,30 @@ export class PartnerMediaController {
       throw e;
     }
   }
+  private async reference(req: ProjectRequest, id: string) {
+    const ref = await this.files.source(req, id);
+    if (
+      !ref.ContentLength ||
+      ref.ContentLength > 4 * 1024 * 1024 ||
+      !ref.ContentType?.startsWith('image/')
+    ) {
+      (ref.Body as { destroy?: () => void }).destroy?.();
+      throw new BadRequestException('Use a private image up to 4 MiB');
+    }
+    const buffer = Buffer.from(await ref.Body.transformToByteArray());
+    if (
+      mediaType(buffer) !== ref.ContentType ||
+      createHash('sha256').update(buffer).digest('hex') !== ref.Metadata?.sha256
+    )
+      throw new BadRequestException('Check reference');
+    return buffer;
+  }
   private async finish(
     req: ProjectRequest,
     plan: ReturnType<typeof mediaPlan>,
     key: string,
     state: JobState,
-    buffer: Buffer,
+    buffer: Buffer | undefined,
     reservationId?: string | null,
   ) {
     const { job, model, settings, ceiling, capability } = plan;
@@ -277,16 +290,19 @@ export class PartnerMediaController {
         model,
         prompt: job.prompt,
         settings,
-        operation: 'transform',
-        inputs: [
-          {
-            itemId: job.input,
-            name: 'reference',
-            kind: 'image',
-            mimeType: mediaType(buffer),
-            buffer,
-          },
-        ],
+        operation: buffer ? 'transform' : 'generate',
+        inputs:
+          buffer && job.input
+            ? [
+                {
+                  itemId: job.input,
+                  name: 'reference',
+                  kind: 'image',
+                  mimeType: mediaType(buffer),
+                  buffer,
+                },
+              ]
+            : [],
       });
       const cost = output.billing?.actualCostUsd;
       if (

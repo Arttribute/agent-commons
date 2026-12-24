@@ -25,6 +25,14 @@ function makeClient(fetch: jest.Mock) {
 // ── CommonsClient construction ─────────────────────────────────────────────────
 
 describe("CommonsClient", () => {
+  it("creates an image from a description without a source object", async () => {
+    const id = "2123ab45-1212-4abc-b444-000000000000";
+    const fetch = makeFetch({ data: { id, status: "working" } });
+    const body = { id, prompt: "A golden lion", model: "seedream-flash", maxCostUsd: 0.10 } as const;
+    await makeClient(fetch).runtime.createMedia(body);
+    expect(fetch.mock.calls[0][0]).toEqual("http://api.test/v1/runtime/media");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
+  });
   it("uses scoped object paths and preserves binary media", async () => {
     const id = "2123ab45-1212-4abc-b444-000000000000";
     const fetch = makeFetch({ data: { id } });
@@ -44,14 +52,14 @@ describe("CommonsClient", () => {
     await client.storage.list();
     expect(fetch.mock.calls[3][0]).toBe("http://api.test/v1/storage/objects");
   });
-  it("passes the transcription model in the multipart body", async () => {
+  it.each(["gpt-transcribe", "gpt-4o-transcribe"] as const)("passes %s in the multipart body", async (model) => {
     const fetch = makeFetch({ data: { text: "example" } });
     const client = makeClient(fetch);
     await client.audio.transcribe(
       { name: "speech.webm", data: new Blob(["sample"]) },
-      { model: "gpt-4o-transcribe", durationMs: 1000 },
+      { model, durationMs: 1000 },
     );
-    expect(fetch.mock.calls[0][1].body.get("model")).toEqual("gpt-4o-transcribe");
+    expect(fetch.mock.calls[0][1].body.get("model")).toEqual(model);
   });
   it("strips trailing slash from baseUrl", async () => {
     const fetch = makeFetch({ data: [] });

@@ -4,6 +4,9 @@ import { WebSocket } from 'ws';
 // Do not transmit audio until the complete transcript matches the checked text.
 export const readModel = 'gpt-realtime-2.1-mini';
 export const maxReadCost = 0.04;
+export const premiumModel = 'gpt-realtime-2.1';
+export const premiumMax = 0.108;
+export type VoiceModel = typeof readModel | typeof premiumModel;
 const words = (s: string) =>
   s
     .normalize('NFKC')
@@ -16,6 +19,7 @@ export function validateSpeech(
   transcript: string,
   usage: any,
   bytes: Buffer,
+  model: VoiceModel = readModel,
 ) {
   if (
     !words(text) ||
@@ -33,18 +37,23 @@ export function validateSpeech(
     ![inputTokens, outputTokens, audioTokens, cachedTokens].every(
       (n) => Number.isSafeInteger(n) && n >= 0,
     ) ||
+    cachedTokens > inputTokens ||
     !audioTokens ||
     audioTokens > outputTokens ||
     cachedTokens > inputTokens
   )
     throw Error('Unknown usage');
+  const [input, cached, output, audio, limit] =
+    model === premiumModel
+      ? [4, 0.4, 24, 64, premiumMax]
+      : [0.6, 0.06, 2.4, 20, maxReadCost];
   const cost =
-    ((inputTokens - cachedTokens) * 0.6 +
-      cachedTokens * 0.06 +
-      (outputTokens - audioTokens) * 2.4 +
-      audioTokens * 20) /
+    ((inputTokens - cachedTokens) * input +
+      cachedTokens * cached +
+      (outputTokens - audioTokens) * output +
+      audioTokens * audio) /
     1e6;
-  if (cost > maxReadCost) throw Error('Unexpected cost');
+  if (cost > limit) throw Error('Unexpected cost');
   // Wrap the provider's mono 24 kHz PCM stream in a standard WAV container.
   const h = Buffer.from(
     '524946460000000057415645666d74201000000001000100c05d000080bb0000020010006461746100000000',
@@ -63,10 +72,11 @@ export async function readAloud(
   text: string,
   voice: 'marin' | 'cedar' | 'coral',
   key: string,
+  model: VoiceModel = readModel,
 ) {
   return new Promise<ReturnType<typeof validateSpeech>>((resolve, reject) => {
     const socket = new WebSocket(
-      'wss://api.openai.com/v1/realtime?model=' + readModel,
+      'wss://api.openai.com/v1/realtime?model=' + model,
       {
         headers: { Authorization: 'Bearer ' + key },
         handshakeTimeout: 5000,
@@ -129,6 +139,7 @@ export async function readAloud(
             transcript,
             e.response.usage,
             Buffer.concat(chunks),
+            model,
           );
           ended = true;
           clearTimeout(timeout);

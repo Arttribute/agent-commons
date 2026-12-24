@@ -4,6 +4,10 @@ See [Build a conversation](partner-chat.md) for a checked multi-turn SDK example
 
 Use one project per channel and environment in /developers. Store the key in the partner server. Turn on only the grants required for that server. The project owner funds requests. A project key still represents the owner for existing agent endpoints. Use a dedicated workspace and owner with no unrelated agents. Do not distribute this key to clients.
 
+## Voice quality
+
+Use `client.runtime.speech({text, voice: "premium-marin"})` for GPT-Realtime-2.1 or `studio-marin` for GPT-Realtime-2.1 mini. Both also accept `cedar` and `coral` in place of `marin`. The API verifies each full readback against the supplied text before sending WAV data. This is metered narration, with a maximum reservation of $0.108 or $0.04 respectively. Stop playback on interruption and ignore late results.
+
 ## Runtime
 
 POST /v1/runtime/decisions with runtime:decisions and a text input plus one to eight named predicate questions. The response maps each name to a probability. Choose thresholds on a representative evaluation set and handle missing responses as unavailable. This version uses [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions). Set OPENAI_API_KEY. The standard short-text input rate defaults to $0.10 per million tokens. Override OpenAiDecisionsUsdPerMillion if needed. The response includes input, cache-read and cache-write counts. Commons reserves an upper bound and settles reported input with the [model cache multipliers](https://developers.openai.com/api/docs/models/gpt-6-luna) before its usual margin. The provider does not charge output tokens for this endpoint.
@@ -108,7 +112,19 @@ After merging into staging, apply the scoped IAM attachment from `infra/aws/proj
 
 ## Create a private image or clip
 
-Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Each call transforms a private PNG, JPEG or WebP up to 4 MiB. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Seedream can start from text alone or transform a private PNG, JPEG or WebP up to 4 MiB. Video always needs a private source image. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+
+For a new still with SDK 0.14 or later, omit `input`. A text request does not need an upload or a placeholder image. Save the job ID before you submit.
+
+```ts
+const id = crypto.randomUUID()
+await client.runtime.createMedia({
+  id, model: "seedream-flash", maxCostUsd: 0.10,
+  prompt: "A lion in tall golden grass, children's book watercolour.",
+})
+```
+
+For an edit, include `input`. The same receipt and storage rules apply to both.
 
 ```ts
 const {data: job} = await client.runtime.createMedia({
@@ -127,3 +143,7 @@ if (data.status === "ready") {
 POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. Choose `seedream-flash` or `seedream-5.5` for one still. Pass the approved image ID as input for `seedance-flash` or `seedance-fast` for a silent four-second 480p clip. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
 
 Generate a new UUID v4 before submission. It also names the output object. Retry the same body with the same ID if delivery is uncertain. A changed payload with that ID is rejected. The worker polls inside the API process. Jobs interrupted during a deployment expire as failed after 30 minutes. Never start a paid replacement without the user's approval. Check outputs for cleanup even after a failed request. Private receipts retain the timestamps, IDs, request fingerprint, status and quote separately from the media bytes. Delete input and output objects separately when no longer needed.
+
+## Short voice turns
+
+For hands-free UIs send one completed utterance using `client.audio.transcribe({ name: 'turn.webm', data: blob }, { model: 'gpt-transcribe', durationMs, idempotencyKey: requestId })` on your server. Use an application project key with `runtime:transcribe`. The existing endpoint accepts files, so measure from the end of speech to the first audible response. Keep listening for interruptions locally with echo cancellation, a short buffer before speech and a sustained onset. Stop playback immediately when a new turn begins. Discard late responses by generation number. Stop all tracks at pause, visibility loss or consent withdrawal. Send only committed utterances. Keep text checks before narration and never log audio, transcript or provider errors containing them.
