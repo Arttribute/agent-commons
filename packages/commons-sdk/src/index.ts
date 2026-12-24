@@ -1,3 +1,4 @@
+export { packChatPrompt, recoverChatTurn, type ChatExchange, type ChatPrompt, type CheckedChat, type ChatResult, type ChatUsage, type ChatStage, type ChatReceipt } from "./chat";
 export {
   CommonsClient,
   CommonsError,

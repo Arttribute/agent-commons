@@ -1,0 +1,186 @@
+import type { CommonsClient } from "./client";
+
+export type ChatExchange = { question?: string; answer?: string };
+export type ChatPrompt = {
+  question: string;
+  /** Previously approved context from this one conversation, oldest first. */
+  context?: readonly ChatExchange[];
+  /** App guidance, sent as user content. Put durable policy on the agent. */
+  task?: string;
+};
+export type ChatStage = "input" | "tool" | "agent" | "output";
+export type ChatUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  traceId?: string;
+};
+export type CheckedChat = ChatPrompt & {
+  agentId: string;
+  expectedModel?: string;
+  /** Only the literal value true releases a message. Throw on infrastructure errors. */
+  check: (
+    text: string,
+    direction: "input" | "output",
+    signal?: AbortSignal,
+  ) => boolean | Promise<boolean>;
+  /** Server-owned, read-only shortcut. Return undefined to continue to the model. */
+  resolve?: (
+    question: string,
+    signal?: AbortSignal,
+  ) => Promise<string | undefined> | string | undefined;
+  onStage?: (stage: ChatStage) => void;
+  signal?: AbortSignal;
+};
+export type ChatResult =
+  | { status: "blocked"; stage: "input" | "output"; usage?: ChatUsage }
+  | { status: "ok"; source: "agent"; answer: string; usage: ChatUsage }
+  | { status: "ok"; source: "tool"; answer: string };
+function validText(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && value.length <= 4096;
+}
+// Build a new object, never serialize arbitrary caller-owned history fields.
+export function packChatPrompt({ question, task, context = [] }: ChatPrompt) {
+  if (!validText(question) || (task !== undefined && !validText(task)))
+    throw new TypeError("Expected a short chat question and optional task");
+  const kept: ChatExchange[] = [];
+  const pack = () => JSON.stringify({ task, context: kept, question });
+  if (pack().length > 4096)
+    throw new RangeError(
+      "Chat question and task exceed the 4096 character limit",
+    );
+  for (let i = context.length - 1; i >= Math.max(0, context.length - 16); i--) {
+    const item = context[i];
+    if (
+      !item ||
+      (!item.answer && !item.question) ||
+      (item.answer !== undefined && !validText(item.answer)) ||
+      (item.question !== undefined && !validText(item.question))
+    )
+      break;
+    kept.unshift({ question: item.question, answer: item.answer });
+    if (pack().length > 4096) {
+      kept.shift();
+      break;
+    }
+  }
+  return pack();
+}
+/** Single isolated turn. No persistent memory, model-bound tools, partial text or automatic POST retries. */
+export async function checkedChat(
+  client: CommonsClient,
+  params: CheckedChat,
+): Promise<ChatResult> {
+  const { agentId, check, resolve, onStage, signal, question, expectedModel } =
+    params;
+  const content = packChatPrompt(params);
+  if (
+    !validText(agentId) ||
+    agentId.length > 128 ||
+    typeof check !== "function"
+  )
+    throw new TypeError("An agent and a chat check are required");
+  const stage = (name: ChatStage) => {
+    signal?.throwIfAborted();
+    onStage?.(name);
+    signal?.throwIfAborted();
+  };
+  stage("input");
+  if ((await check(question, "input", signal)) !== true)
+    return { status: "blocked", stage: "input" };
+  let answer: string | undefined, usage: ChatUsage | undefined;
+  if (resolve) {
+    stage("tool");
+    answer = await resolve(question, signal);
+  }
+  if (answer === undefined) {
+    stage("agent");
+    const result = await client.request<{
+      content: string;
+      metadata: {
+        execution: string;
+        model: { modelId: string };
+        traceId?: string;
+      };
+      usage: { inputTokens: number; outputTokens: number };
+    }>(
+      "POST",
+      "/v1/agents/run",
+      {
+        agentId,
+        provenance: { mode: "off" },
+        computerRequest: { enabled: false },
+        messages: [{ role: "user", content }],
+      },
+      { signal },
+    );
+    const model = result?.metadata?.model?.modelId;
+    const counts = result?.usage;
+    if (
+      result?.metadata?.execution !== "isolated-text" ||
+      !validText(model) ||
+      (expectedModel !== undefined && model !== expectedModel) ||
+      !Number.isSafeInteger(counts?.inputTokens) ||
+      counts.inputTokens < 1 ||
+      !Number.isSafeInteger(counts?.outputTokens) ||
+      counts.outputTokens < 0
+    )
+      throw new Error("Invalid isolated chat receipt");
+    answer = result.content;
+    usage = {
+      model,
+      inputTokens: counts.inputTokens,
+      outputTokens: counts.outputTokens,
+    };
+    if (typeof result.metadata.traceId === "string")
+      usage.traceId = result.metadata.traceId;
+  }
+  if (!validText(answer)) throw new Error("Invalid chat response");
+  const value = answer.trim();
+  stage("output");
+  const ok = await check(value, "output", signal);
+  signal?.throwIfAborted();
+  if (ok !== true) return { status: "blocked", stage: "output", usage };
+  return usage
+    ? { status: "ok", source: "agent", answer: value, usage }
+    : { status: "ok", source: "tool", answer: value };
+}
+
+export type ChatReceipt<T> =
+  | { state: "pending" }
+  | { state: "missing" }
+  | { state: "complete"; turn: T };
+function delay(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
+}
+/**
+ * Restore a single turn from an application's authenticated GET endpoint.
+ * Pass a signal with a deadline to bound the transport as well as polling.
+ * A missing receipt never triggers a second generation.
+ */
+export async function recoverChatTurn<T>(
+  requestId: string,
+  read: (requestId: string, signal?: AbortSignal) => Promise<ChatReceipt<T>>,
+  signal?: AbortSignal,
+): Promise<ChatReceipt<T>> {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    const receipt = await read(requestId, signal);
+    signal?.throwIfAborted();
+    if (receipt?.state === "complete" || receipt?.state === "missing")
+      return receipt;
+    if (receipt?.state !== "pending") throw new Error("Invalid chat receipt");
+    if (attempt >= 13) return receipt;
+    await delay(Math.min(250 * 2 ** attempt, 2000), signal);
+  }
+}
