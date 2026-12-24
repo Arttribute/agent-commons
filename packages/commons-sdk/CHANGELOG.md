@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.12.0
+
+### Minor Changes
+
+- 660c543: Start and check scoped image and silent video jobs with an explicit cost ceiling. Reuse the private storage client to upload references and retrieve results.
+
 ## 0.11.0
 
 ### Minor Changes
