@@ -563,6 +563,96 @@ await journey("first-time person connects the desktop app after signing up with 
   await connectDevice(go, device);
 });
 
+function codeForm(fields: Record<string, string>, origin = IDENTITY) {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", origin },
+    body: new URLSearchParams(fields),
+  };
+}
+
+function lastCode(email: string) {
+  const mail = sentTo(email).at(-1);
+  const otp = mail?.html.match(/>([0-9]{8})<\//)?.[1];
+  assert(otp && !mail?.subject.includes(otp), "expected an eight-digit code in the body only");
+  return otp;
+}
+
+await journey("code sign-in returns through signed OAuth and rejects replay", async () => {
+  const go = browser();
+  const url = IDENTITY + "/native/sign-in/code";
+  const email = "verified@example.com";
+  const fields = { email, app: "agent-commons", return_to: returnTo, oauth_query: await appOAuthQuery() };
+  const first = await go(url, codeForm(fields, APP));
+  const otp = lastCode(email);
+  const page = await first.text();
+  assert(page.includes("one-time-code") && !page.includes(otp), "unsafe or missing challenge");
+  assert(first.headers.get("cache-control") === "no-store", "cacheable challenge");
+  const { rows } = await database.query("select value from verification where identifier=$1", ["sign-in-otp-" + email]);
+  assert(rows.length === 1 && !rows[0].value.includes(otp), "code stored in plaintext");
+  const repeat = await go(url, codeForm(fields));
+  assert((await repeat.text()).includes("Wait a minute") && lastCode(email) === otp, "cooldown failed");
+  const body = { ...fields, otp };
+  const response = await go(url, codeForm(body));
+  assert(response.headers.get("location"), "missing signed OAuth redirect");
+  const back = await followToApp(go, response);
+  assert(back.origin === APP && back.searchParams.has("code") && back.searchParams.get("state") === "app-state", "wrong callback");
+  const replay = await browser()(url, codeForm(body));
+  assert(!replay.headers.has("set-cookie") && (await replay.text()).includes("invalid or expired"), "code reused");
+});
+
+await journey("hosted codes create accounts only after inbox proof and preserve local returns", async () => {
+  const email = "fresh-code@example.com";
+  const go = browser();
+  const url = IDENTITY + "/native/sign-in/code";
+  const fields = { hosted: "1", email, return_to: "/platform" };
+  const foreign = await go(url, codeForm(fields, "https://other.example"));
+  assert(foreign.status === 403 && !sentTo(email).length, "untrusted form accepted");
+  await go(url, codeForm(fields));
+  const otp = lastCode(email);
+  assert(!await userRow(email), "requesting a code created a user");
+  const wrong = await go(url, codeForm({ ...fields, otp: otp === "99999999" ? "12345678" : "99999999" }));
+  assert(!wrong.headers.has("set-cookie") && !await userRow(email), "wrong code accepted");
+  const ok = await go(url, codeForm({ ...fields, otp }));
+  assert(location(ok).href === IDENTITY + "/platform" && ok.headers.has("set-cookie"), "missing local session");
+  assert((await userRow(email))?.emailVerified, "owner unverified");
+});
+
+await journey("expired codes, exhausted attempts and unrelated purposes are rejected", async () => {
+  const url = IDENTITY + "/native/sign-in/code";
+  const go = browser();
+  for (const email of ["expired-code@example.com", "max-code@example.com"]) {
+    const fields = { hosted: "1", email };
+    await go(url, codeForm(fields));
+    const otp = lastCode(email);
+    if (email.startsWith("expired")) {
+      await database.query('update verification set "expiresAt"=$1 where identifier=$2', [new Date(0), "sign-in-otp-" + email]);
+    } else {
+      for (let i = 0; i < 5; i++) await go(url, codeForm({ ...fields, otp: otp === "00000000" ? "10000000" : "00000000" }));
+    }
+    const res = await go(url, codeForm({ ...fields, otp }));
+    assert(!res.headers.has("set-cookie") && !await userRow(email), "expired or exhausted code accepted");
+  }
+  for (const path of ["/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/email-otp/check-verification-otp"]) {
+    const r = await app.request(IDENTITY + "/api/auth" + path, {
+      method: "POST", headers: { "Content-Type": "application/json", origin: IDENTITY },
+      body: JSON.stringify({ email: "verified@example.com", type: "forget-password", otp: "12345678" }),
+    });
+    assert(!r.ok, "unrelated email operation enabled");
+  }
+});
+
+await journey("inbox proof removes an unverified password before sign-in", async () => {
+  const email = "claim-by-code@example.com";
+  await emailSignUp(email, "unproven-password");
+  const go = browser();
+  const url = IDENTITY + "/native/sign-in/code";
+  await go(url, codeForm({ hosted: "1", email }));
+  const verified = await go(url, codeForm({ hosted: "1", email, otp: lastCode(email) }));
+  assert(verified.headers.has("set-cookie"), "missing session");
+  assert(!(await emailSignIn(email, "unproven-password")).ok, "retained an unproven credential");
+});
+
 const creditDeliveries = await database.query("select user_id, delivered_at from commons_signup_credit_grant");
 assert(creditDeliveries.rows.length > 0, "no signup credit deliveries were queued");
 assert(creditDeliveries.rows.every((row: { delivered_at: unknown }) => row.delivered_at), "signup returned before delivering its welcome credits");
