@@ -588,11 +588,17 @@ await journey("code sign-in returns through signed OAuth and rejects replay", as
   const page = await first.text();
   assert(page.includes("one-time-code") && !page.includes(otp), "unsafe or missing challenge");
   assert(first.headers.get("cache-control") === "no-store", "cacheable challenge");
+  assert(first.headers.get("referrer-policy") === "same-origin", "browser would strip verification Origin");
+  assert(!page.includes('type="email"') && page.includes("Change email address"), "mixed sign-in steps");
   const { rows } = await database.query("select value from verification where identifier=$1", ["sign-in-otp-" + email]);
   assert(rows.length === 1 && !rows[0].value.includes(otp), "code stored in plaintext");
   const repeat = await go(url, codeForm(fields));
   assert((await repeat.text()).includes("Wait a minute") && lastCode(email) === otp, "cooldown failed");
   const body = { ...fields, otp };
+  const staged = "https://staging.agentcommons.io";
+  const stagingStart = await go(url, codeForm(fields, staged));
+  assert(stagingStart.status === 200, "staging cannot request a challenge");
+  assert((await go(url, codeForm(body, staged))).status === 403, "staging submitted a credential");
   const response = await go(url, codeForm(body));
   assert(response.headers.get("location"), "missing signed OAuth redirect");
   const back = await followToApp(go, response);
@@ -606,6 +612,13 @@ await journey("hosted codes create accounts only after inbox proof and preserve 
   const go = browser();
   const url = IDENTITY + "/native/sign-in/code";
   const fields = { hosted: "1", email, return_to: "/platform" };
+  const login = await go(IDENTITY+"/sign-in");
+  assert(login.headers.get("referrer-policy") === "same-origin", "browser would strip login Origin");
+  assert(!(await login.text()).includes("one-time-code"), "code field visible before email");
+  for (const origin of ["null", "https://staging.agentcommons.io", "https://other.example"]) {
+    const attempt = await go(url, codeForm({...fields, otp:"12345678"}, origin));
+    assert(attempt.status === 403, "foreign browser verification form accepted");
+  }
   const foreign = await go(url, codeForm(fields, "https://other.example"));
   assert(foreign.status === 403 && !sentTo(email).length, "untrusted form accepted");
   await go(url, codeForm(fields));
