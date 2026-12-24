@@ -123,7 +123,7 @@ export function createPlatformRouter(
     );
     if (!membership.rows[0]) return c.json({ error: "forbidden" }, 403);
 
-    const [summary, daily, recent] = await Promise.all([
+    const [summary, daily, recent, operations] = await Promise.all([
       database.query(
         `select count(*)::int as "requests",
                 count(*) filter (where status_code >= 400)::int as "errors",
@@ -148,8 +148,17 @@ export function createPlatformRouter(
          order by created_at desc limit 20`,
         [projectId],
       ),
+      database.query(
+        `select service, path, count(*)::int as requests,
+                count(*) filter (where status_code >= 400)::int as errors,
+                coalesce(avg(duration_ms)::int, 0) as "averageLatencyMs"
+           from commons_api_usage_event
+          where project_id = $1 and created_at >= now() - interval '7 days'
+          group by service, path order by requests desc limit 100`,
+        [projectId],
+      ),
     ]);
-    return c.json({ data: { summary: summary.rows[0], daily: daily.rows, recent: recent.rows } });
+    return c.json({ data: { summary: summary.rows[0], daily: daily.rows, recent: recent.rows, operations: operations.rows } });
   });
 
   router.post("/projects/:projectId/api-keys", async (c) => {

@@ -250,6 +250,31 @@ export class CommonsClient {
 
   // ── Models ────────────────────────────────────────────────────────────────
 
+  get runtime() {
+    return {
+      decide: (body: {input: string; questions: {name: string; instructions: string}[]}, options: CommonsRequestOptions = {}) =>
+        this.request<{data: {model: string; probabilities: Record<string, number>}}>("POST", "/v1/runtime/decisions", body, options),
+      speech: async (body: {text: string; voice: string}, signal?: AbortSignal) => {
+        const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
+          method: "POST", headers: this.headers(), body: JSON.stringify(body), signal,
+        });
+        if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
+        return response.body;
+      },
+    };
+  }
+
+  get distribution() {
+    const path = "/v1/distribution/offers";
+    return {
+      offers: () => this.request<{data: Array<{id: string; publisher: "commonlab" | "common-arcade"; content_id: string; revision: string; title: string; description: string; min_age: number; currency: string; price_minor: number; publisher_bps: number; terms_ref: string; expires_at: string}>}>("GET", path),
+      claim: (id: string, subject: string) =>
+        this.request<{data: {id: string}}>("POST", path + "/" + encodeURIComponent(id) + "/claim", {subject}),
+      open: (id: string, subject: string) =>
+        this.request<{data: {id: string; publisher: string; revision: string; min_age: number; content: unknown}}>("POST", path + "/" + encodeURIComponent(id) + "/open", {subject}),
+    };
+  }
+
   get models() {
     return {
       /** List all available LLM models from the registry */

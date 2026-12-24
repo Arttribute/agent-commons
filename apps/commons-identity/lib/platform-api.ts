@@ -17,6 +17,10 @@ export const PLATFORM_SCOPES = [
   "compute:write",
   "activity:read",
   "usage:read",
+  "runtime:decisions",
+  "runtime:speech",
+  "distribution:read",
+  "distribution:claim",
 ] as const;
 
 const hashKey = (value: string) =>
@@ -106,7 +110,7 @@ export async function createProjectApiKey(
   await assertProjectAccess(database, input.projectId, input.userId);
   const scopes = (input.scopes?.length
     ? input.scopes
-    : [...PLATFORM_SCOPES]
+    : PLATFORM_SCOPES.filter(s => !/^(runtime|distribution):/.test(s))
   ).filter((scope) => PLATFORM_SCOPES.includes(scope as any));
   const project = await database.query(
     `select environment from commons_project where id = $1`,
