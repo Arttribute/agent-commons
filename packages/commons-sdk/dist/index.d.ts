@@ -1830,6 +1830,56 @@ declare class CommonsClient {
     private errorPayload;
     private errorMessage;
     private identityRequest;
+    get runtime(): {
+        decide: (body: {
+            input: string;
+            questions: {
+                name: string;
+                instructions: string;
+            }[];
+        }, options?: CommonsRequestOptions) => Promise<{
+            data: {
+                model: string;
+                probabilities: Record<string, number>;
+            };
+        }>;
+        speech: (body: {
+            text: string;
+            voice: string;
+        }, signal?: AbortSignal) => Promise<ReadableStream<Uint8Array<ArrayBufferLike>>>;
+    };
+    get distribution(): {
+        offers: () => Promise<{
+            data: Array<{
+                id: string;
+                publisher: "commonlab" | "common-arcade";
+                content_id: string;
+                revision: string;
+                title: string;
+                description: string;
+                min_age: number;
+                currency: string;
+                price_minor: number;
+                publisher_bps: number;
+                terms_ref: string;
+                expires_at: string;
+            }>;
+        }>;
+        claim: (id: string, subject: string) => Promise<{
+            data: {
+                id: string;
+            };
+        }>;
+        open: (id: string, subject: string) => Promise<{
+            data: {
+                id: string;
+                publisher: string;
+                revision: string;
+                min_age: number;
+                content: unknown;
+            };
+        }>;
+    };
     get models(): {
         /** List all available LLM models from the registry */
         list: () => Promise<{

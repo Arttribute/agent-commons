@@ -573,6 +573,11 @@ export function publicAssetRequestHeaders(input: HeadersInit) {
 }
 
 function requiredScope(method: string, path: string) {
+  if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
+  if (path.startsWith("/v1/runtime/speech")) return "runtime:speech";
+  if (path.startsWith("/v1/distribution/")) {
+    return path.endsWith("/claim") ? "distribution:claim" : "distribution:read";
+  }
   if (path.includes("/activity")) return "activity:read";
   if (path.startsWith("/v1/compute")) {
     return method === "GET" || method === "HEAD"

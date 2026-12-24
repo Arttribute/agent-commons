@@ -29,6 +29,7 @@ import { BillingModule } from './billing/billing.module';
 import { FlagModule } from './flags/flag.module';
 import { FilesModule } from './files';
 import { ComputerModule } from './computer';
+import { PartnerModule } from './partner/partner.module';
 import { AudioModule } from './audio';
 import { CodeProjectModule } from './code-project';
 import { CapabilityProviderModule } from './provider';
@@ -76,6 +77,7 @@ import { MediaModule } from './media';
     CapabilityProviderModule,
     UiPluginModule,
     UiPluginGatewayModule,
+    PartnerModule,
     AudioModule,
     MemoryModule,
     WalletModule,
