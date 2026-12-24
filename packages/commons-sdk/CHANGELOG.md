@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.14.0
+
+### Minor Changes
+
+- a93e69f: Generate a private Seedream image directly from a checked text prompt with runtime.createMedia. Omit input for a new image. Supply a private image ID to edit or animate an existing picture.
+
 ## 0.13.0
 
 ### Minor Changes
