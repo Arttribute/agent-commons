@@ -20,7 +20,13 @@ A trusted billing operator calls distribution_settle after verifying the merchan
 
 ## Request isolation
 
-Keys carrying a runtime or distribution scope use a closed list of endpoints. Use a separate key for dashboards, compute administration and key rotation. Add runtime:transcribe to use the existing audio transcription endpoint, agents:run for agent turns and the corresponding distribution and runtime scopes for other operations. Do not mix these keys with older integrations. The agent grant covers the owner's eligible agents. Isolate those agents in a dedicated partner account.
+Keys carrying a runtime or distribution scope use a closed list of endpoints. Use a separate key for dashboards, compute administration and key rotation. Add runtime:transcribe to use the existing audio transcription endpoint, agents:run for agent turns and the corresponding distribution and runtime scopes for other operations. Do not mix these keys with older integrations. The agent grant covers eligible agents belonging to the key owner in this workspace. Use a dedicated partner account.
+
+## Restricted agent turns
+
+For keys with a runtime or distribution scope and agents:run, call SDK `run.once` with the native agent ID and exactly one user text message of up to 4,096 characters. Omit all other options or specify `provenance: { mode: "off" }` and `computerRequest: { enabled: false }`. Use an agent owned by the key owner in the same workspace. Give it short instructions (up to 8,192 characters) and a platform catalogue model. The API uses those saved instructions and the input, with an output budget of up to 512 tokens. It rejects personal provider keys, custom endpoints, default agents, tool configuration, model overrides, sessions and streaming.
+
+Read the completed text in content and verify metadata.execution is isolated-text before delivery. Apply the application's output policy. The API records aggregate model usage and a trace ID. This path skips the workspace prompt, tools, memory, session creation, chat titles and provenance storage. Provider processing, gateway metadata and billing still apply. Separate general-purpose keys retain their existing workspace runtime.
 
 Concurrent gateway calls with the same project credential share in-flight verification only. The next request after completion contacts Identity again. A missing active owner membership, expired key or revoked key rejects the request. The last-used display has one-minute resolution.
 

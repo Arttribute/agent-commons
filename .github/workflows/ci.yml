@@ -165,7 +165,7 @@ jobs:
       # CloudFront and a load balancer, and an unresolved address puts every
       # caller in one shared bucket that 429s token minting platform-wide.
       - name: Test model providers, pricing, and trusted application plan access
-        run: NODE_OPTIONS=--experimental-vm-modules pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/modules/model-provider/model-registry.spec.ts src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/application-model-access.spec.ts src/modules/model-provider/providers/openai.provider.spec.ts src/modules/model-provider/providers/byteplus.provider.spec.ts src/modules/usage/usage.service.spec.ts
+        run: NODE_OPTIONS=--experimental-vm-modules pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/modules/model-provider/model-registry.spec.ts src/modules/model-provider/model-provider.factory.spec.ts src/modules/model-provider/application-model-access.spec.ts src/modules/model-provider/providers/openai.provider.spec.ts src/modules/model-provider/providers/byteplus.provider.spec.ts src/modules/usage/usage.service.spec.ts src/agent/partner-turn.spec.ts src/partner/runtime.spec.ts
 
       - name: Test identity client address resolution and signup credit retries
         run: node --experimental-strip-types --test apps/commons-identity/lib/client-ip.test.mjs apps/commons-identity/lib/signup-credits.test.mjs

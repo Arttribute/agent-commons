@@ -1,6 +1,8 @@
+import { restrictedPartner } from './partner-turn';
 import { APPLICATION_MODEL_ACCESS, verifyApplicationModelAccess, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -132,6 +134,9 @@ export class AgentController {
     @Headers('x-initiator') initiatorHeader: string,
     @Req() req: any,
   ) {
+    if (restrictedPartner(req.principal)) {
+      return this.agent.runPartnerTurn(req.principal, body);
+    }
     const principal = req.principal as
       | {
           principalId: string;
@@ -172,6 +177,9 @@ export class AgentController {
     @Headers('x-initiator') initiatorHeader: string,
     @Req() req: any,
   ) {
+    if (restrictedPartner(req.principal)) {
+      throw new ForbiddenException('Partner keys require a completed text turn through /v1/agents/run');
+    }
     // Accept initiator from header (SDK / proxied web requests) or body (direct callers).
     const principal = req.principal as
       | {
