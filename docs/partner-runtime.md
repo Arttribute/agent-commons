@@ -17,3 +17,9 @@ CommonLab and Common Arcade publishers submit reviewed snapshots with a content 
 GET /v1/distribution/offers lists active contracts with distribution:read. For free access POST /v1/distribution/offers/{id}/claim with distribution:claim. POST /v1/distribution/offers/{id}/open requires distribution:read, a valid grant and a still-active offer. Both bodies use a random channel-specific subject UUID. Age, consent and family ownership stay in the partner application.
 
 A trusted billing operator calls distribution_settle after verifying the merchant, order, signature, currency, captured amount and the agreement. It is not a public payment endpoint. Use a namespaced receipt. The publisher gets the agreed basis points of the listed amount rounded down in integer minor units. The channel gets the remainder. Enable only where signed terms specify this exact basis and rounding. Record a full reversal by setting refunded_at on that receipt, exclude it from payable balances and reconcile previous payouts. Partial refunds, tax allocation, expiry after purchase and payment collection require explicit agreements before paid rollout. There is no automatic checkout or payout.
+
+## Request isolation
+
+Keys carrying a runtime or distribution scope use a closed list of endpoints. Use a separate key for dashboards, compute administration and key rotation. Add runtime:transcribe to use the existing audio transcription endpoint, agents:run for agent turns and the corresponding distribution and runtime scopes for other operations. Do not mix these keys with older integrations. The agent grant covers the owner's eligible agents. Isolate those agents in a dedicated partner account.
+
+Concurrent gateway calls with the same project credential share in-flight verification only. The next request after completion contacts Identity again. A missing active owner membership, expired key or revoked key rejects the request. The last-used display has one-minute resolution.

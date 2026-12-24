@@ -219,6 +219,12 @@ assert(
   "project key secret was not returned",
 );
 
+const { introspectProjectApiKey, revokeProjectApiKey } = await import("../lib/platform-api.js");
+const verified = await introspectProjectApiKey(database, projectKey.data!.key!);
+assert(verified?.projectId === projects.data![0].id, "active project key was rejected");
+await revokeProjectApiKey(database, projectKey.data!.id!, verified!.actorId);
+assert(!await introspectProjectApiKey(database, projectKey.data!.key!), "revoked project key remained active");
+
 const usagePath = `http://identity.test/api/platform/projects/${projects.data![0].id}/usage`;
 const anonymousUsage = await app.request(usagePath);
 assert(anonymousUsage.status === 401, "anonymous project usage was accessible");

@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import {
+  authenticate,
+  verifyInternalSignature,
+  signedPrincipalHeaders,
+} from "../src/auth.js";
+process.env.COMMONS_GATEWAY_NO_LISTEN = "true";
+process.env.COMMONS_IDENTITY_PLATFORM_URL = "https://identity.invalid";
+process.env.COMMONS_GATEWAY_INTERNAL_SECRET = "test-only";
+process.env.AGENT_COMMONS_INTERNAL_URL = "https://runtime.invalid";
+const { createGatewayApp } = await import("../src/index.js");
+const app = createGatewayApp();
+const principal = {
+  actorId: "usr_test",
+  actorType: "user",
+  projectId: "prj_demo",
+  workspaceId: "wsp_test",
+  scopes: ["runtime:transcribe", "agents:run"],
+  credentialType: "project_api_key",
+} as const;
+let active = true;
+let calls = 0;
+let seen = 0;
+const real = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  if (String(input).endsWith("/introspect")) {
+    calls++;
+    await new Promise((resolve) => setTimeout(resolve, 8));
+    return Response.json({ ...principal, active });
+  }
+  if (String(input).endsWith("/internal/usage")) return Response.json({});
+  const headers = new Headers(init?.headers);
+  assert(!headers.has("x-initiator"));
+  assert(!headers.has("cookie"));
+  assert(!headers.has("x-commons-extra"));
+  assert.equal(headers.get("x-commons-project-id"), "prj_demo");
+  seen++;
+  return Response.json({ ok: true });
+};
+try {
+  await Promise.all(
+    Array.from({ length: 32 }, () => authenticate("Bearer csk_test_local")),
+  );
+  assert.equal(calls, 1);
+  active = false;
+  assert.equal(await authenticate("Bearer csk_test_local"), null);
+  assert.equal(calls, 2);
+  active = true;
+  await Promise.all(
+    ["a", "b"].map((k) => authenticate("Bearer csk_test_" + k)),
+  );
+  assert.equal(calls, 4);
+  const request = (path: string) =>
+    app.request(path, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer csk_test_local",
+        cookie: "no",
+        "x-initiator": "no",
+        "x-commons-extra": "no",
+      },
+    });
+  for (const path of [
+    "/v1/runtime/speech",
+    "/v1/compute/run",
+    "/v1/distribution/offers",
+    "/v1/tools",
+    "/v1/agents/run/other",
+  ]) {
+    assert.equal((await request(path)).status, 403);
+  }
+  assert.equal(seen, 0);
+  assert.equal((await request("/v1/audio/transcriptions")).status, 200);
+  assert.equal(seen, 1);
+  const headers = new Headers(
+    signedPrincipalHeaders(
+      { ...principal, scopes: [...principal.scopes] },
+      "POST",
+      "/v1/agents/run",
+      "demo",
+    ),
+  );
+  assert(verifyInternalSignature(headers, "POST", "/v1/agents/run"));
+  headers.set("x-commons-timestamp", "invalid");
+  assert(!verifyInternalSignature(headers, "POST", "/v1/agents/run"));
+  console.log(
+    "32 simultaneous lookups shared 1 request. Revocation, independent keys and path checks passed.",
+  );
+} finally {
+  globalThis.fetch = real;
+}
