@@ -228,7 +228,15 @@ app.use("*", async (c, next) => {
     durationMs: Math.round(performance.now() - start),
   }));
 });
-app.use("*", secureHeaders());
+// Browsers serialize a same-origin form POST's Origin as "null" under
+// no-referrer. Preserve it only on the two screens posting email codes.
+// The address, code and OAuth continuation stay out of the page URL.
+const standardHeaders = secureHeaders();
+const emailFormHeaders = secureHeaders({ referrerPolicy: "same-origin" });
+app.use("*", (c, next) =>
+  (c.req.path === "/sign-in" || c.req.path === "/native/sign-in/code"
+    ? emailFormHeaders : standardHeaders)(c, next),
+);
 app.use(
   "/api/*",
   cors({
@@ -442,11 +450,14 @@ app.get("/sign-in", (c) => {
 
 app.post("/native/sign-in/code", async (c) => {
   c.header("Cache-Control", "no-store");
-  c.header("Referrer-Policy", "same-origin");
   const origin = c.req.header("Origin");
   const own = new URL(baseUrl).origin;
   const apps = (process.env.COMMONS_TRUSTED_ORIGINS ?? "").split(",").map(item => item.trim());
-  if (!origin || (origin !== own && !apps.includes(origin))) return c.text("Untrusted origin", 403);
+  // Staging uses production Identity and a registered OAuth callback. This
+  // exception applies only to starting a code request, never to credential
+  // submission, CORS, or external redirect destinations.
+  const staging = origin === "https://staging.agentcommons.io";
+  if (!origin || (origin !== own && !apps.includes(origin) && !staging)) return c.text("Untrusted origin", 403);
   const form = await c.req.parseBody();
   const hosted = form.hosted === "1";
   if (hosted && origin !== own) return c.text("Untrusted origin", 403);
@@ -468,17 +479,18 @@ app.post("/native/sign-in/code", async (c) => {
   }).map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`).join("");
   const challenge = (error = "") => c.html(page("Check your email",
     `<h1>Check your email</h1>
-     <p>Enter the eight-digit code for <strong>${escapeHtml(email)}</strong>. It expires in five minutes.</p>
+     <p>Enter the eight-digit code sent to<br><strong dir="ltr" style="overflow-wrap:anywhere;color:var(--ink)">${escapeHtml(email)}</strong></p>
+     <p class="muted">It expires in five minutes.</p>
      <form action="/native/sign-in/code" method="post">
        ${fields}
        <label>Sign-in code<input class="code-input" name="otp" autofocus required inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" autocomplete="one-time-code"></label>
        ${error ? `<p role="alert" class="error">${escapeHtml(error)}</p>` : ""}
-       <button>Continue</button>
+       <button>Verify email address</button>
      </form>
      <form action="/native/sign-in/code" method="post">
        ${fields}<button class="secondary">Send a new code</button>
      </form>
-     <p class="footnote"><a href="${escapeHtml(restart)}">Change email or sign in another way</a></p>`));
+     <p class="footnote"><a href="${escapeHtml(restart)}">Change email address</a></p>`));
 
   if (form.otp !== undefined) {
     if (origin !== own) return c.text("Untrusted origin", 403);
