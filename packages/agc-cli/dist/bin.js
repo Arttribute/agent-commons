@@ -24,7 +24,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 // src/bin.ts
-var import_commander24 = require("commander");
+var import_commander25 = require("commander");
 var import_child_process3 = require("child_process");
 
 // src/commands/login.ts
@@ -178,7 +178,7 @@ var sym = {
   bullet: import_chalk.default.dim("\u2022"),
   dot: import_chalk.default.dim("\xB7")
 };
-function banner(version = "0.6.0") {
+function banner(version = "0.6.6") {
   console.log("");
   console.log(import_chalk.default.cyan("        \u25C7"));
   console.log(import_chalk.default.cyan("    \u256D\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256E"));
@@ -445,8 +445,8 @@ async function useApiKey(options) {
   step(1, 1, "Verify API key");
   const checking = spin("Checking credentials\u2026");
   try {
-    const { CommonsClient: CommonsClient2 } = await import("@agent-commons/sdk");
-    const client = new CommonsClient2({
+    const { CommonsClient: CommonsClient3 } = await import("@agent-commons/sdk");
+    const client = new CommonsClient3({
       baseUrl: options.apiUrl,
       apiKey: options.apiKey
     });
@@ -697,7 +697,7 @@ function agentsCommand() {
     "--provider <provider>",
     "Model provider (openai|anthropic|google|groq|openrouter|xai|ollama|custom)",
     "openai"
-  ).option("--model <id>", "Model ID", "gpt-5.4-mini").option("--model-api-key <key>", "Provider API key (BYOK)").option(
+  ).option("--model <id>", "Model ID", "gpt-5.5").option("--model-api-key <key>", "Provider API key (BYOK)").option(
     "--model-base-url <url>",
     "Base URL for custom or local OpenAI-compatible providers"
   ).option(
@@ -2195,6 +2195,7 @@ ${fileContextBlocks.join("\n\n")}
 You are running inside a CLI session with DIRECT access to the user's local machine. The following tools are in your tool list and execute on the user's machine in real time.
 
 **Session root:** ${rootDir}
+Use paths relative to this root: "." lists the selected folder; "file.txt" reads a file directly inside it. Do not prefix relative paths with the selected folder's own name. The current root overrides folder names in older messages.
 
 ### Current file system (live snapshot)
 
@@ -2312,6 +2313,16 @@ function safePath(root, userPath) {
   assertNotSensitive(abs);
   assertNotSensitive(canonicalAncestor);
   return (0, import_path3.resolve)(canonicalAncestor, (0, import_path3.relative)(ancestor, abs));
+}
+function readPath(root, userPath) {
+  const path = safePath(root, userPath);
+  if ((0, import_fs5.existsSync)(path) || (0, import_path3.isAbsolute)(userPath)) return path;
+  const parts = userPath.split(/[\\/]/).filter(Boolean);
+  if (parts[0] === (0, import_path3.basename)((0, import_fs5.realpathSync)(root))) {
+    const candidate = safePath(root, parts.slice(1).join(import_path3.sep) || ".");
+    if ((0, import_fs5.existsSync)(candidate)) return candidate;
+  }
+  return path;
 }
 function assertNotSensitive(abs) {
   const segments = abs.split(/[\\/]/);
@@ -2431,7 +2442,7 @@ async function cachedDocumentText(abs, stat, ext) {
 async function toolReadFile(args, cfg) {
   const { path: userPath } = args;
   if (!userPath) throw new Error('read_file requires a "path" argument');
-  const abs = safePath(cfg.rootDir, userPath);
+  const abs = readPath(cfg.rootDir, userPath);
   assertNotSensitive(abs);
   if (!(0, import_fs5.existsSync)(abs)) throw new Error(`File not found: ${userPath} (resolved to ${abs}). List the parent directory and use a path relative to the selected workspace root: ${cfg.rootDir}.`);
   const stat = (0, import_fs5.statSync)(abs);
@@ -2539,7 +2550,7 @@ ${preview}`,
 }
 async function toolListDirectory(args, cfg) {
   const userPath = args.path ?? ".";
-  const abs = safePath(cfg.rootDir, userPath);
+  const abs = readPath(cfg.rootDir, userPath);
   assertNotSensitive(abs);
   if (!(0, import_fs5.existsSync)(abs)) throw new Error(`Directory not found: ${userPath}`);
   const entries = (0, import_fs5.readdirSync)(abs, { withFileTypes: true });
@@ -2547,7 +2558,9 @@ async function toolListDirectory(args, cfg) {
     const type = e.isDirectory() ? "d" : e.isSymbolicLink() ? "l" : "f";
     return `[${type}] ${e.name}`;
   });
-  return lines.join("\n") || "(empty directory)";
+  return `Directory: ${abs}
+Session root: ${(0, import_fs5.realpathSync)(cfg.rootDir)}
+${lines.join("\n") || "(empty directory)"}`;
 }
 async function toolDiskUsage(args, cfg) {
   const root = safePath(cfg.rootDir, String(args.path ?? "."));
@@ -2556,7 +2569,7 @@ async function toolDiskUsage(args, cfg) {
 async function toolSearchFiles(args, cfg) {
   const { pattern, directory } = args;
   if (!pattern) throw new Error('search_files requires a "pattern" argument');
-  const baseDir = safePath(cfg.rootDir, directory ?? ".");
+  const baseDir = readPath(cfg.rootDir, directory ?? ".");
   assertNotSensitive(baseDir);
   const results = [];
   const pat = new RegExp(
@@ -4859,6 +4872,11 @@ function creditsCommand() {
 }
 function billingCommand() {
   const cmd = new import_commander16.Command("billing").description("Manage your subscription and top-ups");
+  cmd.command("project").description("Print the project credit statement as JSON using a billing:read key").option("--month <month>", "UTC month in YYYY-MM format").action(async (opts) => {
+    const key = loadConfig().apiKey;
+    if (!key?.startsWith("csk_")) throw Error("Use AGC_API_KEY with billing:read");
+    jsonOut((await makeClient({ accessToken: void 0, apiKey: key }).billing.project(opts.month)).data);
+  });
   cmd.command("status", { isDefault: true }).description("Show your current plan and entitlements").option("--json", "Output as JSON").action(async (opts) => {
     const spinner = spin("Fetching plan\u2026");
     try {
@@ -5290,12 +5308,89 @@ ${sym.ok} Persistent cloud computer resize requested`);
   return command;
 }
 
-// src/commands/library.ts
+// src/commands/storage.ts
 var import_commander19 = require("commander");
+var import_node_crypto = require("crypto");
+var import_promises = require("fs/promises");
+var import_node_path2 = require("path");
+var import_sdk3 = require("@agent-commons/sdk");
+var formats = /* @__PURE__ */ new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["video/mp4", "mp4"],
+  ["video/webm", "webm"]
+]);
+var format = "commons-storage-v1";
+var digest = (bytes) => (0, import_node_crypto.createHash)("sha256").update(bytes).digest("hex");
+function filename(entry) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(entry.id) || !formats.has(entry.mimeType))
+    throw Error("Invalid media entry");
+  return entry.id + "." + formats.get(entry.mimeType);
+}
+function scoped() {
+  const { apiUrl, apiKey } = loadConfig();
+  if (!apiKey?.startsWith("csk_")) throw Error("Set AGC_API_KEY to a scoped project key");
+  return new import_sdk3.CommonsClient({ baseUrl: apiUrl, apiKey }).storage;
+}
+async function verified(folder, media) {
+  const path = (0, import_node_path2.join)(folder, filename(media));
+  const stat = await (0, import_promises.lstat)(path);
+  if (!stat.isFile() || stat.size !== media.bytes || stat.size > 20 * 1024 * 1024) throw Error("Invalid file or size for " + media.id);
+  const bytes = await (0, import_promises.readFile)(path);
+  if (digest(bytes) !== media.sha256) throw Error("Checksum mismatch for " + media.id);
+  return bytes;
+}
+function storageCommand() {
+  const cmd = new import_commander19.Command("storage").description("Private project media. Supply a scoped AGC_API_KEY.");
+  cmd.command("list").description("List objects, byte usage and limits as JSON").action(async () => {
+    console.log(JSON.stringify((await scoped().list()).data, null, 2));
+  });
+  cmd.command("export <directory>").description("Save original files and a verified JSON manifest in a new directory").action(async (folder) => {
+    const storage = scoped();
+    const inventory = (await storage.list()).data;
+    await (0, import_promises.mkdir)(folder, { mode: 448 });
+    const items = [];
+    for (const item of inventory.items) {
+      const file = await storage.download(item.id);
+      const mimeType = file.headers.get("content-type")?.split(";")[0] || "";
+      const data = Buffer.from(await file.arrayBuffer());
+      const sha256 = digest(data);
+      if (data.length !== item.bytes || sha256 !== file.headers.get("x-content-sha256")) throw Error("File changed or failed verification for " + item.id);
+      const entry = { ...item, mimeType, sha256 };
+      await (0, import_promises.writeFile)((0, import_node_path2.join)(folder, filename(entry)), data, { flag: "wx", mode: 384 });
+      items.push(entry);
+    }
+    if (JSON.stringify(inventory.items) !== JSON.stringify((await storage.list()).data.items)) throw Error("Inventory changed during export. Retry in a new directory.");
+    const manifest = { format, created: (/* @__PURE__ */ new Date()).toISOString(), bytes: inventory.bytes, items };
+    await (0, import_promises.writeFile)((0, import_node_path2.join)(folder, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx", mode: 384 });
+    console.log("Exported and verified", items.length, "files");
+  });
+  cmd.command("import <directory>").description("Verify a media export locally. Add --apply to restore original IDs to the selected project.").option("--apply", "Write verified files to the destination").action(async (folder, opts) => {
+    const manifest = JSON.parse(await (0, import_promises.readFile)((0, import_node_path2.join)(folder, "manifest.json"), "utf8"));
+    if (manifest.format !== format || !Array.isArray(manifest.items)) throw Error("Unknown manifest format");
+    const items = manifest.items;
+    if (new Set(items.map((i) => i.id)).size !== items.length || items.reduce((n, item) => n + item.bytes, 0) !== manifest.bytes) throw Error("Invalid inventory");
+    for (const item of items) await verified(folder, item);
+    console.log("Verified", items.length, "files");
+    if (!opts.apply) return;
+    const storage = scoped();
+    for (const item of items) {
+      const file = new Blob([new Uint8Array(await verified(folder, item))], { type: item.mimeType });
+      const result = (await storage.upload(item.id, file)).data;
+      if (result.sha256 !== item.sha256 || result.id !== item.id) throw Error("Restore verification failed");
+    }
+    console.log("Restored", items.length, "files");
+  });
+  return cmd;
+}
+
+// src/commands/library.ts
+var import_commander20 = require("commander");
 var import_fs8 = require("fs");
 var import_path6 = require("path");
 function libraryCommand() {
-  const command = new import_commander19.Command("library").alias("files").description("Upload, find, and manage files in your Commons library");
+  const command = new import_commander20.Command("library").alias("files").description("Upload, find, and manage files in your Commons library");
   command.command("list", { isDefault: true }).alias("ls").description("List library items").option("--query <text>", "Search names and descriptions").option("--source <source>", "Filter by source").option("--session <sessionId>", "Filter by session").option("--favorites", "Show favorites only").option("--limit <n>", "Maximum items", "50").option("--json", "Output as JSON").action(async (opts) => {
     const spinner = spin("Fetching your library\u2026");
     try {
@@ -5414,7 +5509,7 @@ ${sym.ok} Uploaded ${result.data.length} file${result.data.length === 1 ? "" : "
 }
 
 // src/commands/projects.ts
-var import_commander20 = require("commander");
+var import_commander21 = require("commander");
 var import_fs9 = require("fs");
 function agentId(value) {
   const resolved = value ?? loadConfig().defaultAgentId;
@@ -5435,7 +5530,7 @@ function projectFiles(path) {
   return files;
 }
 function projectsCommand() {
-  const command = new import_commander20.Command("projects").alias("project").description("Build, publish, and export agent code projects");
+  const command = new import_commander21.Command("projects").alias("project").description("Build, publish, and export agent code projects");
   command.command("list", { isDefault: true }).alias("ls").description("List projects for an agent").option("--agent <agentId>", "Agent ID").option("--json", "Output as JSON").action(async (opts) => {
     const spinner = spin("Fetching projects\u2026");
     try {
@@ -5589,7 +5684,7 @@ ${sym.ok} Project published.`);
 }
 
 // src/commands/arcade.ts
-var import_commander21 = require("commander");
+var import_commander22 = require("commander");
 var import_fs10 = require("fs");
 var import_path7 = require("path");
 function agentId2(value) {
@@ -5634,7 +5729,7 @@ async function run(label, work) {
   }
 }
 function arcadeCommand() {
-  const command = new import_commander21.Command("arcade").description(
+  const command = new import_commander22.Command("arcade").description(
     "Build, test, and publish Common Arcade games in your agent owner's account"
   );
   command.command("status").description("Check whether this platform is connected to Common Arcade").option("--agent <agentId>", "Agent ID").option("--json", "Output as JSON").action(async (opts) => {
@@ -5741,7 +5836,8 @@ ${sym.ok} Game published.`);
 }
 
 // src/commands/api-keys.ts
-var import_commander22 = require("commander");
+var import_promises2 = require("fs/promises");
+var import_commander23 = require("commander");
 async function resolveProject(projectId) {
   const projects = (await makeClient().developer.listProjects()).data;
   const project = projectId ? projects.find((candidate) => candidate.id === projectId) : projects[0];
@@ -5753,7 +5849,23 @@ async function resolveProject(projectId) {
   return project;
 }
 function apiKeysCommand() {
-  const command = new import_commander22.Command("keys").alias("api-keys").description("Create and manage project-scoped developer API keys");
+  const command = new import_commander23.Command("keys").alias("api-keys").description("Create and manage project-scoped developer API keys");
+  command.command("export <projectId> <file>").description("Export project settings, key metadata and retained API usage as JSON Lines").action(async (id, path) => {
+    const client = makeClient();
+    const output = await (0, import_promises2.open)(path, "wx", 384);
+    try {
+      let cursor;
+      do {
+        const page = (await client.developer.exportPage(id, cursor)).data;
+        if (!cursor) await output.writeFile(JSON.stringify({ format: "commons-project-v1", project: page.project, keys: page.keys }) + "\n");
+        if (page.events.length) await output.writeFile(page.events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+        cursor = page.next ?? void 0;
+      } while (cursor);
+      await output.writeFile(JSON.stringify({ complete: true }) + "\n");
+    } finally {
+      await output.close();
+    }
+  });
   command.command("list", { isDefault: true }).alias("ls").description("List API keys for a developer project").option("--project <projectId>", "Developer project ID (defaults to newest)").option("--json", "Output as JSON").action(async (opts) => {
     const spinner = spin("Fetching developer keys\u2026");
     try {
@@ -5908,7 +6020,7 @@ ${sym.ok} Developer project created.`);
 }
 
 // src/commands/provenance.ts
-var import_commander23 = require("commander");
+var import_commander24 = require("commander");
 function printTrajectory(trajectory) {
   const sources = trajectory.events.flatMap(
     (event) => event.metadata?.lineage?.sources ?? []
@@ -5959,7 +6071,7 @@ function printTrajectory(trajectory) {
   }
 }
 function provenanceCommand() {
-  const cmd = new import_commander23.Command("provenance").description(
+  const cmd = new import_commander24.Command("provenance").description(
     "Inspect and export provenance and attribution trails"
   );
   cmd.command("session <sessionId>").description("Show a plain-language sources and contributors report").option("--json", "Output the complete machine-readable trajectory").action(async (sessionId, opts) => {
@@ -6161,8 +6273,8 @@ async function pickAgentInteractively(action) {
   }
   return agentId3;
 }
-var program = new import_commander24.Command();
-program.name("agc").description("Agent Commons CLI \u2014 interact with the Agent Commons platform").version("0.6.0", "-v, --version").showHelpAfterError("(run `agc --help` for usage)").configureHelp({
+var program = new import_commander25.Command();
+program.name("agc").description("Agent Commons CLI \u2014 interact with the Agent Commons platform").version("0.6.6", "-v, --version").showHelpAfterError("(run `agc --help` for usage)").configureHelp({
   sortOptions: true,
   sortSubcommands: true
 }).addHelpText(
@@ -6180,7 +6292,7 @@ Docs: https://docs.agentcommons.io/docs/cli
   await interactiveMenu();
 });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
-  if (actionCommand.name() === "login" || actionCommand.name() === "logout")
+  if (actionCommand.parent?.name() === "billing" && actionCommand.name() === "project" || actionCommand.parent?.name() === "storage" || actionCommand.name() === "login" || actionCommand.name() === "logout")
     return;
   await ensureAccessToken();
 });
@@ -6192,6 +6304,7 @@ program.addCommand(agentsCommand());
 program.addCommand(sessionsCommand());
 program.addCommand(toolsCommand());
 program.addCommand(connectionsCommand());
+program.addCommand(storageCommand());
 program.addCommand(libraryCommand());
 program.addCommand(projectsCommand());
 program.addCommand(arcadeCommand());

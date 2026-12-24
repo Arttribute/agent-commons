@@ -1,0 +1,24 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Allow the existing API task to erase exact versions in the project media prefix only
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging,production]
+Conditions:
+  Live: !Equals [!Ref Environment, production]
+Resources:
+  DeleteMediaVersions:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: ErasePrivateProjectMedia
+      Roles:
+        - !If [Live, agent-commons-api-task, agent-commons-api-staging-task]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:DeleteObjectVersion
+            Resource: !If
+              - Live
+              - !Sub arn:aws:s3:::agent-commons-files-${AWS::AccountId}-${AWS::Region}/project-media/v1/*
+              - !Sub arn:aws:s3:::agent-commons-files-staging-${AWS::AccountId}-${AWS::Region}/project-media/v1/*

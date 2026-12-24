@@ -6,10 +6,11 @@ import Image from "next/image";
 import {
   Activity, ArrowLeft, ArrowRight, BookOpen, Bot, Check, ChevronDown,
   CircleAlert, Code2, Copy, ExternalLink, KeyRound, Loader2, Plus,
-  RefreshCw, Terminal, UserRound, Zap,
+  RefreshCw, Terminal, UserRound, Zap, Boxes,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useAgents } from "@/hooks/use-agents";
+import {ProjectServices} from "@/components/account/project-services";
 import { ProjectOperations, type Operation } from "@/components/account/project-operations";
 import { DeveloperApiKeysSection } from "@/components/account/developer-api-keys-section";
 import { cn } from "@/lib/utils";
@@ -30,10 +31,11 @@ type Usage = {
     durationMs: number; createdAt: string;
   }[];
 };
-type Tab = "overview" | "agents" | "keys" | "usage" | "quickstart";
+type Tab = "overview" | "services" | "agents" | "keys" | "usage" | "quickstart";
 const tabs: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Overview", icon: Zap },
   { id: "agents", label: "Agents", icon: Bot },
+  { id: "services", label: "Services & export", icon: Boxes },
   { id: "keys", label: "API keys", icon: KeyRound },
   { id: "usage", label: "Usage", icon: Activity },
   { id: "quickstart", label: "Quickstart", icon: Code2 },
@@ -240,6 +242,10 @@ export default function DevelopersPage() {
               ) : null}<div className="mt-6 overflow-hidden rounded-2xl border border-stone-200 bg-white"><div className="border-b border-stone-100 px-5 py-4 text-sm font-semibold">Recent requests</div>{!usage?.recent.length ? <p className="p-6 text-sm text-stone-500">No requests for this project yet.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-stone-50 text-stone-500"><tr><th className="px-5 py-3 font-medium">Request</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 font-medium">Latency</th><th className="px-5 py-3 font-medium">Time</th></tr></thead><tbody>{usage.recent.map((event) => <tr key={event.requestId} className="border-t border-stone-100"><td className="max-w-[400px] truncate px-5 py-3 font-mono"><span className="mr-2 font-semibold">{event.method}</span>{event.path}</td><td className={cn("px-5 py-3 font-medium", event.statusCode >= 400 ? "text-red-600" : "text-emerald-700")}>{event.statusCode}</td><td className="px-5 py-3">{event.durationMs} ms</td><td className="whitespace-nowrap px-5 py-3 text-stone-500">{date(event.createdAt)}</td></tr>)}</tbody></table></div>}</div></>}
           </>}
 
+          {tab === "services" && <>
+            <SectionTitle eyebrow="Infrastructure" title="Services & export" description="Choose only the services your app needs. Keep project keys on your server and give each key the smallest set of permissions it needs."/>
+            <ProjectServices key={projectId} projectId={projectId||undefined} manage={()=>setTab("keys")}/>
+          </>}
           {tab === "quickstart" && <><SectionTitle eyebrow="Integration" title="Your first API call" description="Use a project API key from a trusted server to call a workspace agent. The SDK uses the public Commons API by default." /><div className="mt-8 grid gap-8 lg:grid-cols-[1fr_280px]"><div className="space-y-6"><div><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">1</span>Create a key</h2><p className="mb-3 text-xs leading-5 text-stone-600">Create a key with <code>agents:read</code> and <code>agents:run</code> scopes, then save it as <code>AGENT_COMMONS_API_KEY</code> on your server.</p><button onClick={() => setTab("keys")} className="text-xs font-semibold underline underline-offset-4">Manage API keys →</button></div><div><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">2</span>Install the SDK</h2><CodeBlock code={installCode} title="terminal" /></div><div><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">3</span>Run an agent</h2>{agents.length > 0 && <select aria-label="Agent for code example" value={agentId || agents[0].agentId} onChange={(event) => setAgentId(event.target.value)} className="mb-3 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs">{agents.map((agent) => <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}</select>}<CodeBlock code={sdkCode} title="app.ts" /></div><div><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Terminal className="h-5 w-5" />Prefer HTTP?</h2><CodeBlock code={curlCode} title="terminal" /></div></div><aside className="h-fit rounded-2xl border border-stone-200 bg-white p-5"><p className="text-sm font-semibold">Connection details</p><dl className="mt-5 space-y-4 text-xs"><div><dt className="text-stone-500">API base URL</dt><dd className="mt-1 break-all font-mono">https://api.agentcommons.io</dd></div><div><dt className="text-stone-500">Authentication</dt><dd className="mt-1 font-mono">Bearer csk_...</dd></div><div><dt className="text-stone-500">Selected project</dt><dd className="mt-1 break-all font-mono">{project?.id ?? "Create a project"}</dd></div></dl><a href="https://docs.agentcommons.io/docs/sdk" target="_blank" rel="noreferrer" className="mt-6 inline-flex items-center gap-1 text-xs font-semibold hover:underline">SDK documentation <ExternalLink className="h-3 w-3" /></a></aside></div></>}
         </div>
       </main>

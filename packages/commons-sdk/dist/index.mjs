@@ -106,6 +106,39 @@ var CommonsClient = class {
       }
     };
   }
+  /** Private project files. Keep the scoped project key on the server. */
+  get storage() {
+    const base = "/v1/storage/objects";
+    const path = (id) => {
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))
+        throw new TypeError("Expected a lowercase UUID v4");
+      return base + "/" + id;
+    };
+    return {
+      list: (options = {}) => this.request("GET", base, void 0, options),
+      upload: (id, file, options = {}) => {
+        const form = new FormData();
+        form.set("file", file, "media");
+        return this.request(
+          "POST",
+          path(id),
+          form,
+          options
+        );
+      },
+      download: async (id, options = {}) => {
+        const response = await this._fetch(this.baseUrl + path(id), {
+          headers: this.headers(options.headers, false),
+          signal: options.signal,
+          redirect: "error"
+        });
+        if (!response.ok || !response.body)
+          throw new CommonsError("Private file unavailable", response.status, {});
+        return response;
+      },
+      remove: (id, options = {}) => this.request("DELETE", path(id), void 0, options)
+    };
+  }
   get distribution() {
     const path = "/v1/distribution/offers";
     return {
@@ -775,6 +808,10 @@ var CommonsClient = class {
   get developer() {
     return {
       scopes: () => this.identityRequest("GET", "/api/platform/scopes"),
+      exportPage: (projectId, cursor) => this.identityRequest(
+        "GET",
+        "/api/platform/projects/" + encodeURIComponent(projectId) + "/export" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "")
+      ),
       listProjects: () => this.identityRequest("GET", "/api/platform/projects"),
       createProject: (params) => this.identityRequest("POST", "/api/platform/projects", params),
       listApiKeys: (projectId) => this.identityRequest(
@@ -1432,6 +1469,7 @@ var CommonsClient = class {
   // ── Billing ────────────────────────────────────────────────────────────────
   get billing() {
     return {
+      project: (month) => this.request("GET", "/v1/project-billing" + (month ? "?month=" + encodeURIComponent(month) : "")),
       /** Public product catalog served from the backend source of truth. */
       catalog: () => this.request("GET", "/v1/billing/catalog"),
       /** Current plan, status, and entitlements for the caller. */

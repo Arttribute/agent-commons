@@ -1853,6 +1853,34 @@ declare class CommonsClient {
             voice: string;
         }, signal?: AbortSignal) => Promise<ReadableStream<Uint8Array<ArrayBufferLike>>>;
     };
+    /** Private project files. Keep the scoped project key on the server. */
+    get storage(): {
+        list: (options?: CommonsRequestOptions) => Promise<{
+            data: {
+                items: Array<{
+                    id: string;
+                    bytes: number;
+                    modified: string;
+                }>;
+                bytes: number;
+                limits: {
+                    objects: number;
+                    bytes: number;
+                    objectBytes: number;
+                };
+            };
+        }>;
+        upload: (id: string, file: Blob, options?: CommonsRequestOptions) => Promise<{
+            data: {
+                id: string;
+                bytes: number;
+                mimeType: string;
+                sha256: string;
+            };
+        }>;
+        download: (id: string, options?: CommonsRequestOptions) => Promise<Response>;
+        remove: (id: string, options?: CommonsRequestOptions) => Promise<void>;
+    };
     get distribution(): {
         offers: () => Promise<{
             data: Array<{
@@ -2684,6 +2712,14 @@ declare class CommonsClient {
         scopes: () => Promise<{
             data: string[];
         }>;
+        exportPage: (projectId: string, cursor?: string) => Promise<{
+            data: {
+                project: DeveloperProject;
+                keys?: Array<Omit<DeveloperApiKey, "keyPrefix" | "projectId">>;
+                events: Record<string, unknown>[];
+                next: string | null;
+            };
+        }>;
         listProjects: () => Promise<{
             data: DeveloperProject[];
         }>;
@@ -3387,6 +3423,26 @@ declare class CommonsClient {
         }>;
     };
     get billing(): {
+        project: (month?: string) => Promise<{
+            data: {
+                projectId: string;
+                month: string;
+                currency: "credits";
+                debited: number;
+                rows: Array<{
+                    day: string;
+                    service: string;
+                    model: string | null;
+                    agentId: string | null;
+                    entries: number;
+                    credits: number;
+                    inputTokens: number;
+                    outputTokens: number;
+                    durationMs: number;
+                    units: number;
+                }>;
+            };
+        }>;
         /** Public product catalog served from the backend source of truth. */
         catalog: () => Promise<{
             data: BillingCatalog;

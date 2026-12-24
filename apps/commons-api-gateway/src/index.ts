@@ -336,9 +336,18 @@ export function createGatewayApp() {
         429,
       );
     }
+    // Client correlation IDs can repeat across retries or tenants. Each
+    // project request must receive its own usage record.
+    if (principal.credentialType === "project_api_key") {
+      const id = "req_" + randomUUID();
+      c.set("requestId", id);
+      c.header("x-request-id", id);
+    }
     c.set("principal", principal);
     const restricted = principal.credentialType === "project_api_key" &&
-      principal.scopes.some(scope => /^(runtime|distribution):/.test(scope));
+      principal.scopes.some(scope => /^(runtime|distribution|storage|billing):/.test(scope));
+    if ((c.req.path.startsWith("/v1/storage/") || c.req.path === "/v1/project-billing") && !restricted)
+      return c.json({ error: { type: "permission_error", message: "Use a scoped project credential" } }, 403);
     const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path);
     const granted = new Set(principal.scopes);
     if ((restricted && !required && c.req.path !== "/v1/identity") || (required && !granted.has(required))) {
@@ -450,7 +459,7 @@ export function createGatewayApp() {
       principal: c.get("principal"),
       service,
       method: c.req.method,
-      path: incoming.pathname,
+      path: incoming.pathname.replace(/^\/v1\/storage\/objects\/[a-f0-9-]{36}$/, "/v1/storage/objects/:id"),
       statusCode: response.status,
       durationMs: Date.now() - start,
       responseBytes: Number(response.headers.get("content-length")) || null,
@@ -624,6 +633,13 @@ function requiredScope(method: string, path: string) {
 // credentials retain their current route policy. Never interpret an unclassified
 // endpoint as a grant to a restricted project.
 export function partnerScope(method: string, path: string) {
+  if (method === "GET" && path === "/v1/project-billing") return "billing:read";
+  if (method === "GET" && path === "/v1/storage/objects") return "storage:read";
+  if (/^\/v1\/storage\/objects\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(path)) {
+    if (method === "GET") return "storage:read";
+    if (method === "POST") return "storage:write";
+    if (method === "DELETE") return "storage:delete";
+  }
   if (method === "GET" && path === "/v1/distribution/offers") return "distribution:read";
   if (method !== "POST") return undefined;
   if (path === "/v1/runtime/decisions") return "runtime:decisions";
