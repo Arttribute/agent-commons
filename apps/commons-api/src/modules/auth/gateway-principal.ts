@@ -16,7 +16,7 @@ export function gatewayPrincipal(
     return typeof value === 'string' ? value : '';
   };
   const timestamp = header('x-commons-timestamp');
-  if (!timestamp || Math.abs(Date.now() / 1000 - Number(timestamp)) > 60) {
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 60) {
     return null;
   }
   const path = request.originalUrl.split('?')[0]!;

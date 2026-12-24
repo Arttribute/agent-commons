@@ -299,3 +299,5 @@ if (failures.length > 0) {
 console.log(
   `Gateway smoke test passed (${publicRoutes.length} public, ${protectedRoutes.length} protected routes verified).`,
 );
+
+await import("./partner-smoke.js");
