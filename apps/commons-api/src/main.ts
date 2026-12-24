@@ -12,6 +12,7 @@ import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { ProjectBillingInterceptor } from "./credit/project-billing";
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -32,6 +33,7 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: false }));
   app.useBodyParser('json', { limit: '10mb' });
   app.useBodyParser('urlencoded', { extended: true, limit: '10mb' });
+  app.useGlobalInterceptors(new ProjectBillingInterceptor());
   app.useGlobalPipes(
     new ValidationPipe({ transform: true, whitelist: true }),
   );

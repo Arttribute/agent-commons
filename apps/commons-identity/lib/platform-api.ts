@@ -22,6 +22,10 @@ export const PLATFORM_SCOPES = [
   "runtime:speech",
   "distribution:read",
   "distribution:claim",
+  "billing:read",
+  "storage:read",
+  "storage:write",
+  "storage:delete",
 ] as const;
 
 const hashKey = (value: string) =>
@@ -98,6 +102,16 @@ async function assertProjectAccess(
   if (!result.rows[0]) throw new Error("project_forbidden");
 }
 
+export async function exportableProject(database: Database, projectId: string, userId: string) {
+  const result = await database.query(
+    `select p.id, p.name, p.environment, p.slug, p.status, p.workspace_id as "workspaceId", p.created_at as "createdAt", p.updated_at as "updatedAt"
+       from commons_project p join commons_workspace_membership m on m.workspace_id=p.workspace_id
+       where p.id=$1 and m.user_id=$2 and m.status='active'
+       and (p.created_by_user_id=m.user_id or m.role in ('owner','admin'))`, [projectId,userId],
+  );
+  return result.rows[0];
+}
+
 export async function createProjectApiKey(
   database: Database,
   input: {
@@ -111,8 +125,12 @@ export async function createProjectApiKey(
   await assertProjectAccess(database, input.projectId, input.userId);
   const scopes = (input.scopes?.length
     ? input.scopes
-    : PLATFORM_SCOPES.filter(s => !/^(runtime|distribution):/.test(s))
+    : PLATFORM_SCOPES.filter(s => !/^(runtime|distribution|storage|billing):/.test(s))
   ).filter((scope) => PLATFORM_SCOPES.includes(scope as any));
+  if (scopes.some(scope => (scope.startsWith("storage:") || scope === "billing:read"))) {
+    const allowed = await exportableProject(database, input.projectId, input.userId);
+    if (!allowed) throw Error("project_forbidden");
+  }
   const project = await database.query(
     `select environment from commons_project where id = $1`,
     [input.projectId],
@@ -187,17 +205,21 @@ export async function introspectProjectApiKey(
     `select k.id as "keyId", k.project_id as "projectId", k.scopes,
             p.workspace_id as "workspaceId",
             p.created_by_user_id as "userId", p.status as "projectStatus",
-            k.last_used_at as "lastUsedAt"
+            k.last_used_at as "lastUsedAt", k.created_by_user_id as issuer, issuer.role as "issuerRole"
        from commons_project_api_key k
        join commons_project p on p.id = k.project_id
        join commons_workspace_membership m
          on m.user_id = p.created_by_user_id and m.workspace_id = p.workspace_id and m.status = 'active'
+       left join commons_workspace_membership issuer
+         on issuer.user_id = k.created_by_user_id and issuer.workspace_id=p.workspace_id and issuer.status='active'
       where k.key_hash = $1 and k.status = 'active'
         and (k.expires_at is null or k.expires_at > now())`,
     [hashKey(rawKey)],
   );
   const record = result.rows[0];
   if (!record || record.projectStatus !== "active") return null;
+  if (record.scopes?.some((scope: string) => (scope.startsWith("storage:") || scope === "billing:read")) &&
+      record.issuer !== record.userId && !["owner","admin"].includes(record.issuerRole)) return null;
   if (!record.lastUsedAt || Date.now() - new Date(record.lastUsedAt).getTime() >= 60_000) {
     void database
     .query(

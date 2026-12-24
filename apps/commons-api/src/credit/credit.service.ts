@@ -1,3 +1,4 @@
+import { attributed } from "./project-billing";
 import {
   BadRequestException,
   ForbiddenException,
@@ -166,7 +167,7 @@ export class CreditService {
   }
 
   async debit(input: Omit<CreditLedgerInput, 'direction'>) {
-    return this.record({ ...input, direction: 'debit' });
+    return this.record({ ...input, metadata: attributed(input.principalId,input.metadata), direction: 'debit' });
   }
 
   /** Automatic signup funding is not prior product use for referral eligibility. */
@@ -271,7 +272,7 @@ export class CreditService {
           idempotencyKey: input.idempotencyKey,
           agentId: input.agentId ?? null,
           sessionId: input.sessionId ?? null,
-          metadata: input.metadata ?? {},
+          metadata: attributed(input.principalId,input.metadata),
           expiresAt: new Date(Date.now() + (input.ttlSeconds ?? 3600) * 1000),
         })
         .returning();
@@ -372,7 +373,7 @@ export class CreditService {
         taskId: null,
         workflowId: null,
         usageEventId: input.usageEventId ?? null,
-        metadata: input.metadata ?? {},
+        metadata: attributed(reservation.principalId,input.metadata,reservation),
         createdBy: 'usage_service',
         createdByType: 'service',
         expiresAt: undefined,
@@ -477,7 +478,7 @@ export class CreditService {
           taskId: null,
           workflowId: null,
           usageEventId: null,
-          metadata: { reservationId },
+          metadata: attributed(reservation.principalId,{ reservationId },reservation),
           createdBy: 'usage_service',
           createdByType: 'service',
           expiresAt: undefined,

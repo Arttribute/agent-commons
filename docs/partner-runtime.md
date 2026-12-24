@@ -20,11 +20,11 @@ A trusted billing operator calls distribution_settle after verifying the merchan
 
 ## Request isolation
 
-Keys carrying a runtime or distribution scope use a closed list of endpoints. Use a separate key for dashboards, compute administration and key rotation. Add runtime:transcribe to use the existing audio transcription endpoint, agents:run for agent turns and the corresponding distribution and runtime scopes for other operations. Do not mix these keys with older integrations. The agent grant covers eligible agents belonging to the key owner in this workspace. Use a dedicated partner account.
+Keys carrying a runtime, storage, billing or distribution scope use a closed list of endpoints. Use a separate key for dashboards, compute administration and key rotation. Add runtime:transcribe to use the existing audio transcription endpoint, agents:run for agent turns and the corresponding distribution and runtime scopes for other operations. Do not mix these keys with older integrations. The agent grant covers eligible agents belonging to the key owner in this workspace. Use a dedicated partner account.
 
 ## Restricted agent turns
 
-For keys with a runtime or distribution scope and agents:run, call SDK `run.once` with the native agent ID and exactly one user text message of up to 4,096 characters. Omit all other options or specify `provenance: { mode: "off" }` and `computerRequest: { enabled: false }`. Use an agent owned by the key owner in the same workspace. Give it short instructions (up to 8,192 characters) and a platform catalogue model. The API uses those saved instructions and the input, with an output budget of up to 512 tokens. It rejects personal provider keys, custom endpoints, default agents, tool configuration, model overrides, sessions and streaming.
+For keys with a runtime, storage, billing or distribution scope and agents:run, call SDK `run.once` with the native agent ID and exactly one user text message of up to 4,096 characters. Omit all other options or specify `provenance: { mode: "off" }` and `computerRequest: { enabled: false }`. Use an agent owned by the key owner in the same workspace. Give it short instructions (up to 8,192 characters) and a platform catalogue model. The API uses those saved instructions and the input, with an output budget of up to 512 tokens. It rejects personal provider keys, custom endpoints, default agents, tool configuration, model overrides, sessions and streaming.
 
 Read the completed text in content and verify metadata.execution is isolated-text before delivery. Apply the application's output policy. The API records aggregate model usage and a trace ID. This path skips the workspace prompt, tools, memory, session creation, chat titles and provenance storage. Provider processing, gateway metadata and billing still apply. Separate general-purpose keys retain their existing workspace runtime.
 
@@ -73,3 +73,33 @@ For a puzzle use `common-arcade` and a step with `prompt`, `explanation` and `"g
 2. After both parties approve the exact snapshot, use a restricted operator connection for `DISTRIBUTION_DATABASE_URL` and set `DISTRIBUTION_PROJECT_ID` to the destination. Remote connections require verified TLS. Run `node scripts/distribution.mjs publish offer.json --apply`. An exact retry returns the prior ID. Changes require a new revision. Distribute each approved revision through the existing partner API. Keep paid checkout disabled until the payment agreement is operational.
 3. To reconcile by offer and currency, use `node scripts/distribution.mjs report PROJECT_ID` with read-only credentials. Counts include free grants. Totals exclude reversed sales and retain expired revisions. The aggregate report excludes identities, receipts and learner activity. It does not initiate payouts.
 4. If rights end, resolve subscriber access and refunds first. To withdraw one revision from the configured channel use `node scripts/distribution.mjs retire OFFER_UUID --apply`. This stops access, including existing grants. Other channel and direct offers remain unchanged.
+
+## Optional private storage
+
+From **Developers → Services & export**, choose only the scopes required by a server. A project creator, workspace owner or admin can create storage and statement keys. The gateway authenticates every request. Storage uses an isolated prefix in the private regional agent files bucket, separate from workspace attachments and independent of agent runs. No AWS credentials, third-party customer IDs or public URLs are required.
+
+| Operation | Scope | SDK |
+| --- | --- | --- |
+| GET /v1/storage/objects | storage:read | `client.storage.list()` returns inventory, current bytes and limits |
+| POST /v1/storage/objects/{id} | storage:write | `client.storage.upload(id, blob)` uploads one multipart file |
+| GET /v1/storage/objects/{id} | storage:read | `client.storage.download(id)` streams a Response with content type and SHA-256 |
+| DELETE /v1/storage/objects/{id} | storage:delete | `client.storage.remove(id)` permanently erases the exact object version |
+| GET /v1/project-billing?month=YYYY-MM | billing:read | `client.billing.project(month)` returns UTC monthly debits |
+
+Use a fresh lowercase UUID v4 per object. Store the mapping from your own account and project records to that UUID in your application. Never embed a project credential in a browser. A scoped key can read all objects in its project if granted read. Enforce family or tenant membership on every request. Choose separate projects for customers requiring distinct access boundaries. Keep destructive access out of export keys.
+
+The initial allowance is 500 objects, 256 MiB per project and 20 MiB per object. PNG, JPEG, WebP, WebM and MP4 container signatures are checked. Run your own content review before publication. The API always serves attachments privately. Writes are immutable. A retry with the same bytes and ID returns the same checksum. A conflicting ID or full project returns 409. Serialise uploads per project and retry a busy project with backoff. Do not reuse IDs after erasure.
+
+### Export and switch providers
+
+Set `AGC_API_KEY` to a temporary read key on a trusted machine. Run `agc storage export ./media` into a new directory. Only a complete, checksum-verified download with a matching final inventory produces `manifest.json`. Files are unmodified, named by ID and extension. The manifest records IDs, original timestamps, MIME types, byte counts and SHA-256 digests. Keep writes paused during cutover. Use the manifest for a different provider or use `agc storage import ./media` to validate offline. Set a destination project write key and run `agc storage import ./media --apply` to restore with the same IDs. An interrupted restore can be retried. Compare the destination checksums before switching traffic. Source files remain available until explicitly deleted.
+
+Use an authenticated owner session for `agc keys export PROJECT_ID records.jsonl` or **Download project records**. The first line contains project settings and key metadata. Subsequent rows contain retained API usage through the initial high-water mark and an end marker identifies completion. Credentials and key hashes are excluded. This export covers the developer project. Application databases, agent code projects, private media, external computer disks and publisher contracts have different ownership and export paths. Export agent code independently with `agc projects export`. No licence to transfer third-party material is implied.
+
+### Attribution and charging
+
+Use `agc billing project --month YYYY-MM` with a scoped billing key. The statement groups actual captured credit debits by UTC day, service, agent and model. The verified project and workspace travel with a reservation through later capture. Statements start at deployment. Historical debits without trusted attribution remain at account level. These debits already affect the funding account. Do not charge a second time from the statement. Gateway events record requests, HTTP status, latency and response bytes. Model tokens, voice duration and provider units come from the metered service. Storage has a hard included allowance in this release. Separate Common OS compute records are authoritative for machine duration. Request latency is unsuitable for invoicing. No new per-byte or compute tariff is enabled.
+
+### Private storage deployment
+
+After merging into staging, apply the scoped IAM attachment from `infra/aws/project-media.yml` to the staging account in eu-west-1 using stack `agent-commons-media-staging`, parameter `Environment=staging` and CAPABILITY_NAMED_IAM. Check the changeset only creates the new policy. Repeat after promotion using `agent-commons-media-production` and `Environment=production`. Buckets must be private, encrypted and versioned. The permission covers only deletion by version under project-media/v1. Verify an original download, exact-version deletion and empty inventory with a disposable project. If the grant fails, disable write grants until deletion is operational.

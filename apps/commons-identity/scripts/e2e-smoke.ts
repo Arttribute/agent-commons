@@ -226,6 +226,14 @@ await revokeProjectApiKey(database, projectKey.data!.id!, verified!.actorId);
 assert(!await introspectProjectApiKey(database, projectKey.data!.key!), "revoked project key remained active");
 
 const usagePath = `http://identity.test/api/platform/projects/${projects.data![0].id}/usage`;
+const exportPath = usagePath.replace(/usage$/, "export");
+assert((await app.request(exportPath)).status===401, "anonymous project export");
+const exportHeaders = {Authorization: `Bearer ${platformAccessToken}`};
+assert((await app.request(exportPath.replace(projects.data![0].id, "prj_not_mine"),{headers:exportHeaders})).status===403, "foreign export");
+assert((await app.request(exportPath+"?cursor=invalid",{headers:exportHeaders})).status===400, "invalid cursor");
+const exportedProject = await app.request(exportPath,{headers:exportHeaders});
+const exportedText = await exportedProject.text();
+assert(exportedProject.ok && exportedText.includes("E2E key") && !exportedText.includes(projectKey.data!.key!.slice(0,16)) && !exportedText.includes("key_hash"), "unsafe project export");
 const anonymousUsage = await app.request(usagePath);
 assert(anonymousUsage.status === 401, "anonymous project usage was accessible");
 const foreignUsage = await app.request(

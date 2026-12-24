@@ -6,6 +6,7 @@ import type { pool } from "../lib/db.js";
 import {
   createProject,
   createProjectApiKey,
+  exportableProject,
   introspectProjectApiKey,
   listProjectApiKeys,
   listProjects,
@@ -109,6 +110,34 @@ export function createPlatformRouter(
     } catch {
       return c.json({ error: "forbidden" }, 403);
     }
+  });
+
+  router.get("/projects/:projectId/export", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const user = await sessionUser(c.req.raw);
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("projectId");
+    const project = await exportableProject(database, id, user.id);
+    if (!project) return c.json({ error: "forbidden" }, 403);
+    const cursor = c.req.query("cursor") || "";
+    if (cursor && (!/^\d{1,19}-\d{1,19}$/.test(cursor) ||
+        cursor.split("-").some(n => BigInt(n) > BigInt("9223372036854775807"))))
+      return c.json({ error: "Invalid cursor" }, 400);
+    const [after, end] = cursor ? cursor.split("-") : ["0", (await database.query(
+      "select coalesce(max(id),0)::text as last from commons_api_usage_event where project_id=$1", [id]
+    )).rows[0].last];
+    const usage = await database.query(
+      `select id::text as seq, request_id as "requestId", service, method, path, status_code as "statusCode",
+              duration_ms as "durationMs", response_bytes as "responseBytes", created_at as "createdAt"
+       from commons_api_usage_event where project_id=$1 and id>$2::bigint and id<=$3::bigint
+       order by id limit 501`, [id, after, end],
+    );
+    const events = usage.rows.slice(0,500);
+    const next = usage.rows.length>500 ? events[499].seq+"-"+end : null;
+    const keys = cursor ? undefined : (await listProjectApiKeys(database,id,user.id)).rows.map(
+      ({id,name,status,scopes,createdAt,lastUsedAt,expiresAt}) => ({id,name,status,scopes,createdAt,lastUsedAt,expiresAt})
+    );
+    return c.json({data:{project,keys,events,next}});
   });
 
   router.get("/projects/:projectId/usage", async (c) => {

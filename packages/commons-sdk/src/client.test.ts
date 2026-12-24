@@ -25,6 +25,25 @@ function makeClient(fetch: jest.Mock) {
 // ── CommonsClient construction ─────────────────────────────────────────────────
 
 describe("CommonsClient", () => {
+  it("uses scoped object paths and preserves binary media", async () => {
+    const id = "2123ab45-1212-4abc-b444-000000000000";
+    const fetch = makeFetch({ data: { id } });
+    const client = makeClient(fetch);
+    const file = new Blob([new Uint8Array([0, 255, 8])], { type: "image/png" });
+    await client.storage.upload(id, file);
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe("http://api.test/v1/storage/objects/" + id);
+    expect(options.headers["Content-Type"]).toBeUndefined();
+    expect(options.headers.Authorization).toBe("Bearer test-key");
+    expect(options.body.get("file").type).toBe(file.type);
+    fetch.mockResolvedValueOnce(new Response(file));
+    expect(await (await client.storage.download(id)).arrayBuffer()).toEqual(await file.arrayBuffer());
+    expect(() => client.storage.remove("../other")).toThrow();
+    await client.storage.remove(id);
+    expect(fetch.mock.calls[2][1].method).toEqual("DELETE");
+    await client.storage.list();
+    expect(fetch.mock.calls[3][0]).toBe("http://api.test/v1/storage/objects");
+  });
   it("passes the transcription model in the multipart body", async () => {
     const fetch = makeFetch({ data: { text: "example" } });
     const client = makeClient(fetch);

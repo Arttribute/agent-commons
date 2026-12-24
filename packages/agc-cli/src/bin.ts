@@ -25,6 +25,7 @@ import { usageCommand } from "./commands/usage.js";
 import { billingCommand, creditsCommand } from "./commands/billing.js";
 import { logsCommand } from "./commands/logs.js";
 import { computerCommand } from "./commands/computer.js";
+import { storageCommand } from "./commands/storage.js";
 import { libraryCommand } from "./commands/library.js";
 import { projectsCommand } from "./commands/projects.js";
 import { arcadeCommand } from "./commands/arcade.js";
@@ -283,7 +284,7 @@ Docs: https://docs.agentcommons.io/docs/cli
   });
 
 program.hook("preAction", async (_thisCommand, actionCommand) => {
-  if (actionCommand.name() === "login" || actionCommand.name() === "logout")
+  if ((actionCommand.parent?.name() === "billing" && actionCommand.name()==="project") || actionCommand.parent?.name() === "storage" || actionCommand.name() === "login" || actionCommand.name() === "logout")
     return;
   await ensureAccessToken();
 });
@@ -299,6 +300,7 @@ program.addCommand(agentsCommand());
 program.addCommand(sessionsCommand());
 program.addCommand(toolsCommand());
 program.addCommand(connectionsCommand());
+program.addCommand(storageCommand());
 program.addCommand(libraryCommand());
 program.addCommand(projectsCommand());
 program.addCommand(arcadeCommand());

@@ -62,11 +62,14 @@ const templates = [
   { label: "Chat with checks", scopes: ["agents:run", "runtime:decisions"] },
   { label: "Voice", scopes: ["runtime:transcribe", "runtime:speech"] },
   { label: "Content channel", scopes: ["distribution:read", "distribution:claim"] },
+  { label: "Project statement", scopes: ["billing:read"] },
+  { label: "Private storage", scopes: ["storage:read", "storage:write"] },
+  { label: "Storage export", scopes: ["storage:read"] },
   { label: "Compute monitor", scopes: ["compute:read"] },
 ];
 
 function partnerScope(scope: string) {
-  return scope.startsWith("runtime:") || scope.startsWith("distribution:");
+  return scope.startsWith("runtime:") || scope.startsWith("distribution:") || scope.startsWith("storage:") || scope === "billing:read";
 }
 
 function expirationDate(value: keyof typeof EXPIRATIONS) {
@@ -454,10 +457,13 @@ export function DeveloperApiKeysSection({
             {restricted ? (
               <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs leading-5" role="status">
                 <p className="font-medium">Restricted partner key</p>
-                <p>Runtime and distribution keys can include the agent run scope. Keep this key on your server.
+                <p>Runtime, storage and distribution keys can include the agent run scope. Keep this key on your server.
                   Use a separate credential for workspace, compute and key management.</p>
                 {selectedScopes.includes("agents:run") && (
                   <p>Agent runs use the project owner’s access. Use a dedicated owner to isolate an external app.</p>
+                )}
+                {selectedScopes.some((s) => s.startsWith("storage:")) && (
+                  <p>Each project has private media storage. Read includes original file downloads. Write creates new objects. Only add storage:delete if the service needs to permanently erase files.</p>
                 )}
                 {selectedScopes.includes("runtime:speech") && (
                   <p>Spoken replies require a licensed voice alias assigned to this project.</p>

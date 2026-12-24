@@ -18,7 +18,7 @@ export function restrictedPartner(p?: ApiKeyPrincipal) {
   return Boolean(
     p?.authMethod === 'gateway' &&
       p.projectId &&
-      p.scopes?.some((scope) => /^(runtime|distribution):/.test(scope)),
+      p.scopes?.some((scope) => /^(runtime|distribution|storage|billing):/.test(scope)),
   );
 }
 

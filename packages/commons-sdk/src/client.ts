@@ -264,6 +264,37 @@ export class CommonsClient {
     };
   }
 
+  /** Private project files. Keep the scoped project key on the server. */
+  get storage() {
+    const base = "/v1/storage/objects";
+    const path = (id: string) => {
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))
+        throw new TypeError("Expected a lowercase UUID v4");
+      return base + "/" + id;
+    };
+    return {
+      list: (options: CommonsRequestOptions = {}) =>
+        this.request<{ data: { items: Array<{ id: string; bytes: number; modified: string }>; bytes: number;
+          limits: { objects: number; bytes: number; objectBytes: number } } }>("GET", base, undefined, options),
+      upload: (id: string, file: Blob, options: CommonsRequestOptions = {}) => {
+        const form = new FormData();
+        form.set("file", file, "media");
+        return this.request<{ data: { id: string; bytes: number; mimeType: string; sha256: string } }>(
+          "POST", path(id), form, options);
+      },
+      download: async (id: string, options: CommonsRequestOptions = {}) => {
+        const response = await this._fetch(this.baseUrl + path(id), {
+          headers: this.headers(options.headers, false), signal: options.signal, redirect: "error",
+        });
+        if (!response.ok || !response.body)
+          throw new CommonsError("Private file unavailable", response.status, {});
+        return response;
+      },
+      remove: (id: string, options: CommonsRequestOptions = {}) =>
+        this.request<void>("DELETE", path(id), undefined, options),
+    };
+  }
+
   get distribution() {
     const path = "/v1/distribution/offers";
     return {
@@ -1654,6 +1685,9 @@ export class CommonsClient {
       scopes: (): Promise<{ data: string[] }> =>
         this.identityRequest("GET", "/api/platform/scopes"),
 
+      exportPage: (projectId: string, cursor?: string) =>
+        this.identityRequest<{data:{project:DeveloperProject;keys?:Array<Omit<DeveloperApiKey,"keyPrefix"|"projectId">>;events:Record<string,unknown>[];next:string|null}}>(
+          "GET", "/api/platform/projects/" + encodeURIComponent(projectId) + "/export" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "")),
       listProjects: (): Promise<{ data: DeveloperProject[] }> =>
         this.identityRequest("GET", "/api/platform/projects"),
 
@@ -3000,6 +3034,11 @@ export class CommonsClient {
 
   get billing() {
     return {
+      project: (month?: string) =>
+        this.request<{data:{projectId:string;month:string;currency:"credits";debited:number;rows:Array<{
+          day:string;service:string;model:string|null;agentId:string|null;entries:number;credits:number;
+          inputTokens:number;outputTokens:number;durationMs:number;units:number;
+        }>}}>("GET", "/v1/project-billing" + (month ? "?month=" + encodeURIComponent(month) : "")),
       /** Public product catalog served from the backend source of truth. */
       catalog: (): Promise<{ data: BillingCatalog }> =>
         this.request("GET", "/v1/billing/catalog"),

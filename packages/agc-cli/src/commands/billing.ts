@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { makeClient } from '../config.js';
+import { loadConfig,makeClient } from '../config.js';
 import { c, section, detail, spin, jsonOut, openBrowser } from '../ui.js';
 
 export function creditsCommand(): Command {
@@ -58,6 +58,13 @@ export function creditsCommand(): Command {
 
 export function billingCommand(): Command {
   const cmd = new Command('billing').description('Manage your subscription and top-ups');
+  cmd.command('project').description('Print the project credit statement as JSON using a billing:read key')
+    .option('--month <month>', 'UTC month in YYYY-MM format')
+    .action(async (opts) => {
+      const key=loadConfig().apiKey;
+      if (!key?.startsWith('csk_')) throw Error('Use AGC_API_KEY with billing:read');
+      jsonOut((await makeClient({accessToken:undefined,apiKey:key}).billing.project(opts.month)).data);
+    });
 
   cmd
     .command('status', { isDefault: true })
