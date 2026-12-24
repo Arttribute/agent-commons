@@ -115,6 +115,26 @@ describe('ComputeMeteringService', () => {
     expect(credits.record).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 70, description: 'Computer use (gpu) 1m' }));
   });
 
+  it('attributes paid minutes only to the matching project window', async () => {
+    const stamp = { principalId: 'user', workspaceId: 'space', projectId: 'project' };
+    const computer = {
+      computerId: 'computer', ownerUserId: 'user', workspaceId: 'space', agentId: 'agent',
+      resourceProfile: 'standard', status: 'running',
+      meteredThroughAt: new Date(now.getTime() - 125_000),
+      metadata: { commonsBilling: stamp },
+    };
+    await (service as any).meterInstance(computer, now);
+    expect(credits.record).toHaveBeenCalledTimes(1);
+    expect(credits.record.mock.calls[0][0]).toMatchObject({
+      eventType: 'computer_use', amount: 14,
+      metadata: { commonsBilling: stamp, units: 2, minutes: 2, durationMs: 120_000 },
+    });
+    for (const override of [{ workspaceId: 'other' }, { ownerUserId: 'another' }, { metadata: null }]) {
+      await (service as any).meterInstance({ ...computer, ...override }, now);
+      expect(credits.record.mock.calls.at(-1)![0].metadata.commonsBilling).toBeUndefined();
+    }
+  });
+
   it('caps a stale cursor instead of charging the entire inactive gap', async () => {
     const staleCursor = new Date(now.getTime() - 642 * 60_000);
 
@@ -181,6 +201,9 @@ describe('ComputeMeteringService', () => {
         metadata: {
           computerId: '22222222-2222-4222-8222-222222222222',
           minutes: 3,
+          units: 3,
+          durationMs: 180_000,
+          resourceProfile: 'standard',
           perMin: 7,
         },
       }),

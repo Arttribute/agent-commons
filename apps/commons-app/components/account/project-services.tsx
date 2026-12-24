@@ -5,11 +5,12 @@ import { ArrowUpRight, Bot, Database, Download, Monitor, AudioLines, BookOpen, R
 
 const services = [
   { name: "Agents", icon: Bot, scopes: "agents:run · runtime:decisions", note: "Run a native agent and check input and output. Restricted projects use isolated text turns." },
-  { name: "Voice", icon: AudioLines, scopes: "runtime:transcribe · runtime:speech", note: "Choose transcription, speech or both. Spoken replies require a licensed voice alias." },
+  { name: "Voice", icon: AudioLines, scopes: "runtime:transcribe · runtime:speech", note: "Choose transcription, speech or both. Use a built-in voice or a licensed project alias." },
+  { name: "Image and film", icon: Bot, scopes: "runtime:media · storage:read · storage:write", note: "Turn a private picture into a new image or a silent clip. Set a spending limit for each job." },
   { name: "Private storage", icon: Database, scopes: "storage:read · storage:write", note: "Store private images and videos. Grant permanent deletion separately with storage:delete." },
   { name: "Computers", icon: Monitor, scopes: "compute:read · compute:write", note: "Use a separate compute key. Start with read access for monitoring. Provisioning can incur charges." },
   { name: "Distribution", icon: BookOpen, scopes: "distribution:read · distribution:claim", note: "Show licensed courses and games. Only approved free offers can be claimed directly." },
-  { name: "Credit statements", icon: Receipt, scopes: "billing:read", note: "Review monthly project debits by service, model and agent. Compute invoices and storage limits are separate." },
+  { name: "Credit statements", icon: Receipt, scopes: "billing:read", note: "See captured credits by service, model and agent, including managed computer minutes. Direct Common OS fleets are separate." },
 ];
 
 export function ProjectServices({projectId, manage}:{projectId?:string;manage:()=>void}){

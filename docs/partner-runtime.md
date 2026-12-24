@@ -1,12 +1,14 @@
 # Partner runtime
 
+See [Build a conversation](partner-chat.md) for a checked multi-turn SDK example, history, billing and voice guidance.
+
 Use one project per channel and environment in /developers. Store the key in the partner server. Turn on only the grants required for that server. The project owner funds requests. A project key still represents the owner for existing agent endpoints. Use a dedicated workspace and owner with no unrelated agents. Do not distribute this key to clients.
 
 ## Runtime
 
 POST /v1/runtime/decisions with runtime:decisions and a text input plus one to eight named predicate questions. The response maps each name to a probability. Choose thresholds on a representative evaluation set and handle missing responses as unavailable. This version uses [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions). Set OPENAI_API_KEY. The standard short-text input rate defaults to $0.10 per million tokens. Override OpenAiDecisionsUsdPerMillion if needed. The response includes input, cache-read and cache-write counts. Commons reserves an upper bound and settles reported input with the [model cache multipliers](https://developers.openai.com/api/docs/models/gpt-6-luna) before its usual margin. The provider does not charge output tokens for this endpoint.
 
-POST /v1/runtime/speech with runtime:speech accepts text already cleared by the caller and a voice alias. The streaming MP3 response uses [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/stream). The API uses the configured ElevenLabs rate per thousand characters. Configure ELEVENLABS_API_KEY and RuntimeVoicesJson (RUNTIME_VOICES_JSON) as a map from project ID to an alias-to-voice-ID object. Confirm voice rights and zero retention availability first. The tariff applies at provider acceptance even on downstream interruption.
+POST /v1/runtime/speech with runtime:speech accepts text already cleared by the caller and a voice alias. Built-in aliases `studio-marin`, `studio-cedar` and `studio-coral` use [Realtime mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) in an isolated session and return WAV. Show an AI voice disclosure. Audio is withheld on transcript mismatch or incomplete usage. Return to text on failure. Existing project aliases stream MP3 using [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/stream). The API uses the configured ElevenLabs rate per thousand characters. Configure ELEVENLABS_API_KEY and RuntimeVoicesJson (RUNTIME_VOICES_JSON) as a map from project ID to an alias-to-voice-ID object. Confirm voice rights and zero retention availability first. The tariff applies at provider acceptance even on downstream interruption.
 
 The gateway records request counts, failures and upstream response time per endpoint. Resource duration and token costs require separate reconciliation against compute and credit records. The API returns model and unit headers on successful runtime calls. Never log prompts, speech or a partner subject.
 
@@ -98,8 +100,30 @@ Use an authenticated owner session for `agc keys export PROJECT_ID records.jsonl
 
 ### Attribution and charging
 
-Use `agc billing project --month YYYY-MM` with a scoped billing key. The statement groups actual captured credit debits by UTC day, service, agent and model. The verified project and workspace travel with a reservation through later capture. Statements start at deployment. Historical debits without trusted attribution remain at account level. These debits already affect the funding account. Do not charge a second time from the statement. Gateway events record requests, HTTP status, latency and response bytes. Model tokens, voice duration and provider units come from the metered service. Storage has a hard included allowance in this release. Separate Common OS compute records are authoritative for machine duration. Request latency is unsuitable for invoicing. No new per-byte or compute tariff is enabled.
+Use `agc billing project --month YYYY-MM` with a scoped billing key. The statement groups actual captured credit debits by UTC day, service, agent and model. The verified project and workspace travel with a reservation through later capture. Statements start at deployment. Historical debits without trusted attribution remain at account level. These debits already affect the funding account. Do not charge a second time from the statement. Gateway events record requests, HTTP status, latency and response bytes. Model tokens, voice duration and provider units come from the metered service. Storage has a hard included allowance in this release. A managed agent computer records the verified owner project and matching workspace when a new runtime starts. Its existing minute meter reports `computer_use` with billed minutes in `units` and equivalent milliseconds in `durationMs`. A later attachment cannot take over this attribution. A personal wake starts a fresh account-level window. Separate Common OS fleets accessed directly through `/v1/compute` retain their own compute records. Request latency is unsuitable for invoicing. No new per-byte or compute tariff is enabled.
 
 ### Private storage deployment
 
 After merging into staging, apply the scoped IAM attachment from `infra/aws/project-media.yml` to the staging account in eu-west-1 using stack `agent-commons-media-staging`, parameter `Environment=staging` and CAPABILITY_NAMED_IAM. Check the changeset only creates the new policy. Repeat after promotion using `agent-commons-media-production` and `Environment=production`. Buckets must be private, encrypted and versioned. The permission covers only deletion by version under project-media/v1. Verify an original download, exact-version deletion and empty inventory with a disposable project. If the grant fails, disable write grants until deletion is operational.
+
+## Create a private image or clip
+
+Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Each call transforms a private PNG, JPEG or WebP up to 4 MiB. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+
+```ts
+const {data: job} = await client.runtime.createMedia({
+  id: crypto.randomUUID(), input: sketchId, model: "seedream-flash",
+  prompt: "Keep the green rocket and its three fins. Draw a paper cutout.",
+  maxCostUsd: 0.10,
+})
+// Persist job.id. Check periodically with backoff from a worker or route.
+const {data} = await client.runtime.mediaStatus(job.id)
+if (data.status === "ready") {
+  const response = await client.storage.download(data.outputId)
+  // Verify bytes and SHA-256 before review. Ask for approval before reuse.
+}
+```
+
+POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. Choose `seedream-flash` or `seedream-5.5` for one still. Pass the approved image ID as input for `seedance-flash` or `seedance-fast` for a silent four-second 480p clip. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
+
+Generate a new UUID v4 before submission. It also names the output object. Retry the same body with the same ID if delivery is uncertain. A changed payload with that ID is rejected. The worker polls inside the API process. Jobs interrupted during a deployment expire as failed after 30 minutes. Never start a paid replacement without the user's approval. Check outputs for cleanup even after a failed request. Private receipts retain the timestamps, IDs, request fingerprint, status and quote separately from the media bytes. Delete input and output objects separately when no longer needed.

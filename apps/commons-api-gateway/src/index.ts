@@ -459,7 +459,7 @@ export function createGatewayApp() {
       principal: c.get("principal"),
       service,
       method: c.req.method,
-      path: incoming.pathname.replace(/^\/v1\/storage\/objects\/[a-f0-9-]{36}$/, "/v1/storage/objects/:id"),
+      path: incoming.pathname.replace(/^\/v1\/runtime\/media\/[a-f0-9-]{36}$/, "/v1/runtime/media/:id").replace(/^\/v1\/storage\/objects\/[a-f0-9-]{36}$/, "/v1/storage/objects/:id"),
       statusCode: response.status,
       durationMs: Date.now() - start,
       responseBytes: Number(response.headers.get("content-length")) || null,
@@ -606,6 +606,7 @@ export function publicAssetRequestHeaders(input: HeadersInit) {
 
 function requiredScope(method: string, path: string) {
   if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
+  if (path.startsWith("/v1/runtime/media")) return "runtime:media";
   if (path.startsWith("/v1/runtime/speech")) return "runtime:speech";
   if (path.startsWith("/v1/distribution/")) {
     return path.endsWith("/claim") ? "distribution:claim" : "distribution:read";
@@ -633,6 +634,8 @@ function requiredScope(method: string, path: string) {
 // credentials retain their current route policy. Never interpret an unclassified
 // endpoint as a grant to a restricted project.
 export function partnerScope(method: string, path: string) {
+  if (method === "POST" && path === "/v1/runtime/media") return "runtime:media";
+  if (method === "GET" && /^\/v1\/runtime\/media\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(path)) return "runtime:media";
   if (method === "GET" && path === "/v1/project-billing") return "billing:read";
   if (method === "GET" && path === "/v1/storage/objects") return "storage:read";
   if (/^\/v1\/storage\/objects\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(path)) {

@@ -433,6 +433,20 @@ describe('ComputerService', () => {
     );
   });
 
+  it('leaves the funding window intact when attaching to a running computer', async () => {
+    const computer = { computerId: 'c', status: 'running', metadata: { commonsBilling: { projectId: 'original' } } };
+    jest.spyOn(service as any, 'assertAgent').mockResolvedValue({});
+    jest.spyOn(service as any, 'getConfig').mockResolvedValue({ enabled: true });
+    jest.spyOn(service as any, 'assertComputeEntitlement').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'getAssignedComputer').mockResolvedValue(computer);
+    jest.spyOn(service as any, 'refreshInstance').mockResolvedValue(computer);
+    jest.spyOn(service as any, 'recordEvent').mockResolvedValue(undefined);
+    const deploy = jest.spyOn(service as any, 'deployWithCommonOs');
+    await expect(service.startComputer({agentId:'agent'})).resolves.toEqual(computer);
+    expect(deploy).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it('starts a fresh metering window when a persistent computer wakes', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-16T20:13:29.000Z'));
     const returning = jest.fn().mockResolvedValue([
@@ -492,6 +506,7 @@ describe('ComputerService', () => {
           computerId: '11111111-1111-4111-8111-111111111111',
           sessionId: null,
           runtimeGeneration: 1,
+          metadata: { reason: 'original', commonsBilling: { projectId: 'old' } },
           persistentVolumeId: 'volume_1',
           computeTenantId: null,
           computeCellId: null,
@@ -504,6 +519,7 @@ describe('ComputerService', () => {
           startedAt: new Date('2026-08-16T09:31:29.000Z'),
           meteredThroughAt: new Date('2026-08-16T20:13:29.000Z'),
           stoppedAt: null,
+          metadata: { reason: 'original' },
         }),
       );
     } finally {

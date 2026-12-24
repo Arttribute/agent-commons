@@ -93,6 +93,11 @@ var CommonsClient = class {
   // ── Models ────────────────────────────────────────────────────────────────
   get runtime() {
     return {
+      createMedia: (body, options = {}) => this.request("POST", "/v1/runtime/media", body, options),
+      mediaStatus: (id, options = {}) => {
+        if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid media ID");
+        return this.request("GET", "/v1/runtime/media/" + id, void 0, options);
+      },
       decide: (body, options = {}) => this.request("POST", "/v1/runtime/decisions", body, options),
       speech: async (body, signal) => {
         const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
