@@ -228,3 +228,7 @@ try {
 ## License
 
 MIT
+
+## Checked partner chat
+
+Use `client.chat.checked({ agentId, expectedModel, question, context, check })` on your server with a scoped project key. Pass only previously approved exchanges. Your check runs on both input and completed output. A read-only `resolve` callback can answer a request without spending a generation. Browser apps can use `recoverChatTurn` with their own authenticated receipt endpoint to reconcile interrupted requests without repeating a POST. See [server and browser examples](https://github.com/Arttribute/agent-commons/blob/main/docs/partner-chat.md).

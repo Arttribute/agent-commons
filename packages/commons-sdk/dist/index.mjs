@@ -1,3 +1,106 @@
+// src/chat.ts
+function validText(value) {
+  return typeof value === "string" && !!value.trim() && value.length <= 4096;
+}
+function packChatPrompt({ question, task, context = [] }) {
+  if (!validText(question) || task !== void 0 && !validText(task))
+    throw new TypeError("Expected a short chat question and optional task");
+  const kept = [];
+  const pack = () => JSON.stringify({ task, context: kept, question });
+  if (pack().length > 4096)
+    throw new RangeError(
+      "Chat question and task exceed the 4096 character limit"
+    );
+  for (let i = context.length - 1; i >= Math.max(0, context.length - 16); i--) {
+    const item = context[i];
+    if (!item || !item.answer && !item.question || item.answer !== void 0 && !validText(item.answer) || item.question !== void 0 && !validText(item.question))
+      break;
+    kept.unshift({ question: item.question, answer: item.answer });
+    if (pack().length > 4096) {
+      kept.shift();
+      break;
+    }
+  }
+  return pack();
+}
+async function checkedChat(client, params) {
+  const { agentId, check, resolve, onStage, signal, question, expectedModel } = params;
+  const content = packChatPrompt(params);
+  if (!validText(agentId) || agentId.length > 128 || typeof check !== "function")
+    throw new TypeError("An agent and a chat check are required");
+  const stage = (name) => {
+    signal?.throwIfAborted();
+    onStage?.(name);
+    signal?.throwIfAborted();
+  };
+  stage("input");
+  if (await check(question, "input", signal) !== true)
+    return { status: "blocked", stage: "input" };
+  let answer, usage;
+  if (resolve) {
+    stage("tool");
+    answer = await resolve(question, signal);
+  }
+  if (answer === void 0) {
+    stage("agent");
+    const result = await client.request(
+      "POST",
+      "/v1/agents/run",
+      {
+        agentId,
+        provenance: { mode: "off" },
+        computerRequest: { enabled: false },
+        messages: [{ role: "user", content }]
+      },
+      { signal }
+    );
+    const model = result?.metadata?.model?.modelId;
+    const counts = result?.usage;
+    if (result?.metadata?.execution !== "isolated-text" || !validText(model) || expectedModel !== void 0 && model !== expectedModel || !Number.isSafeInteger(counts?.inputTokens) || counts.inputTokens < 1 || !Number.isSafeInteger(counts?.outputTokens) || counts.outputTokens < 0)
+      throw new Error("Invalid isolated chat receipt");
+    answer = result.content;
+    usage = {
+      model,
+      inputTokens: counts.inputTokens,
+      outputTokens: counts.outputTokens
+    };
+    if (typeof result.metadata.traceId === "string")
+      usage.traceId = result.metadata.traceId;
+  }
+  if (!validText(answer)) throw new Error("Invalid chat response");
+  const value = answer.trim();
+  stage("output");
+  const ok = await check(value, "output", signal);
+  signal?.throwIfAborted();
+  if (ok !== true) return { status: "blocked", stage: "output", usage };
+  return usage ? { status: "ok", source: "agent", answer: value, usage } : { status: "ok", source: "tool", answer: value };
+}
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
+}
+async function recoverChatTurn(requestId, read, signal) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    const receipt = await read(requestId, signal);
+    signal?.throwIfAborted();
+    if (receipt?.state === "complete" || receipt?.state === "missing")
+      return receipt;
+    if (receipt?.state !== "pending") throw new Error("Invalid chat receipt");
+    if (attempt >= 13) return receipt;
+    await delay(Math.min(250 * 2 ** attempt, 2e3), signal);
+  }
+}
+
 // src/client.ts
 var CommonsClient = class {
   constructor(config) {
@@ -91,6 +194,10 @@ var CommonsClient = class {
     return response.json();
   }
   // ── Models ────────────────────────────────────────────────────────────────
+  /** Checked conversations for restricted project keys. See docs/partner-chat.md. */
+  get chat() {
+    return { checked: (params) => checkedChat(this, params) };
+  }
   get runtime() {
     return {
       createMedia: (body, options = {}) => this.request("POST", "/v1/runtime/media", body, options),
@@ -1854,6 +1961,8 @@ export {
   CommonsClient,
   CommonsError,
   buildWorkflowTemplate,
-  listWorkflowTemplates
+  listWorkflowTemplates,
+  packChatPrompt,
+  recoverChatTurn
 };
 //# sourceMappingURL=index.mjs.map
