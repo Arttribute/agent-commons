@@ -2954,7 +2954,7 @@ export class CommonsClient {
         file: UploadFileInput,
         options?: {
           durationMs?: number;
-          model?: "gpt-4o-mini-transcribe" | "gpt-4o-transcribe" | "whisper-1";
+          model?: "gpt-transcribe" | "gpt-4o-mini-transcribe" | "gpt-4o-transcribe" | "whisper-1";
           idempotencyKey?: string;
         },
       ): Promise<{ data: { text: string } }> => {

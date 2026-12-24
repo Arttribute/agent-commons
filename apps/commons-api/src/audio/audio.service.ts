@@ -53,7 +53,7 @@ export class AudioService {
       durationMinutes *
       Number(model === this.model && process.env.OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE
         ? process.env.OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE
-        : model === 'gpt-4o-mini-transcribe' ? 0.003 : 0.006);
+        : model === 'gpt-transcribe' ? 0.0045 : model === 'gpt-4o-mini-transcribe' ? 0.003 : 0.006);
     const reservation = await this.usage.authorizeCapability({
       principalId: billing.principalId,
       capability: 'transcription',
@@ -66,7 +66,8 @@ export class AudioService {
       const result = await this.openai.audio.transcriptions.create({
         file: upload as any,
         model: model as any,
-      } as any);
+      } as any, model === 'gpt-transcribe' ? { maxRetries: 0, timeout: 12000 } : undefined);
+      if (!(result as any)?.text?.trim()) throw Error('Empty transcription');
       await this.usage.settleCapability({
         reservationId: reservation?.reservationId,
         capability: 'transcription',
@@ -79,11 +80,11 @@ export class AudioService {
         },
       });
       return { text: ((result as any)?.text ?? '').trim() };
-    } catch (error: any) {
+    } catch {
       await this.usage.releaseCapability(reservation?.reservationId);
-      this.logger.warn(`transcribe failed: ${error?.message ?? error}`);
+      this.logger.warn('Transcription unavailable');
       throw new BadRequestException(
-        error?.message ?? 'Could not transcribe the audio recording',
+        'Could not transcribe the audio recording',
       );
     }
   }

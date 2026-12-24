@@ -52,14 +52,14 @@ describe("CommonsClient", () => {
     await client.storage.list();
     expect(fetch.mock.calls[3][0]).toBe("http://api.test/v1/storage/objects");
   });
-  it("passes the transcription model in the multipart body", async () => {
+  it.each(["gpt-transcribe", "gpt-4o-transcribe"] as const)("passes %s in the multipart body", async (model) => {
     const fetch = makeFetch({ data: { text: "example" } });
     const client = makeClient(fetch);
     await client.audio.transcribe(
       { name: "speech.webm", data: new Blob(["sample"]) },
-      { model: "gpt-4o-transcribe", durationMs: 1000 },
+      { model, durationMs: 1000 },
     );
-    expect(fetch.mock.calls[0][1].body.get("model")).toEqual("gpt-4o-transcribe");
+    expect(fetch.mock.calls[0][1].body.get("model")).toEqual(model);
   });
   it("strips trailing slash from baseUrl", async () => {
     const fetch = makeFetch({ data: [] });
