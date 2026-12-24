@@ -8,8 +8,16 @@ process.env.COMMONS_GATEWAY_NO_LISTEN = "true";
 process.env.COMMONS_IDENTITY_PLATFORM_URL = "https://identity.invalid";
 process.env.COMMONS_GATEWAY_INTERNAL_SECRET = "test-only";
 process.env.AGENT_COMMONS_INTERNAL_URL = "https://runtime.invalid";
-const { createGatewayApp } = await import("../src/index.js");
+const { createGatewayApp, partnerScope } = await import("../src/index.js");
 const app = createGatewayApp();
+const object = "/v1/storage/objects/2123ab45-1212-4abc-b444-000000000000";
+assert.equal(partnerScope("GET", "/v1/storage/objects"), "storage:read");
+assert.equal(partnerScope("GET", object), "storage:read");
+assert.equal(partnerScope("POST", object), "storage:write");
+assert.equal(partnerScope("DELETE", object), "storage:delete");
+assert.equal(partnerScope("DELETE", "/v1/storage/objects"), undefined);
+assert.equal(partnerScope("PUT", object), undefined);
+assert.equal(partnerScope("GET", object + "/files"), undefined);
 const principal = {
   actorId: "usr_test",
   actorType: "user",
@@ -61,6 +69,7 @@ try {
       },
     });
   for (const path of [
+    object,
     "/v1/runtime/speech",
     "/v1/compute/run",
     "/v1/distribution/offers",

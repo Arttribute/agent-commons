@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises';
 import { Command } from 'commander';
 import { loadConfig, makeClient } from '../config.js';
 import {
@@ -30,6 +31,22 @@ export function apiKeysCommand(): Command {
   const command = new Command('keys')
     .alias('api-keys')
     .description('Create and manage project-scoped developer API keys');
+
+  command.command('export <projectId> <file>').description('Export project settings, key metadata and retained API usage as JSON Lines')
+    .action(async (id:string,path:string) => {
+      const client=makeClient();
+      const output=await open(path,'wx',0o600);
+      try {
+        let cursor:string|undefined;
+        do {
+          const page=(await client.developer.exportPage(id,cursor)).data;
+          if(!cursor) await output.writeFile(JSON.stringify({format:'commons-project-v1',project:page.project,keys:page.keys})+'\n');
+          if(page.events.length)await output.writeFile(page.events.map(e=>JSON.stringify(e)).join('\n')+'\n');
+          cursor=page.next??undefined;
+        }while(cursor);
+        await output.writeFile(JSON.stringify({complete:true})+'\n');
+      }finally{await output.close()}
+    });
 
   command
     .command('list', { isDefault: true })

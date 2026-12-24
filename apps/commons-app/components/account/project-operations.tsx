@@ -15,6 +15,7 @@ function group({ service, path }: Operation) {
   if (service === "common-os" || path.startsWith("/v1/compute/")) return "Compute";
   if (path.startsWith("/v1/agents/")) return "Agents";
   if (/^\/v1\/(runtime|audio|models|media)\//.test(path)) return "Models";
+  if (path.startsWith("/v1/storage/")) return "Storage";
   if (path.startsWith("/v1/distribution/")) return "Distribution";
   return service;
 }
