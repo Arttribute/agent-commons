@@ -12,6 +12,7 @@ import { EntitlementsService } from '~/billing/entitlements.service';
 import { ComputeProfile } from '~/billing/plan-catalog';
 import { creditsPerMinute } from '~/billing/compute-pricing';
 import { CreditService } from '~/credit';
+import { computerWindow } from '~/credit/project-billing';
 import { v4 as uuidv4 } from 'uuid';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
@@ -1766,6 +1767,11 @@ export class ComputerService {
           ? new Date(commonOsAgent.startedAt)
           : meteringStartedAt,
         meteredThroughAt: meteringStartedAt,
+        metadata: computerWindow(
+          args.computer.ownerUserId,
+          args.computer.workspaceId,
+          args.computer.metadata,
+        ),
         stoppedAt: null,
         updatedAt: meteringStartedAt,
       })

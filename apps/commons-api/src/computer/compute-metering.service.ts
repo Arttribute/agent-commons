@@ -1,3 +1,4 @@
+import { meteredProject } from '~/credit/project-billing';
 import {
   Injectable,
   Logger,
@@ -207,7 +208,11 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
       description: `Computer use (${inst.resourceProfile}) ${minutes}m`,
       agentId: inst.agentId,
       metadata: {
+        ...meteredProject(inst),
         computerId: inst.computerId,
+        resourceProfile: inst.resourceProfile,
+        units: minutes,
+        durationMs: minutes * 60_000,
         minutes,
         perMin,
         ...(rebased ? { catchUpCappedFromMinutes: elapsedMinutes } : undefined),

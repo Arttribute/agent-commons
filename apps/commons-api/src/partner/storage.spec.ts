@@ -1,3 +1,4 @@
+import { computerWindow, meteredProject } from '../credit/project-billing';
 import {
   StorageController,
   storagePrefix,
@@ -181,6 +182,42 @@ describe('billing attribution', () => {
       attributed('owner', { commonsBilling: { projectId: 'untrusted' } }),
     ).toEqual({});
   });
+  it('changes project attribution only on verified owner and workspace wakes', async () => {
+    const window = await firstValueFrom(
+      new ProjectBillingInterceptor().intercept(
+        {
+          getType: () => 'http',
+          switchToHttp: () => ({ getRequest: () => ({ principal }) }),
+        } as any,
+        {
+          handle: () =>
+            defer(async () => {
+              expect(computerWindow('other', 'w', {})).toEqual({});
+              expect(computerWindow('owner', 'other', {})).toEqual({});
+              return computerWindow('owner', 'w', {
+                reason: 'new',
+                commonsBilling: { projectId: 'old' },
+              });
+            }),
+        },
+      ),
+    );
+    const stamp = {
+      principalId: 'owner',
+      workspaceId: 'w',
+      projectId: principal.projectId,
+    };
+    expect(window).toEqual({ reason: 'new', commonsBilling: stamp });
+    expect(
+      meteredProject({
+        ownerUserId: 'owner',
+        workspaceId: 'w',
+        metadata: window,
+      }),
+    ).toEqual({ commonsBilling: stamp });
+    expect(computerWindow('owner', 'w', window)).toEqual({ reason: 'new' });
+  });
+
   it('rejects unrelated scopes and sums actual debits for a validated UTC period', async () => {
     const execute = jest
       .fn()
