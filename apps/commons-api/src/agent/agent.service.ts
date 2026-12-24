@@ -1,3 +1,5 @@
+import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
+import { partnerTurn } from './partner-turn';
 import { APPLICATION_MODEL_ACCESS, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import { hostApplicationFromContext } from "./host-application";
 import { missingComputedArtifacts, preferManagedArtifactTools } from './computed-artifact-completion';
@@ -358,6 +360,14 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       );
 
     return agentEntry;
+  }
+
+  runPartnerTurn(principal: ApiKeyPrincipal, body: unknown) {
+    return partnerTurn(principal, body, {
+      getAgent: (input) => this.getAgent(input),
+      models: this.modelProviderFactory,
+      usage: this.usageService,
+    });
   }
 
   async getAgent(props: { agentId: string }) {
