@@ -83,7 +83,7 @@ export function escapeHtml(value: string) {
 }
 
 export function safeReturnPath(value: string | null, fallback = "/") {
-  if (!value?.startsWith("/") || value.startsWith("//")) return fallback;
+  if (!value?.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(value)) return fallback;
   return value;
 }
 

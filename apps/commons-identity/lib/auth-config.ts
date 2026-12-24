@@ -4,6 +4,7 @@ import { bearer, deviceAuthorization, jwt } from "better-auth/plugins";
 import bcrypt from "bcryptjs";
 import { decodeJwt } from "jose";
 import { CLIENT_IP_HEADER } from "@/lib/client-ip";
+import { admitEmailCode, disabledOtpPaths, emailCodePlugin } from "@/lib/email-code";
 import { createCommonsId } from "@/lib/ids";
 import { PLATFORM_SCOPES } from "@/lib/platform-api";
 import { enqueueSignupCredits, signupCreditDelivery } from "@/lib/signup-credits";
@@ -183,9 +184,26 @@ export function commonsAuthOptions(database: unknown) {
     trustedOrigins,
     // Production otherwise sends OAuth errors to "/?error=...", a page that
     // ignores them and whose "Sign in" link restarts the same failing flow.
+    disabledPaths: disabledOtpPaths,
     onAPIError: { errorURL: `${baseURL}/sign-in` },
     hooks: {
       before: createAuthMiddleware(async (context) => {
+        if (context.path === "/email-otp/send-verification-otp") {
+          const email = await admitEmailCode(db, context.context.secret, context.body);
+          return { context: { body: { email, type: "sign-in" } } };
+        }
+        if (context.path === "/sign-in/email-otp") {
+          const { email, otp, oauth_query, name } = context.body;
+          if (typeof otp !== "string" || !/^[0-9]{8}$/.test(otp) ||
+              typeof email !== "string" || email.length > 254 ||
+              (oauth_query !== undefined && typeof oauth_query !== "string")) {
+            throw new APIError("BAD_REQUEST", { message: "Check the email and eight-digit code." });
+          }
+          return { context: { body: {
+            email: email.trim().toLowerCase(), otp, oauth_query,
+            name: displayName(name) ?? "Commons member",
+          } } };
+        }
         const isNameChange = context.path === "/update-user" && context.body?.name !== undefined;
         if (context.path !== "/sign-up/email" && !isNameChange) return;
         const name = displayName(context.body?.name);
@@ -418,6 +436,7 @@ export function commonsAuthOptions(database: unknown) {
       },
     },
     plugins: [
+      emailCodePlugin(appEmailBrand("agent-commons").from),
       bearer(),
       jwt({
         disableSettingJwtHeader: true,

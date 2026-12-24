@@ -68,7 +68,7 @@ const nativeApps = {
 type NativeApp = keyof typeof nativeApps;
 
 function nativeApp(value: string | undefined): NativeApp {
-  return value && value in nativeApps ? (value as NativeApp) : "agent-commons";
+  return value && Object.hasOwn(nativeApps, value) ? (value as NativeApp) : "agent-commons";
 }
 
 function safeExternalReturnTo(value: string | undefined, app: NativeApp) {
@@ -129,10 +129,25 @@ function validOAuthQuery(value: string | undefined) {
   }
 }
 
+function nativeRequest(source: Request, path: string, body: Record<string, unknown>) {
+  const clientIp = resolveClientIp(source.headers);
+  return new Request(new URL(path, baseUrl), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      cookie: source.headers.get("cookie") ?? "",
+      origin: new URL(baseUrl).origin,
+      ...(clientIp ? { [CLIENT_IP_HEADER]: clientIp } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 async function nativeAuthResponse(
   authService: typeof auth,
   input: {
-    endpoint: "/api/auth/sign-in/email" | "/api/auth/sign-up/email" | "/api/auth/sign-in/social";
+    onFailure?: (status: number, code?: string) => Response | Promise<Response>;
+    endpoint: "/api/auth/sign-in/email-otp" | "/api/auth/sign-in/email" | "/api/auth/sign-up/email" | "/api/auth/sign-in/social";
     body: Record<string, unknown>;
     request: Request;
     /** Where success lands when Better Auth gives no redirect of its own. */
@@ -141,17 +156,7 @@ async function nativeAuthResponse(
     errorReturnTo?: string;
   },
 ) {
-  const clientIp = resolveClientIp(input.request.headers);
-  const request = new Request(new URL(input.endpoint, baseUrl), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      cookie: input.request.headers.get("cookie") ?? "",
-      origin: new URL(baseUrl).origin,
-      ...(clientIp ? { [CLIENT_IP_HEADER]: clientIp } : {}),
-    },
-    body: JSON.stringify(input.body),
-  });
+  const request = nativeRequest(input.request, input.endpoint, input.body);
   const response = await authService.handler(request);
   const data = (await response.clone().json().catch(() => ({}))) as {
     url?: string;
@@ -160,6 +165,7 @@ async function nativeAuthResponse(
     error?: string;
     code?: string;
   };
+  if (!response.ok && input.onFailure) return input.onFailure(response.status, data.code ?? data.error);
   const location = data.url ?? data.redirect;
   const target = response.ok
     ? location ?? input.returnTo
@@ -238,7 +244,7 @@ app.use(
 );
 
 app.get("/health", (c) =>
-  c.json({ status: "ok", service: "commons-identity", time: new Date().toISOString() }),
+  c.json({ status: "ok", service: "commons-identity", emailCodes: Boolean(process.env.RESEND_API_KEY), time: new Date().toISOString() }),
 );
 
 app.get("/api/auth/native/sign-in/google", handleNativeGoogleSignIn);
@@ -375,16 +381,25 @@ app.get("/sign-in", (c) => {
          Continue with Google
        </button>
        <div class="divider">or with email</div>
-       <form id="email-form" style="margin-top:0">
+       <form method="post" action="/native/sign-in/code" style="margin-top:0">
+         <input type="hidden" name="hosted" value="1">
+         <input type="hidden" name="return_to" value="${escapeHtml(redirect)}">
+         <input type="hidden" name="oauth_query" value="${escapeHtml(oauthQuery)}">
+         <label>Email<input type="email" name="email" autocomplete="email" required></label>
+         <button type="submit">Email me a code</button>
+       </form>
+       <p class="footnote">New here? Entering a code creates your Commons account. By continuing you agree to the <a href="https://www.agentcommons.io/terms">terms</a>.</p>
+       <details class="footnote"><summary>Sign in with a password</summary>
+       <form id="email-form">
          <label>Email<input id="email" type="email" autocomplete="email" required></label>
          <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
          <button type="submit">Sign in</button>
        </form>
+       <p class="footnote"><a href="/forgot-password">Forgot password?</a></p></details>
        <p id="message" class="error" role="alert">${escapeHtml(error)}</p>
-       <p class="footnote"><a href="/forgot-password">Forgot password?</a></p>
-       <p class="footnote">New to Commons? <a href="/sign-up${query ? `?${escapeHtml(query)}` : ""}">Create an account</a></p>`,
+       `,
       `
-      const redirect = ${JSON.stringify(redirect)};
+      const redirect = ${JSON.stringify(redirect).replaceAll("<", "\\u003c")};
       const oauthQuery = ${JSON.stringify(oauthQuery)};
       // Google errors come back to this page, request intact, to be shown.
       const errorCallbackURL = ${JSON.stringify(`/sign-in${query ? `?${query}` : ""}`)};
@@ -423,6 +438,68 @@ app.get("/sign-in", (c) => {
       });`,
     ),
   );
+});
+
+app.post("/native/sign-in/code", async (c) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "same-origin");
+  const origin = c.req.header("Origin");
+  const own = new URL(baseUrl).origin;
+  const apps = (process.env.COMMONS_TRUSTED_ORIGINS ?? "").split(",").map(item => item.trim());
+  if (!origin || (origin !== own && !apps.includes(origin))) return c.text("Untrusted origin", 403);
+  const form = await c.req.parseBody();
+  const hosted = form.hosted === "1";
+  if (hosted && origin !== own) return c.text("Untrusted origin", 403);
+  const appId = nativeApp(String(form.app ?? ""));
+  const oauthQuery = validOAuthQuery(String(form.oauth_query ?? ""));
+  const returnTo = hosted
+    ? safeReturnPath(String(form.return_to ?? ""))
+    : safeExternalReturnTo(String(form.return_to ?? ""), appId);
+  if (!oauthQuery && (!hosted || form.oauth_query)) {
+    return c.redirect(hosted ? "/sign-in" : withAuthError(returnTo, authErrorMessage("invalid_signature")));
+  }
+  const email = String(form.email ?? "").trim().toLowerCase();
+  if (email.length > 254) return c.text("Invalid email", 400);
+  const restart = hosted
+    ? "/sign-in?" + (oauthQuery || new URLSearchParams({ redirect: returnTo }).toString())
+    : returnTo;
+  const fields = Object.entries({
+    email, app: appId, return_to: returnTo, oauth_query: oauthQuery, hosted: hosted ? "1" : "0",
+  }).map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`).join("");
+  const challenge = (error = "") => c.html(page("Check your email",
+    `<h1>Check your email</h1>
+     <p>Enter the eight-digit code for <strong>${escapeHtml(email)}</strong>. It expires in five minutes.</p>
+     <form action="/native/sign-in/code" method="post">
+       ${fields}
+       <label>Sign-in code<input class="code-input" name="otp" autofocus required inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" autocomplete="one-time-code"></label>
+       ${error ? `<p role="alert" class="error">${escapeHtml(error)}</p>` : ""}
+       <button>Continue</button>
+     </form>
+     <form action="/native/sign-in/code" method="post">
+       ${fields}<button class="secondary">Send a new code</button>
+     </form>
+     <p class="footnote"><a href="${escapeHtml(restart)}">Change email or sign in another way</a></p>`));
+
+  if (form.otp !== undefined) {
+    if (origin !== own) return c.text("Untrusted origin", 403);
+    return nativeAuthResponse(authService, {
+      endpoint: "/api/auth/sign-in/email-otp",
+      request: c.req.raw,
+      returnTo,
+      body: { email, otp: String(form.otp), ...(oauthQuery && { oauth_query: oauthQuery }) },
+      onFailure: (status, code) => challenge(status === 429
+        ? "Too many attempts. Wait a minute before trying again."
+        : code === "invalid_signature" ? "Sign-in timed out. Start again below."
+        : "That code is invalid or expired. Try your latest code or request another."),
+    });
+  }
+
+  const result = await authService.handler(nativeRequest(c.req.raw, "/api/auth/email-otp/send-verification-otp", {
+    email, type: "sign-in",
+  }));
+  if (result.status === 429) return challenge("Wait a minute before requesting another code. You can still enter your most recent code.");
+  if (!result.ok) return challenge("Could not send a code. Check your address or try again later.");
+  return challenge();
 });
 
 async function handleNativeGoogleSignIn(c: any) {
