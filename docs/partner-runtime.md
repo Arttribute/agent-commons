@@ -1,5 +1,7 @@
 # Partner runtime
 
+See [Build a conversation](partner-chat.md) for a checked multi-turn SDK example, history, billing and voice guidance.
+
 Use one project per channel and environment in /developers. Store the key in the partner server. Turn on only the grants required for that server. The project owner funds requests. A project key still represents the owner for existing agent endpoints. Use a dedicated workspace and owner with no unrelated agents. Do not distribute this key to clients.
 
 ## Runtime
