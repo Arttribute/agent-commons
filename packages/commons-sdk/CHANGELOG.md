@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.10.1
+
+### Patch Changes
+
+- 93f75f6: Expose decision input and cache usage and let callers select a supported transcription model.
+
 ## 0.10.0
 
 ### Minor Changes
