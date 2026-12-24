@@ -1,3 +1,4 @@
+import {checkedChat, type CheckedChat} from "./chat";
 import {
   Agent,
   CreateAgentParams,
@@ -268,6 +269,11 @@ export class CommonsClient {
   }
 
   // ── Models ────────────────────────────────────────────────────────────────
+
+  /** Checked conversations for restricted project keys. See docs/partner-chat.md. */
+  get chat() {
+    return {checked:(params:CheckedChat)=>checkedChat(this,params)}
+  }
 
   get runtime() {
     return {
