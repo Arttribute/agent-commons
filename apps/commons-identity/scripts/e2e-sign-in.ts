@@ -79,7 +79,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 const { commonsAuthOptions } = await import("../lib/auth-config");
-const { ensureOAuthClient } = await import("../lib/oauth-client-store");
+const { ensureOAuthClient, registerLinkClient } = await import("../lib/oauth-client-store");
 const auth = betterAuth(commonsAuthOptions(database));
 const { createIdentityApp } = await import("../src/index");
 const app = createIdentityApp(auth as never, database as never);
@@ -95,6 +95,30 @@ const appClient = await ensureOAuthClient(database, {
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
+
+const link = {
+  origin: "https://partner.example",
+  name: "Partner sandbox",
+  clientId: "cc_" + "a".repeat(32),
+  secretHash: createHash("sha256").update("local-test-only").digest("base64url"),
+};
+const partner = await registerLinkClient(database, link);
+assert(partner.callback === link.origin + "/api/common-id/callback", "exact callback");
+for (const variant of [
+  { ...link, secretHash: "invalid" }, { ...link, origin: "http://partner.example" },
+  { ...link, origin: link.origin + "/path" }, link,
+]) {
+  let rejected = false;
+  try { await registerLinkClient(database, variant); } catch { rejected = true; }
+  assert(rejected, "invalid or duplicate registration must fail");
+}
+const storedLink = (await database.query(
+  'select * from "oauthClient" where "clientId" = $1', [partner.clientId],
+)).rows[0];
+assert(storedLink.requirePKCE && !storedLink.skipConsent && !storedLink.public, "link requirements");
+assert(storedLink.clientSecret === link.secretHash, "stored verifier");
+assert(JSON.stringify(storedLink.scopes) === '["openid"]', "identity only");
+assert(JSON.stringify(storedLink.grantTypes) === '["authorization_code"]', "no refresh grant");
 
 /** A browser: keeps cookies per host and never follows redirects. */
 function browser() {
