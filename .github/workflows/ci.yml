@@ -170,6 +170,11 @@ jobs:
       - name: Test identity client address resolution and signup credit retries
         run: node --experimental-strip-types --test apps/commons-identity/lib/client-ip.test.mjs apps/commons-identity/lib/signup-credits.test.mjs
 
+      - name: Test partner snapshots, revenue reconciliation and revocation
+        env:
+          DISTRIBUTION_TEST_DB: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
+        run: node --test scripts/lib/distribution-offer.test.mjs
+
       - name: Test CommonLab identity reconciliation and replay safety
         env:
           COMMONLAB_RECONCILIATION_TEST_DB: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments

@@ -29,3 +29,41 @@ Concurrent gateway calls with the same project credential share in-flight verifi
 A partner that already authenticates its users can request a separate OpenID Connect client for an adult-initiated link. The client gets only openid and one fixed HTTPS callback at /api/common-id/callback. It uses the code flow with PKCE S256, client_secret_basic and visible user consent. This grant conveys no course, API, service or refresh rights. Never accept an email address as proof of linkage.
 
 Confirm the partner controls the canonical HTTPS origin and request a client ID made of cc_ plus 24 random bytes encoded as base64url. The partner generates a high-entropy client secret locally, keeps it in its server secret store and supplies only the unpadded base64url SHA-256 digest of the entire secret. Use the Identity release image as a one-off operator task. Run node dist/register-link-client.js with LINK_CLIENT_NAME, LINK_CLIENT_ORIGIN (without trailing slash), LINK_CLIENT_ID and LINK_CLIENT_HASH. The command only inserts. A duplicate fails without changing an existing registration. Register a new client for a cutover and retire the old registration after checking the new one.
+
+## Publishing a reviewed activity
+
+The operator command in `scripts/distribution.mjs` accepts one reviewed CommonLab or Common Arcade revision per channel. Publishers supply a plain JSON file. It must match the exact public project ID for the intended channel. Send the file and agreement reference to Commons operations. Keep credentials out of the file. The example below is fictional and is only for preview.
+
+```json
+{
+  "format": "commons-activities-v1",
+  "project_id": "prj_example",
+  "publisher": "commonlab",
+  "content_id": "robot-light",
+  "revision": "v1",
+  "title": "Robot eyes",
+  "description": "Find out how a robot detects light.",
+  "min_age": 7,
+  "currency": "KES",
+  "price_minor": 0,
+  "publisher_bps": 0,
+  "terms_ref": "preview-only",
+  "approved_at": "2026-01-01T00:00:00Z",
+  "expires_at": "2026-12-31T00:00:00Z",
+  "content": {
+    "steps": [{
+      "prompt": "Which part can measure brightness?",
+      "choices": ["Wheel", "Light sensor"],
+      "correct": 1,
+      "explanation": "A light sensor reacts when the light changes."
+    }]
+  }
+}
+```
+
+For a puzzle use `common-arcade` and a step with `prompt`, `explanation` and `"grid": {"start": 12, "goal": 6, "rocks": [9], "limit": 4}`. The grid runs from 0 to 15 in row order. The validator checks reachability without crossing edges or rocks. A lesson can contain up to 100 steps. For multiple choice, the first answer has index 0. No HTML or external scripts run in the player.
+
+1. From a workspace with dependencies installed run `node scripts/distribution.mjs preview offer.json`. This uses no database. Confirm the minor-unit price, share on one sale, currency, age, project, revision and availability. Validation cannot establish rights or verify a signature.
+2. After both parties approve the exact snapshot, use a restricted operator connection for `DISTRIBUTION_DATABASE_URL` and set `DISTRIBUTION_PROJECT_ID` to the destination. Remote connections require verified TLS. Run `node scripts/distribution.mjs publish offer.json --apply`. An exact retry returns the prior ID. Changes require a new revision. Distribute each approved revision through the existing partner API. Keep paid checkout disabled until the payment agreement is operational.
+3. To reconcile by offer and currency, use `node scripts/distribution.mjs report PROJECT_ID` with read-only credentials. Counts include free grants. Totals exclude reversed sales and retain expired revisions. The aggregate report excludes identities, receipts and learner activity. It does not initiate payouts.
+4. If rights end, resolve subscriber access and refunds first. To withdraw one revision from the configured channel use `node scripts/distribution.mjs retire OFFER_UUID --apply`. This stops access, including existing grants. Other channel and direct offers remain unchanged.
