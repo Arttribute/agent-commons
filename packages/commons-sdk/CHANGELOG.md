@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.11.0
+
+### Minor Changes
+
+- dc31ce0: Add private project storage with independent read, write and deletion scopes. Export original files and their metadata and verify checksums when restoring them with the CLI.
+
 ## 0.10.1
 
 ### Patch Changes
