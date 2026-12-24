@@ -108,7 +108,19 @@ After merging into staging, apply the scoped IAM attachment from `infra/aws/proj
 
 ## Create a private image or clip
 
-Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Each call transforms a private PNG, JPEG or WebP up to 4 MiB. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Seedream can start from text alone or transform a private PNG, JPEG or WebP up to 4 MiB. Video always needs a private source image. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+
+For a new still with SDK 0.14 or later, omit `input`. A text request does not need an upload or a placeholder image. Save the job ID before you submit.
+
+```ts
+const id = crypto.randomUUID()
+await client.runtime.createMedia({
+  id, model: "seedream-flash", maxCostUsd: 0.10,
+  prompt: "A lion in tall golden grass, children's book watercolour.",
+})
+```
+
+For an edit, include `input`. The same receipt and storage rules apply to both.
 
 ```ts
 const {data: job} = await client.runtime.createMedia({

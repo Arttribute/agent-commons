@@ -25,6 +25,14 @@ function makeClient(fetch: jest.Mock) {
 // ── CommonsClient construction ─────────────────────────────────────────────────
 
 describe("CommonsClient", () => {
+  it("creates an image from a description without a source object", async () => {
+    const id = "2123ab45-1212-4abc-b444-000000000000";
+    const fetch = makeFetch({ data: { id, status: "working" } });
+    const body = { id, prompt: "A golden lion", model: "seedream-flash", maxCostUsd: 0.10 } as const;
+    await makeClient(fetch).runtime.createMedia(body);
+    expect(fetch.mock.calls[0][0]).toEqual("http://api.test/v1/runtime/media");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
+  });
   it("uses scoped object paths and preserves binary media", async () => {
     const id = "2123ab45-1212-4abc-b444-000000000000";
     const fetch = makeFetch({ data: { id } });
