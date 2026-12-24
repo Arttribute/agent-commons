@@ -118,6 +118,25 @@ export interface CommonsRequestOptions {
   signal?: AbortSignal;
 }
 
+export type ProjectMediaRequest = {
+  id: string;
+  input: string;
+  prompt: string;
+  model: "seedream-flash" | "seedream-5.5" | "seedance-flash" | "seedance-fast";
+  maxCostUsd: number;
+};
+export type ProjectMediaJob = {
+  id: string;
+  model: string;
+  status: "working" | "ready" | "failed";
+  outputId: string;
+  estimatedCostUsd: number;
+  actualCostUsd?: number;
+  sha256?: string;
+  mimeType?: string;
+  bytes?: number;
+};
+
 export class CommonsClient {
   private readonly baseUrl: string;
   private readonly identityUrl: string;
@@ -252,6 +271,12 @@ export class CommonsClient {
 
   get runtime() {
     return {
+      createMedia: (body: ProjectMediaRequest, options: CommonsRequestOptions = {}) =>
+        this.request<{data: ProjectMediaJob}>("POST", "/v1/runtime/media", body, options),
+      mediaStatus: (id: string, options: CommonsRequestOptions = {}) => {
+        if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid media ID");
+        return this.request<{data: ProjectMediaJob}>("GET", "/v1/runtime/media/" + id, undefined, options);
+      },
       decide: (body: {input: string; questions: {name: string; instructions: string}[]}, options: CommonsRequestOptions = {}) =>
         this.request<{data: {model: string; probabilities: Record<string, number>; usage?: {inputTokens: number; cachedTokens: number; cacheWriteTokens: number}}}>("POST", "/v1/runtime/decisions", body, options),
       speech: async (body: {text: string; voice: string}, signal?: AbortSignal) => {

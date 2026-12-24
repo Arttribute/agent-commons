@@ -1,0 +1,166 @@
+import { createHash } from 'node:crypto';
+import { mediaPlan, PartnerMediaController } from './media.controller';
+import {
+  seedanceReferenceRoles,
+  seedanceVideoParameters,
+} from '../media/seedance';
+import { validateSpeech } from './read-aloud';
+const job = {
+  id: 'abc12345-a0aa-4222-8bcc-000000000001',
+  input: 'abc12345-a0aa-4222-8bcc-000000000002',
+  model: 'seedance-flash',
+  prompt: 'A very small ship',
+  maxCostUsd: 0.55,
+};
+const principal = {
+  principalId: 'owner',
+  authMethod: 'gateway',
+  projectId: 'p',
+  workspaceId: 'w',
+  scopes: ['runtime:media', 'storage:read', 'storage:write'],
+};
+const req = { principal } as any;
+const png = Buffer.from(
+  '89504e470d0a1a0a0000000d494844520000002000000020',
+  'hex',
+);
+const hash = createHash('sha256').update(png).digest('hex');
+function fixture() {
+  const usage = {
+    authorizeCapability: jest.fn().mockResolvedValue({ reservationId: 'hold' }),
+    settleCapability: jest.fn().mockResolvedValue({}),
+    releaseCapability: jest.fn().mockResolvedValue({}),
+  };
+  const ctl = new PartnerMediaController({} as any, usage as any);
+  const receipts = new Map();
+  Object.assign(ctl, {
+    write: async (key: string, data: any) => {
+      if (receipts.has(key))
+        throw Object.assign(new Error(), { name: 'PreconditionFailed' });
+      receipts.set(key, data);
+    },
+    read: async (key: string) => receipts.get(key),
+  });
+  const files = {
+    source: jest
+      .fn()
+      .mockResolvedValue({
+        ContentType: 'image/png',
+        ContentLength: png.length,
+        Metadata: { sha256: hash },
+        Body: { transformToByteArray: async () => png },
+      }),
+    put: jest
+      .fn()
+      .mockResolvedValue({
+        data: {
+          id: job.id,
+          sha256: hash,
+          bytes: png.length,
+          mimeType: 'image/png',
+        },
+      }),
+  };
+  const provider = {
+    isConfigured: () => true,
+    generate: jest
+      .fn()
+      .mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png',
+        billing: { actualCostUsd: 0.018 },
+      }),
+  };
+  Object.assign(ctl, { files, provider });
+  return { usage, files, ctl, provider, receipts };
+}
+describe('scoped media jobs', () => {
+  it('rejects unbounded generation and URLs', () => {
+    for (const patch of [
+      { prompt: '' },
+      { id: job.input },
+      { input: 'https://example.org' },
+      { model: 'new' },
+      { seconds: 300 },
+      { maxCostUsd: 0.001 },
+    ])
+      expect(() => mediaPlan({ ...job, ...patch })).toThrow();
+    for (const name of ['seedance-flash', 'seedance-fast']) {
+      const { settings, model, ceiling } = mediaPlan({ ...job, model: name });
+      const roles = seedanceReferenceRoles(model, settings, ['image']);
+      expect(roles).toEqual(['first_frame']);
+      expect(seedanceVideoParameters(model, settings, roles)).toMatchObject({
+        duration: 4,
+        generate_audio: false,
+        resolution: '480p',
+      });
+      expect(ceiling).toBeLessThan(0.5);
+    }
+  });
+  it('checks each scope before reading any image', async () => {
+    const { ctl, files } = fixture();
+    for (const scope of principal.scopes)
+      await expect(
+        ctl.start(
+          {
+            principal: {
+              ...principal,
+              scopes: principal.scopes.filter((x) => x !== scope),
+            },
+          } as any,
+          job,
+        ),
+      ).rejects.toThrow('scoped');
+    expect(files.source).not.toHaveBeenCalled();
+  });
+  it('coordinates retries, captures one result and isolates workspaces', async () => {
+    const { ctl, provider, usage, receipts } = fixture(),
+      body = { ...job, model: 'seedream-flash' };
+    await ctl.start(req, body);
+    await new Promise((r) => setImmediate(r));
+    const { data } = await ctl.start(req, body);
+    expect(data.status).toEqual('ready');
+    expect(provider.generate).toHaveBeenCalledTimes(1);
+    expect(provider.generate.mock.calls[0][0].inputs[0].buffer).toEqual(png);
+    expect(usage.settleCapability).toHaveBeenCalledTimes(1);
+    expect(usage.settleCapability.mock.calls[0][0].actualCostUsd).toBe(0.018);
+    expect(JSON.stringify([...receipts.values()])).not.toContain(job.prompt);
+    await expect(
+      ctl.start(req, { ...body, prompt: 'new prompt' }),
+    ).rejects.toThrow('already used');
+    await expect(
+      ctl.status(
+        { principal: { ...principal, workspaceId: 'other' } } as any,
+        job.id,
+      ),
+    ).rejects.toThrow();
+  });
+  it('fails closed on provider errors and releases the reservation', async () => {
+    const { ctl, provider, usage, files } = fixture();
+    provider.generate.mockRejectedValueOnce(
+      new Error('private provider error'),
+    );
+    await ctl.start(req, job);
+    await new Promise((r) => setImmediate(r));
+    expect((await ctl.status(req, job.id)).data.status).toEqual('failed');
+    expect(usage.releaseCapability).toHaveBeenCalledWith('hold');
+    expect(files.put).not.toHaveBeenCalled();
+  });
+  it('requires an exact readback and meters provider audio', () => {
+    const usage = {
+      input_tokens: 100,
+      output_tokens: 75,
+      output_token_details: { audio_tokens: 60 },
+    };
+    const pcm = Buffer.alloc(9600);
+    expect(
+      validateSpeech('Hi, there!', 'Hi there.', usage, pcm).audio.toString(
+        'ascii',
+        0,
+        4,
+      ),
+    ).toBe('RIFF');
+    expect(() => validateSpeech('Try it', 'Try it now', usage, pcm)).toThrow();
+    expect(() => validateSpeech('Try it', 'Try it', {}, pcm)).toThrow();
+  });
+});

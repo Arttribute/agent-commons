@@ -1,3 +1,4 @@
+import { readAloud, readModel, maxReadCost } from './read-aloud';
 import {
   BadRequestException,
   Body,
@@ -242,6 +243,30 @@ export class RuntimeController {
     if (!parsed.success)
       throw new BadRequestException('Supply a voice alias and short text');
     const { voice, text } = parsed.data;
+    if (
+      voice === 'studio-marin' ||
+      voice === 'studio-cedar' ||
+      voice === 'studio-coral'
+    ) {
+      const key = process.env.OPENAI_API_KEY;
+      if (!key) throw new ServiceUnavailableException('Speech unavailable');
+      const value = await this.invoke(
+        req,
+        res,
+        'speech',
+        readModel,
+        1,
+        1000 * maxReadCost,
+        () =>
+          readAloud(text, voice.slice(7) as 'marin' | 'cedar' | 'coral', key),
+        (result) => ({
+          units: Array.from(text).length,
+          cost: result.cost,
+          details: result.details,
+        }),
+      );
+      return new StreamableFile(value.audio, { type: 'audio/wav' });
+    }
     let voiceId: unknown;
     try {
       voiceId = JSON.parse(process.env.RUNTIME_VOICES_JSON || '{}')[

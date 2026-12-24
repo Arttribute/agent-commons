@@ -2,6 +2,8 @@ export {
   CommonsClient,
   CommonsError,
   type CommonsRequestOptions,
+  type ProjectMediaRequest,
+  type ProjectMediaJob,
 } from "./client";
 export {
   buildWorkflowTemplate,
