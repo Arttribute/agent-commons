@@ -1,5 +1,17 @@
 # @agent-commons/sdk
 
+## 0.10.1
+
+### Patch Changes
+
+- 93f75f6: Expose decision input and cache usage and let callers select a supported transcription model.
+
+## 0.10.0
+
+### Minor Changes
+
+- 8b8b6c4: Add server-side project clients for predicate decisions, streaming speech and licensed course and game access.
+
 ## 0.9.0
 
 ### Minor Changes

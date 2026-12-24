@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { cors } from "hono/cors";
-import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { auth } from "../lib/auth.js";
 import { appEmailBrand, sendIdentityEmail } from "../lib/auth-config.js";
@@ -210,7 +209,19 @@ export function createIdentityApp(
 ) {
 const app = new Hono();
 
-app.use("*", logger());
+// OAuth codes, state and verification data can arrive in a query string.
+// Record one timing sample for the route template without logging the URL.
+app.use("*", async (c, next) => {
+  const start = performance.now();
+  await next();
+  console.log(JSON.stringify({
+    service: "identity",
+    method: c.req.method,
+    route: c.req.routePath,
+    status: c.res.status,
+    durationMs: Math.round(performance.now() - start),
+  }));
+});
 app.use("*", secureHeaders());
 app.use(
   "/api/*",

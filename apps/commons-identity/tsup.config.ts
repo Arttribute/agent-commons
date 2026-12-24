@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts"],
+  entry: { index: "src/index.ts", "register-link-client": "scripts/register-link-client.ts" },
   format: ["esm"],
   target: "node22",
   sourcemap: true,

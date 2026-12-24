@@ -14,6 +14,7 @@ export function createGatewayApp() {
   const app = new Hono<{ Variables: Variables }>();
   const counters = new Map<string, { minute: number; count: number }>();
 
+  let counterMinute = 0;
   const securityHeaders = secureHeaders();
   app.use("*", async (c, next) => {
     // The upload ticket is the sole authority for this one endpoint. Browsers
@@ -71,7 +72,7 @@ export function createGatewayApp() {
     ],
     exposeHeaders: ["x-request-id", "x-commons-service"],
   });
-  app.use("*", (c, next) => {
+  app.use("*", async (c, next) => {
     if (/^\/v1\/project-pages\/[^/]+\/chat$/.test(c.req.path)) {
       c.header("access-control-allow-origin", "*");
       c.header("access-control-allow-methods", "POST, OPTIONS");
@@ -86,7 +87,9 @@ export function createGatewayApp() {
     return crossOriginHeaders(c, next);
   });
   app.use("*", async (c, next) => {
-    const requestId = c.req.header("x-request-id") ?? `req_${randomUUID()}`;
+    const supplied = c.req.header("x-request-id");
+    const requestId = supplied && /^[A-Za-z0-9_.:-]{1,100}$/.test(supplied)
+      ? supplied : `req_${randomUUID()}`;
     c.set("requestId", requestId);
     c.header("x-request-id", requestId);
     await next();
@@ -295,7 +298,12 @@ export function createGatewayApp() {
   );
 
   app.use("/v1/*", async (c, next) => {
-    const principal = await authenticate(c.req.header("authorization"));
+    let principal;
+    try {
+      principal = await authenticate(c.req.header("authorization"));
+    } catch {
+      return c.json({error: {type: "service_unavailable", message: "Identity temporarily unavailable", requestId: c.get("requestId")}}, 503);
+    }
     if (!principal) {
       return c.json(
         {
@@ -309,6 +317,10 @@ export function createGatewayApp() {
       );
     }
     const minute = Math.floor(Date.now() / 60_000);
+    if (counterMinute !== minute) {
+      counters.clear();
+      counterMinute = minute;
+    }
     const bucket = counters.get(principal.projectId ?? principal.actorId);
     const count = bucket?.minute === minute ? bucket.count + 1 : 1;
     counters.set(principal.projectId ?? principal.actorId, { minute, count });
@@ -325,14 +337,16 @@ export function createGatewayApp() {
       );
     }
     c.set("principal", principal);
-    const required = requiredScope(c.req.method, c.req.path);
+    const restricted = principal.credentialType === "project_api_key" &&
+      principal.scopes.some(scope => /^(runtime|distribution):/.test(scope));
+    const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path);
     const granted = new Set(principal.scopes);
-    if (required && !granted.has(required)) {
+    if ((restricted && !required && c.req.path !== "/v1/identity") || (required && !granted.has(required))) {
       return c.json(
         {
           error: {
             type: "permission_error",
-            message: `Credential requires scope: ${required}`,
+            message: required ? `Credential requires scope: ${required}` : "Route unavailable for this credential",
             requestId: c.get("requestId"),
           },
         },
@@ -386,6 +400,13 @@ export function createGatewayApp() {
     headers.delete("host");
     headers.delete("content-length");
     headers.delete("authorization");
+    // Principal metadata is set exclusively by this gateway.
+    const internal: string[] = [];
+    headers.forEach((_, name) => { if (name.startsWith("x-commons-")) internal.push(name); });
+    for (const name of internal) headers.delete(name);
+    if (c.get("principal").credentialType === "project_api_key") {
+      for (const name of ["cookie", "x-owner-id", "x-initiator", "proxy-authorization"]) headers.delete(name);
+    }
     if (
       c.get("principal").credentialType === "legacy" ||
       (service === "common-os" && targetPath === "/auth/tenant")
@@ -501,6 +522,8 @@ async function recordUsage(event: {
         "content-type": "application/json",
         "x-commons-internal-secret": secret,
       },
+      signal: AbortSignal.timeout(3000),
+      redirect: "error",
       body: JSON.stringify({
         requestId: event.requestId,
         projectId: event.principal.projectId,
@@ -573,6 +596,11 @@ export function publicAssetRequestHeaders(input: HeadersInit) {
 }
 
 function requiredScope(method: string, path: string) {
+  if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
+  if (path.startsWith("/v1/runtime/speech")) return "runtime:speech";
+  if (path.startsWith("/v1/distribution/")) {
+    return path.endsWith("/claim") ? "distribution:claim" : "distribution:read";
+  }
   if (path.includes("/activity")) return "activity:read";
   if (path.startsWith("/v1/compute")) {
     return method === "GET" || method === "HEAD"
@@ -589,5 +617,20 @@ function requiredScope(method: string, path: string) {
       : "agents:write";
   }
   if (path.startsWith("/v1/usage")) return "usage:read";
+  return undefined;
+}
+
+// New partner keys explicitly opt into this closed list. Older general-purpose
+// credentials retain their current route policy. Never interpret an unclassified
+// endpoint as a grant to a restricted project.
+export function partnerScope(method: string, path: string) {
+  if (method === "GET" && path === "/v1/distribution/offers") return "distribution:read";
+  if (method !== "POST") return undefined;
+  if (path === "/v1/runtime/decisions") return "runtime:decisions";
+  if (path === "/v1/runtime/speech") return "runtime:speech";
+  if (path === "/v1/audio/transcriptions") return "runtime:transcribe";
+  if (path === "/v1/agents/run" || path === "/v1/agents/run/stream") return "agents:run";
+  if (/^\/v1\/distribution\/offers\/[0-9a-f-]{36}\/claim$/i.test(path)) return "distribution:claim";
+  if (/^\/v1\/distribution\/offers\/[0-9a-f-]{36}\/open$/i.test(path)) return "distribution:read";
   return undefined;
 }

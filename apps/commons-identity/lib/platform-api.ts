@@ -17,6 +17,11 @@ export const PLATFORM_SCOPES = [
   "compute:write",
   "activity:read",
   "usage:read",
+  "runtime:transcribe",
+  "runtime:decisions",
+  "runtime:speech",
+  "distribution:read",
+  "distribution:claim",
 ] as const;
 
 const hashKey = (value: string) =>
@@ -106,7 +111,7 @@ export async function createProjectApiKey(
   await assertProjectAccess(database, input.projectId, input.userId);
   const scopes = (input.scopes?.length
     ? input.scopes
-    : [...PLATFORM_SCOPES]
+    : PLATFORM_SCOPES.filter(s => !/^(runtime|distribution):/.test(s))
   ).filter((scope) => PLATFORM_SCOPES.includes(scope as any));
   const project = await database.query(
     `select environment from commons_project where id = $1`,
@@ -181,21 +186,27 @@ export async function introspectProjectApiKey(
   const result = await database.query(
     `select k.id as "keyId", k.project_id as "projectId", k.scopes,
             p.workspace_id as "workspaceId",
-            p.created_by_user_id as "userId", p.status as "projectStatus"
+            p.created_by_user_id as "userId", p.status as "projectStatus",
+            k.last_used_at as "lastUsedAt"
        from commons_project_api_key k
        join commons_project p on p.id = k.project_id
+       join commons_workspace_membership m
+         on m.user_id = p.created_by_user_id and m.workspace_id = p.workspace_id and m.status = 'active'
       where k.key_hash = $1 and k.status = 'active'
         and (k.expires_at is null or k.expires_at > now())`,
     [hashKey(rawKey)],
   );
   const record = result.rows[0];
   if (!record || record.projectStatus !== "active") return null;
-  void database
+  if (!record.lastUsedAt || Date.now() - new Date(record.lastUsedAt).getTime() >= 60_000) {
+    void database
     .query(
-      `update commons_project_api_key set last_used_at = now() where id = $1`,
+      `update commons_project_api_key set last_used_at = now() where id = $1
+       and (last_used_at is null or last_used_at < now() - interval '1 minute')`,
       [record.keyId],
     )
     .catch(() => {});
+  }
   return {
     active: true,
     actorId: record.userId,

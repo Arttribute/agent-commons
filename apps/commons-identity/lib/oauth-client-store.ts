@@ -133,3 +133,45 @@ export async function ensureOAuthClient(
     existing: false as const,
   };
 }
+
+/**
+ * Operator-only, create-only registration for linking an adult account. No
+ * general API, profile, offline or service scope. Operators verify domain
+ * control first. The partner generates a secret locally and only provides
+ * the verifier used by Identity, keeping the secret out of task definitions.
+ */
+export async function registerLinkClient(
+  database: Database,
+  input: { origin: string; clientId: string; secretHash: string; name: string },
+) {
+  const origin = new URL(input.origin);
+  if (
+    origin.origin !== input.origin ||
+    origin.protocol !== "https:" ||
+    !origin.hostname.includes(".") ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{1,59}$/.test(input.name) ||
+    !/^cc_[A-Za-z0-9_-]{32}$/.test(input.clientId) ||
+    !/^[A-Za-z0-9_-]{43}$/.test(input.secretHash)
+  ) throw new Error("Invalid link client metadata");
+
+  const { rows } = await database.query(
+    'select "clientId" from "oauthClient" where name = $1 or "clientId" = $2 limit 1',
+    [input.name, input.clientId],
+  );
+  if (rows.length) throw new Error("Link client already exists");
+  const callback = new URL("/api/common-id/callback", origin).href;
+  await database.query(
+    `insert into "oauthClient"
+      (id, "clientId", "clientSecret", disabled, "skipConsent", "enableEndSession",
+       "subjectType", scopes, "createdAt", "updatedAt", name, uri, "redirectUris",
+       "postLogoutRedirectUris", "tokenEndpointAuthMethod", "grantTypes",
+       "responseTypes", public, type, "requirePKCE", metadata)
+     values ($1, $2, $3, false, false, false, 'public', '["openid"]'::jsonb,
+       $4, $4, $5, $6, $7::jsonb, '[]'::jsonb, 'client_secret_basic',
+       '["authorization_code"]'::jsonb, '["code"]'::jsonb, false, 'web', true,
+       '{"purpose":"account_link"}'::jsonb)`,
+    [randomUUID(), input.clientId, input.secretHash, new Date(), input.name,
+      origin.origin, JSON.stringify([callback])],
+  );
+  return { clientId: input.clientId, callback };
+}

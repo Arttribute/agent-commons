@@ -57,6 +57,18 @@ const EXPIRATIONS = {
   "1-year": 365,
 } as const;
 
+const templates = [
+  { label: "Agent server", scopes: ["agents:read", "agents:run"] },
+  { label: "Chat with checks", scopes: ["agents:run", "runtime:decisions"] },
+  { label: "Voice", scopes: ["runtime:transcribe", "runtime:speech"] },
+  { label: "Content channel", scopes: ["distribution:read", "distribution:claim"] },
+  { label: "Compute monitor", scopes: ["compute:read"] },
+];
+
+function partnerScope(scope: string) {
+  return scope.startsWith("runtime:") || scope.startsWith("distribution:");
+}
+
 function expirationDate(value: keyof typeof EXPIRATIONS) {
   const days = EXPIRATIONS[value];
   if (!days) return null;
@@ -144,8 +156,16 @@ export function DeveloperApiKeysSection({
     [keys, selectedProjectId],
   );
 
+  const restricted = selectedScopes.some(partnerScope);
+  const restrictedScopes = selectedScopes.filter(
+    (scope) => scope === "agents:run" || partnerScope(scope),
+  );
+  const mixed = restricted && restrictedScopes.length !== selectedScopes.length;
+  const ready = Boolean(selectedProjectId && name.trim() && selectedScopes.length &&
+    !mixed && !working && selectedScopes.every((scope) => availableScopes.includes(scope)));
+
   async function createKey() {
-    if (!selectedProjectId || !name.trim() || selectedScopes.length === 0) return;
+    if (!ready) return;
     setWorking(true);
     setError(null);
     try {
@@ -328,7 +348,10 @@ export function DeveloperApiKeysSection({
             <label className="text-xs font-medium">Project</label>
             <Select
               value={selectedProjectId}
-              onValueChange={setSelectedProjectId}
+              onValueChange={(projectId) => {
+                setNewKey(null);
+                setSelectedProjectId(projectId);
+              }}
             >
               <SelectTrigger className="max-w-md">
                 <SelectValue />
@@ -382,7 +405,7 @@ export function DeveloperApiKeysSection({
               </Select>
               <Button
                 onClick={createKey}
-                disabled={working || !name.trim() || selectedScopes.length === 0}
+                disabled={!ready}
               >
                 {working ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -394,6 +417,19 @@ export function DeveloperApiKeysSection({
                 )}
               </Button>
             </div>
+            <div className="space-y-2">
+              <p className="text-xs font-medium">Choose a starting point or select scopes below</p>
+              <div className="flex flex-wrap gap-1.5">
+                {templates.filter((item) => item.scopes.every((scope) => availableScopes.includes(scope)))
+                  .map((item) => (
+                    <Button key={item.label} variant="outline" type="button" size="sm"
+                      aria-pressed={item.scopes.length === selectedScopes.length && item.scopes.every((scope) => selectedScopes.includes(scope))}
+                      onClick={() => setSelectedScopes([...item.scopes])}>
+                      {item.label}
+                    </Button>
+                  ))}
+              </div>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {availableScopes.map((scope) => {
                 const active = selectedScopes.includes(scope);
@@ -401,6 +437,7 @@ export function DeveloperApiKeysSection({
                   <button
                     key={scope}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleScope(scope)}
                     className={cn(
                       "rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors",
@@ -414,9 +451,28 @@ export function DeveloperApiKeysSection({
                 );
               })}
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Select at least one scope. Read and run are selected by default.
-            </p>
+            {restricted ? (
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs leading-5" role="status">
+                <p className="font-medium">Restricted partner key</p>
+                <p>Runtime and distribution keys can include the agent run scope. Keep this key on your server.
+                  Use a separate credential for workspace, compute and key management.</p>
+                {selectedScopes.includes("agents:run") && (
+                  <p>Agent runs use the project owner’s access. Use a dedicated owner to isolate an external app.</p>
+                )}
+                {selectedScopes.includes("runtime:speech") && (
+                  <p>Spoken replies require a licensed voice alias assigned to this project.</p>
+                )}
+                {mixed && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setSelectedScopes(restrictedScopes)}>
+                    Remove incompatible scopes
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {availableScopes.length ? "Select at least one scope. Keep credentials on a trusted server." : "Scopes unavailable. Reload to try again."}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">

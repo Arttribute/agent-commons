@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export interface GatewayPrincipal {
@@ -20,6 +20,38 @@ function identityJwks() {
     jwks = createRemoteJWKSet(new URL(url));
   }
   return jwks;
+}
+
+// Share a single outstanding identity lookup for simultaneous requests on a
+// project. Do not cache the result: revocation applies to the very next lookup.
+const pending = new Map<string, Promise<GatewayPrincipal | null>>();
+async function projectPrincipal(token: string) {
+  if (token.length > 256) return null;
+  const url = process.env.COMMONS_IDENTITY_PLATFORM_URL;
+  const secret = process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
+  if (!url || !secret) throw new Error("Gateway identity configuration missing");
+  const key = createHash("sha256").update(token).digest("hex");
+  const existing = pending.get(key);
+  if (existing) return existing;
+  if (pending.size >= 1024) throw new Error("Identity queue full");
+  const result = fetch(url.replace(/\/$/, "") + "/internal/api-keys/introspect", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-commons-internal-secret": secret },
+    body: JSON.stringify({ key: token }),
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
+  }).then(async response => {
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const principal = await response.json() as GatewayPrincipal & {active?: boolean};
+    return principal.active === true && principal.credentialType === "project_api_key" &&
+      principal.projectId && principal.workspaceId && principal.actorId && Array.isArray(principal.scopes)
+      ? principal : null;
+  }).finally(() => pending.delete(key));
+  pending.set(key, result);
+  return result;
 }
 
 export async function authenticate(
@@ -50,27 +82,7 @@ export async function authenticate(
     };
   }
 
-  if (token.startsWith("csk_")) {
-    const platformUrl = process.env.COMMONS_IDENTITY_PLATFORM_URL;
-    const secret = process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
-    if (!platformUrl || !secret) throw new Error("Gateway identity configuration missing");
-    const response = await fetch(
-      `${platformUrl.replace(/\/$/, "")}/internal/api-keys/introspect`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-commons-internal-secret": secret,
-        },
-        body: JSON.stringify({ key: token }),
-      },
-    );
-    if (!response.ok) return null;
-    const result = (await response.json()) as GatewayPrincipal & {
-      active?: boolean;
-    };
-    return result.active ? result : null;
-  }
+  if (token.startsWith("csk_")) return projectPrincipal(token);
 
   try {
     const { payload } = await jwtVerify(token, identityJwks(), {
@@ -119,6 +131,8 @@ export async function authenticate(
           "x-commons-internal-secret": secret,
         },
         body: JSON.stringify({ token }),
+        signal: AbortSignal.timeout(4000),
+        redirect: "error",
       },
     );
     if (!response.ok) return null;
@@ -172,7 +186,7 @@ export function verifyInternalSignature(
   const secret = process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
   if (!secret) return false;
   const timestamp = headers.get("x-commons-timestamp") ?? "";
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 60) return false;
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 60) return false;
   const values = [
     timestamp,
     method.toUpperCase(),

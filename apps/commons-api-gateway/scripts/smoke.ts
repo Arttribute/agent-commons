@@ -132,6 +132,9 @@ if (desktopCors.headers.get("access-control-allow-origin") !== "*")
 
 /** Routes that carry user data and must stay behind the credential check. */
 const protectedRoutes = [
+  "/v1/runtime/decisions",
+  "/v1/runtime/speech",
+  "/v1/distribution/offers",
   "/v1/identity",
   "/v1/agents",
   "/v1/project-pages",
@@ -296,3 +299,5 @@ if (failures.length > 0) {
 console.log(
   `Gateway smoke test passed (${publicRoutes.length} public, ${protectedRoutes.length} protected routes verified).`,
 );
+
+await import("./partner-smoke.js");

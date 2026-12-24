@@ -120,6 +120,29 @@ var CommonsClient = class {
     return response.json();
   }
   // ── Models ────────────────────────────────────────────────────────────────
+  get runtime() {
+    return {
+      decide: (body, options = {}) => this.request("POST", "/v1/runtime/decisions", body, options),
+      speech: async (body, signal) => {
+        const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
+          method: "POST",
+          headers: this.headers(),
+          body: JSON.stringify(body),
+          signal
+        });
+        if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
+        return response.body;
+      }
+    };
+  }
+  get distribution() {
+    const path = "/v1/distribution/offers";
+    return {
+      offers: () => this.request("GET", path),
+      claim: (id, subject) => this.request("POST", path + "/" + encodeURIComponent(id) + "/claim", { subject }),
+      open: (id, subject) => this.request("POST", path + "/" + encodeURIComponent(id) + "/open", { subject })
+    };
+  }
   get models() {
     return {
       /** List all available LLM models from the registry */
@@ -1388,6 +1411,7 @@ var CommonsClient = class {
       transcribe: (file, options) => {
         const body = new FormData();
         body.append("file", file.data, file.name);
+        if (options?.model) body.set("model", options.model);
         if (options?.durationMs !== void 0)
           body.set("durationMs", String(options.durationMs));
         return this.request("POST", "/v1/audio/transcriptions", body, {
