@@ -63,6 +63,7 @@ const templates = [
   { label: "Voice", scopes: ["runtime:transcribe", "runtime:speech"] },
   { label: "Content channel", scopes: ["distribution:read", "distribution:claim"] },
   { label: "Project statement", scopes: ["billing:read"] },
+  { label: "Image and film", scopes: ["runtime:media", "storage:read", "storage:write"] },
   { label: "Private storage", scopes: ["storage:read", "storage:write"] },
   { label: "Storage export", scopes: ["storage:read"] },
   { label: "Compute monitor", scopes: ["compute:read"] },
@@ -465,8 +466,9 @@ export function DeveloperApiKeysSection({
                 {selectedScopes.some((s) => s.startsWith("storage:")) && (
                   <p>Each project has private media storage. Read includes original file downloads. Write creates new objects. Only add storage:delete if the service needs to permanently erase files.</p>
                 )}
+                {selectedScopes.includes("runtime:media") && <p>Creating images and film also requires storage:read and storage:write. Quoted jobs use project credits.</p>}
                 {selectedScopes.includes("runtime:speech") && (
-                  <p>Spoken replies require a licensed voice alias assigned to this project.</p>
+                  <p>Choose a built-in voice or a licensed voice alias assigned to this project.</p>
                 )}
                 {mixed && (
                   <Button type="button" size="sm" variant="outline" onClick={() => setSelectedScopes(restrictedScopes)}>

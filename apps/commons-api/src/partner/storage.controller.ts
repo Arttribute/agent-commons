@@ -29,6 +29,7 @@ import {
   S3Client,
   DeleteObjectCommand,
   GetObjectCommand,
+  type GetObjectCommandOutput,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -229,6 +230,25 @@ export class StorageController {
     @Param('id') id: string,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const output = await this.source(req, id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-SHA256', output.Metadata?.sha256 || '');
+    return new StreamableFile(output.Body as Readable, {
+      type: output.ContentType || 'application/octet-stream',
+      length: output.ContentLength,
+      disposition: 'attachment; filename="' + id + '"',
+    });
+  }
+  async source(
+    req: ProjectRequest,
+    id: string,
+  ): Promise<
+    GetObjectCommandOutput & {
+      Body: NonNullable<GetObjectCommandOutput['Body']>;
+    }
+  > {
     const prefix = storagePrefix(req, 'read');
     const output = await this.s3
       .send(
@@ -243,15 +263,7 @@ export class StorageController {
         throw error;
       });
     if (!output.Body) throw new NotFoundException();
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('X-Content-SHA256', output.Metadata?.sha256 || '');
-    return new StreamableFile(output.Body as Readable, {
-      type: output.ContentType || 'application/octet-stream',
-      length: output.ContentLength,
-      disposition: 'attachment; filename="' + id + '"',
-    });
+    return { ...output, Body: output.Body };
   }
   @Delete(':id')
   @HttpCode(204)

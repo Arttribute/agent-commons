@@ -1,3 +1,4 @@
+import { PartnerMediaController } from './media.controller';
 import { StatementController } from './statement.controller';
 import { StorageController } from './storage.controller';
 import { Module } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { DistributionController } from './distribution.controller';
   imports: [UsageModule, DatabaseModule],
   controllers: [
     RuntimeController,
+    PartnerMediaController,
     DistributionController,
     StorageController,
     StatementController,
