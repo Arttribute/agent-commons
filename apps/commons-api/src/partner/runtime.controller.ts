@@ -70,10 +70,46 @@ export function probabilities(data: unknown, names: string[]) {
   return Object.fromEntries(byName);
 }
 
+// Standard processing for short text. The API includes cache hits and writes in
+// input_tokens. Only the aggregate amounts are retained by the credit service.
+export function decisionUsage(response: unknown) {
+  const count = z.number().int().nonnegative();
+  const { usage } = z
+    .object({
+      usage: z.object({
+        input_tokens: count.positive(),
+        input_tokens_details: z
+          .object({
+            cached_tokens: count.default(0),
+            cache_write_tokens: count.default(0),
+          })
+          .optional(),
+      }),
+    })
+    .parse(response);
+  const inputTokens = usage.input_tokens;
+  const cachedTokens = usage.input_tokens_details?.cached_tokens ?? 0;
+  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens ?? 0;
+  if (cachedTokens + cacheWriteTokens > inputTokens)
+    throw Error('Inconsistent decision usage');
+  return { inputTokens, cachedTokens, cacheWriteTokens };
+}
+export function decisionCost(
+  usage: ReturnType<typeof decisionUsage>,
+  perMillion: number,
+) {
+  const { inputTokens, cachedTokens, cacheWriteTokens } = usage;
+  const regular = inputTokens - cachedTokens - cacheWriteTokens;
+  return (
+    (perMillion * (regular + cachedTokens * 0.1 + cacheWriteTokens * 1.25)) /
+    1_000_000
+  );
+}
+
 @Controller({ version: '1', path: 'runtime' })
 export class RuntimeController {
   constructor(private readonly usage: UsageService) {}
-  // Operator-set tariffs in USD per 1000 input characters (speech) or predicate.
+  // Estimate a ceiling first. Settle the reported usage before returning the result.
   // Refuse unrated deployments. Keep prices, provider keys and voice grants server-side.
   private async invoke<T>(
     req: ProjectRequest,
@@ -83,6 +119,11 @@ export class RuntimeController {
     units: number,
     price: number,
     call: () => Promise<T>,
+    meter?: (value: T) => {
+      units: number;
+      cost: number;
+      details: Record<string, number>;
+    },
   ) {
     const p = requireProject(req, 'runtime:' + capability);
     if (!Number.isFinite(price) || price <= 0)
@@ -98,8 +139,21 @@ export class RuntimeController {
       metadata,
     });
     let output: T;
+    let actual: {
+      units: number;
+      cost: number;
+      details: Record<string, number>;
+    } = { units, cost, details: {} };
+
     try {
       output = await call();
+      if (meter) actual = meter(output);
+      if (
+        !Number.isFinite(actual.cost) ||
+        actual.cost <= 0 ||
+        actual.cost > cost
+      )
+        throw Error('Unexpected runtime charge');
     } catch {
       await this.usage.releaseCapability(hold?.reservationId);
       throw new ServiceUnavailableException('Runtime unavailable');
@@ -107,13 +161,13 @@ export class RuntimeController {
     await this.usage.settleCapability({
       reservationId: hold?.reservationId,
       capability,
-      actualCostUsd: cost,
+      actualCostUsd: actual.cost,
       idempotencyKey: id + ':capture',
-      metadata,
+      metadata: { ...metadata, units: actual.units, ...actual.details },
     });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('x-commons-runtime-model', model);
-    res.setHeader('x-commons-runtime-units', String(units));
+    res.setHeader('x-commons-runtime-units', String(actual.units));
     return output;
   }
   @Post('decisions')
@@ -132,13 +186,21 @@ export class RuntimeController {
     const model = 'gpt-6-luna';
     const key = process.env.OPENAI_API_KEY;
     if (!key) throw new ServiceUnavailableException('Decisions unavailable');
+    const rate = Number(process.env.OPENAI_DECISIONS_USD_PER_MILLION ?? '0.10');
+    const payload = JSON.stringify({
+      model,
+      input,
+      questions: questions.map((q) => ({ ...q, type: 'predicate' })),
+    });
+    // A byte per token plus provider framing, with the worst-case cache-write premium.
+    const ceiling = Buffer.byteLength(payload) + 4096;
     return this.invoke(
       req,
       res,
       'decisions',
       model,
-      questions.length,
-      Number(process.env.RUNTIME_USD_PER_1K_PREDICATES),
+      ceiling,
+      (rate * 1.25) / 1000,
       async () => {
         const r = await fetch('https://api.openai.com/v1/decisions', {
           method: 'POST',
@@ -146,24 +208,27 @@ export class RuntimeController {
             'content-type': 'application/json',
             authorization: 'Bearer ' + key,
           },
-          body: JSON.stringify({
-            model,
-            input,
-            questions: questions.map((q) => ({ ...q, type: 'predicate' })),
-          }),
+          body: payload,
           signal: AbortSignal.timeout(3500),
         });
         if (!r.ok) throw new Error();
+        const response = await r.json();
         return {
           data: {
             model,
+            usage: decisionUsage(response),
             probabilities: probabilities(
-              await r.json(),
+              response,
               questions.map((q) => q.name),
             ),
           },
         };
       },
+      ({ data }) => ({
+        units: data.usage.inputTokens,
+        cost: decisionCost(data.usage, rate),
+        details: data.usage,
+      }),
     );
   }
   @Post('speech')
@@ -194,7 +259,10 @@ export class RuntimeController {
       'speech',
       model,
       Array.from(text).length,
-      Number(process.env.RUNTIME_USD_PER_1K_SPEECH_CHARS),
+      Number(
+        process.env.RUNTIME_USD_PER_1K_SPEECH_CHARS ??
+          process.env.ELEVENLABS_TTS_COST_USD_PER_1K_CHARACTERS,
+      ),
       async () => {
         const r = await fetch(
           'https://api.elevenlabs.io/v1/text-to-speech/' +

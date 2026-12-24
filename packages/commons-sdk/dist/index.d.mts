@@ -1841,6 +1841,11 @@ declare class CommonsClient {
             data: {
                 model: string;
                 probabilities: Record<string, number>;
+                usage?: {
+                    inputTokens: number;
+                    cachedTokens: number;
+                    cacheWriteTokens: number;
+                };
             };
         }>;
         speech: (body: {
@@ -3309,6 +3314,7 @@ declare class CommonsClient {
     get audio(): {
         transcribe: (file: UploadFileInput, options?: {
             durationMs?: number;
+            model?: "gpt-4o-mini-transcribe" | "gpt-4o-transcribe" | "whisper-1";
             idempotencyKey?: string;
         }) => Promise<{
             data: {

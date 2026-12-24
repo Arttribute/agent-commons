@@ -1411,6 +1411,7 @@ var CommonsClient = class {
       transcribe: (file, options) => {
         const body = new FormData();
         body.append("file", file.data, file.name);
+        if (options?.model) body.set("model", options.model);
         if (options?.durationMs !== void 0)
           body.set("durationMs", String(options.durationMs));
         return this.request("POST", "/v1/audio/transcriptions", body, {

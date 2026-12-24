@@ -25,6 +25,15 @@ function makeClient(fetch: jest.Mock) {
 // ── CommonsClient construction ─────────────────────────────────────────────────
 
 describe("CommonsClient", () => {
+  it("passes the transcription model in the multipart body", async () => {
+    const fetch = makeFetch({ data: { text: "example" } });
+    const client = makeClient(fetch);
+    await client.audio.transcribe(
+      { name: "speech.webm", data: new Blob(["sample"]) },
+      { model: "gpt-4o-transcribe", durationMs: 1000 },
+    );
+    expect(fetch.mock.calls[0][1].body.get("model")).toEqual("gpt-4o-transcribe");
+  });
   it("strips trailing slash from baseUrl", async () => {
     const fetch = makeFetch({ data: [] });
     const client = new CommonsClient({

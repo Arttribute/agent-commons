@@ -1,5 +1,7 @@
 import {
   probabilities,
+  decisionUsage,
+  decisionCost,
   requireProject,
   RuntimeController,
 } from './runtime.controller';
@@ -11,6 +13,71 @@ const principal = {
   scopes: ['runtime:decisions'],
 };
 describe('project runtime', () => {
+  it('settles short Decisions requests using provider counts, including cache hits and writes', () => {
+    const u = decisionUsage({
+      usage: {
+        input_tokens: 1000,
+        input_tokens_details: { cached_tokens: 500, cache_write_tokens: 200 },
+      },
+    });
+    expect(decisionCost(u, 0.1)).toBeCloseTo(0.00006, 10);
+    expect(() => decisionUsage({})).toThrow();
+    expect(() =>
+      decisionUsage({
+        usage: { input_tokens: 1, input_tokens_details: { cached_tokens: 2 } },
+      }),
+    ).toThrow();
+  });
+  it('does not bill the reservation ceiling or retain prompts', async () => {
+    const before = process.env.OPENAI_API_KEY;
+    const usage = {
+      authorizeCapability: jest.fn().mockResolvedValue({ reservationId: 'r' }),
+      settleCapability: jest.fn(),
+      releaseCapability: jest.fn(),
+    };
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            usage: { input_tokens: 50 },
+            answers: [{ name: 'risk', probability: 0.1 }],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(new Response('{}'));
+    try {
+      process.env.OPENAI_API_KEY = 'test';
+      const svc = new RuntimeController(usage as any);
+      const req = { principal } as any,
+        res = { setHeader: jest.fn() } as any;
+      const body = {
+        input: 'private text',
+        questions: [{ name: 'risk', instructions: 'classify' }],
+      };
+      await svc.decide(req, body, res);
+      expect(usage.settleCapability.mock.calls[0][0].actualCostUsd).toBeCloseTo(
+        0.000005,
+        10,
+      );
+      expect(JSON.stringify(usage.settleCapability.mock.calls)).not.toContain(
+        body.input,
+      );
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'x-commons-runtime-units',
+        '50',
+      );
+      await expect(svc.decide(req, body, res)).rejects.toThrow(
+        'Runtime unavailable',
+      );
+      expect(usage.releaseCapability).toHaveBeenCalledWith('r');
+      expect(usage.settleCapability).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+  });
   it('requires the exact signed project scope', () => {
     expect(
       requireProject({ principal } as any, 'runtime:decisions').projectId,
