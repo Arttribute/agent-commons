@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { signIn } from "next-auth/react";
+import { useNativeAuth } from "@/components/auth/use-native-auth";
 import { GoogleLogo } from "@/components/auth/google-logo";
 
 type SignInClientProps = {
@@ -28,60 +28,14 @@ export function SignInClient({
 }: SignInClientProps) {
   const router = useRouter();
   const { status } = useSession();
-  const [oauthQuery, setOauthQuery] = useState(initialOauthQuery);
-  const [prepareError, setPrepareError] = useState("");
-  const [googleStarting, setGoogleStarting] = useState(false);
-  const preparing = !oauthQuery && !prepareError;
-  const returnTo = useMemo(
-    () => `${appUrl}/auth/signin?callbackUrl=${encodeURIComponent(callbackUrl)}`,
-    [appUrl, callbackUrl]
-  );
+  const { returnTo, preparing, prepareError, submitEmail, continueWithGoogle } = useNativeAuth({
+    callbackUrl, initialOauthQuery, directGoogle, identityUrl, appUrl,
+  });
+  const oauthQuery = initialOauthQuery;
 
   useEffect(() => {
     if (status === "authenticated") router.replace(callbackUrl);
   }, [callbackUrl, router, status]);
-
-  useEffect(() => {
-    if (oauthQuery) return;
-    let cancelled = false;
-
-    async function prepare() {
-      try {
-        const res = await fetch(
-          `/api/auth/native/start?format=json&callbackUrl=${encodeURIComponent(callbackUrl)}`,
-          { cache: "no-store" }
-        );
-        const data = (await res.json().catch(() => ({}))) as {
-          oauthQuery?: string;
-          error?: string;
-        };
-        if (cancelled) return;
-        if (res.ok && data.oauthQuery) {
-          setOauthQuery(data.oauthQuery);
-        } else {
-          setPrepareError(data.error || "Could not prepare sign-in.");
-        }
-      } catch {
-        if (!cancelled) setPrepareError("Could not prepare sign-in.");
-      }
-    }
-
-    prepare();
-    return () => {
-      cancelled = true;
-    };
-  }, [callbackUrl, oauthQuery]);
-
-  async function continueWithGoogle() {
-    if (!directGoogle || googleStarting) return;
-    setGoogleStarting(true);
-    try {
-      await signIn("google", { callbackUrl });
-    } catch {
-      setPrepareError("Google sign-in could not start. Please try again.");
-      setGoogleStarting(false);
-    }
-  }
 
   return (
     <>
@@ -99,38 +53,26 @@ export function SignInClient({
           {error || prepareError}
         </p>
       )}
-      {directGoogle ? <button
+      <button
         type="button"
         onClick={() => void continueWithGoogle()}
-        disabled={googleStarting}
+        disabled={!!preparing}
         className="mb-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
       >
-        <GoogleLogo /> {googleStarting ? "Opening Google…" : "Continue with Google"}
-      </button> : <a
-        aria-disabled={preparing}
-        className={`mb-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-50 ${
-          preparing ? "pointer-events-none opacity-60" : ""
-        }`}
-        href={
-          oauthQuery
-            ? `${identityUrl}/native/sign-in/google?app=commonlabs&oauth_query=${encodeURIComponent(oauthQuery)}&return_to=${encodeURIComponent(returnTo)}`
-            : "#"
-        }
-      >
-        <GoogleLogo /> {preparing ? "Preparing sign-in..." : "Continue with Google"}
-      </a>}
+        <GoogleLogo /> {preparing === "google" ? "Opening Google…" : "Continue with Google"}
+      </button>
       <Divider />
-      <form method="post" action={`${identityUrl}/native/sign-in/email`} className="space-y-4">
+      <form onSubmit={submitEmail} method="post" action={`${identityUrl}/native/sign-in/email`} className="space-y-4">
         <input type="hidden" name="app" value="commonlabs" />
-        <input type="hidden" name="oauth_query" value={oauthQuery} />
+        <input type="hidden" name="oauth_query" defaultValue={oauthQuery} />
         <input type="hidden" name="return_to" value={returnTo} />
         <Field label="Email" name="email" type="email" autoComplete="email" />
         <Field label="Password" name="password" type="password" autoComplete="current-password" />
         <button
-          disabled={!oauthQuery}
+          disabled={!!preparing}
           className="w-full rounded-lg bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-wait disabled:bg-slate-300"
         >
-          {preparing ? "Preparing..." : "Sign in"}
+          {preparing === "email" ? "Preparing..." : "Sign in"}
         </button>
       </form>
       <p className="mt-6 text-center text-sm text-slate-500">
