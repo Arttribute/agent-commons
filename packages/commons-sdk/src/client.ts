@@ -121,11 +121,12 @@ export interface CommonsRequestOptions {
 
 export type ProjectMediaRequest = {
   id: string;
-  input: string;
   prompt: string;
-  model: "seedream-flash" | "seedream-5.5" | "seedance-flash" | "seedance-fast";
   maxCostUsd: number;
-};
+} & (
+  | { model: "seedream-flash" | "seedream-5.5"; input?: string }
+  | { model: "seedance-flash" | "seedance-fast"; input: string }
+);
 export type ProjectMediaJob = {
   id: string;
   model: string;
