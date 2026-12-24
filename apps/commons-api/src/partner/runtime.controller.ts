@@ -1,4 +1,10 @@
-import { readAloud, readModel, maxReadCost } from './read-aloud';
+import {
+  readAloud,
+  readModel,
+  maxReadCost,
+  premiumModel,
+  premiumMax,
+} from './read-aloud';
 import {
   BadRequestException,
   Body,
@@ -244,21 +250,29 @@ export class RuntimeController {
       throw new BadRequestException('Supply a voice alias and short text');
     const { voice, text } = parsed.data;
     if (
+      /^premium-(marin|cedar|coral)$/.test(voice) ||
       voice === 'studio-marin' ||
       voice === 'studio-cedar' ||
       voice === 'studio-coral'
     ) {
       const key = process.env.OPENAI_API_KEY;
+      const premium = voice.startsWith('premium-');
+      const model = premium ? premiumModel : readModel;
       if (!key) throw new ServiceUnavailableException('Speech unavailable');
       const value = await this.invoke(
         req,
         res,
         'speech',
-        readModel,
+        model,
         1,
-        1000 * maxReadCost,
+        1000 * (premium ? premiumMax : maxReadCost),
         () =>
-          readAloud(text, voice.slice(7) as 'marin' | 'cedar' | 'coral', key),
+          readAloud(
+            text,
+            voice.split('-')[1] as 'marin' | 'cedar' | 'coral',
+            key,
+            model,
+          ),
         (result) => ({
           units: Array.from(text).length,
           cost: result.cost,

@@ -176,6 +176,31 @@ describe('scoped media jobs', () => {
       output_token_details: { audio_tokens: 60 },
     };
     const pcm = Buffer.alloc(9600);
+    const pro = validateSpeech(
+      'Hello',
+      'Hello.',
+      usage,
+      pcm,
+      'gpt-realtime-2.1',
+    );
+    expect(pro.cost).toBeCloseTo((100 * 4 + 15 * 24 + 60 * 64) / 1e6, 10);
+    expect(() =>
+      validateSpeech(
+        'Hello',
+        'Hello',
+        { ...usage, input_token_details: { cached_tokens: 101 } },
+        pcm,
+      ),
+    ).toThrow();
+    expect(() =>
+      validateSpeech(
+        'Hello',
+        'Hello',
+        { ...usage, output_tokens: 5000 },
+        pcm,
+        'gpt-realtime-2.1',
+      ),
+    ).toThrow();
     expect(
       validateSpeech('Hi, there!', 'Hi there.', usage, pcm).audio.toString(
         'ascii',
