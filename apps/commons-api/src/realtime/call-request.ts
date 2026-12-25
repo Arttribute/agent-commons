@@ -160,7 +160,12 @@ export function liveSession(
       ? ''
       : 'Backchannel policy: Use light, occasional backchannels.',
     call.handoff
-      ? `Delegation policy: Delegate to the backend when: ${call.handoff.when}\nDo not delegate for anything else. Never guess a result while you wait.`
+      ? `Delegation policy:
+Delegate to the backend when:
+- ${call.handoff.when}
+Do not delegate when:
+- The request is about anything else.
+Delegate before you answer. The backend writes the whole answer, so never start, guess or invent any part of it. While you wait, say one short line such as "Let me think", then stay silent until the backend sends words. Speak those words faithfully.`
       : 'Delegation policy: Never delegate. Answer from what you know.',
   ];
   const trigger = (side: 'user' | 'agent', event: string) =>
