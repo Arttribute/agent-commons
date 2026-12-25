@@ -408,6 +408,8 @@ export class LiveCall {
       );
       if (fresh.length) return this.block(who, fresh, turn);
       if (failing.length) {
+        // The rest of a stopped answer must stay unheard too.
+        if (who === "agent") this.mixer({ type: "drop" });
         if (turn && !turn.stopped) {
           turn.stopped = true;
           this.emit("caption", turn);
