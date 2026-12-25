@@ -1,4 +1,4 @@
-import {checkedChat, type CheckedChat} from "./chat";
+import {checkedChat, streamedChat, type CheckedChat, type StreamedChat} from "./chat";
 import {
   Agent,
   CreateAgentParams,
@@ -119,14 +119,47 @@ export interface CommonsRequestOptions {
   signal?: AbortSignal;
 }
 
+export type ProjectImageSettings = {
+  aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4" | "3:2" | "2:3";
+  size?: "1K" | "2K";
+  /** GPT image models only. */
+  quality?: "low" | "medium" | "high";
+  background?: "opaque" | "transparent";
+};
+export type ProjectVideoSettings = {
+  aspectRatio?: ProjectImageSettings["aspectRatio"];
+  seconds?: number;
+  resolution?: "480p" | "720p";
+  audio?: boolean;
+  /** How the images in inputs guide the clip. */
+  frames?: "first" | "first_last" | "reference";
+};
 export type ProjectMediaRequest = {
   id: string;
   prompt: string;
   maxCostUsd: number;
+  /** Up to eight private images, in the order the prompt refers to them. Use instead of input. */
+  inputs?: string[];
 } & (
-  | { model: "seedream-flash" | "seedream-5.5"; input?: string }
-  | { model: "seedance-flash" | "seedance-fast"; input: string }
+  | { model: "seedream-flash" | "seedream-5.5"; input?: string; settings?: ProjectImageSettings }
+  | {
+      model: "gpt-image-flare" | "gpt-image-sunburst";
+      input?: string;
+      /** A private PNG the size of the first image. Transparent pixels are repainted. */
+      mask?: string;
+      settings?: ProjectImageSettings;
+    }
+  | { model: "seedance-flash" | "seedance-fast"; input?: string; settings?: ProjectVideoSettings }
 );
+export type ProjectSpeechRequest = {
+  text: string;
+  /** For example fast-marin, studio-marin, premium-marin or a configured project alias. */
+  voice: string;
+  /** Delivery notes for a fast voice, such as "a tiny cheerful elf". */
+  style?: string;
+  /** Container for a fast voice. PCM is 24 kHz mono 16 bit. */
+  format?: "mp3" | "pcm" | "wav";
+};
 export type ProjectMediaJob = {
   id: string;
   model: string;
@@ -273,7 +306,18 @@ export class CommonsClient {
 
   /** Checked conversations for restricted project keys. See docs/partner-chat.md. */
   get chat() {
-    return {checked:(params:CheckedChat)=>checkedChat(this,params)}
+    return {
+      checked: (params: CheckedChat) => checkedChat(this, params),
+      /** One isolated turn as it is written. Check every part before release. */
+      stream: (params: StreamedChat) =>
+        streamedChat(async (body, signal) => {
+          const res = await this._fetch(this.baseUrl + "/v1/agents/run/stream", {
+            method: "POST", headers: this.headers({ Accept: "text/event-stream" }), body: JSON.stringify(body), signal,
+          });
+          if (!res.ok) throw new CommonsError("Chat stream unavailable", res.status, {});
+          return res;
+        }, params),
+    }
   }
 
   get runtime() {
@@ -286,7 +330,7 @@ export class CommonsClient {
       },
       decide: (body: {input: string; questions: {name: string; instructions: string}[]}, options: CommonsRequestOptions = {}) =>
         this.request<{data: {model: string; probabilities: Record<string, number>; usage?: {inputTokens: number; cachedTokens: number; cacheWriteTokens: number}}}>("POST", "/v1/runtime/decisions", body, options),
-      speech: async (body: {text: string; voice: string}, signal?: AbortSignal) => {
+      speech: async (body: ProjectSpeechRequest, signal?: AbortSignal) => {
         const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
           method: "POST", headers: this.headers(), body: JSON.stringify(body), signal,
         });

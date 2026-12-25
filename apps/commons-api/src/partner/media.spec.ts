@@ -120,6 +120,91 @@ describe('scoped media jobs', () => {
       ).rejects.toThrow('already used');
     },
   );
+  it('bounds references, frames, sound and repaint masks', () => {
+    const ref = (n: number) => 'abc12345-a0aa-4222-8bcc-00000000010' + n;
+    const { input: _, ...open } = job;
+    const still = { ...open, model: 'seedream-5.5', maxCostUsd: 1 };
+    const edit = { ...open, model: 'gpt-image-sunburst', maxCostUsd: 1 };
+    const clip = { ...open, maxCostUsd: 3 };
+    expect(
+      mediaPlan({
+        ...still,
+        inputs: [ref(1), ref(2), ref(3)],
+        settings: { aspectRatio: '16:9', size: '2K' },
+      }),
+    ).toMatchObject({
+      inputs: [ref(1), ref(2), ref(3)],
+      settings: { aspectRatio: '16:9', imageSize: '2K' },
+    });
+    expect(
+      mediaPlan({
+        ...edit,
+        inputs: [ref(1)],
+        mask: ref(2),
+        settings: { aspectRatio: '16:9' },
+      }).settings.aspectRatio,
+    ).toBe('3:2');
+    const talking = mediaPlan({
+      ...clip,
+      inputs: [ref(1), ref(2)],
+      settings: { seconds: 5, audio: true, frames: 'first_last' },
+    });
+    expect(
+      seedanceReferenceRoles(talking.model, talking.settings, [
+        'image',
+        'image',
+      ]),
+    ).toEqual(['first_frame', 'last_frame']);
+    expect(talking.settings).toMatchObject({
+      durationSeconds: 5,
+      generateAudio: true,
+    });
+    for (const bad of [
+      { ...still, inputs: [ref(1), ref(1)] },
+      { ...still, inputs: [job.id] },
+      { ...still, inputs: Array.from({ length: 9 }, (_, i) => ref(i)) },
+      { ...still, input: ref(1), inputs: [ref(2)] },
+      { ...still, inputs: [ref(1)], mask: ref(2) },
+      { ...still, settings: { seconds: 5 } },
+      { ...edit, mask: ref(2) },
+      { ...clip, inputs: [ref(1)], settings: { seconds: 60 } },
+      { ...clip, inputs: [ref(1)], settings: { size: '2K' } },
+      { ...clip, inputs: [ref(1)], settings: { frames: 'first_last' } },
+      { ...clip, inputs: [ref(1)], settings: { url: 'x' } },
+    ])
+      expect(() => mediaPlan(bad)).toThrow();
+  });
+  it('sends every reference in order with its mask to the image editor', async () => {
+    const { ctl, files, usage } = fixture();
+    const generate = jest.fn().mockResolvedValue({
+      buffer: png,
+      mimeType: 'image/png',
+      billing: { actualCostUsd: 0.05 },
+    });
+    Object.assign(ctl, { openai: { generate } });
+    const before = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test';
+    try {
+      const inputs = [job.input, 'abc12345-a0aa-4222-8bcc-000000000003'];
+      await ctl.start(req, {
+        id: job.id,
+        model: 'gpt-image-flare',
+        inputs,
+        mask: 'abc12345-a0aa-4222-8bcc-000000000004',
+        prompt: job.prompt,
+        maxCostUsd: 1,
+      });
+      await new Promise((r) => setImmediate(r));
+      expect(files.source).toHaveBeenCalledTimes(3);
+      const call = generate.mock.calls[0][0];
+      expect(call.inputs.map((i: any) => i.itemId)).toEqual(inputs);
+      expect(call.mask).toEqual(png);
+      expect(usage.settleCapability).toHaveBeenCalledTimes(1);
+    } finally {
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+  });
   it('checks each scope before reading any image', async () => {
     const { ctl, files } = fixture();
     for (const scope of principal.scopes)

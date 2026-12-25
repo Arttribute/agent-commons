@@ -37,9 +37,14 @@ import {
 import { DatabaseService } from '~/modules/database';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 
+// Operators can size a deployment without a release. Listing is paged below.
+const limit = (name: string, fallback: number) => {
+  const value = Number(process.env[name]);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+};
 const limits = {
-  objects: 500,
-  bytes: 256 * 1024 * 1024,
+  objects: limit('PROJECT_STORAGE_MAX_OBJECTS', 5000),
+  bytes: limit('PROJECT_STORAGE_MAX_MIB', 4096) * 1024 * 1024,
   objectBytes: 20 * 1024 * 1024,
 };
 const uuid =
@@ -89,7 +94,19 @@ export function mediaType(bytes: Buffer) {
     bytes.subarray(0, 128).includes('webm')
   )
     return 'video/webm';
-  throw new BadRequestException('Use PNG, JPEG, WebP, MP4 or WebM');
+  if (
+    bytes.length >= 44 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WAVE'
+  )
+    return 'audio/wav';
+  if (
+    bytes.length >= 128 &&
+    (bytes.toString('ascii', 0, 3) === 'ID3' ||
+      (bytes[0] === 0xff && (bytes[1] & 0xe6) === 0xe2))
+  )
+    return 'audio/mpeg';
+  throw new BadRequestException('Use PNG, JPEG, WebP, MP4, WebM, MP3 or WAV');
 }
 function absent(error: unknown) {
   return ['NoSuchKey', 'NotFound'].includes(
@@ -122,17 +139,24 @@ export class StorageController {
   // The bounded bucket prefix is the inventory. There is no second index
   // to rebuild after a failed request or a process restart.
   private async inventory(prefix: string) {
-    const result = await this.s3.send(
-      new ListObjectsV2Command({
-        Bucket: this.bucket(),
-        Prefix: prefix,
-        MaxKeys: limits.objects + 1,
-      }),
-      { abortSignal: AbortSignal.timeout(4000) },
-    );
-    if (result.IsTruncated)
-      throw new ServiceUnavailableException('Check storage quota');
-    const items = (result.Contents || []).map((entry) => {
+    const found: { Key?: string; Size?: number; LastModified?: Date }[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.s3.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket(),
+          Prefix: prefix,
+          MaxKeys: 1000,
+          ContinuationToken: token,
+        }),
+        { abortSignal: AbortSignal.timeout(4000) },
+      );
+      found.push(...(page.Contents || []));
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      if (page.IsTruncated && !token)
+        throw new ServiceUnavailableException('Check storage quota');
+    } while (token && found.length <= limits.objects);
+    const items = found.map((entry) => {
       if (
         !entry.Key?.startsWith(prefix) ||
         !uuid.test(entry.Key.slice(prefix.length)) ||
