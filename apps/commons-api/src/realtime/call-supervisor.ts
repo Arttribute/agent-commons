@@ -54,6 +54,24 @@ export function messageEvent(message: CallMessage) {
   };
 }
 
+const hum =
+  /^(?:m+h?m*|mhm|h+m+|uh[- ]?huh|yeah|yep|yes|yup|ok|okay|right|sure|wow|o+h|cool|nice|a+h|aha)(?:[\s,.!-]+(?:m+h?m*|h+m+|yeah|yes|ok|okay|right|sure))*[\s.,!]*$/i;
+/** Whether the other side has had a turn since this one. */
+function answered(turns: CallTurn[], last: CallTurn) {
+  return turns.some((t) => {
+    if (t.who === last.who || t.to <= last.to) return false;
+    // Talking over someone takes more than a word or two to be a turn.
+    if (t.from < last.to) return t.text.trim().split(/\s+/).length > 2;
+    // The agent's shortest reply is a turn. A person's "mm-hmm" is one only
+    // when it answers a question.
+    return (
+      t.who === 'agent' ||
+      !hum.test(t.text.trim()) ||
+      last.text.trim().endsWith('?')
+    );
+  });
+}
+
 /** Fragments carry times but no turn boundaries. Both sides can overlap. */
 export function addFragment(
   turns: CallTurn[],
@@ -63,15 +81,7 @@ export function addFragment(
   to: number,
 ) {
   const last = turns.findLast((t) => t.who === who);
-  // A short "mm-hmm" from the other side does not end a turn.
-  const between =
-    last &&
-    turns.some(
-      (t) =>
-        t.who !== who &&
-        t.to > last.to &&
-        t.text.trim().split(/\s+/).length > 2,
-    );
+  const between = last && answered(turns, last);
   // The rest of a stopped sentence stays with it, so it is never reused.
   if (last && (from - last.to < 1200 || (!between && !last.stopped))) {
     last.text += text;
