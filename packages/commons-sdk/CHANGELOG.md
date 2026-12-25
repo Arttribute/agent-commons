@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.17.1
+
+### Patch Changes
+
+- 10387bb: Live calls stop on a very short "stop", and an answer that fails a check before its sound starts stays unheard.
+
 ## 0.17.0
 
 ### Minor Changes
