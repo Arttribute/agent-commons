@@ -89,6 +89,18 @@ export function isBackchannel(text: string) {
   return agreeing.some((word) => word.startsWith(last)) ? undefined : false;
 }
 
+/** Whether the other person has had a turn since this one. */
+function answered(turns: LiveTurn[], last: LiveTurn) {
+  return turns.some((t) => {
+    if (t.who === last.who || t.to <= last.to) return false;
+    // Talking over someone takes more than a word or two to be a turn.
+    if (t.from < last.to) return t.text.trim().split(/\s+/).length > 2;
+    // The agent's shortest reply is a turn. A person's "mm-hmm" is one only
+    // when it answers a question.
+    return t.who === "agent" || isBackchannel(t.text) !== true || last.text.trim().endsWith("?");
+  });
+}
+
 /** Group timed fragments. Both people can be talking at once. */
 export function addWords(
   turns: LiveTurn[],
@@ -98,11 +110,7 @@ export function addWords(
   to: number,
 ) {
   const last = [...turns].reverse().find((t) => t.who === who);
-  const between =
-    last &&
-    turns.some(
-      (t) => t.who !== who && t.to > last.to && t.text.trim().split(/\s+/).length > 2,
-    );
+  const between = last && answered(turns, last);
   const near = last && from - last.to < 1200;
   // The rest of a stopped sentence belongs to it, and stays hidden with it.
   if (last && !last.interrupted && (near || (!between && !last.stopped))) {

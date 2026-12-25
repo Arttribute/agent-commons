@@ -183,6 +183,27 @@ describe("live captions", () => {
   });
 });
 
+it("starts a new turn after a one-word reply, but not after a hum", () => {
+  const turns: LiveTurn[] = [];
+  addWords(turns, "user", " Tell me a story. Stop.", 0, 1000);
+  addWords(turns, "agent", " Okay.", 1500, 1700);
+  addWords(turns, "user", " What is a comet?", 4000, 5000);
+  addWords(turns, "agent", " A ball of ice. Want to draw one?", 5400, 7000);
+  addWords(turns, "user", " Yes.", 7600, 7900);
+  addWords(turns, "agent", " Start with a circle", 8300, 9000);
+  addWords(turns, "user", " Mm-hmm.", 9500, 9700);
+  addWords(turns, "agent", " and add a tail.", 10400, 11000);
+  expect(turns.map((t) => t.text)).toEqual([
+    "Tell me a story. Stop.",
+    "Okay.",
+    "What is a comet?",
+    "A ball of ice. Want to draw one?",
+    "Yes.",
+    "Start with a circle and add a tail.",
+    "Mm-hmm.",
+  ]);
+});
+
 it("keeps the rest of a stopped sentence with it", () => {
   const turns: LiveTurn[] = [];
   addWords(turns, "user", " My name is", 0, 500)!.stopped = true;

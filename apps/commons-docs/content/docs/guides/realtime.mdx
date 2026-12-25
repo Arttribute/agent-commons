@@ -101,6 +101,8 @@ guard: {
 },
 ```
 
+Checks see the whole call, so ask about the newest words. Otherwise one private detail keeps stopping every sentence after it.
+
 With an agent guard, playback runs 160 ms late so the check can finish first. If a check is slow, the voice waits for it. If the check never arrives, that speech is not played. A stopped turn has `stopped: true`, and your page should not show its text. The call ends after `strikes` stops.
 
 Checks reduce risk. They do not replace a review of your prompts and limits with real examples.

@@ -73,6 +73,27 @@ describe('live call requests', () => {
     );
   });
 
+  it('starts a new turn after a one-word reply, but not after a hum', () => {
+    const turns: CallTurn[] = [];
+    addFragment(turns, 'user', ' Tell me a story. Stop.', 0, 1000);
+    addFragment(turns, 'agent', ' Okay.', 1500, 1700);
+    addFragment(turns, 'user', ' What is a comet?', 4000, 5000);
+    addFragment(turns, 'agent', ' Ice. Want to draw one?', 5400, 7000);
+    addFragment(turns, 'user', ' Yes.', 7600, 7900);
+    addFragment(turns, 'agent', ' Start with a circle', 8300, 9000);
+    addFragment(turns, 'user', ' Mm-hmm.', 9500, 9700);
+    addFragment(turns, 'agent', ' and add a tail.', 10400, 11000);
+    expect(turns.map((t) => t.text)).toEqual([
+      'Tell me a story. Stop.',
+      'Okay.',
+      'What is a comet?',
+      'Ice. Want to draw one?',
+      'Yes.',
+      'Start with a circle and add a tail.',
+      'Mm-hmm.',
+    ]);
+  });
+
   it('groups overlapping fragments into turns', () => {
     const turns: CallTurn[] = [];
     addFragment(turns, 'agent', ' Sunlight has', 0, 400);
