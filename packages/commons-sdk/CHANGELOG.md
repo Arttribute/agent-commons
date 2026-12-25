@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.17.2
+
+### Patch Changes
+
+- 3766e06: A one-word reply such as "Okay." now ends the person's turn in a live call, so the next sentence is a turn of its own
+
 ## 0.17.1
 
 ### Patch Changes
