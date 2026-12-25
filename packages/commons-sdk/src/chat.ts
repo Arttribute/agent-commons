@@ -184,3 +184,79 @@ export async function recoverChatTurn<T>(
     await delay(Math.min(250 * 2 ** attempt, 2000), signal);
   }
 }
+
+export type StreamedChat = {
+  agentId: string;
+  /** One complete prompt, up to 120,000 characters. */
+  content: string;
+  /** Up to four PNG, JPEG or WebP data URLs for a model that reads images. */
+  images?: string[];
+  maxOutputTokens?: number;
+  reasoningEffort?: "none" | "low" | "medium" | "high";
+  signal?: AbortSignal;
+};
+export type StreamedChatEvent =
+  | { type: "delta"; text: string }
+  | { type: "done"; answer: string; complete: boolean; usage: ChatUsage };
+/**
+ * One isolated turn as it is written. Nothing here has been checked, so hold
+ * each part until your output policy accepts it. Never retry automatically.
+ */
+export async function* streamedChat(
+  open: (body: unknown, signal?: AbortSignal) => Promise<Response>,
+  { agentId, content, images, maxOutputTokens, reasoningEffort, signal }: StreamedChat,
+): AsyncGenerator<StreamedChatEvent> {
+  if (!agentId || agentId.length > 128 || !content?.trim())
+    throw new TypeError("An agent and a prompt are required");
+  const response = await open(
+    {
+      agentId,
+      provenance: { mode: "off" },
+      computerRequest: { enabled: false },
+      messages: [{ role: "user", content }],
+      ...(images?.length ? { images } : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    },
+    signal,
+  );
+  if (!response.body) throw new Error("Chat stream unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const event = JSON.parse(line.slice(5));
+        if (event.type === "delta") yield { type: "delta", text: event.text };
+        if (event.type === "error")
+          throw new Error(event.message || "Chat stream failed");
+        if (event.type === "done") {
+          const model = event.metadata?.model?.modelId;
+          if (event.metadata?.execution !== "isolated-text" || !validText(model))
+            throw new Error("Invalid isolated chat receipt");
+          yield {
+            type: "done",
+            answer: event.content,
+            complete: event.metadata.complete === true,
+            usage: {
+              model,
+              inputTokens: event.usage.inputTokens,
+              outputTokens: event.usage.outputTokens,
+              traceId: event.metadata.traceId,
+            },
+          };
+          return;
+        }
+      }
+      if (done) throw new Error("Chat stream ended early");
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}

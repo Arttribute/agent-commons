@@ -55,7 +55,7 @@ async function restore(id:string, signal:AbortSignal){
 
 The helper makes at most fourteen GET attempts through the supplied reader with bounded backoff. It stops on a missing or completed receipt. Pass a signal with a deadline and abort it on session change. Give receipts the same retention and deletion rules as the underlying conversation.
 
-Keep memory, authorization, history and retention in your application. Exclude blocked, expired, removed, unapproved and cross-profile turns. If permission changed, begin a new context window. The isolated runtime has no session, tool, computer or token stream. While waiting, show the submitted message and a small pending indicator. Never stream an unchecked partial answer. Acknowledge what the person asked, give a useful answer first, then ask a follow-up when it helps.
+Keep memory, authorization, history and retention in your application. Exclude blocked, expired, removed, unapproved and cross-profile turns. If permission changed, begin a new context window. The isolated runtime has no session, tool or computer. While waiting, show the submitted message and a small pending indicator. Never show or speak an unchecked partial answer. For voice, use `client.chat.stream` on the server, check each finished sentence, and send its audio only after the check passes. The first sentence can then play while the rest is still being written. Acknowledge what the person asked, give a useful answer first, then ask a follow-up when it helps.
 
 ## Delivery, cost and failures
 

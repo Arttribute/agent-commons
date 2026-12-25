@@ -1,10 +1,13 @@
-export { packChatPrompt, recoverChatTurn, type ChatExchange, type ChatPrompt, type CheckedChat, type ChatResult, type ChatUsage, type ChatStage, type ChatReceipt } from "./chat";
+export { packChatPrompt, recoverChatTurn, type ChatExchange, type ChatPrompt, type CheckedChat, type ChatResult, type ChatUsage, type ChatStage, type ChatReceipt, type StreamedChat, type StreamedChatEvent } from "./chat";
 export {
   CommonsClient,
   CommonsError,
   type CommonsRequestOptions,
   type ProjectMediaRequest,
   type ProjectMediaJob,
+  type ProjectImageSettings,
+  type ProjectVideoSettings,
+  type ProjectSpeechRequest,
 } from "./client";
 export {
   buildWorkflowTemplate,

@@ -63,8 +63,10 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
       aspectRatio && aspectRatio !== 'auto' && !isUhd
         ? `${input.prompt}\nUse a ${String(aspectRatio)} aspect ratio.`
         : input.prompt;
+    // Several references or a 2K canvas can take longer than a status poll.
     const payload = await this.request('/images/generations', {
       method: 'POST',
+      signal: AbortSignal.timeout(120_000),
       body: JSON.stringify({
         model: modelId,
         prompt,
@@ -243,9 +245,9 @@ export class BytePlusMediaProvider implements MediaProviderAdapter {
         'BytePlus ModelArk media generation is not configured on this environment.',
       );
     const response = await safeFetch(`${baseUrl}${path}`, {
+      signal: AbortSignal.timeout(30_000),
       ...init,
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
       headers: {
         Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',

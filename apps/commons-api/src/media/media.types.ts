@@ -55,6 +55,8 @@ export type MediaGenerateRequest = {
   prompt: string;
   operation: MediaOperation;
   inputs: MediaInputAsset[];
+  /** PNG with transparent pixels over the area to repaint in the first input. */
+  mask?: Buffer;
   settings: Record<string, unknown>;
   onProgress?: (progress: number, providerOperationId?: string) => Promise<void>;
 };

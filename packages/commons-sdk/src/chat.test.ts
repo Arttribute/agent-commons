@@ -126,3 +126,43 @@ it("recovers a pending receipt and stops on missing", async () => {
   expect(await recoverChatTurn("r", read)).toEqual({ state: "missing" });
   expect(read).toHaveBeenCalledTimes(3);
 });
+
+describe("streamed isolated chat", () => {
+  const done = {
+    type: "done",
+    content: "Hello there.",
+    usage: { inputTokens: 9, outputTokens: 3 },
+    metadata: { execution: "isolated-text", complete: true, traceId: "t", model: { modelId: "m" } },
+  };
+  const reply = (...parts: string[]) =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          for (const part of parts) c.enqueue(new TextEncoder().encode(part));
+          c.close();
+        },
+      }),
+    );
+  const client = (response: Response) => {
+    const fetch = jest.fn().mockResolvedValue(response);
+    return { fetch, client: new CommonsClient({ baseUrl: "http://api.test", apiKey: "k", fetch: fetch as any }) };
+  };
+  const all = async (stream: AsyncGenerator<unknown>) => {
+    const events = [];
+    for await (const event of stream) events.push(event);
+    return events;
+  };
+  it("joins split events and returns the receipt", async () => {
+    const body = `data: {"type":"delta","text":"Hello "}\n\ndata: {"type":"keepalive"}\n\ndata: ${JSON.stringify(done)}\n\n`;
+    const { client: commons, fetch } = client(reply(body.slice(0, 20), body.slice(20, 90), body.slice(90)));
+    expect(await all(commons.chat.stream({ agentId: "a", content: "Hi", maxOutputTokens: 200 }))).toEqual([
+      { type: "delta", text: "Hello " },
+      { type: "done", answer: "Hello there.", complete: true, usage: { model: "m", inputTokens: 9, outputTokens: 3, traceId: "t" } },
+    ]);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ maxOutputTokens: 200, messages: [{ role: "user", content: "Hi" }] });
+  });
+  it("rejects failures and connections that end without a receipt", async () => {
+    await expect(all(client(reply('data: {"type":"error","message":"No"}\n\n')).client.chat.stream({ agentId: "a", content: "Hi" }))).rejects.toThrow("No");
+    await expect(all(client(reply('data: {"type":"delta","text":"x"}\n\n')).client.chat.stream({ agentId: "a", content: "Hi" }))).rejects.toThrow("early");
+  });
+});
