@@ -1,4 +1,5 @@
-import {checkedChat, type CheckedChat} from "./chat";
+import type { LiveCallTicket } from "./realtime";
+import {checkedChat, streamedChat, type CheckedChat, type StreamedChat} from "./chat";
 import {
   Agent,
   CreateAgentParams,
@@ -119,14 +120,47 @@ export interface CommonsRequestOptions {
   signal?: AbortSignal;
 }
 
+export type ProjectImageSettings = {
+  aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4" | "3:2" | "2:3";
+  size?: "1K" | "2K";
+  /** GPT image models only. */
+  quality?: "low" | "medium" | "high";
+  background?: "opaque" | "transparent";
+};
+export type ProjectVideoSettings = {
+  aspectRatio?: ProjectImageSettings["aspectRatio"];
+  seconds?: number;
+  resolution?: "480p" | "720p";
+  audio?: boolean;
+  /** How the images in inputs guide the clip. */
+  frames?: "first" | "first_last" | "reference";
+};
 export type ProjectMediaRequest = {
   id: string;
   prompt: string;
   maxCostUsd: number;
+  /** Up to eight private images, in the order the prompt refers to them. Use instead of input. */
+  inputs?: string[];
 } & (
-  | { model: "seedream-flash" | "seedream-5.5"; input?: string }
-  | { model: "seedance-flash" | "seedance-fast"; input: string }
+  | { model: "seedream-flash" | "seedream-5.5"; input?: string; settings?: ProjectImageSettings }
+  | {
+      model: "gpt-image-flare" | "gpt-image-sunburst";
+      input?: string;
+      /** A private PNG the size of the first image. Transparent pixels are repainted. */
+      mask?: string;
+      settings?: ProjectImageSettings;
+    }
+  | { model: "seedance-flash" | "seedance-fast"; input?: string; settings?: ProjectVideoSettings }
 );
+export type ProjectSpeechRequest = {
+  text: string;
+  /** For example fast-marin, studio-marin, premium-marin or a configured project alias. */
+  voice: string;
+  /** Delivery notes for a fast voice, such as "a tiny cheerful elf". */
+  style?: string;
+  /** Container for a fast voice. PCM is 24 kHz mono 16 bit. */
+  format?: "mp3" | "pcm" | "wav";
+};
 export type ProjectMediaJob = {
   id: string;
   model: string;
@@ -137,6 +171,55 @@ export type ProjectMediaJob = {
   sha256?: string;
   mimeType?: string;
   bytes?: number;
+};
+
+export type LiveQuestion = {
+  name: string;
+  ask: string;
+  /** Leave out for a yes or no question. */
+  choices?: string[];
+};
+export type LiveCallRequest = {
+  /** The browser's offer, from `startLiveCall` in `@agent-commons/sdk/realtime`. */
+  sdp: string;
+  channel?: number;
+  /** Opaque ID for the person in your app. */
+  subject?: string;
+  /** An agent whose saved instructions the voice follows. */
+  agentId?: string;
+  instructions?: string;
+  /** live-fast replies soonest. live is the newest conversation model. */
+  model?: "live-fast" | "live";
+  voice?: string;
+  /** How long to wait during a pause before replying. */
+  pace?: "quick" | "balanced" | "patient";
+  history?: { role: "user" | "assistant"; text: string }[];
+  opening?: string;
+  /** Questions answered continuously as either side speaks. */
+  watch?: { user?: LiveQuestion[]; agent?: LiveQuestion[] };
+  /** Limits for yes or no questions. Speech stops when one is reached. */
+  guard?: {
+    user?: Record<string, number>;
+    agent?: Record<string, number>;
+    redirect?: string;
+    strikes?: number;
+  };
+  /** Who does work the voice cannot do itself, and when to ask. */
+  handoff?: { to: "agent" | "app"; when: string };
+  /** Longest length of the call. */
+  seconds?: number;
+  standbyAfter?: number;
+};
+export type LiveCallRecord = {
+  id: string;
+  status: "live" | "ended";
+  model: string;
+  seconds: number;
+  strikes: number;
+  endReason: string | null;
+  startedAt: string;
+  endsAt: string;
+  turns: { who: "user" | "agent"; text: string; from: number; to: number; stopped?: string[] }[];
 };
 
 export class CommonsClient {
@@ -273,7 +356,18 @@ export class CommonsClient {
 
   /** Checked conversations for restricted project keys. See docs/partner-chat.md. */
   get chat() {
-    return {checked:(params:CheckedChat)=>checkedChat(this,params)}
+    return {
+      checked: (params: CheckedChat) => checkedChat(this, params),
+      /** One isolated turn as it is written. Check every part before release. */
+      stream: (params: StreamedChat) =>
+        streamedChat(async (body, signal) => {
+          const res = await this._fetch(this.baseUrl + "/v1/agents/run/stream", {
+            method: "POST", headers: this.headers({ Accept: "text/event-stream" }), body: JSON.stringify(body), signal,
+          });
+          if (!res.ok) throw new CommonsError("Chat stream unavailable", res.status, {});
+          return res;
+        }, params),
+    }
   }
 
   get runtime() {
@@ -286,13 +380,39 @@ export class CommonsClient {
       },
       decide: (body: {input: string; questions: {name: string; instructions: string}[]}, options: CommonsRequestOptions = {}) =>
         this.request<{data: {model: string; probabilities: Record<string, number>; usage?: {inputTokens: number; cachedTokens: number; cacheWriteTokens: number}}}>("POST", "/v1/runtime/decisions", body, options),
-      speech: async (body: {text: string; voice: string}, signal?: AbortSignal) => {
+      speech: async (body: ProjectSpeechRequest, signal?: AbortSignal) => {
         const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
           method: "POST", headers: this.headers(), body: JSON.stringify(body), signal,
         });
         if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
         return response.body;
       },
+    };
+  }
+
+  /**
+   * Live voice calls. Start one from your server with the browser's offer. The
+   * browser side is `startLiveCall` in `@agent-commons/sdk/realtime`.
+   */
+  get realtime() {
+    const path = (id: string) => {
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new TypeError("Invalid call ID");
+      return "/v1/realtime/calls/" + id;
+    };
+    return {
+      start: (body: LiveCallRequest, options: CommonsRequestOptions = {}) =>
+        this.request<{ data: LiveCallTicket & { model: string } }>("POST", "/v1/realtime/calls", body, options),
+      /** Progress, and the words of a call for up to an hour after it ends. */
+      get: (id: string, options: CommonsRequestOptions = {}) =>
+        this.request<{ data: LiveCallRecord }>("GET", path(id), undefined, options),
+      /** say speaks it, note only informs, instruct changes behaviour. */
+      tell: (
+        id: string,
+        body: { type: "say" | "note" | "instruct"; text: string; task?: string },
+        options: CommonsRequestOptions = {},
+      ) => this.request<{ data: { id: string; accepted: boolean } }>("POST", path(id) + "/messages", body, options),
+      end: (id: string, options: CommonsRequestOptions = {}) =>
+        this.request<{ data: { id: string; status: "ended" } }>("DELETE", path(id), undefined, options),
     };
   }
 

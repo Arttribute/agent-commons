@@ -2,7 +2,6 @@ import { restrictedPartner } from './partner-turn';
 import { APPLICATION_MODEL_ACCESS, verifyApplicationModelAccess, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import {
   BadRequestException,
-  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -178,7 +177,8 @@ export class AgentController {
     @Req() req: any,
   ) {
     if (restrictedPartner(req.principal)) {
-      throw new ForbiddenException('Partner keys require a completed text turn through /v1/agents/run');
+      const stream = await this.agent.streamPartnerTurn(req.principal, body);
+      return stream.pipe(map((data) => ({ data })));
     }
     // Accept initiator from header (SDK / proxied web requests) or body (direct callers).
     const principal = req.principal as

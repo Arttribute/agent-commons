@@ -1,0 +1,164 @@
+---
+title: Live voice
+description: Add a natural voice conversation to your app, with interruptions, live checks and an agent behind it.
+---
+
+A live call lets a person talk with an agent and interrupt it at any point. Sound goes straight between the browser and the voice model. Your server opens the call, so your key never reaches the page.
+
+You write one server route and one browser call. Commons handles the connection, echo, interruptions, captions, checks, limits and billing.
+
+## Open the call on your server
+
+Create a project key with the `runtime:realtime` scope in the [developer console](https://www.agentcommons.io/developers). Check who is asking before you start a call, because each call spends project credits.
+
+```ts
+import { CommonsClient } from '@agent-commons/sdk';
+
+const commons = new CommonsClient({ apiKey: process.env.COMMONS_API_KEY });
+
+export async function POST(request: Request) {
+  const user = await requireUser(request);
+  const offer = await request.json();
+  const { data } = await commons.realtime.start({
+    ...offer,
+    subject: user.id,
+    instructions: 'You are a friendly museum guide. Keep answers short.',
+    seconds: 600,
+  });
+  return Response.json(data);
+}
+```
+
+Only accept `sdp` and `channel` from the browser. Set everything else on the server.
+
+## Talk in the browser
+
+```ts
+import { startLiveCall } from '@agent-commons/sdk/realtime';
+
+const call = await startLiveCall({
+  connect: (offer, signal) =>
+    fetch('/api/call', { method: 'POST', body: JSON.stringify(offer), signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('No call')))),
+});
+
+call.on('state', (state) => showState(state));
+call.on('caption', (turn) => showCaption(turn));
+call.on('ended', ({ reason }) => showEnd(reason));
+
+muteButton.onclick = () => call.mute(!call.isMuted);
+endButton.onclick = () => call.end();
+```
+
+Call `startLiveCall` from a click or tap, so the browser allows sound.
+
+| Event | When it fires |
+| --- | --- |
+| `state` | `listening`, `hearing`, `thinking`, `speaking` or `ended` |
+| `caption` | A turn started or grew. Turns have an `id`, so you can update them in place |
+| `levels` | Loudness of both sides, about 20 times a second |
+| `interrupted` | The person cut an answer short |
+| `signal` | New answers to your `watch` questions |
+| `blocked` | A check stopped some speech |
+| `task` | Work for your app, when `handoff.to` is `app` |
+| `reply` | How long the person waited for this reply |
+| `ended` | The call is over, with every turn |
+
+## Interruptions
+
+The agent gets quieter as soon as someone talks over it, then goes silent in about a tenth of a second. A cough lets it carry on from the same word. So does "mm-hmm". Anything else drops the old answer, and the next thing the person hears is the reply to what they just said.
+
+This runs on the audio thread in the browser, so it does not wait for the network. `pace` sets how long the agent waits when a person pauses: `quick` (default), `balanced` or `patient`.
+
+## Ask questions while people speak
+
+`watch` answers your questions as words arrive. Use it to show a button before a sentence has ended, or to change a character's face.
+
+```ts
+watch: {
+  user: [{
+    name: 'make',
+    ask: 'What the newest user sentence asks to make. Choose none if it is about anything else.',
+    choices: ['none', 'picture', 'film', 'game'],
+  }],
+}
+```
+
+## Stop unsuitable speech
+
+`guard` turns a yes or no question into a limit from 0 to 1.
+
+```ts
+watch: {
+  user: [{ name: 'private', ask: 'The latest words include an address, phone number or password.' }],
+  agent: [{ name: 'unsafe', ask: 'The latest assistant words are unsuitable for a child.' }],
+},
+guard: {
+  user: { private: 0.6 },
+  agent: { unsafe: 0.3 },
+  redirect: 'Kindly say that private details stay private.',
+  strikes: 3,
+},
+```
+
+Checks see the whole call, so ask about the newest words. Otherwise one private detail keeps stopping every sentence after it.
+
+With an agent guard, playback runs 160 ms late so the check can finish first. If a check is slow, the voice waits for it. If the check never arrives, that speech is not played. A stopped turn has `stopped: true`, and your page should not show its text. The call ends after `strikes` stops.
+
+Checks reduce risk. They do not replace a review of your prompts and limits with real examples.
+
+## Bring in an agent
+
+Set `agentId` to use a saved agent's instructions as the persona. Add `handoff` to let that agent do the thinking for some requests. The voice says a few words while it waits, then speaks the answer as it is written.
+
+```ts
+agentId: 'agent_123',
+handoff: { to: 'agent', when: 'The person asks for a story or needs a fact checked.' },
+```
+
+With `to: 'app'`, your page gets a `task` event instead. Do the work, then answer from your server:
+
+```ts
+await commons.realtime.tell(callId, { type: 'say', text: 'Your picture is ready.', task: task.id });
+```
+
+`say` is spoken. `note` gives the agent a fact to use later. `instruct` changes what it does next.
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `model` | `live-fast` (default) replies soonest. `live` is the newest conversation model |
+| `voice` | Voice name, `marin` by default |
+| `history` | Earlier messages, up to 40 |
+| `opening` | What the agent says first. Leave it out to wait for the person |
+| `seconds` | Longest call, from 30 to 3600. Default 600 |
+| `standbyAfter` | Quiet seconds before the call goes on standby |
+
+The agent says goodbye shortly before the limit.
+
+## Read and end calls
+
+`commons.realtime.get(id)` returns the status, length and transcript. Commons erases the transcript one hour after the call ends, so save what you need before then. `commons.realtime.end(id)` ends a call from your server.
+
+## Cost
+
+A call reserves credits for its longest length and charges for the seconds used, with a minimum of 15. Checks add a small amount for the words they read. See [Billing](/docs/guides/billing).
+
+## Strict content policies
+
+If your page blocks `blob:` scripts, serve the audio module yourself and pass its address:
+
+```ts
+// app/live-audio.js/route.ts
+import { liveAudioWorklet } from '@agent-commons/sdk/realtime';
+
+export const GET = () =>
+  new Response(liveAudioWorklet(), { headers: { 'content-type': 'text/javascript' } });
+```
+
+```ts
+startLiveCall({ connect, workletUrl: '/live-audio.js' });
+```
+
+Tell people they are talking with an AI voice, and ask before you turn on their microphone.

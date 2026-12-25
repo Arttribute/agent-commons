@@ -114,7 +114,7 @@ describe('private developer storage', () => {
     const nextId = id.slice(0, -1) + '2';
     send.mockResolvedValueOnce({
       Contents: [
-        { Key: storagePrefix(req, 'read') + nextId, Size: 256 * 1024 * 1024 },
+        { Key: storagePrefix(req, 'read') + nextId, Size: 4096 * 1024 * 1024 },
       ],
     });
     await expect(storage.put(req, id, file)).rejects.toThrow('limit');
@@ -122,6 +122,32 @@ describe('private developer storage', () => {
       'writing',
     );
     expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('counts every page of a large project before accepting a file', async () => {
+    const { storage, send } = setup();
+    const key = (n: string) => storagePrefix(req, 'read') + id.slice(0, -1) + n;
+    send
+      .mockResolvedValueOnce({
+        IsTruncated: true,
+        NextContinuationToken: 'next',
+        Contents: [{ Key: key('2'), Size: 5 }],
+      })
+      .mockResolvedValueOnce({ Contents: [{ Key: key('3'), Size: 7 }] });
+    const inventory = (await storage.list(req, res)).data;
+    expect(inventory.bytes).toBe(12);
+    expect(inventory.items).toHaveLength(2);
+    expect(send.mock.calls[1][0].input.ContinuationToken).toBe('next');
+    send.mockResolvedValueOnce({ IsTruncated: true, Contents: [] });
+    await expect(storage.list(req, res)).rejects.toThrow('quota');
+  });
+  it('accepts narration files as well as pictures and films', () => {
+    const wav = Buffer.alloc(64);
+    wav.write('RIFF');
+    wav.write('WAVE', 8);
+    expect(mediaType(wav)).toBe('audio/wav');
+    const mp3 = Buffer.alloc(200);
+    mp3.write('ID3');
+    expect(mediaType(mp3)).toBe('audio/mpeg');
   });
   it('streams the object and erases its actual version, with safe delete retries', async () => {
     const { storage, send } = setup();

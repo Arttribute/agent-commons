@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { AIMessageChunk } from '@langchain/core/messages';
 import { randomUUID } from 'node:crypto';
+import { Observable } from 'rxjs';
 import { z } from 'zod';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import type { ModelProviderFactory } from '~/modules/model-provider/model-provider.factory';
@@ -18,7 +20,9 @@ export function restrictedPartner(p?: ApiKeyPrincipal) {
   return Boolean(
     p?.authMethod === 'gateway' &&
       p.projectId &&
-      p.scopes?.some((scope) => /^(runtime|distribution|storage|billing):/.test(scope)),
+      p.scopes?.some((scope) =>
+        /^(runtime|distribution|storage|billing):/.test(scope),
+      ),
   );
 }
 
@@ -44,6 +48,53 @@ const textTurn = z
   })
   .strict();
 
+// Longer, streamed work for the same isolated runtime: a storyboard, a game
+// document, or a description of a private reference. Images arrive inline from
+// the partner server. URLs are never fetched and nothing is stored.
+const imageData = z
+  .string()
+  .max(2_800_000)
+  .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
+const streamedTurn = z
+  .object({
+    agentId: z.string().min(1).max(128),
+    messages: z.tuple([
+      z
+        .object({
+          role: z.literal('user'),
+          content: z.string().trim().min(1).max(120_000),
+        })
+        .strict(),
+    ]),
+    images: z.array(imageData).max(4).optional(),
+    maxOutputTokens: z.number().int().min(16).max(32_000).optional(),
+    reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
+    computerRequest: textTurn.shape.computerRequest,
+    provenance: textTurn.shape.provenance,
+  })
+  .strict();
+
+export type PartnerStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'keepalive' }
+  | { type: 'error'; message: string }
+  | {
+      type: 'done';
+      content: string;
+      usage: {
+        inputTokens: number;
+        outputTokens: number;
+        totalTokens: number;
+        cachedTokens: number;
+      };
+      metadata: {
+        traceId: string;
+        execution: 'isolated-text';
+        complete: boolean;
+        model: { provider: string; modelId: string };
+      };
+    };
+
 type Dependencies = {
   getAgent: AgentService['getAgent'];
   models: Pick<ModelProviderFactory, 'resolveRunModel' | 'build'>;
@@ -53,13 +104,7 @@ type Dependencies = {
   >;
 };
 
-// No dispatcher, chat session, workspace prompt, connected accounts, tool
-// bindings or memory. Meter the single call through the standard credit flow.
-export async function partnerTurn(
-  p: ApiKeyPrincipal,
-  body: unknown,
-  { getAgent, models, usage }: Dependencies,
-) {
+function requirePartner(p: ApiKeyPrincipal) {
   if (
     !restrictedPartner(p) ||
     p.principalType !== 'user' ||
@@ -69,12 +114,13 @@ export async function partnerTurn(
   ) {
     throw new ForbiddenException('Use a scoped partner project key');
   }
-  const parsed = textTurn.safeParse(body);
-  if (!parsed.success)
-    throw new BadRequestException(
-      'Supply one text message with no additional capabilities',
-    );
-  const { agentId, messages } = parsed.data;
+}
+
+async function partnerAgent(
+  p: ApiKeyPrincipal,
+  agentId: string,
+  { getAgent, models }: Pick<Dependencies, 'getAgent' | 'models'>,
+) {
   const agent = await getAgent({ agentId });
   if (
     agent.workspaceId !== p.workspaceId ||
@@ -99,6 +145,51 @@ export async function partnerTurn(
     provider: agent.modelProvider,
     modelId: agent.modelId,
   });
+  return { agent, instructions, model };
+}
+
+/** Saved instructions of an agent this project may use, for a live call. */
+export async function partnerInstructions(
+  p: ApiKeyPrincipal,
+  agentId: string,
+  dependencies: Pick<Dependencies, 'getAgent' | 'models'>,
+) {
+  return (await partnerAgent(p, agentId, dependencies)).instructions;
+}
+
+// Reasoning and tool parts never leave the runtime.
+function textOf(content: AIMessageChunk['content']) {
+  return typeof content === 'string'
+    ? content
+    : content
+        .map((part) =>
+          part.type === 'text' && typeof part.text === 'string'
+            ? part.text
+            : '',
+        )
+        .join('');
+}
+
+// No dispatcher, chat session, workspace prompt, connected accounts, tool
+// bindings or memory. Meter the single call through the standard credit flow.
+export async function partnerTurn(
+  p: ApiKeyPrincipal,
+  body: unknown,
+  dependencies: Dependencies,
+) {
+  requirePartner(p);
+  const { models, usage } = dependencies;
+  const parsed = textTurn.safeParse(body);
+  if (!parsed.success)
+    throw new BadRequestException(
+      'Supply one text message with no additional capabilities',
+    );
+  const { agentId, messages } = parsed.data;
+  const { agent, instructions, model } = await partnerAgent(
+    p,
+    agentId,
+    dependencies,
+  );
   const maxTokens = Math.min(512, Math.max(1, agent.maxTokens ?? 512));
   const llm = models.build({
     ...model,
@@ -166,16 +257,7 @@ export async function partnerTurn(
       totalTokens,
       costUsd,
     });
-    const content =
-      typeof reply.content === 'string'
-        ? reply.content.trim()
-        : reply.content
-            .filter(
-              (part) => part.type === 'text' && typeof part.text === 'string',
-            )
-            .map((part) => part.text)
-            .join('')
-            .trim();
+    const content = textOf(reply.content).trim();
     if (
       !content ||
       reply.tool_calls?.length ||
@@ -195,4 +277,194 @@ export async function partnerTurn(
   } finally {
     await usage.finalizeAgentRun(creditReservationId);
   }
+}
+
+/**
+ * The same isolated turn, streamed. Validation and the credit hold finish
+ * before the stream opens, so a refused request keeps its HTTP status. Closing
+ * the connection stops the model and settles what was generated so far.
+ */
+export async function partnerStream(
+  p: ApiKeyPrincipal,
+  body: unknown,
+  dependencies: Dependencies,
+): Promise<Observable<PartnerStreamEvent>> {
+  requirePartner(p);
+  const { models, usage } = dependencies;
+  const parsed = streamedTurn.safeParse(body);
+  if (!parsed.success)
+    throw new BadRequestException(
+      'Supply one text message, up to four inline images and an output limit',
+    );
+  const { agentId, messages, images = [] } = parsed.data;
+  const { instructions, model } = await partnerAgent(p, agentId, dependencies);
+  const maxTokens = parsed.data.maxOutputTokens ?? 1024;
+  const llm = models.build({
+    ...model,
+    maxTokens,
+    reasoningEffort: parsed.data.reasoningEffort ?? 'low',
+    ...(maxTokens <= 1024 ? { verbosity: 'low' as const } : {}),
+  });
+  const traceId = randomUUID();
+  const meter = {
+    provider: model.provider,
+    modelId: model.modelId,
+    isByok: false,
+  };
+  const reservation = await usage.authorizeAgentRun({
+    ...meter,
+    traceId,
+    principalId: p.principalId,
+    workspaceId: p.workspaceId,
+    agentId,
+  });
+  const creditReservationId = reservation?.reservationId;
+  const prompt = messages[0].content;
+  // Vision input is billed by the provider in tokens. Reserve a generous
+  // allowance for each picture and settle the reported count.
+  const visionReserve = 'x'.repeat(images.length * 8000);
+  try {
+    await usage.authorizeModelCall({
+      ...meter,
+      reservationId: creditReservationId,
+      prompts: [instructions, prompt, visionReserve],
+      maxOutputTokens: maxTokens,
+    });
+  } catch (error) {
+    await usage.finalizeAgentRun(creditReservationId);
+    throw error;
+  }
+  return new Observable<PartnerStreamEvent>((subscriber) => {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 280_000);
+    const keepalive = setInterval(
+      () => subscriber.next({ type: 'keepalive' }),
+      10_000,
+    );
+    const run = async () => {
+      const start = performance.now();
+      let content = '';
+      let whole: AIMessageChunk | undefined;
+      let failed = false;
+      try {
+        const stream = await llm.stream(
+          [
+            { role: 'system', content: instructions },
+            {
+              role: 'user',
+              content: images.length
+                ? [
+                    { type: 'text', text: prompt },
+                    ...images.map((url) => ({
+                      type: 'image_url',
+                      image_url: { url },
+                    })),
+                  ]
+                : prompt,
+            },
+          ],
+          { signal: controller.signal },
+        );
+        for await (const chunk of stream) {
+          whole = whole ? whole.concat(chunk) : chunk;
+          const text = textOf(chunk.content);
+          if (!text) continue;
+          content += text;
+          subscriber.next({ type: 'delta', text });
+        }
+      } catch {
+        failed = true;
+      }
+      const reported = whole
+        ? extractTokenUsageFromLLMResult({
+            generations: [[{ message: whole }]],
+          })
+        : undefined;
+      // A stopped stream has no provider receipt. Charge the text that was
+      // produced from a character estimate, never the whole reservation.
+      const tokens =
+        reported?.inputTokens && !failed
+          ? reported
+          : content
+            ? (() => {
+                const inputTokens =
+                  Math.ceil((instructions.length + prompt.length) / 4) +
+                  images.length * 1000;
+                const outputTokens = Math.ceil(content.length / 4);
+                return {
+                  inputTokens,
+                  outputTokens,
+                  cachedTokens: 0,
+                  totalTokens: inputTokens + outputTokens,
+                };
+              })()
+            : undefined;
+      if (tokens) {
+        const { inputTokens, outputTokens, cachedTokens, totalTokens } = tokens;
+        await usage.record({
+          ...meter,
+          agentId,
+          traceId,
+          durationMs: Math.round(performance.now() - start),
+          creditReservationId,
+          inputTokens,
+          outputTokens,
+          cachedTokens,
+          totalTokens,
+          costUsd: calculateCost(
+            model.provider,
+            model.modelId,
+            inputTokens,
+            outputTokens,
+            cachedTokens,
+          ),
+        });
+      }
+      if (failed || !tokens || !content.trim())
+        return subscriber.next({
+          type: 'error',
+          message: 'Partner model unavailable',
+        });
+      const reason =
+        whole?.response_metadata?.finish_reason ??
+        (
+          whole?.response_metadata?.incomplete_details as
+            | { reason?: string }
+            | undefined
+        )?.reason;
+      subscriber.next({
+        type: 'done',
+        content: content.trim(),
+        usage: {
+          inputTokens: tokens.inputTokens,
+          outputTokens: tokens.outputTokens,
+          totalTokens: tokens.totalTokens,
+          cachedTokens: tokens.cachedTokens,
+        },
+        metadata: {
+          traceId,
+          execution: 'isolated-text',
+          complete: !/length|max/.test(String(reason ?? '')),
+          model: { provider: model.provider, modelId: model.modelId },
+        },
+      });
+    };
+    void run()
+      .catch(() =>
+        subscriber.next({
+          type: 'error',
+          message: 'Partner model unavailable',
+        }),
+      )
+      .finally(async () => {
+        clearTimeout(deadline);
+        clearInterval(keepalive);
+        await usage.finalizeAgentRun(creditReservationId).catch(() => null);
+        subscriber.complete();
+      });
+    return () => {
+      clearInterval(keepalive);
+      controller.abort();
+    };
+  });
 }

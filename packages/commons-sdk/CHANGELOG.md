@@ -1,5 +1,29 @@
 # @agent-commons/sdk
 
+## 0.17.2
+
+### Patch Changes
+
+- 3766e06: A one-word reply such as "Okay." now ends the person's turn in a live call, so the next sentence is a turn of its own
+
+## 0.17.1
+
+### Patch Changes
+
+- 10387bb: Live calls stop on a very short "stop", and an answer that fails a check before its sound starts stays unheard.
+
+## 0.17.0
+
+### Minor Changes
+
+- 08fef50: Add live voice calls. `realtime.start`, `get`, `tell` and `end` run calls from your server, and `startLiveCall` in `@agent-commons/sdk/realtime` holds the conversation in the browser with captions, interruptions, live checks and agent handoffs.
+
+## 0.16.0
+
+### Minor Changes
+
+- 27f3a31: Add chat.stream for isolated turns that arrive as they are written, with longer prompts and image input. runtime.createMedia now accepts several reference images, a mask, GPT image models and settings for shape, size, clip length and sound. runtime.speech accepts streaming fast voices with a delivery style.
+
 ## 0.15.0
 
 ### Minor Changes

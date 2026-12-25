@@ -22,7 +22,9 @@ import { z } from 'zod';
 import { DatabaseService } from '~/modules/database';
 import { UsageService } from '~/modules/usage';
 import { BytePlusMediaProvider } from '~/media/providers/byteplus-media.provider';
+import { OpenAIMediaProvider } from '~/media/providers/openai-media.provider';
 import { getMediaModel, estimateMediaCost } from '~/media/media-model.registry';
+import type { MediaProviderAdapter } from '~/media/media.types';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 import {
   StorageController,
@@ -36,74 +38,144 @@ const uuid = z
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
 const models = {
-  'seedream-flash': 'dola-seedream-5-0-flash-260915',
-  'seedream-5.5': 'dola-seedream-5-5-261028',
-  'seedance-flash': 'dreamina-seedance-2-5-flash-261115',
-  'seedance-fast': 'dreamina-seedance-2-0-fast-260128',
-};
+  'seedream-flash': ['byteplus', 'dola-seedream-5-0-flash-260915'],
+  'seedream-5.5': ['byteplus', 'dola-seedream-5-5-261028'],
+  'gpt-image-flare': ['openai', 'gpt-image-2.6-flare'],
+  'gpt-image-sunburst': ['openai', 'gpt-image-2.6-sunburst'],
+  'seedance-flash': ['byteplus', 'dreamina-seedance-2-5-flash-261115'],
+  'seedance-fast': ['byteplus', 'dreamina-seedance-2-0-fast-260128'],
+} as const;
+const settingsShape = z
+  .object({
+    aspectRatio: z
+      .enum(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'])
+      .optional(),
+    // Stills
+    size: z.enum(['1K', '2K']).optional(),
+    quality: z.enum(['low', 'medium', 'high']).optional(),
+    background: z.enum(['opaque', 'transparent']).optional(),
+    // Clips
+    seconds: z.number().int().min(4).max(12).optional(),
+    resolution: z.enum(['480p', '720p']).optional(),
+    audio: z.boolean().optional(),
+    frames: z.enum(['first', 'first_last', 'reference']).optional(),
+  })
+  .strict();
 const request = z
   .object({
     id: uuid,
+    /** One private image. Same as a single entry in inputs. */
     input: uuid.optional(),
-    prompt: z.string().trim().min(1).max(900),
-    model: z.enum([
-      'seedream-flash',
-      'seedream-5.5',
-      'seedance-flash',
-      'seedance-fast',
-    ]),
-    maxCostUsd: z.number().positive().max(1),
+    /** Private images in the order the prompt refers to them. */
+    inputs: z.array(uuid).min(1).max(8).optional(),
+    /** Transparent pixels mark the area to repaint in the first input. */
+    mask: uuid.optional(),
+    prompt: z.string().trim().min(1).max(6000),
+    model: z.enum(Object.keys(models) as [keyof typeof models]),
+    settings: settingsShape.optional(),
+    maxCostUsd: z.number().positive().max(5),
   })
   .strict()
-  .refine(
-    (v) =>
-      v.id !== v.input &&
-      (v.input !== undefined || v.model.startsWith('seedream-')),
-  );
+  .refine((v) => {
+    const video = v.model.startsWith('seedance-');
+    const ids = v.inputs ?? (v.input ? [v.input] : []);
+    const s = v.settings ?? {};
+    return (
+      !(v.input && v.inputs) &&
+      new Set([v.id, ...ids]).size === ids.length + 1 &&
+      (!v.mask ||
+        (v.model.startsWith('gpt-image-') &&
+          ids.length > 0 &&
+          !ids.includes(v.mask) &&
+          v.mask !== v.id)) &&
+      (video
+        ? ids.length > 0 && !s.size && !s.quality && !s.background
+        : !s.seconds && !s.resolution && s.audio === undefined && !s.frames) &&
+      (s.frames !== 'first_last' || ids.length === 2) &&
+      (s.frames !== 'first' || ids.length === 1)
+    );
+  });
+// The OpenAI image endpoint has three canvas shapes. Use the closest one.
+const openaiRatio = {
+  '1:1': '1:1',
+  '16:9': '3:2',
+  '4:3': '3:2',
+  '3:2': '3:2',
+  '9:16': '2:3',
+  '3:4': '2:3',
+  '2:3': '2:3',
+} as const;
 export function mediaPlan(body: unknown) {
   const parsed = request.safeParse(body);
   if (!parsed.success)
     throw new BadRequestException(
       'Supply a new job UUID, model, prompt and USD limit. Video needs a private source UUID.',
     );
-  const job = parsed.data,
-    model = getMediaModel('byteplus', models[job.model]);
+  const { settings: chosen = {}, ...job } = parsed.data;
+  const [provider, modelId] = models[job.model];
+  const model = getMediaModel(provider, modelId);
   if (!model) throw new ServiceUnavailableException('Model unavailable');
+  const inputs = job.inputs ?? (job.input ? [job.input] : []);
   const video = model.kind === 'video';
-  const settings = video
+  const settings: Record<string, unknown> = video
     ? {
-        durationSeconds: 4,
-        generateAudio: false,
-        resolution: '480p',
-        referenceMode: 'auto',
-        aspectRatio: '16:9',
+        durationSeconds: chosen.seconds ?? 4,
+        generateAudio: chosen.audio ?? false,
+        resolution: chosen.resolution ?? '480p',
+        referenceMode:
+          chosen.frames === 'first_last'
+            ? 'first_last'
+            : chosen.frames === 'reference' || inputs.length > 1
+              ? 'reference'
+              : 'auto',
+        aspectRatio: chosen.aspectRatio ?? '16:9',
       }
-    : { imageSize: '1K', background: 'opaque', aspectRatio: '1:1' };
-  const references = job.input ? ['image'] : [];
+    : provider === 'openai'
+      ? {
+          quality: chosen.quality ?? 'medium',
+          background: chosen.background ?? 'opaque',
+          aspectRatio: openaiRatio[chosen.aspectRatio ?? '1:1'],
+        }
+      : {
+          imageSize: chosen.size ?? '1K',
+          background: chosen.background ?? 'opaque',
+          aspectRatio: chosen.aspectRatio ?? '1:1',
+        };
+  const references = inputs.map(() => 'image');
   const estimate = estimateMediaCost(model, job.prompt, settings, references);
-  // Allow for video frame rounding and the provider's size-based image tiers.
+  // Allow for video frame rounding, reference tokens and the provider's
+  // size-based image tiers.
   const ceiling = video
     ? Math.ceil(estimate * 115) / 100
-    : Math.max(
-        estimate,
-        estimateMediaCost(
-          model,
-          job.prompt,
-          { ...settings, imageSize: '4K' },
-          references,
-        ),
-      );
+    : provider === 'openai'
+      ? Math.ceil((estimate * 1.5 + references.length * 0.03) * 100) / 100
+      : Math.max(
+          estimate,
+          estimateMediaCost(
+            model,
+            job.prompt,
+            { ...settings, imageSize: '4K' },
+            references,
+          ),
+        );
   if (!Number.isFinite(ceiling) || ceiling <= 0 || ceiling > job.maxCostUsd)
     throw new BadRequestException(
       'Model rate exceeds budget or is unavailable',
     );
   return {
     job,
+    inputs,
     model,
     settings,
     ceiling,
     capability: video ? 'video_generation' : 'image_generation',
   };
+}
+// Receipts written before settings and multiple references existed hashed the
+// parsed job alone. Keep that shape so an interrupted request still matches.
+function fingerprinted(body: unknown, job: object) {
+  const settings = (body as { settings?: unknown }).settings;
+  return settings === undefined ? job : { ...job, settings };
 }
 type JobState = {
   id: string;
@@ -116,6 +188,7 @@ type JobState = {
   bytes?: number;
   mimeType?: string;
 };
+const maxReferenceBytes = 12 * 1024 * 1024;
 type Claim = { state: JobState; fingerprint: string; started: number };
 function receipts(req: ProjectRequest, id: string) {
   requireProject(req, 'runtime:media');
@@ -139,6 +212,7 @@ export class PartnerMediaController {
   });
   private readonly files: StorageController;
   private readonly provider = new BytePlusMediaProvider();
+  private readonly openai = new OpenAIMediaProvider();
   constructor(
     db: DatabaseService,
     private readonly usage: UsageService,
@@ -198,10 +272,13 @@ export class PartnerMediaController {
     const p = requireProject(req, 'runtime:media');
     storagePrefix(req, 'write');
     const plan = mediaPlan(body),
-      { job, model, ceiling, capability } = plan;
+      { job, inputs, model, ceiling, capability } = plan;
     const key = receipts(req, job.id);
-    if (!this.provider.isConfigured())
-      throw new ServiceUnavailableException('Provider unavailable');
+    const ready =
+      model.provider === 'openai'
+        ? Boolean(process.env.OPENAI_API_KEY)
+        : this.provider.isConfigured();
+    if (!ready) throw new ServiceUnavailableException('Provider unavailable');
     const state: JobState = {
       id: job.id,
       status: 'working',
@@ -210,7 +287,7 @@ export class PartnerMediaController {
       estimatedCostUsd: ceiling,
     };
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify(job))
+      .update(JSON.stringify(fingerprinted(body, job)))
       .digest('hex');
     try {
       await this.write(key, { state, fingerprint, started: Date.now() });
@@ -225,9 +302,10 @@ export class PartnerMediaController {
       return this.status(req, job.id);
     }
     try {
-      const buffer = job.input
-        ? await this.reference(req, job.input)
-        : undefined;
+      const buffers = await Promise.all(
+        inputs.map((id) => this.reference(req, id)),
+      );
+      const mask = job.mask ? await this.reference(req, job.mask) : undefined;
       const metadata = {
         projectId: p.projectId,
         model: model.modelId,
@@ -247,7 +325,8 @@ export class PartnerMediaController {
         plan,
         key,
         state,
-        buffer,
+        buffers,
+        mask,
         hold?.reservationId,
       ).catch(() => console.error('Media receipt unavailable', job.id));
       return { data: state };
@@ -260,11 +339,11 @@ export class PartnerMediaController {
     const ref = await this.files.source(req, id);
     if (
       !ref.ContentLength ||
-      ref.ContentLength > 4 * 1024 * 1024 ||
+      ref.ContentLength > maxReferenceBytes ||
       !ref.ContentType?.startsWith('image/')
     ) {
       (ref.Body as { destroy?: () => void }).destroy?.();
-      throw new BadRequestException('Use a private image up to 4 MiB');
+      throw new BadRequestException('Use a private image up to 12 MiB');
     }
     const buffer = Buffer.from(await ref.Body.transformToByteArray());
     if (
@@ -279,30 +358,29 @@ export class PartnerMediaController {
     plan: ReturnType<typeof mediaPlan>,
     key: string,
     state: JobState,
-    buffer: Buffer | undefined,
+    buffers: Buffer[],
+    mask: Buffer | undefined,
     reservationId?: string | null,
   ) {
-    const { job, model, settings, ceiling, capability } = plan;
+    const { job, inputs, model, settings, ceiling, capability } = plan;
     let result: JobState = { ...state, status: 'failed' };
     let captured = false;
     try {
-      const output = await this.provider.generate({
+      const provider: Pick<MediaProviderAdapter, 'generate'> =
+        model.provider === 'openai' ? this.openai : this.provider;
+      const output = await provider.generate({
         model,
         prompt: job.prompt,
         settings,
-        operation: buffer ? 'transform' : 'generate',
-        inputs:
-          buffer && job.input
-            ? [
-                {
-                  itemId: job.input,
-                  name: 'reference',
-                  kind: 'image',
-                  mimeType: mediaType(buffer),
-                  buffer,
-                },
-              ]
-            : [],
+        operation: buffers.length ? 'transform' : 'generate',
+        ...(mask ? { mask } : {}),
+        inputs: buffers.map((buffer, i) => ({
+          itemId: inputs[i],
+          name: 'reference-' + (i + 1),
+          kind: 'image',
+          mimeType: mediaType(buffer),
+          buffer,
+        })),
       });
       const cost = output.billing?.actualCostUsd;
       if (
@@ -327,7 +405,9 @@ export class PartnerMediaController {
           model: model.modelId,
           projectId: req.principal!.projectId,
           units: 1,
-          ...(model.kind === 'video' ? { durationMs: 4000 } : {}),
+          ...(model.kind === 'video'
+            ? { durationMs: Number(settings.durationSeconds) * 1000 }
+            : {}),
         },
       });
       captured = true;

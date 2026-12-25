@@ -43,6 +43,7 @@ export class OpenAIMediaProvider implements MediaProviderAdapter {
       ? await client.images.edit({
           ...common,
           image: await Promise.all(input.inputs.map((asset) => toFile(asset.buffer, asset.name, { type: asset.mimeType }))),
+          ...(input.mask ? { mask: await toFile(input.mask, 'mask.png', { type: 'image/png' }) } : {}),
         } as any)
       : await client.images.generate(common);
     const image = response.data?.[0] as any;

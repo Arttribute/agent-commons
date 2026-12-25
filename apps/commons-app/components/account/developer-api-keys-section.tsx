@@ -60,6 +60,7 @@ const EXPIRATIONS = {
 const templates = [
   { label: "Agent server", scopes: ["agents:read", "agents:run"] },
   { label: "Chat with checks", scopes: ["agents:run", "runtime:decisions"] },
+  { label: "Live voice", scopes: ["runtime:realtime"] },
   { label: "Voice", scopes: ["runtime:transcribe", "runtime:speech"] },
   { label: "Content channel", scopes: ["distribution:read", "distribution:claim"] },
   { label: "Project statement", scopes: ["billing:read"] },
@@ -467,6 +468,7 @@ export function DeveloperApiKeysSection({
                   <p>Each project has private media storage. Read includes original file downloads. Write creates new objects. Only add storage:delete if the service needs to permanently erase files.</p>
                 )}
                 {selectedScopes.includes("runtime:media") && <p>Creating images and film also requires storage:read and storage:write. Quoted jobs use project credits.</p>}
+                {selectedScopes.includes("runtime:realtime") && <p>Live calls reserve project credits for their longest length and charge for the time used.</p>}
                 {selectedScopes.includes("runtime:speech") && (
                   <p>Choose a built-in voice or a licensed voice alias assigned to this project.</p>
                 )}

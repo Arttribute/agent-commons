@@ -100,6 +100,61 @@ async function recoverChatTurn(requestId, read, signal) {
     await delay(Math.min(250 * 2 ** attempt, 2e3), signal);
   }
 }
+async function* streamedChat(open, { agentId, content, images, maxOutputTokens, reasoningEffort, signal }) {
+  if (!agentId || agentId.length > 128 || !content?.trim())
+    throw new TypeError("An agent and a prompt are required");
+  const response = await open(
+    {
+      agentId,
+      provenance: { mode: "off" },
+      computerRequest: { enabled: false },
+      messages: [{ role: "user", content }],
+      ...images?.length ? { images } : {},
+      ...maxOutputTokens ? { maxOutputTokens } : {},
+      ...reasoningEffort ? { reasoningEffort } : {}
+    },
+    signal
+  );
+  if (!response.body) throw new Error("Chat stream unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const event = JSON.parse(line.slice(5));
+        if (event.type === "delta") yield { type: "delta", text: event.text };
+        if (event.type === "error")
+          throw new Error(event.message || "Chat stream failed");
+        if (event.type === "done") {
+          const model = event.metadata?.model?.modelId;
+          if (event.metadata?.execution !== "isolated-text" || !validText(model))
+            throw new Error("Invalid isolated chat receipt");
+          yield {
+            type: "done",
+            answer: event.content,
+            complete: event.metadata.complete === true,
+            usage: {
+              model,
+              inputTokens: event.usage.inputTokens,
+              outputTokens: event.usage.outputTokens,
+              traceId: event.metadata.traceId
+            }
+          };
+          return;
+        }
+      }
+      if (done) throw new Error("Chat stream ended early");
+    }
+  } finally {
+    await reader.cancel().catch(() => void 0);
+  }
+}
 
 // src/client.ts
 var CommonsClient = class {
@@ -196,7 +251,20 @@ var CommonsClient = class {
   // ── Models ────────────────────────────────────────────────────────────────
   /** Checked conversations for restricted project keys. See docs/partner-chat.md. */
   get chat() {
-    return { checked: (params) => checkedChat(this, params) };
+    return {
+      checked: (params) => checkedChat(this, params),
+      /** One isolated turn as it is written. Check every part before release. */
+      stream: (params) => streamedChat(async (body, signal) => {
+        const res = await this._fetch(this.baseUrl + "/v1/agents/run/stream", {
+          method: "POST",
+          headers: this.headers({ Accept: "text/event-stream" }),
+          body: JSON.stringify(body),
+          signal
+        });
+        if (!res.ok) throw new CommonsError("Chat stream unavailable", res.status, {});
+        return res;
+      }, params)
+    };
   }
   get runtime() {
     return {
@@ -216,6 +284,24 @@ var CommonsClient = class {
         if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
         return response.body;
       }
+    };
+  }
+  /**
+   * Live voice calls. Start one from your server with the browser's offer. The
+   * browser side is `startLiveCall` in `@agent-commons/sdk/realtime`.
+   */
+  get realtime() {
+    const path = (id) => {
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new TypeError("Invalid call ID");
+      return "/v1/realtime/calls/" + id;
+    };
+    return {
+      start: (body, options = {}) => this.request("POST", "/v1/realtime/calls", body, options),
+      /** Progress, and the words of a call for up to an hour after it ends. */
+      get: (id, options = {}) => this.request("GET", path(id), void 0, options),
+      /** say speaks it, note only informs, instruct changes behaviour. */
+      tell: (id, body, options = {}) => this.request("POST", path(id) + "/messages", body, options),
+      end: (id, options = {}) => this.request("DELETE", path(id), void 0, options)
     };
   }
   /** Private project files. Keep the scoped project key on the server. */

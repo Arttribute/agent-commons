@@ -1,6 +1,6 @@
 {
   "name": "@agent-commons/sdk",
-  "version": "0.15.0",
+  "version": "0.17.2",
   "description": "Official TypeScript SDK for building, running, and managing agents on Agent Commons",
   "license": "MIT",
   "keywords": [
@@ -35,6 +35,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
+    },
+    "./realtime": {
+      "types": "./dist/realtime.d.ts",
+      "import": "./dist/realtime.mjs",
+      "require": "./dist/realtime.cjs"
     }
   },
   "scripts": {

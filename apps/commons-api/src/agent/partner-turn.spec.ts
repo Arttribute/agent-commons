@@ -1,4 +1,5 @@
-import { partnerTurn, restrictedPartner } from './partner-turn';
+import { lastValueFrom, take, toArray } from 'rxjs';
+import { partnerStream, partnerTurn, restrictedPartner } from './partner-turn';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
 const principal: ApiKeyPrincipal = {
@@ -43,7 +44,7 @@ function fixture(agentOverrides = {}, response = {}) {
     authorizeAgentRun: jest.fn().mockResolvedValue({ reservationId: 'hold' }),
     authorizeModelCall: jest.fn(),
     record: jest.fn(),
-    finalizeAgentRun: jest.fn(),
+    finalizeAgentRun: jest.fn().mockResolvedValue(undefined),
   };
   const getAgent = jest.fn().mockResolvedValue(agent);
   return { invoke, models, usage, getAgent };
@@ -164,5 +165,107 @@ describe('isolated partner turns', () => {
       expect(f.usage.finalizeAgentRun).toHaveBeenCalledTimes(1);
       expect(f.usage.finalizeAgentRun).toHaveBeenCalledWith('hold');
     }
+  });
+});
+
+describe('streamed partner turns', () => {
+  const chunk = (content: any, extra: any = {}): any => ({
+    content,
+    ...extra,
+    concat(next: any) {
+      return chunk([this.content, next.content].flat(), {
+        usage_metadata: next.usage_metadata ?? this.usage_metadata,
+        response_metadata: next.response_metadata ?? this.response_metadata,
+      });
+    },
+  });
+  function streaming(chunks: any[], agentOverrides = {}) {
+    const f = fixture(agentOverrides);
+    const stream = jest.fn().mockImplementation(async (_, { signal }) =>
+      (async function* () {
+        for (const c of chunks) {
+          if (signal.aborted) throw new Error('aborted');
+          yield c;
+          await new Promise((r) => setImmediate(r));
+        }
+      })(),
+    );
+    f.models.build.mockReturnValue({ stream });
+    return { ...f, stream };
+  }
+  const image = 'data:image/png;base64,iVBORw0KGgo=';
+  const ask = {
+    agentId: 'tutor',
+    messages: [{ role: 'user', content: 'Plan a storybook.' }],
+  };
+
+  it('streams text only, then a metered receipt', async () => {
+    const f = streaming([
+      chunk([{ type: 'reasoning', text: 'private' }]),
+      chunk([{ type: 'text', text: 'Once ' }]),
+      chunk('upon', {
+        usage_metadata: {
+          input_tokens: 30,
+          output_tokens: 2,
+          total_tokens: 32,
+        },
+        response_metadata: { finish_reason: 'stop' },
+      }),
+    ]);
+    const events = await lastValueFrom(
+      (await partnerStream(principal, { ...ask, images: [image] }, f)).pipe(
+        toArray(),
+      ),
+    );
+    expect(events.map((e) => e.type)).toEqual(['delta', 'delta', 'done']);
+    expect(events.at(-1)).toMatchObject({
+      content: 'Once upon',
+      usage: { inputTokens: 30, outputTokens: 2 },
+      metadata: { execution: 'isolated-text', complete: true, model },
+    });
+    expect(f.stream.mock.calls[0][0][1].content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: image },
+    });
+    expect(f.usage.record).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(f.usage.record.mock.calls)).not.toMatch(
+      /storybook|Once/,
+    );
+    expect(f.usage.finalizeAgentRun).toHaveBeenCalledWith('hold');
+  });
+  it('stops the model and meters the part that was produced', async () => {
+    const f = streaming([chunk('One. '), chunk('Two. '), chunk('Three.')]);
+    const source = await partnerStream(principal, ask, f);
+    await lastValueFrom(source.pipe(take(1)));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(f.stream.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(f.usage.record).toHaveBeenCalledTimes(1);
+    expect(f.usage.record.mock.calls[0][0].outputTokens).toBeLessThan(4);
+    expect(f.usage.finalizeAgentRun).toHaveBeenCalledTimes(1);
+  });
+  it('refuses remote images, other roles and tools before a hold', async () => {
+    const f = streaming([]);
+    for (const patch of [
+      { images: ['https://example.org/a.png'] },
+      { images: Array(5).fill(image) },
+      { maxOutputTokens: 64_000 },
+      { messages: [{ role: 'system', content: 'Hi' }] },
+      { cliTools: [] },
+      { sessionId: 'x' },
+    ])
+      await expect(
+        partnerStream(principal, { ...ask, ...patch }, f),
+      ).rejects.toThrow('Supply one text');
+    await expect(
+      partnerStream({ ...principal, scopes: ['runtime:media'] }, ask, f),
+    ).rejects.toThrow('scoped');
+    expect(f.usage.authorizeAgentRun).not.toHaveBeenCalled();
+  });
+  it('releases the hold when credits run out before the stream opens', async () => {
+    const f = streaming([]);
+    f.usage.authorizeModelCall.mockRejectedValue(new Error('credits'));
+    await expect(partnerStream(principal, ask, f)).rejects.toThrow('credits');
+    expect(f.usage.finalizeAgentRun).toHaveBeenCalledWith('hold');
+    expect(f.stream).not.toHaveBeenCalled();
   });
 });

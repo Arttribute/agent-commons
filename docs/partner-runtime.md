@@ -8,6 +8,14 @@ Use one project per channel and environment in /developers. Store the key in the
 
 Use `client.runtime.speech({text, voice: "premium-marin"})` for GPT-Realtime-2.1 or `studio-marin` for GPT-Realtime-2.1 mini. Both also accept `cedar` and `coral` in place of `marin`. The API verifies each full readback against the supplied text before sending WAV data. This is metered narration, with a maximum reservation of $0.108 or $0.04 respectively. Stop playback on interruption and ignore late results.
 
+## Live calls
+
+For a spoken conversation, use a live call with `runtime:realtime` instead of joining transcription, chat and speech yourself. See the [live voice guide](https://docs.agentcommons.io/docs/guides/realtime). Operators can set `REALTIME_USD_PER_MINUTE` (default 0.05) and `REALTIME_MAX_CALLS_PER_PROJECT` (default 25).
+
+## Fast voices
+
+For live conversation use a voice that starts speaking before the whole line is ready. Send `voice: "fast-marin"`, or `fast-` with alloy, ash, ballad, cedar, coral, echo, fable, nova, onyx, sage, shimmer or verse. The response streams as it is generated. `format` is `mp3` (default), `wav` or `pcm` at 24 kHz mono 16 bit. `style` is an optional delivery note of up to 400 characters, such as "a tiny cheerful elf". Use it for film and story characters. Fast voices do not get the transcript check used by studio and premium voices, so clear the text first. The charge follows the text length and applies once the provider accepts the request.
+
 ## Runtime
 
 POST /v1/runtime/decisions with runtime:decisions and a text input plus one to eight named predicate questions. The response maps each name to a probability. Choose thresholds on a representative evaluation set and handle missing responses as unavailable. This version uses [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions). Set OPENAI_API_KEY. The standard short-text input rate defaults to $0.10 per million tokens. Override OpenAiDecisionsUsdPerMillion if needed. The response includes input, cache-read and cache-write counts. Commons reserves an upper bound and settles reported input with the [model cache multipliers](https://developers.openai.com/api/docs/models/gpt-6-luna) before its usual margin. The provider does not charge output tokens for this endpoint.
@@ -30,9 +38,22 @@ Keys carrying a runtime, storage, billing or distribution scope use a closed lis
 
 ## Restricted agent turns
 
-For keys with a runtime, storage, billing or distribution scope and agents:run, call SDK `run.once` with the native agent ID and exactly one user text message of up to 4,096 characters. Omit all other options or specify `provenance: { mode: "off" }` and `computerRequest: { enabled: false }`. Use an agent owned by the key owner in the same workspace. Give it short instructions (up to 8,192 characters) and a platform catalogue model. The API uses those saved instructions and the input, with an output budget of up to 512 tokens. It rejects personal provider keys, custom endpoints, default agents, tool configuration, model overrides, sessions and streaming.
+For keys with a runtime, storage, billing or distribution scope and agents:run, call SDK `run.once` with the native agent ID and exactly one user text message of up to 4,096 characters. Omit all other options or specify `provenance: { mode: "off" }` and `computerRequest: { enabled: false }`. Use an agent owned by the key owner in the same workspace. Give it short instructions (up to 8,192 characters) and a platform catalogue model. The API uses those saved instructions and the input, with an output budget of up to 512 tokens. It rejects personal provider keys, custom endpoints, default agents, tool configuration, model overrides and sessions.
 
 Read the completed text in content and verify metadata.execution is isolated-text before delivery. Apply the application's output policy. The API records aggregate model usage and a trace ID. This path skips the workspace prompt, tools, memory, session creation, chat titles and provenance storage. Provider processing, gateway metadata and billing still apply. Separate general-purpose keys retain their existing workspace runtime.
+
+### Streamed turns
+
+POST `/v1/agents/run/stream` with the same key, or call SDK `chat.stream`, for the same isolated turn as it is written. This version also accepts:
+
+- one user message of up to 120,000 characters
+- `images`, up to four PNG, JPEG or WebP data URLs, for an agent whose model reads images
+- `maxOutputTokens` from 16 to 32,000 (default 1,024)
+- `reasoningEffort` of `none`, `low`, `medium` or `high`, limited to what the model supports
+
+The events are `delta` with text, `keepalive`, and one final `done` or `error`. `done` repeats the full text with usage, the trace ID, the model and `complete`, which is false when the output limit cut the answer. A stream that ends without `done` failed. Closing the connection stops the model and settles the tokens used so far. A turn can run for up to 280 seconds.
+
+Nothing in a stream has been checked. Hold each sentence on your server until your output policy accepts it.
 
 Concurrent gateway calls with the same project credential share in-flight verification only. The next request after completion contacts Identity again. A missing active owner membership, expired key or revoked key rejects the request. The last-used display has one-minute resolution.
 
@@ -94,7 +115,7 @@ From **Developers → Services & export**, choose only the scopes required by a 
 
 Use a fresh lowercase UUID v4 per object. Store the mapping from your own account and project records to that UUID in your application. Never embed a project credential in a browser. A scoped key can read all objects in its project if granted read. Enforce family or tenant membership on every request. Choose separate projects for customers requiring distinct access boundaries. Keep destructive access out of export keys.
 
-The initial allowance is 500 objects, 256 MiB per project and 20 MiB per object. PNG, JPEG, WebP, WebM and MP4 container signatures are checked. Run your own content review before publication. The API always serves attachments privately. Writes are immutable. A retry with the same bytes and ID returns the same checksum. A conflicting ID or full project returns 409. Serialise uploads per project and retry a busy project with backoff. Do not reuse IDs after erasure.
+The default allowance is 5,000 objects and 4 GiB per project, and 20 MiB per object. Operators can change the first two with `PROJECT_STORAGE_MAX_OBJECTS` and `PROJECT_STORAGE_MAX_MIB`. PNG, JPEG, WebP, WebM, MP4, MP3 and WAV container signatures are checked. Run your own content review before publication. The API always serves attachments privately. Writes are immutable. A retry with the same bytes and ID returns the same checksum. A conflicting ID or full project returns 409. Serialise uploads per project and retry a busy project with backoff. Do not reuse IDs after erasure.
 
 ### Export and switch providers
 
@@ -112,7 +133,7 @@ After merging into staging, apply the scoped IAM attachment from `infra/aws/proj
 
 ## Create a private image or clip
 
-Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Seedream can start from text alone or transform a private PNG, JPEG or WebP up to 4 MiB. Video always needs a private source image. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
+Give the integration a dedicated project key with `runtime:media`, `storage:read` and `storage:write`. Send only permitted references and moderated instructions. Still models can start from text alone or work from private PNG, JPEG or WebP files up to 12 MiB each. Video always needs a private source image. This service does not fetch user URLs. Keep the UUID mapping, permissions, credits and moderation decisions in your own backend.
 
 For a new still with SDK 0.14 or later, omit `input`. A text request does not need an upload or a placeholder image. Save the job ID before you submit.
 
@@ -140,7 +161,34 @@ if (data.status === "ready") {
 }
 ```
 
-POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. Choose `seedream-flash` or `seedream-5.5` for one still. Pass the approved image ID as input for `seedance-flash` or `seedance-fast` for a silent four-second 480p clip. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
+POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
+
+| Model | Use it for |
+| --- | --- |
+| `seedream-flash` | Quick, low-cost stills and drafts |
+| `seedream-5.5` | Finished stills with several references |
+| `gpt-image-flare` | Drawings to finished art, and edits that must follow instructions closely |
+| `gpt-image-sunburst` | The most detailed stills and masked edits |
+| `seedance-flash` | Clips from one or more pictures, with optional sound |
+| `seedance-fast` | Quick clips |
+
+Send `inputs` instead of `input` to use up to eight private images. The prompt can call them image 1, image 2 and so on. Both image and video models accept `settings`:
+
+- stills: `aspectRatio`, `size` (`1K` or `2K`, Seedream), `quality` (GPT image) and `background`
+- clips: `aspectRatio`, `seconds` from 4 to 12, `resolution` (`480p` or `720p`), `audio`, and `frames`. `first` animates one picture, `first_last` moves from the first picture to the second and `reference` keeps characters and places without fixing the opening frame.
+
+The defaults match earlier releases: a square 1K still, or a silent four-second 480p clip.
+
+To change part of a picture, use a GPT image model with `mask`, a private PNG the same size as the first input. The model repaints its transparent pixels. Models can still shift details elsewhere, so composite the result over the original through the same mask if the rest must not change.
+
+```ts
+await client.runtime.createMedia({
+  id: crypto.randomUUID(), model: "seedance-flash", maxCostUsd: 1,
+  inputs: [sceneId, characterId],
+  prompt: "Image 2 walks into the kitchen in image 1 and waves.",
+  settings: {seconds: 5, resolution: "480p", audio: true, frames: "reference"},
+})
+```
 
 Generate a new UUID v4 before submission. It also names the output object. Retry the same body with the same ID if delivery is uncertain. A changed payload with that ID is rejected. The worker polls inside the API process. Jobs interrupted during a deployment expire as failed after 30 minutes. Never start a paid replacement without the user's approval. Check outputs for cleanup even after a failed request. Private receipts retain the timestamps, IDs, request fingerprint, status and quote separately from the media bytes. Delete input and output objects separately when no longer needed.
 

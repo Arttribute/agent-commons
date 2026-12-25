@@ -20,9 +20,11 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { decisionCost, decisionUsage } from './decision-cost';
 import { UsageService } from '~/modules/usage';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
+export { decisionCost, decisionUsage };
 export type ProjectRequest = Request & { principal?: ApiKeyPrincipal };
 export function requireProject(req: ProjectRequest, scope: string) {
   const p = req.principal;
@@ -58,8 +60,40 @@ const speech = z
   .object({
     voice: z.string().regex(/^[a-z0-9_-]{1,32}$/),
     text: z.string().trim().min(1).max(600),
+    // Delivery and container apply to the streaming fast- voices only.
+    style: z.string().trim().min(1).max(400).optional(),
+    format: z.enum(['mp3', 'pcm', 'wav']).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.voice.startsWith('fast-') || (!v.style && !v.format));
+// A dedicated speech model reads its input verbatim and starts sending audio
+// before the sentence is finished. The realtime voices hold back a whole
+// readback to compare its transcript. Pick per product need.
+export const fastVoices = [
+  'alloy',
+  'ash',
+  'ballad',
+  'cedar',
+  'coral',
+  'echo',
+  'fable',
+  'marin',
+  'nova',
+  'onyx',
+  'sage',
+  'shimmer',
+  'verse',
+] as const;
+export const fastModel = 'gpt-4o-mini-tts';
+// $0.60 per million text tokens and $12 per million audio tokens, with about
+// 1,250 audio tokens a minute. The endpoint reports no usage, so charge a slow
+// reading pace of 12 characters a second.
+export function fastSpeechCost(characters: number) {
+  return (
+    (characters / 4) * (0.6 / 1e6) +
+    Math.max(1, characters / 12) * (1250 / 60) * (12 / 1e6)
+  );
+}
 export function probabilities(data: unknown, names: string[]) {
   const result = z
     .object({
@@ -75,42 +109,6 @@ export function probabilities(data: unknown, names: string[]) {
   )
     throw new Error('Incomplete decision');
   return Object.fromEntries(byName);
-}
-
-// Standard processing for short text. The API includes cache hits and writes in
-// input_tokens. Only the aggregate amounts are retained by the credit service.
-export function decisionUsage(response: unknown) {
-  const count = z.number().int().nonnegative();
-  const { usage } = z
-    .object({
-      usage: z.object({
-        input_tokens: count.positive(),
-        input_tokens_details: z
-          .object({
-            cached_tokens: count.default(0),
-            cache_write_tokens: count.default(0),
-          })
-          .optional(),
-      }),
-    })
-    .parse(response);
-  const inputTokens = usage.input_tokens;
-  const cachedTokens = usage.input_tokens_details?.cached_tokens ?? 0;
-  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens ?? 0;
-  if (cachedTokens + cacheWriteTokens > inputTokens)
-    throw Error('Inconsistent decision usage');
-  return { inputTokens, cachedTokens, cacheWriteTokens };
-}
-export function decisionCost(
-  usage: ReturnType<typeof decisionUsage>,
-  perMillion: number,
-) {
-  const { inputTokens, cachedTokens, cacheWriteTokens } = usage;
-  const regular = inputTokens - cachedTokens - cacheWriteTokens;
-  return (
-    (perMillion * (regular + cachedTokens * 0.1 + cacheWriteTokens * 1.25)) /
-    1_000_000
-  );
 }
 
 @Controller({ version: '1', path: 'runtime' })
@@ -280,6 +278,49 @@ export class RuntimeController {
         }),
       );
       return new StreamableFile(value.audio, { type: 'audio/wav' });
+    }
+    const fast = fastVoices.find((name) => voice === 'fast-' + name);
+    if (fast) {
+      const key = process.env.OPENAI_API_KEY;
+      if (!key) throw new ServiceUnavailableException('Speech unavailable');
+      const { style, format = 'mp3' } = parsed.data;
+      const characters = Array.from(text).length;
+      const abort = new AbortController();
+      res.once?.('close', () => abort.abort());
+      return this.invoke(
+        req,
+        res,
+        'speech',
+        fastModel,
+        characters,
+        (1000 * fastSpeechCost(characters)) / characters,
+        async () => {
+          const r = await fetch('https://api.openai.com/v1/audio/speech', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: 'Bearer ' + key,
+            },
+            body: JSON.stringify({
+              model: fastModel,
+              voice: fast,
+              input: text,
+              response_format: format,
+              ...(style ? { instructions: style } : {}),
+            }),
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
+          });
+          if (!r.ok || !r.body) throw new Error();
+          return new StreamableFile(Readable.fromWeb(r.body as any), {
+            type:
+              format === 'mp3'
+                ? 'audio/mpeg'
+                : format === 'wav'
+                  ? 'audio/wav'
+                  : 'audio/pcm',
+          });
+        },
+      );
     }
     let voiceId: unknown;
     try {
