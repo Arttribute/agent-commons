@@ -1,5 +1,5 @@
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
-import { partnerStream, partnerTurn } from './partner-turn';
+import { partnerInstructions, partnerStream, partnerTurn } from './partner-turn';
 import { APPLICATION_MODEL_ACCESS, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import { hostApplicationFromContext } from "./host-application";
 import { missingComputedArtifacts, preferManagedArtifactTools } from './computed-artifact-completion';
@@ -367,6 +367,13 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       getAgent: (input) => this.getAgent(input),
       models: this.modelProviderFactory,
       usage: this.usageService,
+    });
+  }
+
+  partnerInstructions(principal: ApiKeyPrincipal, agentId: string) {
+    return partnerInstructions(principal, agentId, {
+      getAgent: (input) => this.getAgent(input),
+      models: this.modelProviderFactory,
     });
   }
 

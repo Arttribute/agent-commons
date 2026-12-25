@@ -119,7 +119,7 @@ function requirePartner(p: ApiKeyPrincipal) {
 async function partnerAgent(
   p: ApiKeyPrincipal,
   agentId: string,
-  { getAgent, models }: Dependencies,
+  { getAgent, models }: Pick<Dependencies, 'getAgent' | 'models'>,
 ) {
   const agent = await getAgent({ agentId });
   if (
@@ -146,6 +146,15 @@ async function partnerAgent(
     modelId: agent.modelId,
   });
   return { agent, instructions, model };
+}
+
+/** Saved instructions of an agent this project may use, for a live call. */
+export async function partnerInstructions(
+  p: ApiKeyPrincipal,
+  agentId: string,
+  dependencies: Pick<Dependencies, 'getAgent' | 'models'>,
+) {
+  return (await partnerAgent(p, agentId, dependencies)).instructions;
 }
 
 // Reasoning and tool parts never leave the runtime.

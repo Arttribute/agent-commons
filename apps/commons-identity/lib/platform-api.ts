@@ -20,6 +20,7 @@ export const PLATFORM_SCOPES = [
   "runtime:transcribe",
   "runtime:decisions",
   "runtime:speech",
+  "runtime:realtime",
   "runtime:media",
   "distribution:read",
   "distribution:claim",

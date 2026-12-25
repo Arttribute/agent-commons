@@ -286,6 +286,24 @@ var CommonsClient = class {
       }
     };
   }
+  /**
+   * Live voice calls. Start one from your server with the browser's offer. The
+   * browser side is `startLiveCall` in `@agent-commons/sdk/realtime`.
+   */
+  get realtime() {
+    const path = (id) => {
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new TypeError("Invalid call ID");
+      return "/v1/realtime/calls/" + id;
+    };
+    return {
+      start: (body, options = {}) => this.request("POST", "/v1/realtime/calls", body, options),
+      /** Progress, and the words of a call for up to an hour after it ends. */
+      get: (id, options = {}) => this.request("GET", path(id), void 0, options),
+      /** say speaks it, note only informs, instruct changes behaviour. */
+      tell: (id, body, options = {}) => this.request("POST", path(id) + "/messages", body, options),
+      end: (id, options = {}) => this.request("DELETE", path(id), void 0, options)
+    };
+  }
   /** Private project files. Keep the scoped project key on the server. */
   get storage() {
     const base = "/v1/storage/objects";

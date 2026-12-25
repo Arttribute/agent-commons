@@ -20,9 +20,11 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { decisionCost, decisionUsage } from './decision-cost';
 import { UsageService } from '~/modules/usage';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
+export { decisionCost, decisionUsage };
 export type ProjectRequest = Request & { principal?: ApiKeyPrincipal };
 export function requireProject(req: ProjectRequest, scope: string) {
   const p = req.principal;
@@ -107,42 +109,6 @@ export function probabilities(data: unknown, names: string[]) {
   )
     throw new Error('Incomplete decision');
   return Object.fromEntries(byName);
-}
-
-// Standard processing for short text. The API includes cache hits and writes in
-// input_tokens. Only the aggregate amounts are retained by the credit service.
-export function decisionUsage(response: unknown) {
-  const count = z.number().int().nonnegative();
-  const { usage } = z
-    .object({
-      usage: z.object({
-        input_tokens: count.positive(),
-        input_tokens_details: z
-          .object({
-            cached_tokens: count.default(0),
-            cache_write_tokens: count.default(0),
-          })
-          .optional(),
-      }),
-    })
-    .parse(response);
-  const inputTokens = usage.input_tokens;
-  const cachedTokens = usage.input_tokens_details?.cached_tokens ?? 0;
-  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens ?? 0;
-  if (cachedTokens + cacheWriteTokens > inputTokens)
-    throw Error('Inconsistent decision usage');
-  return { inputTokens, cachedTokens, cacheWriteTokens };
-}
-export function decisionCost(
-  usage: ReturnType<typeof decisionUsage>,
-  perMillion: number,
-) {
-  const { inputTokens, cachedTokens, cacheWriteTokens } = usage;
-  const regular = inputTokens - cachedTokens - cacheWriteTokens;
-  return (
-    (perMillion * (regular + cachedTokens * 0.1 + cacheWriteTokens * 1.25)) /
-    1_000_000
-  );
 }
 
 @Controller({ version: '1', path: 'runtime' })
