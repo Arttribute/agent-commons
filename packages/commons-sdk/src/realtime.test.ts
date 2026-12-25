@@ -74,6 +74,23 @@ describe("live audio engine", () => {
     expect(agreed.at(2100).level).toBeGreaterThan(0.1);
   });
 
+  it("treats a quick \"stop\" as a word, not a cough", () => {
+    const spans = { agent: [[0, 3500]], user: [[1000, 1270]] };
+    // The transcript arrives about a second after the word.
+    const r = run(4000, spans, { at: { 2150: { type: "drop", by: "user" } } });
+    expect(r.first("resumed")).toBeUndefined();
+    for (let t = 1200; t < 3400; t += 100) expect(r.at(t).level).toBe(0);
+  });
+
+  it("keeps an answer unheard when a check fails before its sound starts", () => {
+    const spans = { agent: [[1000, 3000], [3600, 4500]], user: [] };
+    const again = { 900: { type: "drop" }, 1300: { type: "drop" }, 1800: { type: "drop" } };
+    const r = run(5000, spans, { hold: 160, at: again });
+    for (let t = 1000; t < 3000; t += 100) expect(r.at(t).level).toBe(0);
+    // The next answer is heard.
+    expect(r.at(4000).level).toBeGreaterThan(0.1);
+  });
+
   it("keeps the rest of an answer when \"mm-hmm\" lands in a natural pause", () => {
     const r = run(
       5000,

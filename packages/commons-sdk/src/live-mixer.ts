@@ -63,6 +63,7 @@ export class LiveMixer {
       userMs: 0,
       waited: 0,
       quietMs: 0,
+      quietFor: 0,
       sinceLevels: 0,
       peakAgent: 0,
       peakUser: 0,
@@ -88,6 +89,9 @@ export class LiveMixer {
     s.quiet = true;
     s.flush = true;
     s.quietMs = 0;
+    // A check can fail before the sound of those words arrives. Stay quiet
+    // long enough to cover it. A person who cuts in gets the next answer at once.
+    s.quietFor = by === "app" ? 600 : 0;
     this.post({ type: "dropped", by });
   }
 
@@ -156,8 +160,8 @@ export class LiveMixer {
       if (spoke > 900) this.drop("user");
       // A cough carries on at once. Longer sounds could be "stop" or
       // "mm-hmm", so give the words time to arrive and settle it.
-      else if (!s.userSpeaking && s.waited > (spoke < 330 ? 40 : 950)) {
-        if (spoke >= 330 && s.agentIn > 260) this.drop("user");
+      else if (!s.userSpeaking && s.waited > (spoke < 200 ? 40 : 950)) {
+        if (spoke >= 200 && s.agentIn > 260) this.drop("user");
         else {
           s.paused = false;
           this.post({ type: "resumed" });
@@ -168,8 +172,9 @@ export class LiveMixer {
       s.quietMs += ms;
       // The old answer has ended, or the agent chose to continue it.
       if (
-        s.agentIn > 200 ||
-        (!s.userSpeaking && !wasSpeaking && s.soft > 1100 && s.quietMs > 1500)
+        s.quietMs > s.quietFor &&
+        (s.agentIn > 200 ||
+          (!s.userSpeaking && !wasSpeaking && s.soft > 1100 && s.quietMs > 1500))
       )
         s.quiet = false;
     }
