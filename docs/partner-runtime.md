@@ -8,6 +8,10 @@ Use one project per channel and environment in /developers. Store the key in the
 
 Use `client.runtime.speech({text, voice: "premium-marin"})` for GPT-Realtime-2.1 or `studio-marin` for GPT-Realtime-2.1 mini. Both also accept `cedar` and `coral` in place of `marin`. The API verifies each full readback against the supplied text before sending WAV data. This is metered narration, with a maximum reservation of $0.108 or $0.04 respectively. Stop playback on interruption and ignore late results.
 
+## Live calls
+
+For a spoken conversation, use a live call with `runtime:realtime` instead of joining transcription, chat and speech yourself. See the [live voice guide](https://docs.agentcommons.io/docs/guides/realtime). Operators can set `REALTIME_USD_PER_MINUTE` (default 0.05) and `REALTIME_MAX_CALLS_PER_PROJECT` (default 25).
+
 ## Fast voices
 
 For live conversation use a voice that starts speaking before the whole line is ready. Send `voice: "fast-marin"`, or `fast-` with alloy, ash, ballad, cedar, coral, echo, fable, nova, onyx, sage, shimmer or verse. The response streams as it is generated. `format` is `mp3` (default), `wav` or `pcm` at 24 kHz mono 16 bit. `style` is an optional delivery note of up to 400 characters, such as "a tiny cheerful elf". Use it for film and story characters. Fast voices do not get the transcript check used by studio and premium voices, so clear the text first. The charge follows the text length and applies once the provider accepts the request.

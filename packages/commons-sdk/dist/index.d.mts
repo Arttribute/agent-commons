@@ -1,3 +1,5 @@
+import { LiveCallTicket } from './realtime.mjs';
+
 type ModelProvider = "openai" | "anthropic" | "google" | "byteplus" | "mistral" | "groq" | "ollama" | "openrouter" | "xai" | "custom" | "hosted-free";
 interface ModelConfig {
     provider: ModelProvider;
@@ -1869,6 +1871,69 @@ type ProjectMediaJob = {
     mimeType?: string;
     bytes?: number;
 };
+type LiveQuestion = {
+    name: string;
+    ask: string;
+    /** Leave out for a yes or no question. */
+    choices?: string[];
+};
+type LiveCallRequest = {
+    /** The browser's offer, from `startLiveCall` in `@agent-commons/sdk/realtime`. */
+    sdp: string;
+    channel?: number;
+    /** Opaque ID for the person in your app. */
+    subject?: string;
+    /** An agent whose saved instructions the voice follows. */
+    agentId?: string;
+    instructions?: string;
+    /** live-fast replies soonest. live is the newest conversation model. */
+    model?: "live-fast" | "live";
+    voice?: string;
+    /** How long to wait during a pause before replying. */
+    pace?: "quick" | "balanced" | "patient";
+    history?: {
+        role: "user" | "assistant";
+        text: string;
+    }[];
+    opening?: string;
+    /** Questions answered continuously as either side speaks. */
+    watch?: {
+        user?: LiveQuestion[];
+        agent?: LiveQuestion[];
+    };
+    /** Limits for yes or no questions. Speech stops when one is reached. */
+    guard?: {
+        user?: Record<string, number>;
+        agent?: Record<string, number>;
+        redirect?: string;
+        strikes?: number;
+    };
+    /** Who does work the voice cannot do itself, and when to ask. */
+    handoff?: {
+        to: "agent" | "app";
+        when: string;
+    };
+    /** Longest length of the call. */
+    seconds?: number;
+    standbyAfter?: number;
+};
+type LiveCallRecord = {
+    id: string;
+    status: "live" | "ended";
+    model: string;
+    seconds: number;
+    strikes: number;
+    endReason: string | null;
+    startedAt: string;
+    endsAt: string;
+    turns: {
+        who: "user" | "agent";
+        text: string;
+        from: number;
+        to: number;
+        stopped?: string[];
+    }[];
+};
 declare class CommonsClient {
     private readonly baseUrl;
     private readonly identityUrl;
@@ -1917,6 +1982,38 @@ declare class CommonsClient {
             };
         }>;
         speech: (body: ProjectSpeechRequest, signal?: AbortSignal) => Promise<ReadableStream<Uint8Array<ArrayBufferLike>>>;
+    };
+    /**
+     * Live voice calls. Start one from your server with the browser's offer. The
+     * browser side is `startLiveCall` in `@agent-commons/sdk/realtime`.
+     */
+    get realtime(): {
+        start: (body: LiveCallRequest, options?: CommonsRequestOptions) => Promise<{
+            data: LiveCallTicket & {
+                model: string;
+            };
+        }>;
+        /** Progress, and the words of a call for up to an hour after it ends. */
+        get: (id: string, options?: CommonsRequestOptions) => Promise<{
+            data: LiveCallRecord;
+        }>;
+        /** say speaks it, note only informs, instruct changes behaviour. */
+        tell: (id: string, body: {
+            type: "say" | "note" | "instruct";
+            text: string;
+            task?: string;
+        }, options?: CommonsRequestOptions) => Promise<{
+            data: {
+                id: string;
+                accepted: boolean;
+            };
+        }>;
+        end: (id: string, options?: CommonsRequestOptions) => Promise<{
+            data: {
+                id: string;
+                status: "ended";
+            };
+        }>;
     };
     /** Private project files. Keep the scoped project key on the server. */
     get storage(): {
@@ -3677,4 +3774,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type ApiKey, type ApiKeyPrincipalType, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type ChatExchange, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatResult, type ChatStage, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperProject, type DeveloperProjectEnvironment, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelConfig, type ModelProvider, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectVideoSettings, type RunParams, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type ApiKey, type ApiKeyPrincipalType, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type ChatExchange, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatResult, type ChatStage, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperProject, type DeveloperProjectEnvironment, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelConfig, type ModelProvider, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectVideoSettings, type RunParams, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

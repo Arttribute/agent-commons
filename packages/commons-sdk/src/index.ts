@@ -8,7 +8,11 @@ export {
   type ProjectImageSettings,
   type ProjectVideoSettings,
   type ProjectSpeechRequest,
+  type LiveCallRequest,
+  type LiveCallRecord,
+  type LiveQuestion,
 } from "./client";
+export type { LiveCallTicket } from "./realtime";
 export {
   buildWorkflowTemplate,
   listWorkflowTemplates,

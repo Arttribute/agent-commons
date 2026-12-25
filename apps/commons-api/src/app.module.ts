@@ -30,6 +30,7 @@ import { FlagModule } from './flags/flag.module';
 import { FilesModule } from './files';
 import { ComputerModule } from './computer';
 import { PartnerModule } from './partner/partner.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { AudioModule } from './audio';
 import { CodeProjectModule } from './code-project';
 import { CapabilityProviderModule } from './provider';
@@ -78,6 +79,7 @@ import { MediaModule } from './media';
     UiPluginModule,
     UiPluginGatewayModule,
     PartnerModule,
+    RealtimeModule,
     AudioModule,
     MemoryModule,
     WalletModule,
