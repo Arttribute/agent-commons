@@ -11,6 +11,78 @@ type LiveAnswer = {
 /** The AudioWorklet module. Serve it yourself if your policy blocks blob scripts. */
 declare function liveAudioWorklet(): string;
 
+type VoiceTurn = {
+    /** Monotonic within this input. Associate with the UI snapshot taken at onStart. */
+    id: number;
+    /** Provisional caption. Transcribe audio for final text, since captions can lag the last word. */
+    caption?: string;
+    audio: Blob;
+    durationMs: number;
+};
+type VoiceInputOptions = {
+    /** Optional Commons live call for provisional captions. The app never plays replies. */
+    connect?: LiveCallOptions["connect"];
+    microphone?: MediaStream | MediaTrackConstraints;
+    signal?: AbortSignal;
+    /** Serve voiceInputWorklet() as a local JS file if CSP blocks blob scripts. */
+    workletUrl?: string;
+    /** Milliseconds of quiet to wait for the next word, default 820. */
+    pauseMs?: number;
+    /** Split long speech into bounded turns. Default 30 seconds. */
+    maxTurnMs?: number;
+    /** Stop listening after this long, even if there is no speech. Default 5 minutes. */
+    timeoutMs?: number;
+    single?: boolean;
+    onStart?(id: number): void;
+    onLevel?(level: number): void;
+    onCaption?(id: number, text: string): void;
+    onConnection?(state: "connecting" | "live" | "local"): void;
+    onDiscard?(id: number): void;
+    onTurn(turn: VoiceTurn): void;
+    onEnd?(reason: "stop" | "cancel" | "microphone" | "timeout"): void;
+};
+declare function voiceInputWorklet(): string;
+/**
+ * Detect speech on device and optionally stream provisional captions through Commons.
+ * The caller controls where each turn is transcribed. Cancel on visibility loss.
+ */
+declare function startVoiceInput(options: VoiceInputOptions): Promise<{
+    stop: () => void;
+    cancel: () => void;
+    readonly closed: boolean;
+}>;
+
+/** Descriptions of visible choices. Avoid field values and private content. */
+type SpokenTarget = {
+    id: string;
+    label: string;
+    role?: string;
+    position?: string;
+    pointed?: boolean;
+};
+type TargetDecision = (body: {
+    input: string;
+    questions: {
+        name: string;
+        instructions: string;
+    }[];
+}) => Promise<{
+    data: {
+        probabilities: Record<string, number>;
+    };
+}>;
+/** Local, reversible preview while the speaker is still talking. */
+declare function previewSpokenTarget<T extends SpokenTarget>(words: string, targets: readonly T[]): T | undefined;
+/**
+ * Match a spoken reference against visible choices, returning null on uncertainty.
+ * Run on your server with client.runtime.decide. Only the eight best candidates
+ * are sent. Identifiers stay local. Never treat the result as permission to act.
+ */
+declare function matchSpokenTarget<T extends SpokenTarget>(words: string, targets: readonly T[], decide: TargetDecision, options?: {
+    threshold?: number;
+    margin?: number;
+}): Promise<T | null>;
+
 /** What your server gets from `client.realtime.start` and passes on. */
 type LiveCallTicket = {
     id: string;
@@ -76,6 +148,8 @@ type LiveCallOptions = {
     /** Pass one made during a tap if your page must unlock audio itself. */
     audioContext?: AudioContext;
     microphone?: MediaStream | MediaTrackConstraints;
+    /** Set false when your app only displays captions. The call still uses live minutes. */
+    playback?: boolean;
     /** Serve `liveAudioWorklet()` here if your security policy blocks blob scripts. */
     workletUrl?: string;
     /** Milliseconds of delay for checks. Defaults to 160 with a guard, otherwise 0. */
@@ -150,4 +224,4 @@ declare class LiveCall {
     private close;
 }
 
-export { type GuardLimits, type LiveAnswer, LiveCall, type LiveCallEvents, type LiveCallOptions, type LiveCallState, type LiveCallTicket, type LiveTurn, addWords, isBackchannel, liveAudioWorklet, startLiveCall };
+export { type GuardLimits, type LiveAnswer, LiveCall, type LiveCallEvents, type LiveCallOptions, type LiveCallState, type LiveCallTicket, type LiveTurn, type SpokenTarget, type TargetDecision, type VoiceInputOptions, type VoiceTurn, addWords, isBackchannel, liveAudioWorklet, matchSpokenTarget, previewSpokenTarget, startLiveCall, startVoiceInput, voiceInputWorklet };

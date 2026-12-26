@@ -10,6 +10,7 @@ export {
   type ProjectSpeechRequest,
   type LiveCallRequest,
   type LiveCallRecord,
+  type SpeakerTurn,
   type LiveQuestion,
 } from "./client";
 export type { LiveCallTicket } from "./realtime";

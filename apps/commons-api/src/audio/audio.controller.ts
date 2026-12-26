@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Header,
   Headers,
   Post,
   Req,
@@ -25,6 +26,7 @@ export class AudioController {
   constructor(private readonly audio: AudioService) {}
 
   @Post('transcriptions')
+  @Header('Cache-Control', 'no-store')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -33,12 +35,16 @@ export class AudioController {
   )
   async transcribe(
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: { durationMs?: string; model?: string },
+    @Body() body: { durationMs?: string; model?: string; references?: string },
     @Headers('x-idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ) {
     const principalId = resolveCallerId(req);
     if (!principalId) throw new UnauthorizedException();
+    if (body.model === 'speaker-turns')
+      return {
+        data: await this.audio.speakers(file, principalId, body.references),
+      };
     const data = await this.audio.transcribe(file, {
       principalId,
       durationMs: Number(body.durationMs || 0),
