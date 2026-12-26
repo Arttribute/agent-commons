@@ -16,6 +16,7 @@ import {
   type AutoTopup,
 } from '~/billing/developer-billing.service';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
+import { resolveCallerId } from '~/modules/auth/owner.guard';
 import { requireProject, type ProjectRequest } from '~/partner/runtime.controller';
 import { AppUsageService, toCsv, type Controls } from './app-usage.service';
 
@@ -54,11 +55,17 @@ export class DeveloperController {
 
   private owner(req: Request) {
     const p = (req as { principal?: ApiKeyPrincipal }).principal;
-    if (!p?.principalId || p.principalType !== 'user' || p.projectId)
+    // Our own web app calls as a service and says who is signed in.
+    const principalId = resolveCallerId(req);
+    const known =
+      p?.principalType === 'user' ||
+      (p?.principalType === 'service' && principalId !== p.principalId);
+    // An app's key can spend, but never see or change its owner's account.
+    if (!principalId || !known || p?.projectId)
       throw new ForbiddenException('Sign in as the account owner');
     return {
-      principalId: p.principalId,
-      workspaceId: p.workspaceId ?? null,
+      principalId,
+      workspaceId: p?.workspaceId ?? null,
       email: (req.headers['x-user-email'] as string) || null,
     };
   }

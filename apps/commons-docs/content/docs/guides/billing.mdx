@@ -13,14 +13,17 @@ credits that do not expire with the month.
   numbers with `GET /v1/billing/catalog`, which needs no credential.
 </Callout>
 
+Building an app that other people use? Apps can pay in dollars from a prepaid
+[developer balance](/docs/guides/scaling#pay-as-you-go) instead of plan credits.
+
 ## Plans
 
 | Plan | Price | Monthly credits | Model tiers | Computers | Concurrent runs |
 |---|---|---|---|---|---|
 | **Free** | $0 | — | fast, standard, local | — | 2 |
-| **Builder** (`plus`) | $20 | 5,000 | + frontier | 1 agent, 1 running · starter, standard | 4 |
-| **Pro** (`pro`) | $50 | 15,000 | + frontier | 3 agents, 2 running · + performance | 8 |
-| **Scale** (`max`) | $150 | 50,000 | + frontier | 10 agents, 5 running · + GPU | 16 |
+| **Builder** (`plus`) | $20 | 27,000 | + frontier | 1 agent, 1 running · starter, standard | 4 |
+| **Pro** (`pro`) | $50 | 70,000 | + frontier | 3 agents, 2 running · + performance | 8 |
+| **Scale** (`max`) | $150 | 215,000 | + frontier | 10 agents, 5 running · + GPU | 16 |
 
 ```bash
 agc billing status
@@ -53,9 +56,9 @@ One-time packs, with a volume bonus on the larger ones.
 
 | Pack | Price | Credits |
 |---|---|---|
-| `small` | $10 | 4,000 |
-| `medium` | $50 | 22,000 |
-| `large` | $100 | 48,000 |
+| `small` | $10 | 13,000 |
+| `medium` | $50 | 66,000 |
+| `large` | $100 | 134,000 |
 
 ```bash
 agc billing topup medium

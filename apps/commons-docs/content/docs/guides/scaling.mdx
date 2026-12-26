@@ -1,0 +1,129 @@
+---
+title: Apps with many users
+description: Limits, usage and pay-as-you-go billing for apps built on Agent Commons.
+---
+
+An app calls Agent Commons with a project key. It gets its own capacity, its own
+usage reports, and can pay from a prepaid dollar balance. This page covers all
+three.
+
+## Tell people apart
+
+Send an ID of your own for the person each call is for.
+
+```typescript
+import { CommonsClient } from '@agent-commons/sdk';
+
+const commons = new CommonsClient({ apiKey: process.env.COMMONS_API_KEY });
+
+const person = commons.forUser(user.randomId);
+await person.agents.stream({ agentId, messages });
+```
+
+Everyone then gets a fair share of your app's limits, so one busy person or a
+script cannot use it all up. You also see how many people use your app and what
+each one costs.
+
+Without the SDK, send the ID in the `commons-end-user` header. It takes 1 to 64
+letters, digits, dashes or underscores.
+
+<Callout type="warn">
+  Use a random ID. Never send a name, an email address or anything else that
+  says who the person is.
+</Callout>
+
+## Limits
+
+Your plan sets the most your app can do at the same time.
+
+| Plan | Answers at once | Requests a minute |
+|---|---|---|
+| Free | 20 | 600 |
+| Builder | 60 | 2,400 |
+| Pro | 150 | 6,000 |
+| Scale | 500 | 20,000 |
+
+One person can have 4 answers at once and 120 requests a minute. You can set
+lower limits for your app under **Developers → Usage → Limits**. Need more than
+Scale? Contact us before a launch.
+
+A short burst is fine. A call that finds no free place waits up to five seconds
+for one.
+
+### When a call is turned away
+
+A refused call has not started, so it costs nothing. The answer has a `code` and
+a `Retry-After` header in seconds.
+
+| Status | Code | What to do |
+|---|---|---|
+| 429 | `app_busy`, `app_rate_limit`, `gateway_rate_limit` | Try again after `Retry-After` |
+| 429 | `user_busy`, `user_rate_limit` | Try again after `Retry-After`. Only this person is affected |
+| 503 | `overloaded` | Try again after `Retry-After` |
+| 402 | `insufficient_balance`, `insufficient_credits` | Add money or credits |
+| 402 | `app_budget_reached` | Your own monthly budget is used up |
+
+The SDK waits and tries again for the temporary ones, for up to 8 seconds. Set
+`maxWaitMs` to change that, or 0 to turn it off. After that you get an error you
+can read:
+
+```typescript
+import { CommonsError } from '@agent-commons/sdk';
+
+try {
+  await person.agents.stream({ agentId, messages });
+} catch (error) {
+  if (error instanceof CommonsError && error.busy)
+    showMessage(`Lots of people are here. Try again in ${error.retryAfter} seconds.`);
+  else throw error;
+}
+```
+
+## See your usage
+
+The developer console shows spending, calls, people and refused calls by hour or
+day under **Developers → Usage**. A key with the `billing:read` scope reads the
+same numbers:
+
+```typescript
+const { data } = await commons.billing.usage({ from: '2027-01-01T00:00:00Z' });
+
+data.totals;         // calls, tokens, credits, dollars
+data.series;         // the same by hour or day, for each service
+data.breakdown;      // by service, model and agent
+data.people.daily;   // different people each day
+data.refused;        // what was turned away, and why
+data.capacity.now;   // answers being written, waiting, requests this minute
+```
+
+Numbers appear a few seconds after a call. A monthly statement downloads as CSV
+under **Developers → Billing**. Its lines add up to what you paid.
+
+## Pay as you go
+
+Add money under **Developers → Billing**. There is no subscription, and there are
+no fees on top. From then on your apps pay from this balance and your plan
+credits stay for you and your own agents.
+
+- **Models, pictures, video and voice** cost the provider's list price plus 20%.
+  After $1,000 in a month it is 15%, and after $10,000 it is 10%.
+- **Computers** cost $0.09, $0.18 and $0.36 an hour for starter, standard and
+  performance, and $2.40 with a GPU. You pay while they are awake.
+- **Private storage** costs $0.05 for a GB each month. The first GB is free.
+
+The full price list is in the console, and `GET /v1/billing/catalog` returns it
+under `developer`.
+
+### Automatic top-up
+
+Switch it on when you add money. You choose when to top up, how much to add and
+the most it may charge in a month. If your card is declined it stops and tells
+you, and it does not try again until you add money yourself.
+
+### Stay in control
+
+- Set a monthly budget for an app under **Usage → Limits**. When it is reached,
+  new calls get a 402 until the first of the next month (UTC).
+- Without automatic top-up, spending stops when the balance is empty. It never
+  goes below zero.
+- Stored files are never deleted because a balance is empty.

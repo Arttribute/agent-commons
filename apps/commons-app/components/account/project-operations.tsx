@@ -37,7 +37,7 @@ export function ProjectOperations({ rows }: { rows: Operation[] }) {
   }
 
   return (
-    <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5">
+    <section className="rounded-xl border border-border bg-white p-5 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-semibold">Usage by endpoint · 7 days</h2>
         <div className="flex items-center gap-2 text-xs">

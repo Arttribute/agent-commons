@@ -1,5 +1,8 @@
 # Account run limits
 
+This page covers people and their own agents. Apps that call with a project key
+have their own limits, described in [app-capacity.md](app-capacity.md).
+
 The subscription supplies the default concurrent AI run allowance. Trusted
 database operations can set an exception in `agent_run_limit_override`, using
 the canonical Commons Identity `usr_*` principal. Verify the email in Identity
