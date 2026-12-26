@@ -57,6 +57,10 @@ The helper makes at most fourteen GET attempts through the supplied reader with 
 
 Keep memory, authorization, history and retention in your application. Exclude blocked, expired, removed, unapproved and cross-profile turns. If permission changed, begin a new context window. The isolated runtime has no session, tool or computer. While waiting, show the submitted message and a small pending indicator. Never show or speak an unchecked partial answer. For voice, use `client.chat.stream` on the server, check each finished sentence, and send its audio only after the check passes. The first sentence can then play while the rest is still being written. Acknowledge what the person asked, give a useful answer first, then ask a follow-up when it helps.
 
+## Expressions for a character
+
+Pass `expressions`, two to sixteen names your character can show, to `client.chat.checked` or `client.chat.stream`. The answer stays plain text and the result carries `expressions: [{name, at}]`, where `at` is a position in the answer. Only names from your list come back. Save them next to the answer if you show the character in history. In the browser, `Presence` from `@agent-commons/sdk/presence` follows runs, live calls and jobs, and `splitExpressions` cuts an answer at its marks. See [Characters and progress](https://docs.agentcommons.io/docs/guides/presence).
+
 ## Delivery, cost and failures
 
 - Assign a client request ID and bind it to the authenticated profile and payload. Serialize submissions per thread. Reserve the maximum cost before work. Use a uniqueness constraint and reconcile an ambiguous outcome before resubmission. A request ID in your own database cannot deduplicate a second provider call.

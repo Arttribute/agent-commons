@@ -83,6 +83,32 @@ declare function matchSpokenTarget<T extends SpokenTarget>(words: string, target
     margin?: number;
 }): Promise<T | null>;
 
+/** Short-lived per-process or origin-local state, never a source of truth. */
+interface RealtimeBuffer<T> {
+    put(key: string, value: T): Promise<void>;
+    get(key: string): Promise<T | undefined>;
+    remove(key: string): Promise<void>;
+    /** Delete expired entries, for example when a worker starts. */
+    sweep(): Promise<void>;
+    clear(): Promise<void>;
+}
+type RealtimeBufferOptions = {
+    /** Time since last put, in milliseconds. Reads never extend this time. */
+    ttlMs: number;
+    /** Maximum number of keys. Keep individual payloads small. */
+    capacity: number;
+    /** Opt in to IndexedDB across page or service worker restarts. Use a
+     * dedicated, stable name and the same limits for all writers. */
+    database?: string;
+};
+/**
+ * Stage pending events locally until acknowledged. The default in-memory
+ * store keeps references. IndexedDB uses structured clones and serializes
+ * eviction with the write. Expiry is logical, with cleanup on access/write
+ * or sweep, not a secure deletion timer.
+ */
+declare function createRealtimeBuffer<T>({ ttlMs, capacity, database, }: RealtimeBufferOptions): RealtimeBuffer<T>;
+
 /** What your server gets from `client.realtime.start` and passes on. */
 type LiveCallTicket = {
     id: string;
@@ -114,10 +140,19 @@ type LiveCallEvents = {
         answers: Record<string, number | string | null>;
         turn?: LiveTurn;
     };
-    /** Loudness from 0 to 1, about twenty times a second. */
+    /** What the voice should look like now, from your `expressions`. */
+    expression: {
+        name: string;
+        turn?: LiveTurn;
+    };
+    /**
+     * Loudness from 0 to 1, about twenty times a second. `tone` is how bright the
+     * agent sounds, from 0 like "oo" to 1 like "ee". Use both to shape a mouth.
+     */
     levels: {
         agent: number;
         user: number;
+        tone: number;
     };
     interrupted: LiveTurn | undefined;
     /** A check failed, or did not finish in time. */
@@ -194,6 +229,7 @@ declare class LiveCall {
     private clock;
     private userQuietAt;
     private working;
+    private shown;
     private sources;
     private handoff;
     constructor(options: LiveCallOptions);
@@ -224,4 +260,4 @@ declare class LiveCall {
     private close;
 }
 
-export { type GuardLimits, type LiveAnswer, LiveCall, type LiveCallEvents, type LiveCallOptions, type LiveCallState, type LiveCallTicket, type LiveTurn, type SpokenTarget, type TargetDecision, type VoiceInputOptions, type VoiceTurn, addWords, isBackchannel, liveAudioWorklet, matchSpokenTarget, previewSpokenTarget, startLiveCall, startVoiceInput, voiceInputWorklet };
+export { type GuardLimits, type LiveAnswer, LiveCall, type LiveCallEvents, type LiveCallOptions, type LiveCallState, type LiveCallTicket, type LiveTurn, type RealtimeBuffer, type RealtimeBufferOptions, type SpokenTarget, type TargetDecision, type VoiceInputOptions, type VoiceTurn, addWords, createRealtimeBuffer, isBackchannel, liveAudioWorklet, matchSpokenTarget, previewSpokenTarget, startLiveCall, startVoiceInput, voiceInputWorklet };

@@ -233,6 +233,27 @@ MIT
 
 Use `client.chat.checked({ agentId, expectedModel, question, context, check })` on your server with a scoped project key. Pass only previously approved exchanges. Your check runs on both input and completed output. A read-only `resolve` callback can answer a request without spending a generation. Browser apps can use `recoverChatTurn` with their own authenticated receipt endpoint to reconcile interrupted requests without repeating a POST. See [server and browser examples](https://github.com/Arttribute/agent-commons/blob/main/docs/partner-chat.md).
 
+### Characters and progress
+
+`Presence` from `@agent-commons/sdk/presence` follows agent runs, live calls and media jobs, and gives you one state to draw: a phase, an expression and the work in progress. Pass `expressions` to `client.chat.checked`, `client.chat.stream` or `client.realtime.start` and the model picks from your list. See the [guide](https://docs.agentcommons.io/docs/guides/presence).
+
 ### Dictation
 
 Import `startVoiceInput` from `@agent-commons/sdk/realtime` to capture a single spoken comment or a series of turns. Each turn carries a WAV file and the ID assigned when speech began. Optional live captions can drive local previews. Use `matchSpokenTarget` on your server to match speech to a list of visible choices with Commons Decisions. See the [voice input guide](https://docs.agentcommons.io/docs/guides/realtime#dictation-and-hands-free-controls).
+
+Keep unacknowledged turns out of your primary database with `createRealtimeBuffer`. Omit `database` for a process-local memory buffer. Supply a dedicated database name for IndexedDB in a browser or extension worker.
+
+```ts
+import { createRealtimeBuffer } from "@agent-commons/sdk/realtime";
+
+const pending = createRealtimeBuffer<{ at: number; label: string }>({
+  ttlMs: 120_000, capacity: 32, database: "review-turns"
+});
+await pending.sweep(); // on startup
+await pending.put(turnId, { at: Date.now(), label: "Submit" });
+const context = await pending.get(turnId);
+// Commit the final turn, handling absent context if it expired.
+await pending.remove(turnId); // after acknowledgment
+```
+
+Keep keys unique per session and bound each value separately. The buffer expires entries on reads, writes or sweep, and evicts the earliest expirations when full. Browser storage is origin-local and can be cleared by the browser. Clear it on sign-out. Avoid storing secrets and raw microphone samples. Use durable storage for anything you cannot afford to lose.

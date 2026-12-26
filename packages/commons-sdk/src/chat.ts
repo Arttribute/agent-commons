@@ -1,5 +1,9 @@
 import type { CommonsClient } from "./client";
 
+/** An expression your character can show, with a hint on when it fits. */
+export type ExpressionChoice = string | { name: string; when?: string };
+/** `at` is the position in the answer where it starts. */
+export type AnswerExpression = { name: string; at: number };
 export type ChatExchange = { question?: string; answer?: string };
 export type ChatPrompt = {
   question: string;
@@ -30,14 +34,27 @@ export type CheckedChat = ChatPrompt & {
     signal?: AbortSignal,
   ) => Promise<string | undefined> | string | undefined;
   onStage?: (stage: ChatStage) => void;
+  /** Two to sixteen. The model picks and places them. The answer stays plain text. */
+  expressions?: readonly ExpressionChoice[];
   signal?: AbortSignal;
 };
 export type ChatResult =
   | { status: "blocked"; stage: "input" | "output"; usage?: ChatUsage }
-  | { status: "ok"; source: "agent"; answer: string; usage: ChatUsage }
+  | { status: "ok"; source: "agent"; answer: string; expressions?: AnswerExpression[]; usage: ChatUsage }
   | { status: "ok"; source: "tool"; answer: string };
 function validText(value: unknown): value is string {
   return typeof value === "string" && !!value.trim() && value.length <= 4096;
+}
+/** Keep only well-formed marks inside the answer. A character can do without. */
+function placed(value: unknown, answer: string): AnswerExpression[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (m): m is AnswerExpression =>
+        typeof m?.name === "string" && Number.isInteger(m.at) && m.at >= 0 && m.at <= answer.length,
+    )
+    .slice(0, 16)
+    .map(({ name, at }) => ({ name, at }));
 }
 // Build a new object, never serialize arbitrary caller-owned history fields.
 export function packChatPrompt({ question, task, context = [] }: ChatPrompt) {
@@ -71,7 +88,7 @@ export async function checkedChat(
   client: CommonsClient,
   params: CheckedChat,
 ): Promise<ChatResult> {
-  const { agentId, check, resolve, onStage, signal, question, expectedModel } =
+  const { agentId, check, resolve, onStage, signal, question, expectedModel, expressions } =
     params;
   const content = packChatPrompt(params);
   if (
@@ -88,7 +105,7 @@ export async function checkedChat(
   stage("input");
   if ((await check(question, "input", signal)) !== true)
     return { status: "blocked", stage: "input" };
-  let answer: string | undefined, usage: ChatUsage | undefined;
+  let answer: string | undefined, usage: ChatUsage | undefined, marks: AnswerExpression[] | undefined;
   if (resolve) {
     stage("tool");
     answer = await resolve(question, signal);
@@ -97,6 +114,7 @@ export async function checkedChat(
     stage("agent");
     const result = await client.request<{
       content: string;
+      expressions?: unknown;
       metadata: {
         execution: string;
         model: { modelId: string };
@@ -111,6 +129,7 @@ export async function checkedChat(
         provenance: { mode: "off" },
         computerRequest: { enabled: false },
         messages: [{ role: "user", content }],
+        ...(expressions?.length ? { expressions } : {}),
       },
       { signal },
     );
@@ -127,6 +146,7 @@ export async function checkedChat(
     )
       throw new Error("Invalid isolated chat receipt");
     answer = result.content;
+    if (expressions?.length) marks = placed(result.expressions, answer);
     usage = {
       model,
       inputTokens: counts.inputTokens,
@@ -136,13 +156,15 @@ export async function checkedChat(
       usage.traceId = result.metadata.traceId;
   }
   if (!validText(answer)) throw new Error("Invalid chat response");
-  const value = answer.trim();
+  const value = answer.trim(),
+    lead = answer.length - answer.trimStart().length;
+  if (lead) marks = marks?.map((m) => ({ ...m, at: Math.max(0, m.at - lead) }));
   stage("output");
   const ok = await check(value, "output", signal);
   signal?.throwIfAborted();
   if (ok !== true) return { status: "blocked", stage: "output", usage };
   return usage
-    ? { status: "ok", source: "agent", answer: value, usage }
+    ? { status: "ok", source: "agent", answer: value, ...(marks ? { expressions: marks } : {}), usage }
     : { status: "ok", source: "tool", answer: value };
 }
 
@@ -193,18 +215,21 @@ export type StreamedChat = {
   images?: string[];
   maxOutputTokens?: number;
   reasoningEffort?: "none" | "low" | "medium" | "high";
+  /** Two to sixteen. Each one arrives just before the words it belongs to. */
+  expressions?: readonly ExpressionChoice[];
   signal?: AbortSignal;
 };
 export type StreamedChatEvent =
   | { type: "delta"; text: string }
-  | { type: "done"; answer: string; complete: boolean; usage: ChatUsage };
+  | { type: "expression"; name: string; at: number }
+  | { type: "done"; answer: string; expressions?: AnswerExpression[]; complete: boolean; usage: ChatUsage };
 /**
  * One isolated turn as it is written. Nothing here has been checked, so hold
  * each part until your output policy accepts it. Never retry automatically.
  */
 export async function* streamedChat(
   open: (body: unknown, signal?: AbortSignal) => Promise<Response>,
-  { agentId, content, images, maxOutputTokens, reasoningEffort, signal }: StreamedChat,
+  { agentId, content, images, maxOutputTokens, reasoningEffort, expressions, signal }: StreamedChat,
 ): AsyncGenerator<StreamedChatEvent> {
   if (!agentId || agentId.length > 128 || !content?.trim())
     throw new TypeError("An agent and a prompt are required");
@@ -217,6 +242,7 @@ export async function* streamedChat(
       ...(images?.length ? { images } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...(expressions?.length ? { expressions } : {}),
     },
     signal,
   );
@@ -234,6 +260,7 @@ export async function* streamedChat(
         if (!line.startsWith("data:")) continue;
         const event = JSON.parse(line.slice(5));
         if (event.type === "delta") yield { type: "delta", text: event.text };
+        if (event.type === "expression") yield { type: "expression", name: event.name, at: event.at };
         if (event.type === "error")
           throw new Error(event.message || "Chat stream failed");
         if (event.type === "done") {
@@ -243,6 +270,7 @@ export async function* streamedChat(
           yield {
             type: "done",
             answer: event.content,
+            ...(expressions?.length ? { expressions: placed(event.expressions, event.content) } : {}),
             complete: event.metadata.complete === true,
             usage: {
               model,

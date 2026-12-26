@@ -13,6 +13,13 @@ import { calculateCost } from '~/modules/model-provider/model-registry';
 import type { UsageService } from '~/modules/usage/usage.service';
 import { extractTokenUsageFromLLMResult } from '~/modules/usage/token-usage.util';
 import type { AgentService } from './agent.service';
+import {
+  ExpressionReader,
+  expressionGuide,
+  expressionList,
+  readExpressions,
+  type ExpressionMark,
+} from './expressions';
 
 // Mirror the gateway's restricted project key rule. Only authenticated
 // principal claims decide which runtime is available, never a field in JSON.
@@ -45,6 +52,8 @@ const textTurn = z
       .object({ mode: z.literal('off') })
       .strict()
       .optional(),
+    /** What the app's character can show. The model picks and places them. */
+    expressions: expressionList.optional(),
   })
   .strict();
 
@@ -71,16 +80,20 @@ const streamedTurn = z
     reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
     computerRequest: textTurn.shape.computerRequest,
     provenance: textTurn.shape.provenance,
+    expressions: expressionList.optional(),
   })
   .strict();
 
 export type PartnerStreamEvent =
   | { type: 'delta'; text: string }
+  /** Sent just before the words it belongs to. */
+  | ({ type: 'expression' } & ExpressionMark)
   | { type: 'keepalive' }
   | { type: 'error'; message: string }
   | {
       type: 'done';
       content: string;
+      expressions?: ExpressionMark[];
       usage: {
         inputTokens: number;
         outputTokens: number;
@@ -184,12 +197,15 @@ export async function partnerTurn(
     throw new BadRequestException(
       'Supply one text message with no additional capabilities',
     );
-  const { agentId, messages } = parsed.data;
-  const { agent, instructions, model } = await partnerAgent(
-    p,
-    agentId,
-    dependencies,
-  );
+  const { agentId, messages, expressions } = parsed.data;
+  const {
+    agent,
+    instructions: saved,
+    model,
+  } = await partnerAgent(p, agentId, dependencies);
+  const instructions = expressions
+    ? saved + '\n\n' + expressionGuide(expressions)
+    : saved;
   const maxTokens = Math.min(512, Math.max(1, agent.maxTokens ?? 512));
   const llm = models.build({
     ...model,
@@ -257,7 +273,9 @@ export async function partnerTurn(
       totalTokens,
       costUsd,
     });
-    const content = textOf(reply.content).trim();
+    const answer = textOf(reply.content).trim();
+    const acted = expressions && readExpressions(answer, expressions);
+    const content = acted ? acted.text : answer;
     if (
       !content ||
       reply.tool_calls?.length ||
@@ -267,6 +285,7 @@ export async function partnerTurn(
     }
     return {
       content,
+      ...(acted ? { expressions: acted.marks } : {}),
       usage: { inputTokens, outputTokens, totalTokens, cachedTokens },
       metadata: {
         traceId,
@@ -296,8 +315,15 @@ export async function partnerStream(
     throw new BadRequestException(
       'Supply one text message, up to four inline images and an output limit',
     );
-  const { agentId, messages, images = [] } = parsed.data;
-  const { instructions, model } = await partnerAgent(p, agentId, dependencies);
+  const { agentId, messages, images = [], expressions } = parsed.data;
+  const { instructions: saved, model } = await partnerAgent(
+    p,
+    agentId,
+    dependencies,
+  );
+  const instructions = expressions
+    ? saved + '\n\n' + expressionGuide(expressions)
+    : saved;
   const maxTokens = parsed.data.maxOutputTokens ?? 1024;
   const llm = models.build({
     ...model,
@@ -346,6 +372,13 @@ export async function partnerStream(
       let content = '';
       let whole: AIMessageChunk | undefined;
       let failed = false;
+      const reader = expressions && new ExpressionReader(expressions);
+      const send = (parts: ReturnType<ExpressionReader['push']>) => {
+        for (const part of parts)
+          subscriber.next(
+            part.type === 'text' ? { type: 'delta', text: part.text } : part,
+          );
+      };
       try {
         const stream = await llm.stream(
           [
@@ -370,8 +403,10 @@ export async function partnerStream(
           const text = textOf(chunk.content);
           if (!text) continue;
           content += text;
-          subscriber.next({ type: 'delta', text });
+          if (reader) send(reader.push(text));
+          else subscriber.next({ type: 'delta', text });
         }
+        if (reader) send(reader.end());
       } catch {
         failed = true;
       }
@@ -420,7 +455,8 @@ export async function partnerStream(
           ),
         });
       }
-      if (failed || !tokens || !content.trim())
+      const spoken = (reader ? reader.text : content).trim();
+      if (failed || !tokens || !spoken)
         return subscriber.next({
           type: 'error',
           message: 'Partner model unavailable',
@@ -434,7 +470,15 @@ export async function partnerStream(
         )?.reason;
       subscriber.next({
         type: 'done',
-        content: content.trim(),
+        content: spoken,
+        ...(reader
+          ? {
+              expressions: reader.marks.map((m) => ({
+                ...m,
+                at: Math.min(m.at, spoken.length),
+              })),
+            }
+          : {}),
         usage: {
           inputTokens: tokens.inputTokens,
           outputTokens: tokens.outputTokens,

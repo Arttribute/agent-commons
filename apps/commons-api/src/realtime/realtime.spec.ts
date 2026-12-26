@@ -46,6 +46,27 @@ describe('live call requests', () => {
     ).toBe(false);
   });
 
+  it('asks for an expression as the voice speaks', () => {
+    const base = { sdp, instructions: 'Be kind.' };
+    const expressions = ['happy', { name: 'wow', when: 'an amazing fact' }];
+    const call = callRequest.parse({ ...base, watch, expressions });
+    expect(call).not.toHaveProperty('expressions');
+    expect(call.watch?.user).toEqual(watch.user);
+    expect(call.watch?.agent?.map((q) => q.name)).toEqual([
+      'unsafe',
+      'expression',
+    ]);
+    expect(call.watch?.agent?.[1]).toMatchObject({
+      ask: expect.stringContaining('wow (an amazing fact)'),
+      choices: ['happy', 'wow'],
+    });
+    expect(callRequest.parse({ ...base, expressions }).watch?.agent).toHaveLength(1);
+    const taken = { agent: [{ name: 'expression', ask: 'Mine?' }] };
+    expect(
+      callRequest.safeParse({ ...base, watch: taken, expressions }).success,
+    ).toBe(false);
+  });
+
   it('keeps instructions, history and steering away from the browser', () => {
     const call = callRequest.parse({
       sdp,

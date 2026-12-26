@@ -43,8 +43,13 @@ export type LiveCallEvents = {
   caption: LiveTurn;
   /** Answers to your `watch` questions, as the words arrive. */
   signal: { who: "user" | "agent"; answers: Record<string, number | string | null>; turn?: LiveTurn };
-  /** Loudness from 0 to 1, about twenty times a second. */
-  levels: { agent: number; user: number };
+  /** What the voice should look like now, from your `expressions`. */
+  expression: { name: string; turn?: LiveTurn };
+  /**
+   * Loudness from 0 to 1, about twenty times a second. `tone` is how bright the
+   * agent sounds, from 0 like "oo" to 1 like "ee". Use both to shape a mouth.
+   */
+  levels: { agent: number; user: number; tone: number };
   interrupted: LiveTurn | undefined;
   /** A check failed, or did not finish in time. */
   blocked: { who: "user" | "agent"; questions: string[] };
@@ -166,6 +171,7 @@ export class LiveCall {
   private clock = Infinity;
   private userQuietAt = 0;
   private working = false;
+  private shown = "";
   private sources = new Map<string, LiveTurn>();
   private handoff: LiveCallTicket["handoff"] = null;
 
@@ -335,7 +341,7 @@ export class LiveCall {
   /** Events from the audio engine. */
   private heard(event: MixerEvent) {
     if (this.state === "ended") return;
-    if (event.type === "levels") this.emit("levels", { agent: event.agent, user: event.user });
+    if (event.type === "levels") this.emit("levels", { agent: event.agent, user: event.user, tone: event.tone ?? 0.4 });
     if (event.type === "user") {
       if (event.speaking) this.set("hearing");
       else {
@@ -431,6 +437,12 @@ export class LiveCall {
         return;
       }
       this.tick();
+      const shown = who === "agent" && answers.find((a) => a.name === "expression")?.value;
+      // The question is asked again with every few words. Only tell news.
+      if (typeof shown === "string" && this.shown !== `${turn?.id}:${shown}`) {
+        this.shown = `${turn?.id}:${shown}`;
+        this.emit("expression", { name: shown, turn });
+      }
       this.emit("signal", {
         who,
         turn,
@@ -532,3 +544,4 @@ function gathered(peer: RTCPeerConnection) {
     });
   });
 }
+export { createRealtimeBuffer, type RealtimeBuffer, type RealtimeBufferOptions } from "./realtime-buffer";

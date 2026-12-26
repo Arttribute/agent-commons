@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { expressionList, expressionQuestion } from '~/agent/expressions';
 
 // The public contract. Provider model names, event names and session settings
 // stay behind it so an app does not change when the voice model does.
@@ -58,6 +59,8 @@ export const callRequest = z
       .object({ user: questions.optional(), agent: questions.optional() })
       .strict()
       .optional(),
+    /** What the app's character can show. Chosen as the voice speaks. */
+    expressions: expressionList.optional(),
     /** Stop speech when a yes or no answer reaches its limit. */
     guard: z
       .object({
@@ -86,6 +89,13 @@ export const callRequest = z
   .superRefine((call, ctx) => {
     const fail = (message: string) =>
       ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    if (call.expressions && (call.watch?.agent?.length ?? 0) > 7)
+      fail('Keep one of the eight agent questions free for expressions');
+    if (
+      call.expressions &&
+      call.watch?.agent?.some((q) => q.name === 'expression')
+    )
+      fail('The question name expression is taken by expressions');
     if (!call.instructions && !call.agentId)
       fail('Supply instructions or an agent');
     if (call.handoff?.to === 'agent' && !call.agentId)
@@ -100,7 +110,23 @@ export const callRequest = z
         if (!asked.some((q) => q.name === key && !q.choices))
           fail(`Guard ${key} needs a yes or no question for ${side}`);
     }
-  });
+  })
+  // One more question for the voice's own words. Everything after this point,
+  // including its cost, treats it like the others.
+  .transform(({ expressions, ...call }) =>
+    expressions
+      ? {
+          ...call,
+          watch: {
+            ...call.watch,
+            agent: [
+              ...(call.watch?.agent ?? []),
+              expressionQuestion(expressions),
+            ],
+          },
+        }
+      : call,
+  );
 export type CallRequest = z.infer<typeof callRequest>;
 
 /** Everything a replica needs to take over a call. No instructions or prompts. */
