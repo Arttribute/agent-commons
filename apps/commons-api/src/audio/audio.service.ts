@@ -7,6 +7,7 @@ import {
 import OpenAI from 'openai';
 import { toFile } from 'openai/uploads';
 import { UsageService } from '~/modules/usage';
+import { speakerTurns } from './speaker-turns';
 import { TRANSCRIPTION_MODELS } from './audio-models';
 
 /**
@@ -24,6 +25,11 @@ export class AudioService {
     if (process.env.OPENAI_API_KEY) {
       this.openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
     }
+  }
+
+  async speakers(file: Express.Multer.File,principalId:string,references?:string){
+    if(!file?.buffer?.length)throw new BadRequestException('No audio received');
+    return speakerTurns(this.usage,principalId,file.buffer,references);
   }
 
   async transcribe(

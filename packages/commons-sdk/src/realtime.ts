@@ -6,6 +6,8 @@ import {
 } from "./live-mixer";
 
 export { liveAudioWorklet };
+export { startVoiceInput, voiceInputWorklet, type VoiceInputOptions, type VoiceTurn } from "./voice-input";
+export { matchSpokenTarget, previewSpokenTarget, type SpokenTarget, type TargetDecision } from "./spoken-target";
 export type { GuardLimits, LiveAnswer };
 
 /** What your server gets from `client.realtime.start` and passes on. */
@@ -58,6 +60,8 @@ export type LiveCallOptions = {
   /** Pass one made during a tap if your page must unlock audio itself. */
   audioContext?: AudioContext;
   microphone?: MediaStream | MediaTrackConstraints;
+  /** Set false when your app only displays captions. The call still uses live minutes. */
+  playback?: boolean;
   /** Serve `liveAudioWorklet()` here if your security policy blocks blob scripts. */
   workletUrl?: string;
   /** Milliseconds of delay for checks. Defaults to 160 with a guard, otherwise 0. */
@@ -212,7 +216,7 @@ export class LiveCall {
         offer.then((value) =>
           this.options.connect({ sdp: value, channel: channelId }, this.abort.signal),
         ),
-        this.worklet(),
+        this.options.playback === false ? undefined : this.worklet(),
         offer,
         microphone,
         unlocked,
@@ -225,28 +229,30 @@ export class LiveCall {
       const hold = this.options.hold ?? (checked ? 160 : 0);
       this.gate = new LiveGate(ticket.guard ?? null, hold + wordsLead);
 
-      const node = (this.node = new AudioWorkletNode(this.context, "commons-live", {
-        numberOfInputs: 2,
-        numberOfOutputs: 1,
-        outputChannelCount: [1],
-        channelCount: 1,
-        channelCountMode: "explicit",
-        processorOptions: { hold },
-      }));
-      node.port.onmessage = ({ data }) => this.heard(data);
-      node.connect(this.context.destination);
-      this.context
-        .createMediaStreamSource(await microphone)
-        .connect(node, 0, 1);
-      peer.ontrack = ({ track }) => {
-        const stream = new MediaStream([track]);
-        // Chrome only decodes a remote track that an element is also playing.
-        this.element = new Audio();
-        this.element.muted = true;
-        this.element.srcObject = stream;
-        void this.element.play().catch(() => undefined);
-        this.context.createMediaStreamSource(stream).connect(node, 0, 0);
-      };
+      if (this.options.playback !== false) {
+        const node = (this.node = new AudioWorkletNode(this.context, "commons-live", {
+          numberOfInputs: 2,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: "explicit",
+          processorOptions: { hold },
+        }));
+        node.port.onmessage = ({ data }) => this.heard(data);
+        node.connect(this.context.destination);
+        this.context
+          .createMediaStreamSource(await microphone)
+          .connect(node, 0, 1);
+        peer.ontrack = ({ track }) => {
+          const stream = new MediaStream([track]);
+          // Chrome only decodes a remote track that an element is also playing.
+          this.element = new Audio();
+          this.element.muted = true;
+          this.element.srcObject = stream;
+          void this.element.play().catch(() => undefined);
+          this.context.createMediaStreamSource(stream).connect(node, 0, 0);
+        };
+      }
       await voice.sender.replaceTrack((await microphone).getAudioTracks()[0]);
       await peer.setRemoteDescription({ type: "answer", sdp: ticket.sdp });
       await ready;
