@@ -15,6 +15,7 @@ import { CreditService } from '~/credit/credit.service';
 import { Public } from '~/modules/auth';
 import { StripeProvider } from './stripe.provider';
 import { EntitlementsService } from './entitlements.service';
+import { DeveloperBillingService } from './developer-billing.service';
 import { PLANS, TOPUP_PACKS, planKeyFromPriceId } from './plan-catalog';
 
 /**
@@ -37,6 +38,7 @@ export class StripeWebhookController {
     private readonly stripe: StripeProvider,
     private readonly credits: CreditService,
     private readonly entitlements: EntitlementsService,
+    private readonly developer: DeveloperBillingService,
   ) {}
 
   @Public()
@@ -153,6 +155,8 @@ export class StripeWebhookController {
   private async onCheckoutCompleted(session: Stripe.Checkout.Session) {
     if (session.mode !== 'payment') return; // subscriptions handled elsewhere
     if (session.payment_status !== 'paid') return;
+    if (session.metadata?.kind === 'developer_topup')
+      return this.developer.onCheckout(session);
 
     const principalId = session.metadata?.principalId;
     const pack = session.metadata?.packKey

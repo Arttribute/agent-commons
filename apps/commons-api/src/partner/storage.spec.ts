@@ -37,15 +37,34 @@ describe('private developer storage', () => {
     if (original === undefined) delete process.env.AGENT_FILES_S3_BUCKET;
     else process.env.AGENT_FILES_S3_BUCKET = original;
   });
-  function setup(acquired = true) {
-    const db = {
-      transaction: async (fn: any) =>
-        fn({ execute: async () => [{ acquired }] }),
+  // The SQL behind these totals is tested in capacity.integration.spec.ts.
+  function setup(kept: { bytes: number; objects: number } | null = null) {
+    let now = kept;
+    const totals = {
+      read: async () => now,
+      set: async (_: any, bytes: number, objects: number) => {
+        now = { bytes, objects };
+      },
+      claim: async (_: any, bytes: number, most: any) => {
+        if (!now || now.bytes + bytes > most.bytes || now.objects >= most.objects)
+          return false;
+        now = { bytes: now.bytes + bytes, objects: now.objects + 1 };
+        return true;
+      },
+      release: async (_: any, bytes: number) => {
+        if (now) now = { bytes: now.bytes - bytes, objects: now.objects - 1 };
+      },
     };
-    const storage = new StorageController(db as any);
+    const payer = jest.fn();
+    const transferred = jest.fn();
+    const storage = new StorageController(
+      {} as any,
+      { payer } as any,
+      { transferred } as any,
+    );
     const send = jest.fn();
-    (storage as any).s3 = { send };
-    return { storage, send };
+    Object.assign(storage, { s3: { send }, totals });
+    return { storage, send, payer, transferred, total: () => now };
   }
   it('derives each private prefix from both gateway claims and enforces scope before reading bytes', async () => {
     const { storage, send } = setup();
@@ -76,7 +95,8 @@ describe('private developer storage', () => {
     expect(send).not.toHaveBeenCalled();
   });
   it('uses create-only encrypted writes, allows identical retries and returns only public inventory fields', async () => {
-    const { storage, send } = setup();
+    const { storage, send, total } = setup();
+    // The first file counts what is already there. Later ones do not.
     send.mockResolvedValueOnce({}).mockResolvedValueOnce({});
     const { data } = await storage.put(req, id, file);
     const write = send.mock.calls[1][0].input;
@@ -86,44 +106,62 @@ describe('private developer storage', () => {
       Key: storagePrefix(req, 'write') + id,
       Metadata: { sha256: data.sha256 },
     });
-    const listed = { Contents: [{ Key: write.Key, Size: picture.length }] };
+    expect(total()).toEqual({ bytes: picture.length, objects: 1 });
+    const exists = { name: 'PreconditionFailed' };
     send
-      .mockResolvedValueOnce(listed)
+      .mockRejectedValueOnce(exists)
       .mockResolvedValueOnce({ Metadata: write.Metadata });
     expect(await storage.put(req, id, file)).toEqual({ data });
     send
-      .mockResolvedValueOnce(listed)
+      .mockRejectedValueOnce(exists)
       .mockResolvedValueOnce({ Metadata: { sha256: 'different' } });
     await expect(storage.put(req, id, file)).rejects.toThrow('already used');
-    send.mockResolvedValueOnce(listed);
+    expect(total()).toEqual({ bytes: picture.length, objects: 1 });
+    send.mockResolvedValueOnce({
+      Contents: [{ Key: write.Key, Size: picture.length }],
+    });
     const inventory = (await storage.list(req, res)).data;
     expect(inventory.bytes).toBe(picture.length);
     expect(JSON.stringify(inventory)).not.toContain(write.Key);
-    expect(
-      send.mock.calls.filter(
-        (c) => c[0].constructor.name === 'PutObjectCommand',
-      ),
-    ).toHaveLength(1);
+    expect(send).toHaveBeenCalledTimes(7);
   });
-  it('rejects wrong formats, quota overflow and competing writes', async () => {
-    const { storage, send } = setup();
+  it('rejects wrong formats and more than the space allowed, and gives space back after a failed write', async () => {
+    const used = { bytes: 4096 * 1024 * 1024, objects: 1 };
+    const { storage, send, payer, total } = setup(used);
     expect(() => mediaType(Buffer.from('<html>'))).toThrow();
     await expect(
       storage.put(req, id, { ...file, mimetype: 'video/mp4' }),
     ).rejects.toThrow();
-    const nextId = id.slice(0, -1) + '2';
-    send.mockResolvedValueOnce({
-      Contents: [
-        { Key: storagePrefix(req, 'read') + nextId, Size: 4096 * 1024 * 1024 },
-      ],
-    });
+    send.mockRejectedValueOnce({ name: 'NotFound' });
     await expect(storage.put(req, id, file)).rejects.toThrow('limit');
-    await expect(setup(false).storage.put(req, id, file)).rejects.toThrow(
-      'writing',
-    );
-    expect(send).toHaveBeenCalledTimes(1);
+    // An app that pays for its storage has far more room.
+    payer.mockResolvedValue({ account: 'dev:owner', margin: 0.2 });
+    send.mockRejectedValueOnce(new Error('S3 is away'));
+    await expect(storage.put(req, id, file)).rejects.toThrow('away');
+    expect(total()).toEqual(used);
+    send.mockResolvedValueOnce({});
+    await storage.put(req, id, file);
+    expect(total()!.objects).toBe(2);
   });
-  it('counts every page of a large project before accepting a file', async () => {
+  it('writes files side by side', async () => {
+    const { storage, send, total } = setup({ bytes: 0, objects: 0 });
+    let writing = 0;
+    let most = 0;
+    send.mockImplementation(async () => {
+      most = Math.max(most, ++writing);
+      await new Promise((done) => setTimeout(done, 5));
+      writing -= 1;
+      return {};
+    });
+    await Promise.all(
+      Array.from({ length: 9 }, (_, i) =>
+        storage.put(req, id.slice(0, -1) + (i + 1), file),
+      ),
+    );
+    expect(most).toBe(9);
+    expect(total()).toEqual({ bytes: 9 * picture.length, objects: 9 });
+  });
+  it('counts every page of a project and lists a very large one in pages', async () => {
     const { storage, send } = setup();
     const key = (n: string) => storagePrefix(req, 'read') + id.slice(0, -1) + n;
     send
@@ -139,6 +177,22 @@ describe('private developer storage', () => {
     expect(send.mock.calls[1][0].input.ContinuationToken).toBe('next');
     send.mockResolvedValueOnce({ IsTruncated: true, Contents: [] });
     await expect(storage.list(req, res)).rejects.toThrow('quota');
+
+    const large = setup({ bytes: 9e9, objects: 90_000 });
+    large.send.mockResolvedValue({
+      IsTruncated: true,
+      Contents: [{ Key: key('4'), Size: 5 }],
+    });
+    expect((await large.storage.list(req, res)).data).toMatchObject({
+      bytes: 9e9,
+      objects: 90_000,
+      next: id.slice(0, -1) + '4',
+    });
+    await large.storage.list(req, res, id);
+    expect(large.send.mock.calls[1][0].input.StartAfter).toBe(
+      storagePrefix(req, 'read') + id,
+    );
+    await expect(large.storage.list(req, res, '../x')).rejects.toThrow();
   });
   it('accepts narration files as well as pictures and films', () => {
     const wav = Buffer.alloc(64);
@@ -150,7 +204,10 @@ describe('private developer storage', () => {
     expect(mediaType(mp3)).toBe('audio/mpeg');
   });
   it('streams the object and erases its actual version, with safe delete retries', async () => {
-    const { storage, send } = setup();
+    const { storage, send, total, transferred } = setup({
+      bytes: 100,
+      objects: 2,
+    });
     send.mockResolvedValueOnce({
       Body: Readable.from(picture),
       ContentType: 'image/png',
@@ -159,8 +216,12 @@ describe('private developer storage', () => {
     expect((await storage.download(req, id, res)).getHeaders().length).toBe(
       picture.length,
     );
-    send.mockResolvedValueOnce({ VersionId: 'one' }).mockResolvedValueOnce({});
+    expect(transferred).toHaveBeenCalledWith(picture.length);
+    send
+      .mockResolvedValueOnce({ VersionId: 'one', ContentLength: 40 })
+      .mockResolvedValueOnce({});
     await storage.remove(req, id);
+    expect(total()).toEqual({ bytes: 60, objects: 1 });
     expect(send.mock.calls[2][0].input).toMatchObject({
       Key: storagePrefix(req, 'delete') + id,
       VersionId: 'one',
@@ -182,6 +243,7 @@ describe('billing attribution', () => {
             getType: () => 'http',
             switchToHttp: () => ({
               getRequest: () => ({ principal: { ...principal, projectId } }),
+              getResponse: () => ({}),
             }),
           } as any,
           {
@@ -213,7 +275,10 @@ describe('billing attribution', () => {
       new ProjectBillingInterceptor().intercept(
         {
           getType: () => 'http',
-          switchToHttp: () => ({ getRequest: () => ({ principal }) }),
+          switchToHttp: () => ({
+            getRequest: () => ({ principal }),
+            getResponse: () => ({}),
+          }),
         } as any,
         {
           handle: () =>

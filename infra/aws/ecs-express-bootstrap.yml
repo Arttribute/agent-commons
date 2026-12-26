@@ -346,7 +346,7 @@ Resources:
           - Name: ENVIRONMENT
             Value: !Ref Environment
           - Name: MAX_TASKS
-            Value: !If [IsProduction, "4", "1"]
+            Value: !If [IsProduction, "8", "1"]
           - Name: ECR_REPOSITORY
             Value: !Ref SharedEcrRepositoryName
           - Name: TASK_EXECUTION_ROLE_ARN

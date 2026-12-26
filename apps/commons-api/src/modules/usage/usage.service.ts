@@ -1,10 +1,12 @@
 import { applicationAllowsModel, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InferInsertModel } from 'drizzle-orm';
 import { and, desc, eq, gte, lte, sql, sum } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit';
+import { billedApp, isBalance, sameOwner } from '~/credit/project-billing';
+import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { EntitlementsService } from '~/billing/entitlements.service';
 import { CREDIT_FUNDED_DEFAULT_MODELS, getModelInfo, HOSTED_FREE_MAX_ESTIMATED_TOKENS } from '~/modules/model-provider/model-registry';
 
@@ -16,6 +18,7 @@ export class UsageService {
     private db: DatabaseService,
     private credits: CreditService,
     private entitlements: EntitlementsService,
+    @Optional() private developer?: DeveloperBillingService,
   ) {}
 
   /** Record a single LLM-call usage event. */
@@ -45,6 +48,42 @@ export class UsageService {
     isByok: boolean;
   }) {
     if (process.env.CREDIT_DEBITS_ENABLED === 'false' && input.provider !== 'hosted-free') return null;
+    const entitlements = await this.checkModel(input);
+    if (input.provider === 'hosted-free') {
+      if (!process.env.HOSTED_FREE_MODEL_BASE_URL || !process.env.HOSTED_FREE_MODEL_API_KEY) {
+        throw new HttpException({ code: 'free_model_unavailable', message: 'The Commons Free model is unavailable.' }, HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      try {
+        const health = new URL(process.env.HOSTED_FREE_MODEL_BASE_URL);
+        health.pathname = '/health';
+        health.search = '';
+        if (!(await fetch(health, { signal: AbortSignal.timeout(2_000) })).ok) throw new Error('Unhealthy model service');
+      } catch {
+        throw new HttpException({ code: 'free_model_unavailable', message: 'The Commons Free model is temporarily unavailable. Try again shortly.' }, HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      return this.startHostedFreeRun(input.principalId, input.traceId);
+    }
+    return this.credits.reserve({
+      principalId: input.principalId,
+      amount: Number(process.env.AGENT_RUN_RESERVATION_CREDITS || 1),
+      purpose: 'agent_run',
+      idempotencyKey: `agent-run:${input.traceId}`,
+      agentId: input.agentId,
+      sessionId: input.sessionId,
+      ttlSeconds: Number(process.env.AGENT_RUN_RESERVATION_TTL_SECONDS || 3600),
+      maxActive: entitlements.maxConcurrentRuns,
+      metadata: { traceId: input.traceId, workspaceId: input.workspaceId },
+    });
+  }
+
+  /** Whether this plan may use this model at all. */
+  async checkModel(input: {
+    principalId: string;
+    applicationModelAccess?: ApplicationModelAccess;
+    provider: string;
+    modelId: string;
+    isByok: boolean;
+  }) {
     const entitlements = await this.entitlements.getEntitlements(
       input.principalId,
     );
@@ -73,31 +112,36 @@ export class UsageService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    if (input.provider === 'hosted-free') {
-      if (!process.env.HOSTED_FREE_MODEL_BASE_URL || !process.env.HOSTED_FREE_MODEL_API_KEY) {
-        throw new HttpException({ code: 'free_model_unavailable', message: 'The Commons Free model is unavailable.' }, HttpStatus.SERVICE_UNAVAILABLE);
-      }
-      try {
-        const health = new URL(process.env.HOSTED_FREE_MODEL_BASE_URL);
-        health.pathname = '/health';
-        health.search = '';
-        if (!(await fetch(health, { signal: AbortSignal.timeout(2_000) })).ok) throw new Error('Unhealthy model service');
-      } catch {
-        throw new HttpException({ code: 'free_model_unavailable', message: 'The Commons Free model is temporarily unavailable. Try again shortly.' }, HttpStatus.SERVICE_UNAVAILABLE);
-      }
-      return this.startHostedFreeRun(input.principalId, input.traceId);
+    return entitlements;
+  }
+
+  /** The most the next call can cost, from its prompt and output limit. */
+  worstCase(input: {
+    provider: string;
+    modelId: string;
+    prompts: string[];
+    maxOutputTokens?: number;
+  }) {
+    const model = getModelInfo(input.provider as any, input.modelId);
+    if (!model) {
+      throw new HttpException(
+        { code: 'unpriced_model', message: 'This model has no usage price.' },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
     }
-    return this.credits.reserve({
-      principalId: input.principalId,
-      amount: Number(process.env.AGENT_RUN_RESERVATION_CREDITS || 1),
-      purpose: 'agent_run',
-      idempotencyKey: `agent-run:${input.traceId}`,
-      agentId: input.agentId,
-      sessionId: input.sessionId,
-      ttlSeconds: Number(process.env.AGENT_RUN_RESERVATION_TTL_SECONDS || 3600),
-      maxActive: entitlements.maxConcurrentRuns,
-      metadata: { traceId: input.traceId, workspaceId: input.workspaceId },
-    });
+    const promptCharacters = input.prompts.reduce(
+      (sum, prompt) => sum + String(prompt).length,
+      0,
+    );
+    const inputTokens = Math.max(1, Math.ceil(promptCharacters / 4));
+    const outputTokens = Math.max(
+      1,
+      Math.min(input.maxOutputTokens ?? 2000, model.contextWindow),
+    );
+    return (
+      (inputTokens / 1000) * model.inputPricePer1kTokens +
+      (outputTokens / 1000) * model.outputPricePer1kTokens
+    );
   }
 
   /**
@@ -116,26 +160,7 @@ export class UsageService {
       return this.reserveHostedFreeTokens(input.reservationId.slice('hosted-free:'.length), input.prompts, input.maxOutputTokens);
     }
     if (!input.reservationId || input.isByok) return null;
-    const model = getModelInfo(input.provider as any, input.modelId);
-    if (!model) {
-      throw new HttpException(
-        { code: 'unpriced_model', message: 'This model has no usage price.' },
-        HttpStatus.PAYMENT_REQUIRED,
-      );
-    }
-    const promptCharacters = input.prompts.reduce(
-      (sum, prompt) => sum + String(prompt).length,
-      0,
-    );
-    const estimatedInputTokens = Math.max(1, Math.ceil(promptCharacters / 4));
-    const maxOutputTokens = Math.max(
-      1,
-      Math.min(input.maxOutputTokens ?? 2000, model.contextWindow),
-    );
-    const worstCaseUsd =
-      (estimatedInputTokens / 1000) * model.inputPricePer1kTokens +
-      (maxOutputTokens / 1000) * model.outputPricePer1kTokens;
-    const required = Math.max(1, this.credits.creditsForUsd(worstCaseUsd));
+    const required = Math.max(1, this.credits.creditsForUsd(this.worstCase(input)));
     return this.credits.ensureReservationCapacity(
       input.reservationId,
       required,
@@ -237,12 +262,22 @@ export class UsageService {
     metadata?: Record<string, unknown>;
   }) {
     if (process.env.CREDIT_DEBITS_ENABLED === 'false') return null;
-    const amount = this.capabilityCredits(
+    // A call made by an app is paid from its owner's developer balance, once
+    // they have one. Everything else uses plan credits.
+    const app = billedApp();
+    const balance =
+      app?.principalId === input.principalId
+        ? await this.developer?.payer(app.principalId)
+        : undefined;
+    const credits = this.capabilityCredits(
       input.capability,
       input.estimatedCostUsd,
     );
+    const amount = balance
+      ? this.developer!.units(input.estimatedCostUsd, balance.margin)
+      : credits;
     return this.credits.reserve({
-      principalId: input.principalId,
+      principalId: balance?.account ?? input.principalId,
       amount,
       purpose: `capability:${input.capability}`,
       idempotencyKey: input.idempotencyKey,
@@ -281,10 +316,20 @@ export class UsageService {
   }) {
     if (!input.reservationId) return null;
     try {
-      const amount = this.capabilityCredits(
+      const payer = this.developer
+        ? await this.credits.holderOf(input.reservationId)
+        : undefined;
+      const credits = this.capabilityCredits(
         input.capability,
         input.actualCostUsd,
       );
+      const balance =
+        payer && isBalance(payer)
+          ? await this.developer!.payer(sameOwner(payer))
+          : undefined;
+      const amount = balance
+        ? this.developer!.units(input.actualCostUsd, balance.margin)
+        : credits;
       const entry = await this.credits.captureReservation({
         reservationId: input.reservationId,
         amount,
@@ -311,7 +356,7 @@ export class UsageService {
     return this.credits.finalizeReservation(reservationId);
   }
 
-  private capabilityCredits(capability: string, costUsd: number) {
+  capabilityCredits(capability: string, costUsd: number) {
     const amount = this.credits.creditsForUsd(costUsd);
     if (
       !Number.isFinite(costUsd) ||

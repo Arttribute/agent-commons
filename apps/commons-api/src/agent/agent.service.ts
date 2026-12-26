@@ -1,5 +1,6 @@
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { partnerInstructions, partnerStream, partnerTurn } from './partner-turn';
+import { AppMeter } from '~/capacity/app-meter.service';
 import { APPLICATION_MODEL_ACCESS, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import { hostApplicationFromContext } from "./host-application";
 import { missingComputedArtifacts, preferManagedArtifactTools } from './computed-artifact-completion';
@@ -238,6 +239,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     private modelProviderFactory: ModelProviderFactory,
     private encryption: EncryptionService,
     private usageService: UsageService,
+    private appMeter: AppMeter,
     private memoryService: MemoryService,
     private walletService: WalletService,
     private activityService: ActivityService,
@@ -364,9 +366,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
 
   runPartnerTurn(principal: ApiKeyPrincipal, body: unknown) {
     return partnerTurn(principal, body, {
-      getAgent: (input) => this.getAgent(input),
+      getAgent: (input) => this.recentAgent(input),
       models: this.modelProviderFactory,
-      usage: this.usageService,
+      usage: this.appMeter,
     });
   }
 
@@ -379,10 +381,26 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
 
   streamPartnerTurn(principal: ApiKeyPrincipal, body: unknown) {
     return partnerStream(principal, body, {
-      getAgent: (input) => this.getAgent(input),
+      getAgent: (input) => this.recentAgent(input),
       models: this.modelProviderFactory,
-      usage: this.usageService,
+      usage: this.appMeter,
     });
+  }
+
+  // A busy app asks for the same agent many times a second. Its settings can
+  // be a few seconds old, but who may use it is checked on every call.
+  private readonly recentAgents = new Map<
+    string,
+    { agent: ReturnType<AgentService['getAgent']>; until: number }
+  >();
+  private recentAgent(input: { agentId: string }) {
+    const known = this.recentAgents.get(input.agentId);
+    if (known && known.until > Date.now()) return known.agent;
+    if (this.recentAgents.size > 1_000) this.recentAgents.clear();
+    const agent = this.getAgent(input);
+    this.recentAgents.set(input.agentId, { agent, until: Date.now() + 5_000 });
+    agent.catch(() => this.recentAgents.delete(input.agentId));
+    return agent;
   }
 
   async getAgent(props: { agentId: string }) {
@@ -1435,6 +1453,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                 usage.inputTokens,
                 usage.outputTokens,
                 usage.cachedTokens,
+                usage.cacheWriteTokens,
               );
 
               usageTotals.inputTokens += usage.inputTokens;

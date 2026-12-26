@@ -22,18 +22,32 @@ function identityJwks() {
   return jwks;
 }
 
+/** Whose requests are counted together. Older keys are told apart by the key. */
+export function callerKey(principal: GatewayPrincipal) {
+  if (principal.legacyToken)
+    return createHash("sha256").update(principal.legacyToken).digest("hex");
+  return principal.projectId ?? principal.actorId;
+}
+
 // Share a single outstanding identity lookup for simultaneous requests on a
 // project. Do not cache the result: revocation applies to the very next lookup.
 const pending = new Map<string, Promise<GatewayPrincipal | null>>();
+// Keys that have worked on this instance keep their own room in the queue, so
+// a flood of made-up keys cannot lock out apps that are already running.
+const familiar = new Set<string>();
+let strangers = 0;
 async function projectPrincipal(token: string) {
-  if (token.length > 256) return null;
+  if (!/^csk_[A-Za-z0-9_-]{1,250}$/.test(token)) return null;
   const url = process.env.COMMONS_IDENTITY_PLATFORM_URL;
   const secret = process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
   if (!url || !secret) throw new Error("Gateway identity configuration missing");
   const key = createHash("sha256").update(token).digest("hex");
   const existing = pending.get(key);
   if (existing) return existing;
-  if (pending.size >= 1024) throw new Error("Identity queue full");
+  const known = familiar.has(key);
+  if (known ? pending.size >= 2048 : strangers >= 128)
+    throw new Error("Identity queue full");
+  if (!known) strangers += 1;
   const result = fetch(url.replace(/\/$/, "") + "/internal/api-keys/introspect", {
     method: "POST",
     headers: { "content-type": "application/json", "x-commons-internal-secret": secret },
@@ -46,10 +60,19 @@ async function projectPrincipal(token: string) {
       return null;
     }
     const principal = await response.json() as GatewayPrincipal & {active?: boolean};
-    return principal.active === true && principal.credentialType === "project_api_key" &&
-      principal.projectId && principal.workspaceId && principal.actorId && Array.isArray(principal.scopes)
-      ? principal : null;
-  }).finally(() => pending.delete(key));
+    const valid = principal.active === true && principal.credentialType === "project_api_key" &&
+      principal.projectId && principal.workspaceId && principal.actorId && Array.isArray(principal.scopes);
+    if (!valid) {
+      familiar.delete(key);
+      return null;
+    }
+    if (familiar.size >= 20_000) familiar.clear();
+    familiar.add(key);
+    return principal;
+  }).finally(() => {
+    pending.delete(key);
+    if (!known) strangers -= 1;
+  });
   pending.set(key, result);
   return result;
 }

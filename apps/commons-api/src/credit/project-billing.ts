@@ -1,32 +1,75 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Response } from 'express';
 import type {
   CallHandler,
   ExecutionContext,
   NestInterceptor,
 } from '@nestjs/common';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
 type Origin = { projectId: string; workspaceId: string; principalId: string };
-const origin = new AsyncLocalStorage<Origin>();
+type Request = Origin & { endUser?: string };
+const origin = new AsyncLocalStorage<Request>();
+
+/** The app this request came from, for metering. */
+export function billedApp() {
+  return origin.getStore();
+}
+
+/** Apps can pay from a dollar balance held beside the owner's plan credits. */
+export const balancePrefix = 'dev:';
+export const balanceOf = (principalId: string) => balancePrefix + principalId;
+export const sameOwner = (account: string) =>
+  account.slice(balancePrefix.length);
+export const isBalance = (principalId: string) =>
+  principalId.startsWith(balancePrefix);
+
+export function sendRetryAfter(
+  res: { headersSent?: boolean; setHeader?: (n: string, v: string) => unknown } | undefined,
+  error: unknown,
+) {
+  const body = (error as { getResponse?: () => unknown })?.getResponse?.();
+  const wait = (body as { retryAfter?: unknown } | undefined)?.retryAfter;
+  if (typeof wait === 'number' && res?.setHeader && !res.headersSent)
+    res.setHeader('Retry-After', String(wait));
+}
+
+function attributionOf(p?: ApiKeyPrincipal): Request | undefined {
+  if (p?.authMethod !== 'gateway' || !p.projectId || !p.workspaceId)
+    return undefined;
+  return {
+    principalId: p.principalId,
+    workspaceId: p.workspaceId,
+    projectId: p.projectId,
+    ...(p.endUser ? { endUser: p.endUser } : {}),
+  };
+}
+
+/** For work a guard starts, before the interceptor below is in place. */
+export function chargedTo<T>(principal: ApiKeyPrincipal, work: () => T): T {
+  const attribution = attributionOf(principal);
+  return attribution ? origin.run(attribution, work) : work();
+}
 
 // The auth guard has verified the gateway signature. A Nest interceptor
 // scopes the context to this subscription, including asynchronous model calls.
 export class ProjectBillingInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler) {
     if (context.getType() !== 'http') return next.handle();
-    const p = context
-      .switchToHttp()
-      .getRequest<{ principal?: ApiKeyPrincipal }>().principal;
-    if (p?.authMethod !== 'gateway' || !p.projectId || !p.workspaceId)
-      return next.handle();
-    const attribution = {
-      principalId: p.principalId,
-      workspaceId: p.workspaceId,
-      projectId: p.projectId,
-    };
+    const attribution = attributionOf(
+      context.switchToHttp().getRequest<{ principal?: ApiKeyPrincipal }>()
+        .principal,
+    );
+    if (!attribution) return next.handle();
+    const res = context.switchToHttp().getResponse<Response>();
     return new Observable((subscriber) =>
-      origin.run(attribution, () => next.handle().subscribe(subscriber)),
+      origin.run(attribution, () =>
+        next
+          .handle()
+          .pipe(tap({ error: (error) => sendRetryAfter(res, error) }))
+          .subscribe(subscriber),
+      ),
     );
   }
 }
@@ -47,9 +90,16 @@ export function attributed(
   if (
     source?.projectId &&
     source.workspaceId &&
-    source.principalId === principalId
-  )
-    metadata.commonsBilling = source;
+    (source.principalId === principalId ||
+      balanceOf(source.principalId) === principalId)
+  ) {
+    const { projectId, workspaceId, principalId: owner } = source;
+    metadata.commonsBilling = { projectId, workspaceId, principalId: owner };
+    const user = reservation
+      ? (reservation.metadata as { endUser?: string }).endUser
+      : origin.getStore()?.endUser;
+    if (user) metadata.endUser = user;
+  }
   return metadata;
 }
 
@@ -68,7 +118,11 @@ export function computerWindow(
   delete metadata.commonsBilling;
   const payer = origin.getStore();
   if (payer && payer.principalId === owner && payer.workspaceId === workspace)
-    metadata.commonsBilling = { ...payer };
+    metadata.commonsBilling = {
+      principalId: payer.principalId,
+      workspaceId: payer.workspaceId,
+      projectId: payer.projectId,
+    };
   return metadata;
 }
 

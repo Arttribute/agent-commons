@@ -88,6 +88,9 @@ jobs:
         env:
           REFERRAL_APP_SERVICE_PRINCIPAL: ${{ vars.REFERRAL_APP_SERVICE_PRINCIPAL || (github.ref_name == 'main' && 'svc_agent_commons' || 'svc_agent_commons_staging') }}
           SEARCH_CPU_ARCHITECTURE: ${{ vars.SEARCH_CPU_ARCHITECTURE || 'X86_64' }}
+          # Tasks only run when load needs them. The account's Fargate vCPU
+          # quota is the real ceiling, so raise that before this.
+          API_MAX_TASKS: ${{ vars.API_MAX_TASKS || (github.ref_name == 'main' && '8' || '1') }}
         run: |
           build_id=$(aws codebuild start-build \
             --project-name "${{ vars.AWS_CODEBUILD_PROJECT }}" \
@@ -95,6 +98,7 @@ jobs:
             --environment-variables-override \
               "name=REFERRAL_APP_SERVICE_PRINCIPAL,value=$REFERRAL_APP_SERVICE_PRINCIPAL,type=PLAINTEXT" \
               "name=SEARCH_CPU_ARCHITECTURE,value=$SEARCH_CPU_ARCHITECTURE,type=PLAINTEXT" \
+              "name=MAX_TASKS,value=$API_MAX_TASKS,type=PLAINTEXT" \
             --query 'build.id' --output text)
           echo "id=$build_id" >> "$GITHUB_OUTPUT"
 

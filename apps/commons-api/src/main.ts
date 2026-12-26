@@ -14,6 +14,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { ProjectBillingInterceptor } from "./credit/project-billing";
 import { AppModule } from './app.module';
+import { AppMeter } from './capacity/app-meter.service';
 
 async function bootstrap() {
   // rawBody is required for Stripe webhook signature verification. Default
@@ -97,6 +98,18 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen(port);
+
+  // A deploy or a scale-in stops this task. Let answers in progress finish,
+  // then write the last few seconds of app usage. ECS allows 30 seconds.
+  process.once('SIGTERM', () => {
+    const server = app.getHttpServer();
+    const drained = new Promise<void>((done) => server.close(() => done()));
+    const limit = new Promise<void>((done) => setTimeout(done, 20_000));
+    void Promise.race([drained, limit])
+      .then(() => app.get(AppMeter).flush(true))
+      .catch((error) => console.error('Shutdown:', error))
+      .finally(() => process.exit(0));
+  });
 
   const address = await app.getUrl();
   console.log(`Listening on: ${address}`);

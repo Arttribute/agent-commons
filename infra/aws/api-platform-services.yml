@@ -96,6 +96,7 @@ Resources:
           - { Name: AGENT_COMMONS_INTERNAL_URL, Value: !Ref AgentCommonsInternalUrl }
           - { Name: COMMON_OS_INTERNAL_URL, Value: !Ref CommonOsInternalUrl }
           - { Name: RATE_LIMIT_PER_MINUTE, Value: "600" }
+          - { Name: APP_RATE_LIMIT_PER_MINUTE, Value: "30000" }
         Secrets:
           - Name: COMMONS_GATEWAY_INTERNAL_SECRET
             ValueFrom: !Sub "${GatewayRuntimeSecretArn}:COMMONS_GATEWAY_INTERNAL_SECRET::"

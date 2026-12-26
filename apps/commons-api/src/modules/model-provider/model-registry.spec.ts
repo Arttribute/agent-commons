@@ -11,7 +11,7 @@ describe('model registry billing', () => {
   it('prices the premium GPT families with their published cache and long-context rates', () => {
     expect(calculateCost('openai', 'gpt-6.2-astra', 1_000_000, 1_000_000)).toBe(76);
     expect(calculateCost('openai', 'gpt-6.2-sol', 1_000, 1_000)).toBeCloseTo(0.012, 8);
-    expect(calculateCost('openai', 'gpt-5.6-sol', 1_000, 1_000)).toBeCloseTo(0.024, 8);
+    expect(calculateCost('openai', 'gpt-5.6-sol', 1_000, 1_000)).toBeCloseTo(0.035, 8);
     expect(getModelInfo('openai', 'gpt-6.2-astra')?.tier).toBe('frontier');
   });
   it('uses the current GPT-5.4 mini token prices', () => {
@@ -34,6 +34,13 @@ describe('model registry billing', () => {
     expect(
       calculateCost('anthropic', 'claude-sonnet-4-6', 100_000, 1_000, 80_000),
     ).toBeCloseTo(0.099, 10);
+  });
+
+  it('charges the provider premium for tokens written to its cache', () => {
+    const plain = calculateCost('anthropic', 'claude-sonnet-4-6', 100_000, 1_000);
+    expect(
+      calculateCost('anthropic', 'claude-sonnet-4-6', 100_000, 1_000, 0, 80_000) - plain,
+    ).toBeCloseTo(0.06, 10);
   });
 
   it('uses current Claude Opus 4.6 and Haiku 4.5 prices', () => {
