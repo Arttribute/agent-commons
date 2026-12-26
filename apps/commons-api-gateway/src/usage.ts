@@ -9,6 +9,10 @@ export type UsageEvent = {
   statusCode: number;
   durationMs: number;
   responseBytes: number | null;
+  /** When the answer began. Streams take longer to finish. */
+  firstByteMs?: number;
+  errorType?: string;
+  errorMessage?: string;
 };
 
 const most = 20_000;
@@ -27,6 +31,7 @@ export function recordUsage({ principal, ...event }: UsageEvent) {
   waiting.push({
     ...event,
     projectId: principal.projectId,
+    keyId: principal.keyId ?? null,
     workspaceId: principal.workspaceId,
     actorId: principal.actorId,
     actorType: principal.actorType,
@@ -68,5 +73,24 @@ async function send(events: object[]) {
     await response.body?.cancel();
   } catch {
     // Telemetry only. Charges are recorded by the API itself.
+  }
+}
+
+/**
+ * What went wrong, from the error our own services returned. Only the error's
+ * name and message are kept, never anything the caller sent.
+ */
+export function describeError(text: string): { errorType?: string; errorMessage?: string } {
+  try {
+    const body = JSON.parse(text) as Record<string, any>;
+    const error = body?.error && typeof body.error === "object" ? body.error : body;
+    const message = Array.isArray(error.message) ? error.message[0] : error.message;
+    const type = error.code ?? error.type ?? (typeof body.error === "string" ? body.error : undefined);
+    return {
+      ...(typeof type === "string" ? { errorType: type.slice(0, 80) } : {}),
+      ...(typeof message === "string" ? { errorMessage: message.slice(0, 300) } : {}),
+    };
+  } catch {
+    return {};
   }
 }

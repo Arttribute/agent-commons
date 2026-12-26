@@ -1,6 +1,7 @@
 import { readFile } from "fs/promises";
 import { resolve } from "path";
 import { Pool } from "pg";
+import { PLATFORM_SCHEMA } from "../lib/platform-schema.js";
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
@@ -38,6 +39,8 @@ async function main() {
       await client.query(sql);
       console.log(`Applied ${file}`);
     }
+    await client.query(PLATFORM_SCHEMA);
+    console.log("Applied developer platform schema");
     await client.query(`
       insert into commons_project
         (id, workspace_id, created_by_user_id, name, slug, environment)
@@ -51,7 +54,7 @@ async function main() {
       from commons_workspace w
       join commons_workspace_membership m
         on m.workspace_id = w.id and m.role = 'owner' and m.status = 'active'
-      where not exists (
+      where w.kind = 'personal' and not exists (
         select 1 from commons_project p where p.workspace_id = w.id
       )
       on conflict do nothing

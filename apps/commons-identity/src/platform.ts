@@ -1,9 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { createHash } from "node:crypto";
 import type { auth } from "../lib/auth.js";
 import type { pool } from "../lib/db.js";
+import { sendIdentityEmail } from "../lib/auth-config.js";
 import {
+  projectLogs, projectRequest, projectStats, statsRange, workspaceTraffic,
+} from "../lib/observability.js";
+import {
+  createPlaygroundKey,
   createProject,
   createProjectApiKey,
   exportableProject,
@@ -11,8 +16,22 @@ import {
   listProjectApiKeys,
   listProjects,
   PLATFORM_SCOPES,
+  projectAccess,
+  renameProjectApiKey,
   revokeProjectApiKey,
+  rotateProjectApiKey,
+  updateProject,
 } from "../lib/platform-api.js";
+import {
+  acceptInvite, changeRole, closeWorkspace, createInvite, createWorkspace, invitesFor,
+  listActivity, listMembers, listWorkspaces, lookupInvite, PERMISSIONS, PlatformError,
+  removeMember, renameWorkspace, renewInvite, revokeInvite, ROLES, workspaceFor,
+} from "../lib/workspaces.js";
+import { escapeHtml } from "./ui.js";
+
+const ROLE_TEXT: Record<string, string> = {
+  admin: "an admin", member: "a member", billing: "a billing manager", viewer: "a viewer",
+};
 
 function secureEqual(left: string, right: string) {
   const a = Buffer.from(left);
@@ -25,6 +44,55 @@ export function createPlatformRouter(
   database: typeof pool,
 ) {
   const router = new Hono();
+
+  router.onError((error, c) => {
+    if (error instanceof PlatformError)
+      return c.json({ error: error.message, code: error.code }, error.status);
+    if (error instanceof SyntaxError)
+      return c.json({ error: "Send a JSON body.", code: "invalid_json" }, 400);
+    throw error;
+  });
+
+  type User = {
+    id: string; name?: string | null; email?: string | null;
+    emailVerified?: boolean | null; image?: string | null;
+  };
+  /** Everything a person does here needs them, and is never cached. */
+  function signedIn(handler: (c: Context, user: User) => Promise<Response>) {
+    return async (c: Context) => {
+      c.header("Cache-Control", "private, no-store");
+      const user = (await sessionUser(c.req.raw)) as User | null;
+      if (!user) return c.json({ error: "unauthorized" }, 401);
+      return handler(c, user);
+    };
+  }
+  const param = (c: Context, name: string) => c.req.param(name) as string;
+  const appOrigin = () =>
+    new URL(process.env.RETURN_TO_AGENT_COMMONS ?? "https://www.agentcommons.io/login").origin;
+
+  /** The invitation stands even if the email fails: the sender gets the link too. */
+  async function sendInvite(
+    user: User,
+    { invite, token, workspace }: Awaited<ReturnType<typeof createInvite>>,
+  ) {
+    const link = `${appOrigin()}/invite?token=${token}`;
+    const inviter = escapeHtml(user.name || user.email || "A teammate");
+    const emailed = await sendIdentityEmail({
+      to: invite.email,
+      from: process.env.AGENT_COMMONS_ONBOARDING_FROM_EMAIL ??
+        process.env.IDENTITY_FROM_EMAIL ?? "Agent Commons <onboarding-agentcommons@agentcommons.io>",
+      subject: `Join ${workspace.name} on Agent Commons`,
+      heading: `Join ${escapeHtml(workspace.name)}`,
+      body: `${inviter} invited you to work together on Agent Commons as ${ROLE_TEXT[invite.role]}.
+        This invitation is for ${escapeHtml(invite.email)} and works for 7 days. If you were not expecting it, you can ignore this email.`,
+      url: link,
+      action: "Accept invitation",
+    }).then(() => true, (error) => {
+      console.error("Invitation email failed", error instanceof Error ? error.message : error);
+      return false;
+    });
+    return { ...invite, link, emailed };
+  }
 
   async function sessionUser(request: Request) {
     const session = await authService.api.getSession({
@@ -54,19 +122,71 @@ export function createPlatformRouter(
 
   router.get("/scopes", (c) => c.json({ data: PLATFORM_SCOPES }));
 
-  router.get("/projects", async (c) => {
-    const user = await sessionUser(c.req.raw);
-    if (!user) return c.json({ error: "unauthorized" }, 401);
-    const result = await listProjects(database, user.id);
-    return c.json({ data: result.rows });
-  });
+  router.get("/roles", (c) => c.json({ data: { roles: ROLES, permissions: PERMISSIONS } }));
 
-  router.post("/projects", async (c) => {
-    const user = await sessionUser(c.req.raw);
-    if (!user) return c.json({ error: "unauthorized" }, 401);
+  router.get("/workspaces", signedIn(async (c, user) =>
+    c.json({ data: await listWorkspaces(database, user.id) })));
+  router.post("/workspaces", signedIn(async (c, user) =>
+    c.json({ data: await createWorkspace(database, user.id, await c.req.json()) }, 201)));
+  router.get("/workspaces/:workspaceId", signedIn(async (c, user) =>
+    c.json({ data: await workspaceFor(database, param(c, "workspaceId"), user.id) })));
+  router.patch("/workspaces/:workspaceId", signedIn(async (c, user) =>
+    c.json({ data: await renameWorkspace(database, param(c, "workspaceId"), user.id, await c.req.json()) })));
+  router.delete("/workspaces/:workspaceId", signedIn(async (c, user) => {
+    await closeWorkspace(database, param(c, "workspaceId"), user.id);
+    return c.body(null, 204);
+  }));
+  router.get("/workspaces/:workspaceId/traffic", signedIn(async (c, user) => {
+    await workspaceFor(database, param(c, "workspaceId"), user.id, "usage.read");
+    return c.json({ data: await workspaceTraffic(database, param(c, "workspaceId")) });
+  }));
+  router.get("/workspaces/:workspaceId/activity", signedIn(async (c, user) =>
+    c.json({ data: await listActivity(database, param(c, "workspaceId"), user.id, c.req.query("before")) })));
+
+  router.get("/workspaces/:workspaceId/members", signedIn(async (c, user) =>
+    c.json({ data: await listMembers(database, param(c, "workspaceId"), user.id) })));
+  router.patch("/workspaces/:workspaceId/members/:userId", signedIn(async (c, user) => {
+    const { role } = await c.req.json<{ role?: unknown }>();
+    await changeRole(database, param(c, "workspaceId"), user.id, param(c, "userId"), role);
+    return c.json({ data: await listMembers(database, param(c, "workspaceId"), user.id) });
+  }));
+  router.delete("/workspaces/:workspaceId/members/:userId", signedIn(async (c, user) => {
+    await removeMember(database, param(c, "workspaceId"), user.id, param(c, "userId"), {
+      revokeKeys: c.req.query("keepKeys") !== "true",
+    });
+    return c.body(null, 204);
+  }));
+
+  router.post("/workspaces/:workspaceId/invites", signedIn(async (c, user) => {
+    const made = await createInvite(database, param(c, "workspaceId"), user, await c.req.json());
+    return c.json({ data: await sendInvite(user, made) }, 201);
+  }));
+  router.post("/workspaces/:workspaceId/invites/:inviteId/resend", signedIn(async (c, user) => {
+    const made = await renewInvite(database, param(c, "workspaceId"), user.id, param(c, "inviteId"));
+    return c.json({ data: await sendInvite(user, made) });
+  }));
+  router.delete("/workspaces/:workspaceId/invites/:inviteId", signedIn(async (c, user) => {
+    await revokeInvite(database, param(c, "workspaceId"), user.id, param(c, "inviteId"));
+    return c.body(null, 204);
+  }));
+
+  router.get("/invites", signedIn(async (c, user) => c.json({ data: await invitesFor(database, user) })));
+  router.post("/invites/lookup", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const { token } = await c.req.json<{ token?: unknown }>();
+    return c.json({ data: await lookupInvite(database, token) });
+  });
+  router.post("/invites/accept", signedIn(async (c, user) =>
+    c.json({ data: await acceptInvite(database, user, await c.req.json()) })));
+
+  router.get("/projects", signedIn(async (c, user) =>
+    c.json({ data: (await listProjects(database, user.id)).rows })));
+
+  router.post("/projects", signedIn(async (c, user) => {
     const body = await c.req.json<{
       workspaceId?: string;
       name?: string;
+      description?: string;
       environment?: string;
     }>();
     if (!body.workspaceId || !body.name?.trim()) {
@@ -81,36 +201,39 @@ export function createPlatformRouter(
         400,
       );
     }
-    try {
-      const project = await createProject(database, {
-        userId: user.id,
-        workspaceId: body.workspaceId,
-        name: body.name.trim(),
-        environment: body.environment,
-      });
-      return c.json({ data: project }, 201);
-    } catch (error) {
-      if ((error as Error).message === "workspace_forbidden") {
-        return c.json({ error: "forbidden" }, 403);
-      }
-      throw error;
-    }
-  });
+    const project = await createProject(database, {
+      userId: user.id,
+      workspaceId: body.workspaceId,
+      name: body.name.trim(),
+      description: typeof body.description === "string" ? body.description : null,
+      environment: body.environment,
+    });
+    return c.json({ data: project }, 201);
+  }));
 
-  router.get("/projects/:projectId/api-keys", async (c) => {
-    const user = await sessionUser(c.req.raw);
-    if (!user) return c.json({ error: "unauthorized" }, 401);
-    try {
-      const result = await listProjectApiKeys(
-        database,
-        c.req.param("projectId"),
-        user.id,
-      );
-      return c.json({ data: result.rows });
-    } catch {
-      return c.json({ error: "forbidden" }, 403);
-    }
-  });
+  router.patch("/projects/:projectId", signedIn(async (c, user) =>
+    c.json({ data: await updateProject(database, param(c, "projectId"), user.id, await c.req.json()) })));
+  router.get("/projects/:projectId/access", signedIn(async (c, user) =>
+    c.json({ data: await projectAccess(database, param(c, "projectId"), user.id) })));
+  router.post("/projects/:projectId/playground-key", signedIn(async (c, user) =>
+    c.json({ data: await createPlaygroundKey(database, param(c, "projectId"), user.id) }, 201)));
+
+  router.get("/projects/:projectId/stats", signedIn(async (c, user) => {
+    const range = statsRange(c.req.query("range"));
+    await projectAccess(database, param(c, "projectId"), user.id, "usage.read");
+    return c.json({ data: await projectStats(database, param(c, "projectId"), range) });
+  }));
+  router.get("/projects/:projectId/logs", signedIn(async (c, user) => {
+    await projectAccess(database, param(c, "projectId"), user.id, "logs.read");
+    return c.json({ data: await projectLogs(database, param(c, "projectId"), c.req.query()) });
+  }));
+  router.get("/projects/:projectId/logs/:requestId", signedIn(async (c, user) => {
+    await projectAccess(database, param(c, "projectId"), user.id, "logs.read");
+    return c.json({ data: await projectRequest(database, param(c, "projectId"), param(c, "requestId")) });
+  }));
+
+  router.get("/projects/:projectId/api-keys", signedIn(async (c, user) =>
+    c.json({ data: (await listProjectApiKeys(database, param(c, "projectId"), user.id)).rows })));
 
   router.get("/projects/:projectId/export", async (c) => {
     c.header("Cache-Control", "private, no-store");
@@ -144,13 +267,7 @@ export function createPlatformRouter(
     const user = await sessionUser(c.req.raw);
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const projectId = c.req.param("projectId");
-    const membership = await database.query(
-      `select 1 from commons_project p
-       join commons_workspace_membership m on m.workspace_id = p.workspace_id
-       where p.id = $1 and m.user_id = $2 and m.status = 'active'`,
-      [projectId, user.id],
-    );
-    if (!membership.rows[0]) return c.json({ error: "forbidden" }, 403);
+    await projectAccess(database, projectId, user.id, "usage.read");
 
     const [summary, daily, recent, operations] = await Promise.all([
       database.query(
@@ -217,30 +334,31 @@ export function createPlatformRouter(
         );
       }
     }
-    try {
-      const key = await createProjectApiKey(database, {
-        projectId: c.req.param("projectId"),
-        userId: user.id,
-        name: body.name.trim(),
-        scopes: body.scopes,
-        expiresAt: body.expiresAt,
-      });
-      return c.json({ data: key }, 201);
-    } catch {
-      return c.json({ error: "forbidden" }, 403);
-    }
+    c.header("Cache-Control", "private, no-store");
+    const key = await createProjectApiKey(database, {
+      projectId: c.req.param("projectId"),
+      userId: user.id,
+      name: body.name.trim(),
+      scopes: body.scopes,
+      expiresAt: body.expiresAt,
+    });
+    return c.json({ data: key }, 201);
   });
 
-  router.delete("/api-keys/:keyId", async (c) => {
-    const user = await sessionUser(c.req.raw);
-    if (!user) return c.json({ error: "unauthorized" }, 401);
-    try {
-      await revokeProjectApiKey(database, c.req.param("keyId"), user.id);
-      return c.body(null, 204);
-    } catch {
-      return c.json({ error: "forbidden" }, 403);
-    }
-  });
+  router.patch("/api-keys/:keyId", signedIn(async (c, user) => {
+    const { name } = await c.req.json<{ name?: unknown }>();
+    return c.json({ data: await renameProjectApiKey(database, param(c, "keyId"), user.id, name) });
+  }));
+  router.post("/api-keys/:keyId/rotate", signedIn(async (c, user) => {
+    const { graceHours = 24 } = await c.req.json<{ graceHours?: number }>().catch(() => ({ graceHours: 24 }));
+    if (!Number.isInteger(graceHours) || graceHours < 0 || graceHours > 168)
+      return c.json({ error: "graceHours must be a whole number from 0 to 168" }, 400);
+    return c.json({ data: await rotateProjectApiKey(database, param(c, "keyId"), user.id, graceHours) }, 201);
+  }));
+  router.delete("/api-keys/:keyId", signedIn(async (c, user) => {
+    await revokeProjectApiKey(database, param(c, "keyId"), user.id);
+    return c.body(null, 204);
+  }));
 
   router.post("/internal/api-keys/introspect", async (c) => {
     const expected = process.env.COMMONS_GATEWAY_INTERNAL_SECRET ?? "";
@@ -307,6 +425,7 @@ export function createPlatformRouter(
     const fields = [
       "requestId", "projectId", "workspaceId", "actorId", "actorType", "service",
       "method", "path", "statusCode", "durationMs", "responseBytes",
+      "keyId", "errorType", "errorMessage", "firstByteMs",
     ];
     const rows = events.map((_, row) =>
       `(${fields.map((_, field) => `$${row * fields.length + field + 1}`).join(",")})`,
@@ -314,7 +433,8 @@ export function createPlatformRouter(
     await database.query(
       `insert into commons_api_usage_event
         (request_id, project_id, workspace_id, actor_id, actor_type, service,
-         method, path, status_code, duration_ms, response_bytes)
+         method, path, status_code, duration_ms, response_bytes,
+         api_key_id, error_type, error_message, first_byte_ms)
        values ${rows.join(",")}
        on conflict (request_id) do nothing`,
       events.flatMap((event: Record<string, unknown>) =>

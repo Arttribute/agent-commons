@@ -40,7 +40,7 @@ export class UsageService {
     principalId: string;
     applicationModelAccess?: ApplicationModelAccess;
     workspaceId?: string | null;
-    agentId: string;
+    agentId?: string;
     sessionId?: string;
     traceId: string;
     provider: string;
@@ -83,6 +83,8 @@ export class UsageService {
     provider: string;
     modelId: string;
     isByok: boolean;
+    /** Set for an account that pays by use instead of by plan. */
+    anyTier?: boolean;
   }) {
     const entitlements = await this.entitlements.getEntitlements(
       input.principalId,
@@ -101,7 +103,7 @@ export class UsageService {
     }
     // Every plan may use a supported app default, subject to normal credit checks.
     const isPlatformDefault = input.provider === 'openai' && CREDIT_FUNDED_DEFAULT_MODELS.includes(input.modelId);
-    if (model && !isPlatformDefault && !applicationAllowsModel(input.applicationModelAccess, input.provider, input.modelId) && !entitlements.modelTiers.includes(model.tier)) {
+    if (model && !input.anyTier && !isPlatformDefault && !applicationAllowsModel(input.applicationModelAccess, input.provider, input.modelId) && !entitlements.modelTiers.includes(model.tier)) {
       throw new HttpException(
         {
           code: 'upgrade_required',

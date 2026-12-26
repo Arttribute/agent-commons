@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { publishedRates } from '~/billing/rate-card';
 import {
   firstGuess,
   jobProgress,
@@ -54,7 +55,7 @@ function fixture() {
       Metadata: { sha256: hash },
       Body: { transformToByteArray: async () => png },
     }),
-    put: jest.fn().mockResolvedValue({
+    keep: jest.fn().mockResolvedValue({
       data: {
         id: job.id,
         sha256: hash,
@@ -117,7 +118,7 @@ describe('scoped media jobs', () => {
           prompt: job.prompt,
         }),
       );
-      expect(files.put).toHaveBeenCalledTimes(1);
+      expect(files.keep).toHaveBeenCalledTimes(1);
       expect(usage.authorizeCapability).toHaveBeenCalledTimes(1);
       expect(usage.settleCapability).toHaveBeenCalledTimes(1);
       expect(JSON.stringify([...receipts.values()])).not.toContain(job.prompt);
@@ -258,7 +259,7 @@ describe('scoped media jobs', () => {
     await new Promise((r) => setImmediate(r));
     expect((await ctl.status(req, job.id)).data.status).toEqual('failed');
     expect(usage.releaseCapability).toHaveBeenCalledWith('hold');
-    expect(files.put).not.toHaveBeenCalled();
+    expect(files.keep).not.toHaveBeenCalled();
   });
   it('requires an exact readback and meters provider audio', () => {
     const usage = {
@@ -301,6 +302,74 @@ describe('scoped media jobs', () => {
     ).toBe('RIFF');
     expect(() => validateSpeech('Try it', 'Try it now', usage, pcm)).toThrow();
     expect(() => validateSpeech('Try it', 'Try it', {}, pcm)).toThrow();
+  });
+});
+
+describe('any catalog model', () => {
+  const names = ['OPENAI_API_KEY', 'GOOGLE_API_KEY', 'KLING_ACCESS_KEY', 'KLING_SECRET_KEY'] as const;
+  const before = names.map((name) => process.env[name]);
+  beforeAll(() => names.forEach((name) => (process.env[name] = 'test')));
+  afterAll(() =>
+    names.forEach((name, i) => {
+      if (before[i] === undefined) delete process.env[name];
+      else process.env[name] = before[i];
+    }),
+  );
+  const ref = (n: number) => 'abc12345-a0aa-4222-8bcc-00000000020' + n;
+  const base = { id: job.id, prompt: 'Waves', maxCostUsd: 20 };
+  const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(200)]);
+
+  it('checks settings and references against the model itself', () => {
+    expect(mediaPlan({ ...base, model: 'kling-v3', settings: { seconds: 10, audio: true, resolution: '720p' } })).toMatchObject({
+      settings: { durationSeconds: 10, nativeAudio: true, resolution: '720p', aspectRatio: '16:9' },
+      capability: 'video_generation',
+      // 10 seconds at $0.126, with room for rounding.
+      ceiling: 1.45,
+    });
+    expect(mediaPlan({ ...base, model: 'gemini-3.1-flash-image', inputs: [ref(1)], settings: { imageSize: '4K' } }).ceiling).toBeCloseTo(0.067 * 2.25);
+    expect(mediaPlan({ ...base, model: 'lyria-3-clip-preview' }).capability).toBe('music_generation');
+    for (const [bad, reason] of [
+      [{ model: 'nope' }, 'no media model'],
+      [{ model: 'sora-2' }, 'unavailable'],
+      [{ model: 'kling-v3', settings: { seconds: 7 } }, 'durationSeconds'],
+      [{ model: 'kling-v3', settings: { fps: 60 } }, 'fps'],
+      [{ model: 'kling-v3', inputs: [ref(1), ref(2), ref(3)] }, 'up to 2 images'],
+      [{ model: 'gpt-4o-mini-tts', input: ref(1) }, 'does not take images'],
+      [{ model: 'gpt-4o-mini-tts', settings: { format: 'opus' } }, 'mp3 or wav'],
+      [{ model: 'gemini-3-pro-image', inputs: [ref(1)], mask: ref(2) }, 'mask'],
+      [{ model: 'veo-3.1-generate-preview', maxCostUsd: 1 }, 'above maxCostUsd'],
+    ] as const)
+      expect(() => mediaPlan({ ...base, ...bad })).toThrow(reason);
+  });
+
+  it('charges the catalog price when a provider reports none, and stores audio as audio', async () => {
+    const { ctl, usage, files } = fixture();
+    const generate = jest.fn().mockResolvedValue({ buffer: mp3, mimeType: 'audio/mpeg' });
+    Object.assign(ctl, { google: { generate } });
+    await ctl.start(req, { ...base, model: 'lyria-3-clip-preview' });
+    await new Promise((r) => setImmediate(r));
+    expect((await ctl.status(req, job.id)).data.status).toBe('ready');
+    expect(files.keep.mock.calls[0][2]).toMatchObject({ mimetype: 'audio/mpeg' });
+    expect(usage.settleCapability.mock.calls[0][0]).toMatchObject({ capability: 'music_generation', actualCostUsd: 0.04 });
+    // The job itself reports the published price.
+    const rate = publishedRates().media.find((item) => item.modelId === 'lyria-3-clip-preview')!;
+    expect((await ctl.status(req, job.id)).data.actualCostUsd).toBe(rate.price);
+  });
+
+  it('says why a job failed without repeating the provider', async () => {
+    for (const [message, code] of [
+      ['Rejected by safety system for account acct_123', 'declined'],
+      ['quota of org-123 is used up', 'provider_error'],
+    ]) {
+      const { ctl, usage } = fixture();
+      Object.assign(ctl, { kling: { generate: jest.fn().mockRejectedValue(new Error(message)) } });
+      await ctl.start(req, { ...base, model: 'kling-v3' });
+      await new Promise((r) => setImmediate(r));
+      const { data } = await ctl.status(req, job.id);
+      expect(data).toMatchObject({ status: 'failed', error: { code } });
+      expect(JSON.stringify(data)).not.toMatch(/acct_|org-/);
+      expect(usage.settleCapability).not.toHaveBeenCalled();
+    }
   });
 });
 

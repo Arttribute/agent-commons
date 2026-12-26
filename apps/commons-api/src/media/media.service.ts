@@ -25,7 +25,7 @@ import { BytePlusMediaProvider } from './providers/byteplus-media.provider';
 import { GoogleMediaProvider } from './providers/google-media.provider';
 import { KlingMediaProvider } from './providers/kling-media.provider';
 import { OpenAIMediaProvider } from './providers/openai-media.provider';
-import { isSeedanceModel } from './seedance';
+import { normalizeSettings } from './media-settings';
 import type {
   CreateMediaGenerationInput,
   MediaGenerateRequest,
@@ -558,36 +558,6 @@ export class MediaService {
     const { prompt: _prompt, request: _request, ...safe } = job;
     return safe;
   }
-}
-
-function normalizeSettings(
-  model: MediaModelDescriptor,
-  provided: Record<string, unknown>,
-) {
-  const fields = model.settings;
-  const allowed = new Set(fields.map((field) => field.key));
-  const seedance = isSeedanceModel(model);
-  // Earlier Seedance settings included controls some model versions ignore.
-  const legacySeedanceKeys = ['fps', 'cameraFixed', 'generateAudio'];
-  const unknown = Object.keys(provided).filter((key) => !allowed.has(key) && !(seedance && legacySeedanceKeys.includes(key)));
-  if (unknown.length) throw new BadRequestException(`Unsupported setting(s): ${unknown.join(', ')}`);
-  const output: Record<string, unknown> = {};
-  for (const field of fields) {
-    const value = provided[field.key] ?? field.default;
-    if (value === undefined) continue;
-    if (field.options?.length && !field.options.some((option) => option.value === String(value))) {
-      throw new BadRequestException(`Invalid ${field.key} setting.`);
-    }
-    if (seedance && field.type === 'boolean') {
-      if (value !== true && value !== false && value !== 'true' && value !== 'false') {
-        throw new BadRequestException(`Invalid ${field.key} setting.`);
-      }
-      output[field.key] = value === true || value === 'true';
-    } else {
-      output[field.key] = value;
-    }
-  }
-  return output;
 }
 
 function uniqueItemIds(itemIds: string[] = []) {

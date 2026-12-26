@@ -107,6 +107,22 @@ export class AppUsageService {
     };
   }
 
+  /** What each of these requests ran and was charged. Kept as long as calls are. */
+  async calls(app: App, requestIds: string[]) {
+    const ids = [...new Set(requestIds)].filter((id) =>
+      /^[A-Za-z0-9_.:-]{1,100}$/.test(id),
+    );
+    if (!ids.length || ids.length > 100)
+      throw new BadRequestException('Ask for 1 to 100 request IDs');
+    return this.rows(sql`
+      select request_id as "requestId", service, provider, model, agent_id as "agentId",
+        end_user as "endUser", input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
+        cached_tokens::float8 as "cachedTokens", units::float8 as units, duration_ms::float8 as "durationMs",
+        credits, price_usd as "priceUsd", at
+      from app_usage where project_id = ${app.projectId} and principal_id = ${app.principalId}
+        and request_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by at`);
+  }
+
   /** What the app may use, what the owner chose, and what is happening now. */
   async limits(app: App) {
     const [capacity, minute] = await Promise.all([

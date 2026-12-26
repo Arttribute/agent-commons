@@ -6,6 +6,8 @@ export interface GatewayPrincipal {
   actorType: "user" | "agent" | "service";
   workspaceId?: string | null;
   projectId?: string | null;
+  /** The project key that was used, so its owner can tell their keys apart. */
+  keyId?: string | null;
   scopes: string[];
   credentialType: "oauth" | "project_api_key" | "legacy";
   legacyToken?: string;

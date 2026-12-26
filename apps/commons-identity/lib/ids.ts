@@ -8,6 +8,7 @@ const PREFIXES = {
   serviceAccount: "svc",
   project: "prj",
   apiKey: "key",
+  invite: "wiv",
 } as const;
 
 export type CommonsIdKind = keyof typeof PREFIXES;

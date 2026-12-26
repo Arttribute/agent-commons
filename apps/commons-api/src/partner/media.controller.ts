@@ -19,14 +19,17 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
 import { DatabaseService } from '~/modules/database';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { UsageService } from '~/modules/usage';
 import { BytePlusMediaProvider } from '~/media/providers/byteplus-media.provider';
 import { OpenAIMediaProvider } from '~/media/providers/openai-media.provider';
-import { getMediaModel, estimateMediaCost } from '~/media/media-model.registry';
+import { GoogleMediaProvider } from '~/media/providers/google-media.provider';
+import { KlingMediaProvider } from '~/media/providers/kling-media.provider';
+import { estimateMediaCost } from '~/media/media-model.registry';
 import type { MediaProviderAdapter } from '~/media/media.types';
+import { mediaReady } from '~/catalog/access';
+import { mediaPlan, uuid, type MediaPlan } from './media-plan';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 import {
   StorageController,
@@ -34,145 +37,8 @@ import {
   mediaType,
 } from './storage.controller';
 
-const uuid = z
-  .string()
-  .regex(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-  );
-const models = {
-  'seedream-flash': ['byteplus', 'dola-seedream-5-0-flash-260915'],
-  'seedream-5.5': ['byteplus', 'dola-seedream-5-5-261028'],
-  'gpt-image-flare': ['openai', 'gpt-image-2.6-flare'],
-  'gpt-image-sunburst': ['openai', 'gpt-image-2.6-sunburst'],
-  'seedance-flash': ['byteplus', 'dreamina-seedance-2-5-flash-261115'],
-  'seedance-fast': ['byteplus', 'dreamina-seedance-2-0-fast-260128'],
-} as const;
-const settingsShape = z
-  .object({
-    aspectRatio: z
-      .enum(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'])
-      .optional(),
-    // Stills
-    size: z.enum(['1K', '2K']).optional(),
-    quality: z.enum(['low', 'medium', 'high']).optional(),
-    background: z.enum(['opaque', 'transparent']).optional(),
-    // Clips
-    seconds: z.number().int().min(4).max(12).optional(),
-    resolution: z.enum(['480p', '720p']).optional(),
-    audio: z.boolean().optional(),
-    frames: z.enum(['first', 'first_last', 'reference']).optional(),
-  })
-  .strict();
-const request = z
-  .object({
-    id: uuid,
-    /** One private image. Same as a single entry in inputs. */
-    input: uuid.optional(),
-    /** Private images in the order the prompt refers to them. */
-    inputs: z.array(uuid).min(1).max(8).optional(),
-    /** Transparent pixels mark the area to repaint in the first input. */
-    mask: uuid.optional(),
-    prompt: z.string().trim().min(1).max(6000),
-    model: z.enum(Object.keys(models) as [keyof typeof models]),
-    settings: settingsShape.optional(),
-    maxCostUsd: z.number().positive().max(5),
-  })
-  .strict()
-  .refine((v) => {
-    const video = v.model.startsWith('seedance-');
-    const ids = v.inputs ?? (v.input ? [v.input] : []);
-    const s = v.settings ?? {};
-    return (
-      !(v.input && v.inputs) &&
-      new Set([v.id, ...ids]).size === ids.length + 1 &&
-      (!v.mask ||
-        (v.model.startsWith('gpt-image-') &&
-          ids.length > 0 &&
-          !ids.includes(v.mask) &&
-          v.mask !== v.id)) &&
-      (video
-        ? ids.length > 0 && !s.size && !s.quality && !s.background
-        : !s.seconds && !s.resolution && s.audio === undefined && !s.frames) &&
-      (s.frames !== 'first_last' || ids.length === 2) &&
-      (s.frames !== 'first' || ids.length === 1)
-    );
-  });
-// The OpenAI image endpoint has three canvas shapes. Use the closest one.
-const openaiRatio = {
-  '1:1': '1:1',
-  '16:9': '3:2',
-  '4:3': '3:2',
-  '3:2': '3:2',
-  '9:16': '2:3',
-  '3:4': '2:3',
-  '2:3': '2:3',
-} as const;
-export function mediaPlan(body: unknown) {
-  const parsed = request.safeParse(body);
-  if (!parsed.success)
-    throw new BadRequestException(
-      'Supply a new job UUID, model, prompt and USD limit. Video needs a private source UUID.',
-    );
-  const { settings: chosen = {}, ...job } = parsed.data;
-  const [provider, modelId] = models[job.model];
-  const model = getMediaModel(provider, modelId);
-  if (!model) throw new ServiceUnavailableException('Model unavailable');
-  const inputs = job.inputs ?? (job.input ? [job.input] : []);
-  const video = model.kind === 'video';
-  const settings: Record<string, unknown> = video
-    ? {
-        durationSeconds: chosen.seconds ?? 4,
-        generateAudio: chosen.audio ?? false,
-        resolution: chosen.resolution ?? '480p',
-        referenceMode:
-          chosen.frames === 'first_last'
-            ? 'first_last'
-            : chosen.frames === 'reference' || inputs.length > 1
-              ? 'reference'
-              : 'auto',
-        aspectRatio: chosen.aspectRatio ?? '16:9',
-      }
-    : provider === 'openai'
-      ? {
-          quality: chosen.quality ?? 'medium',
-          background: chosen.background ?? 'opaque',
-          aspectRatio: openaiRatio[chosen.aspectRatio ?? '1:1'],
-        }
-      : {
-          imageSize: chosen.size ?? '1K',
-          background: chosen.background ?? 'opaque',
-          aspectRatio: chosen.aspectRatio ?? '1:1',
-        };
-  const references = inputs.map(() => 'image');
-  const estimate = estimateMediaCost(model, job.prompt, settings, references);
-  // Allow for video frame rounding, reference tokens and the provider's
-  // size-based image tiers.
-  const ceiling = video
-    ? Math.ceil(estimate * 115) / 100
-    : provider === 'openai'
-      ? Math.ceil((estimate * 1.5 + references.length * 0.03) * 100) / 100
-      : Math.max(
-          estimate,
-          estimateMediaCost(
-            model,
-            job.prompt,
-            { ...settings, imageSize: '4K' },
-            references,
-          ),
-        );
-  if (!Number.isFinite(ceiling) || ceiling <= 0 || ceiling > job.maxCostUsd)
-    throw new BadRequestException(
-      'Model rate exceeds budget or is unavailable',
-    );
-  return {
-    job,
-    inputs,
-    model,
-    settings,
-    ceiling,
-    capability: video ? 'video_generation' : 'image_generation',
-  };
-}
+export { mediaPlan } from './media-plan';
+
 // Receipts written before settings and multiple references existed hashed the
 // parsed job alone. Keep that shape so an interrupted request still matches.
 function fingerprinted(body: unknown, job: object) {
@@ -225,6 +91,8 @@ export function firstGuess(plan: {
   const { model, settings, inputs } = plan;
   if (model.kind === 'video')
     return 45_000 + Number(settings.durationSeconds ?? 4) * 6_000;
+  if (model.kind === 'audio') return 8_000;
+  if (model.kind === 'music') return 30_000;
   if (model.provider === 'openai')
     return settings.quality === 'high' ? 60_000 : 30_000;
   return (
@@ -244,8 +112,27 @@ type JobState = {
   sha256?: string;
   bytes?: number;
   mimeType?: string;
+  /** Why it failed, in words that are safe to show. */
+  error?: { code: 'declined' | 'provider_error' | 'storage'; message: string };
 };
 const maxReferenceBytes = 12 * 1024 * 1024;
+const storageError = {
+  code: 'storage' as const,
+  message: 'The result could not be saved. Check how much storage this project uses, then try again. You were not charged.',
+};
+/** Provider messages can hold account details, so only their kind is passed on. */
+export function jobError(error: unknown): NonNullable<JobState['error']> {
+  const text = error instanceof Error ? error.message : '';
+  return /safety|moderation|polic(y|ies)|sensitive|prohibited|blocked|risk control|nsfw/i.test(text)
+    ? {
+        code: 'declined',
+        message: 'The model declined this prompt or image. Change it and try again. You were not charged.',
+      }
+    : {
+        code: 'provider_error',
+        message: 'The model did not return a result. Try again. You were not charged.',
+      };
+}
 type Claim = {
   state: JobState;
   fingerprint: string;
@@ -276,6 +163,8 @@ export class PartnerMediaController {
   private readonly files: StorageController;
   private readonly provider = new BytePlusMediaProvider();
   private readonly openai = new OpenAIMediaProvider();
+  private readonly google = new GoogleMediaProvider();
+  private readonly kling = new KlingMediaProvider();
   private readonly times = new UsualTimes();
   constructor(
     db: DatabaseService,
@@ -348,16 +237,16 @@ export class PartnerMediaController {
       { job, inputs, model, ceiling, capability } = plan;
     const key = receipts(req, job.id);
     const ready =
-      model.provider === 'openai'
-        ? Boolean(process.env.OPENAI_API_KEY)
-        : this.provider.isConfigured();
+      model.provider === 'byteplus'
+        ? this.provider.isConfigured()
+        : mediaReady(model);
     if (!ready) throw new ServiceUnavailableException('Provider unavailable');
     const state: JobState = {
       id: job.id,
       status: 'working',
       outputId: job.id,
       model: model.modelId,
-      estimatedCostUsd: ceiling,
+      estimatedCostUsd: plan.price(ceiling),
     };
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(fingerprinted(body, job)))
@@ -440,7 +329,7 @@ export class PartnerMediaController {
   }
   private async finish(
     req: ProjectRequest,
-    plan: ReturnType<typeof mediaPlan>,
+    plan: MediaPlan,
     key: string,
     state: JobState,
     buffers: Buffer[],
@@ -450,9 +339,13 @@ export class PartnerMediaController {
     const { job, inputs, model, settings, ceiling, capability } = plan;
     let result: JobState = { ...state, status: 'failed' };
     let captured = false;
+    let made = false;
     try {
-      const provider: Pick<MediaProviderAdapter, 'generate'> =
-        model.provider === 'openai' ? this.openai : this.provider;
+      const provider: Pick<MediaProviderAdapter, 'generate'> = {
+        openai: this.openai,
+        google: this.google,
+        kling: this.kling,
+      }[model.provider] ?? this.provider;
       const output = await provider.generate({
         model,
         prompt: job.prompt,
@@ -467,20 +360,25 @@ export class PartnerMediaController {
           buffer,
         })),
       });
-      const cost = output.billing?.actualCostUsd;
+      // Google reports no cost, and its prices are fixed per result.
+      const cost =
+        output.billing?.actualCostUsd ??
+        estimateMediaCost(model, job.prompt, settings, inputs.map(() => 'image'));
+      const mimeType = mediaType(output.buffer);
+      const family = /^(image|video)$/.test(model.kind) ? model.kind : 'audio';
       if (
         !cost ||
         !Number.isFinite(cost) ||
         cost < 0 ||
         cost > ceiling ||
-        mediaType(output.buffer) !== output.mimeType ||
-        !output.mimeType.startsWith(model.kind + '/')
+        !mimeType.startsWith(family + '/')
       )
         throw Error('Unexpected provider result');
-      const { data: item } = await this.files.put(req, job.id, {
+      made = true;
+      const { data: item } = await this.files.keep(req, job.id, {
         buffer: output.buffer,
-        mimetype: output.mimeType,
-      } as Express.Multer.File);
+        mimetype: mimeType,
+      });
       await this.usage.settleCapability({
         reservationId,
         capability,
@@ -496,8 +394,9 @@ export class PartnerMediaController {
         },
       });
       captured = true;
-      result = { ...state, ...item, status: 'ready', actualCostUsd: cost };
-    } catch {
+      result = { ...state, ...item, status: 'ready', actualCostUsd: plan.price(cost) };
+    } catch (e) {
+      if (!captured) result.error = made ? storageError : jobError(e);
       if (!captured)
         await this.usage
           .releaseCapability(reservationId)

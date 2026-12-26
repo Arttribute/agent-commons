@@ -14,6 +14,8 @@ export interface ApiKeyPrincipal {
   scopes?: string[];
   /** Opaque ID an app sent for the person it is serving. */
   endUser?: string;
+  /** The gateway's ID for this request, shown in the owner's logs. */
+  requestId?: string;
   authMethod?:
     | 'identity_token'
     | 'personal_access_token'

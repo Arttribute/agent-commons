@@ -9,6 +9,7 @@ export type App = {
   workspaceId?: string | null;
   /** Opaque ID the app sent for the person it is serving. */
   endUser?: string;
+  requestId?: string;
 };
 
 export type AppLimits = {

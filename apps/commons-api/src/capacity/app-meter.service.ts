@@ -96,7 +96,10 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     const app = this.app(input.principalId);
     if (!app || input.provider === 'hosted-free')
       return this.usage.authorizeAgentRun(input);
-    await this.usage.checkModel(input);
+    // Someone who pays as they go pays for the model they use. Plans only
+    // decide which models plan credits can buy.
+    const pays = await this.developer.payer(app.principalId);
+    await this.usage.checkModel({ ...input, anyTier: Boolean(pays) });
     // The place first, so a call that waits is not holding money.
     const leave = await this.capacity.place(app);
     try {
@@ -127,9 +130,17 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     return null;
   }
 
-  async record(event: Parameters<UsageService['record']>[0]) {
+  /** A direct model call has no agent. Everything else names one. */
+  async record(
+    event: Omit<Parameters<UsageService['record']>[0], 'agentId'> & {
+      agentId?: string;
+    },
+  ) {
     const open = this.find(event.creditReservationId);
-    if (!open) return this.usage.record(event);
+    if (!open) {
+      const { agentId } = event;
+      return agentId ? this.usage.record({ ...event, agentId }) : undefined;
+    }
     this.finish(open, {
       provider: event.provider,
       model: event.modelId,
@@ -197,7 +208,11 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
         book: this.book(app, payer),
         payer,
         held: 0,
-        call: { service: 'transfer', endUser: app.endUser },
+        call: {
+          service: 'transfer',
+          endUser: app.endUser,
+          requestId: app.requestId,
+        },
         started: performance.now(),
       },
       { units: bytes, costUsd: (bytes / 1e9) * transferCostPerGb },
@@ -247,7 +262,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
       payer,
       held: 0,
       leave,
-      call: { ...call, endUser: app.endUser },
+      call: { ...call, endUser: app.endUser, requestId: app.requestId },
       started: performance.now(),
     };
     await this.hold(open, Math.max(1, this.price(payer, estimateUsd)));
@@ -309,7 +324,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     let book = this.books.get(key);
     if (!book) {
       book = {
-        app: { ...app, endUser: undefined },
+        app: { ...app, endUser: undefined, requestId: undefined },
         account: payer.account,
         remaining: 0,
         held: 0,
