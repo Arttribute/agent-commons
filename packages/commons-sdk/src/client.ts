@@ -222,6 +222,14 @@ export type LiveCallRecord = {
   turns: { who: "user" | "agent"; text: string; from: number; to: number; stopped?: string[] }[];
 };
 
+export type SpeakerTurn = {
+  speaker: string;
+  text: string;
+  startMs: number;
+  endMs: number;
+  uncertain: boolean;
+  feedback: boolean;
+};
 export class CommonsClient {
   private readonly baseUrl: string;
   private readonly identityUrl: string;
@@ -3070,6 +3078,17 @@ export class CommonsClient {
 
   get audio() {
     return {
+      /** Separate participants in a short mono 24 kHz WAV. References are base64 WAVs from this session. */
+      speakers: (
+        file: UploadFileInput,
+        options?: { references?: { speaker: string; audio: string }[]; signal?: AbortSignal },
+      ): Promise<{data: {turns: SpeakerTurn[]; durationMs: number}}> => {
+        const body = new FormData();
+        body.append("file", file.data, file.name);
+        body.set("model", "speaker-turns");
+        if (options?.references) body.set("references", JSON.stringify(options.references));
+        return this.request("POST", "/v1/audio/transcriptions", body, {signal: options?.signal});
+      },
       transcribe: (
         file: UploadFileInput,
         options?: {

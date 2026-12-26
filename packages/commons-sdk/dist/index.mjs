@@ -1614,6 +1614,14 @@ var CommonsClient = class {
   // ── Audio and liaison agents ─────────────────────────────────────────────
   get audio() {
     return {
+      /** Separate participants in a short mono 24 kHz WAV. References are base64 WAVs from this session. */
+      speakers: (file, options) => {
+        const body = new FormData();
+        body.append("file", file.data, file.name);
+        body.set("model", "speaker-turns");
+        if (options?.references) body.set("references", JSON.stringify(options.references));
+        return this.request("POST", "/v1/audio/transcriptions", body, { signal: options?.signal });
+      },
       transcribe: (file, options) => {
         const body = new FormData();
         body.append("file", file.data, file.name);

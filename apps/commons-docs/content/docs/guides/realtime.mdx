@@ -201,3 +201,11 @@ const match = await matchSpokenTarget(text, [
 ```
 
 This uses `runtime:decisions` to score up to eight choices. A weak or ambiguous result returns null. Ask the person to choose in that case. Use `previewSpokenTarget(text, choices)` for a reversible local highlight as speech arrives. A match is never authorization to click, submit or change anything.
+
+## Conversations around one microphone
+
+For shared reviews, call `commons.audio.speakers({name: 'room.wav', data: turn.audio}, {references})` on your server. Use the same `runtime:transcribe` scope. Each result in `data.turns` has a speaker label, text, start and end in milliseconds, an uncertainty flag and a feedback flag. Intervals can overlap. Speakers have anonymous labels from S1 to S8 or unknown. The labels are estimates. Let participants correct them.
+
+Send a 100 ms to 30 second mono PCM16 WAV at 24 kHz. The optional references array can hold up to four `{speaker, audio}` entries with distinct labels and base64 WAV samples of 0.8 to 3 seconds each. Keep only clear, isolated speech with consent for the current session. Clear samples on exit. Separate local and meeting audio when available. Capture provisional highlights as people speak and reconcile them when the speaker results arrive.
+
+The underlying endpoint is `POST /v1/audio/transcriptions` with multipart fields file, model set to `speaker-turns`, and optional JSON references. Audio understanding uses the platform model rate for input and output tokens. The API requests no response storage and keeps no speaker profiles.
