@@ -17,6 +17,15 @@ import {
   CreateToolKeyParams,
   ToolPermission,
   CommonsClientConfig,
+  AppCapacity,
+  AppLimits,
+  AppReport,
+  AppUsageReport,
+  AppUsageTotals,
+  AutoTopup,
+  BusyCode,
+  DeveloperBalance,
+  DeveloperStatement,
   AgentCard,
   A2ATask,
   A2ASendTaskParams,
@@ -243,9 +252,11 @@ export class CommonsClient {
   private readonly identityToken?: string;
   private readonly apiKey?: string;
   private readonly initiator?: string;
+  private readonly endUser?: string;
+  private readonly maxWaitMs: number;
   private readonly _fetch: typeof fetch;
 
-  constructor(config: CommonsClientConfig) {
+  constructor(private readonly config: CommonsClientConfig) {
     this.baseUrl = (config.baseUrl ?? "https://api.agentcommons.io").replace(
       /\/$/,
       "",
@@ -256,7 +267,21 @@ export class CommonsClient {
     this.identityToken = config.identityToken;
     this.apiKey = config.apiKey;
     this.initiator = config.initiator;
+    if (config.endUser !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(config.endUser))
+      throw new TypeError(
+        "endUser takes 1 to 64 letters, digits, dashes or underscores",
+      );
+    this.endUser = config.endUser;
+    this.maxWaitMs = config.maxWaitMs ?? 8_000;
     this._fetch = config.fetch ?? fetch;
+  }
+
+  /**
+   * The same client, acting for one person who uses your app. Each person gets
+   * a fair share of your app's limits and shows up in your usage.
+   */
+  forUser(endUser: string): CommonsClient {
+    return new CommonsClient({ ...this.config, endUser });
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -269,7 +294,29 @@ export class CommonsClient {
     if (json) h["Content-Type"] = "application/json";
     if (this.apiKey) h["Authorization"] = `Bearer ${this.apiKey}`;
     if (this.initiator) h["x-initiator"] = this.initiator;
+    if (this.endUser) h["commons-end-user"] = this.endUser;
     return { ...h, ...extra };
+  }
+
+  /** Every platform call. Waits its turn when asked to, then reports errors. */
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    const started = Date.now();
+    for (;;) {
+      const res = await this._fetch(`${this.baseUrl}${path}`, init);
+      if (res.ok) return res;
+      const data = await this.errorPayload(res);
+      const error = new CommonsError(
+        this.errorMessage(data, res.statusText),
+        res.status,
+        data,
+        Number(res.headers.get("retry-after")) || undefined,
+      );
+      // A little later than asked, so a crowd does not come back all at once.
+      const wait = (error.retryAfter ?? 1) * 1_000 * (1 + Math.random() / 4);
+      if (!error.busy || Date.now() - started + wait > this.maxWaitMs)
+        throw error;
+      await pause(wait, init.signal);
+    }
   }
 
   /**
@@ -284,7 +331,7 @@ export class CommonsClient {
   ): Promise<T> {
     const isFormData =
       typeof FormData !== "undefined" && body instanceof FormData;
-    const res = await this._fetch(`${this.baseUrl}${path}`, {
+    const res = await this.send(path, {
       method,
       headers: this.headers(options.headers, !isFormData),
       body:
@@ -295,14 +342,6 @@ export class CommonsClient {
             : JSON.stringify(body),
       signal: options.signal,
     });
-    if (!res.ok) {
-      const err = await this.errorPayload(res);
-      throw new CommonsError(
-        this.errorMessage(err, res.statusText),
-        res.status,
-        err,
-      );
-    }
     if (res.status === 204) return undefined as T;
     const contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("json")) {
@@ -375,13 +414,9 @@ export class CommonsClient {
       checked: (params: CheckedChat) => checkedChat(this, params),
       /** One isolated turn as it is written. Check every part before release. */
       stream: (params: StreamedChat) =>
-        streamedChat(async (body, signal) => {
-          const res = await this._fetch(this.baseUrl + "/v1/agents/run/stream", {
-            method: "POST", headers: this.headers({ Accept: "text/event-stream" }), body: JSON.stringify(body), signal,
-          });
-          if (!res.ok) throw new CommonsError("Chat stream unavailable", res.status, {});
-          return res;
-        }, params),
+        streamedChat((body, signal) => this.send("/v1/agents/run/stream", {
+          method: "POST", headers: this.headers({ Accept: "text/event-stream" }), body: JSON.stringify(body), signal,
+        }), params),
     }
   }
 
@@ -396,10 +431,10 @@ export class CommonsClient {
       decide: (body: {input: string; questions: {name: string; instructions: string}[]}, options: CommonsRequestOptions = {}) =>
         this.request<{data: {model: string; probabilities: Record<string, number>; usage?: {inputTokens: number; cachedTokens: number; cacheWriteTokens: number}}}>("POST", "/v1/runtime/decisions", body, options),
       speech: async (body: ProjectSpeechRequest, signal?: AbortSignal) => {
-        const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
+        const response = await this.send("/v1/runtime/speech", {
           method: "POST", headers: this.headers(), body: JSON.stringify(body), signal,
         });
-        if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
+        if (!response.body) throw new CommonsError("Speech unavailable", response.status, {});
         return response.body;
       },
     };
@@ -440,9 +475,11 @@ export class CommonsClient {
       return base + "/" + id;
     };
     return {
-      list: (options: CommonsRequestOptions = {}) =>
+      /** A very large project comes in pages. Pass `next` back as `after`. */
+      list: ({ after, ...options }: CommonsRequestOptions & { after?: string } = {}) =>
         this.request<{ data: { items: Array<{ id: string; bytes: number; modified: string }>; bytes: number;
-          limits: { objects: number; bytes: number; objectBytes: number } } }>("GET", base, undefined, options),
+          objects?: number; next?: string; limits: { objects: number; bytes: number; objectBytes: number } } }>(
+          "GET", base + (after ? "?after=" + encodeURIComponent(after) : ""), undefined, options),
       upload: (id: string, file: Blob, options: CommonsRequestOptions = {}) => {
         const form = new FormData();
         form.set("file", file, "media");
@@ -450,10 +487,10 @@ export class CommonsClient {
           "POST", path(id), form, options);
       },
       download: async (id: string, options: CommonsRequestOptions = {}) => {
-        const response = await this._fetch(this.baseUrl + path(id), {
+        const response = await this.send(path(id), {
           headers: this.headers(options.headers, false), signal: options.signal, redirect: "error",
         });
-        if (!response.ok || !response.body)
+        if (!response.body)
           throw new CommonsError("Private file unavailable", response.status, {});
         return response;
       },
@@ -1848,6 +1885,7 @@ export class CommonsClient {
   // ── Developer projects and project API keys ──────────────────────────────
 
   get developer() {
+    const app = (id: string) => "/v1/developer/apps/" + encodeURIComponent(id);
     return {
       scopes: (): Promise<{ data: string[] }> =>
         this.identityRequest("GET", "/api/platform/scopes"),
@@ -1890,6 +1928,24 @@ export class CommonsClient {
           "DELETE",
           `/api/platform/api-keys/${encodeURIComponent(keyId)}`,
         ),
+
+      // Usage, limits and prepaid balance, for the signed-in owner.
+      usage: (range: { from?: string; to?: string } = {}) =>
+        this.request<{ data: AppUsageReport & { projects: ({ projectId: string } & AppUsageTotals)[] } }>(
+          "GET", "/v1/developer/usage" + query(range)),
+      app: (projectId: string, range: { from?: string; to?: string } = {}) =>
+        this.request<{ data: AppReport }>("GET", app(projectId) + query(range)),
+      /** Lower an app's limits or set a monthly budget. Leave a value out to clear it. */
+      setControls: (projectId: string, controls: Partial<AppLimits> & { monthlyBudget?: number | null }) =>
+        this.request<{ data: AppCapacity }>("PUT", app(projectId) + "/controls", controls),
+      statement: (options: { month?: string; projectId?: string } = {}) =>
+        this.request<{ data: DeveloperStatement }>("GET", "/v1/developer/statement" + query(options)),
+      balance: () => this.request<{ data: DeveloperBalance }>("GET", "/v1/developer/balance"),
+      /** Opens Stripe Checkout. The card is saved only with `autoTopup`. */
+      addMoney: (amountUsd: number, autoTopup?: AutoTopup) =>
+        this.request<{ data: { url: string } }>("POST", "/v1/developer/balance/checkout", { amountUsd, autoTopup }),
+      setAutoTopup: (settings: AutoTopup) =>
+        this.request<{ data: DeveloperBalance }>("PUT", "/v1/developer/balance/auto", settings),
     };
   }
 
@@ -1933,31 +1989,19 @@ export class CommonsClient {
   private async *_streamAgentRun(
     params: RunParams,
   ): AsyncGenerator<StreamEvent> {
-    const res = await this._fetch(`${this.baseUrl}/v1/agents/run/stream`, {
+    const res = await this.send("/v1/agents/run/stream", {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify(params),
     });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ message: res.statusText }));
-      throw new CommonsError(err.message ?? res.statusText, res.status, err);
-    }
-
     yield* this._parseEventStream(res);
   }
 
   private async *_streamSse(path: string): AsyncGenerator<StreamEvent> {
-    const res = await this._fetch(`${this.baseUrl}${path}`, {
+    const res = await this.send(path, {
       method: "GET",
       headers: this.headers({ Accept: "text/event-stream" }),
     });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ message: res.statusText }));
-      throw new CommonsError(err.message ?? res.statusText, res.status, err);
-    }
-
     yield* this._parseEventStream(res);
   }
 
@@ -3213,10 +3257,16 @@ export class CommonsClient {
   get billing() {
     return {
       project: (month?: string) =>
-        this.request<{data:{projectId:string;month:string;currency:"credits";debited:number;rows:Array<{
-          day:string;service:string;model:string|null;agentId:string|null;entries:number;credits:number;
+        this.request<{data:{projectId:string;month:string;currency:"credits";debited:number;debitedUsd?:number;rows:Array<{
+          day:string;service:string;model:string|null;agentId:string|null;entries:number;credits:number;priceUsd?:number;
           inputTokens:number;outputTokens:number;durationMs:number;units:number;
         }>}}>("GET", "/v1/project-billing" + (month ? "?month=" + encodeURIComponent(month) : "")),
+      /**
+       * Your app's calls, spending, people, refusals and limits. For a project
+       * key with billing:read, on your server.
+       */
+      usage: (range: { from?: string; to?: string } = {}) =>
+        this.request<{ data: AppReport }>("GET", "/v1/project-usage" + query(range)),
       /** Public product catalog served from the backend source of truth. */
       catalog: (): Promise<{ data: BillingCatalog }> =>
         this.request("GET", "/v1/billing/catalog"),
@@ -3270,13 +3320,61 @@ export class CommonsClient {
 
 // ─── Error ────────────────────────────────────────────────────────────────────
 
+const busyCodes = new Set<string>([
+  "user_busy",
+  "user_rate_limit",
+  "app_busy",
+  "app_rate_limit",
+  "gateway_rate_limit",
+  "overloaded",
+] satisfies BusyCode[]);
+
 export class CommonsError extends Error {
+  /** Why, in a form code can act on: app_busy, insufficient_balance and so on. */
+  readonly code?: string;
+  /** Seconds to wait before trying again. */
+  readonly retryAfter?: number;
+
   constructor(
     message: string,
     public readonly status: number,
     public readonly data?: unknown,
+    retryAfter?: number,
   ) {
     super(message);
     this.name = "CommonsError";
+    const body = (data ?? {}) as { code?: unknown; retryAfter?: unknown; error?: { code?: unknown } };
+    const code = body.code ?? body.error?.code;
+    if (typeof code === "string") this.code = code;
+    this.retryAfter =
+      typeof body.retryAfter === "number" ? body.retryAfter : retryAfter;
   }
+
+  /** Turned away before any work began, so the same call can be sent again. */
+  get busy(): boolean {
+    return this.code !== undefined && busyCodes.has(this.code);
+  }
+}
+
+function query(values: Record<string, string | undefined>) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(values))
+    if (value) params.set(name, value);
+  const text = params.toString();
+  return text ? "?" + text : "";
+}
+
+function pause(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
 }

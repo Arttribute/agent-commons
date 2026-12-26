@@ -253,12 +253,23 @@ assert(
   "new project usage was not empty",
 );
 assert(usageBody.data?.recent?.length === 0, "new project had request events");
-await database.query(
-  `insert into commons_api_usage_event
-   (request_id, project_id, service, method, path, status_code, duration_ms)
-   values ($1, $2, 'agent-commons', 'GET', '/v1/agents', 200, 34)`,
-  ["req_usage_e2e", projects.data![0].id],
-);
+process.env.COMMONS_GATEWAY_INTERNAL_SECRET = "e2e-internal-secret";
+const reportUsage = (body: unknown, secret = "e2e-internal-secret") =>
+  app.request("http://identity.test/api/platform/internal/usage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-commons-internal-secret": secret },
+    body: JSON.stringify(body),
+  });
+const usageEvent = (requestId: string, projectId: string) => ({
+  requestId, projectId, service: "agent-commons", method: "GET", path: "/v1/agents", statusCode: 200, durationMs: 34,
+});
+assert((await reportUsage({ events: [usageEvent("req_x", "p")] }, "wrong")).status === 401, "usage accepted without the gateway secret");
+assert((await reportUsage({ events: [] })).status === 400, "empty usage batch accepted");
+const batch = { events: [usageEvent("req_usage_e2e", projects.data![0].id), usageEvent("req_other", "prj_other")] };
+assert((await reportUsage(batch)).status === 202, "usage batch failed");
+// A repeated batch and the older single form are both safe.
+assert((await reportUsage(batch)).status === 202, "repeated usage batch failed");
+assert((await reportUsage(usageEvent("req_other_2", "prj_other"))).status === 202, "single usage event failed");
 const populatedUsage = await app.request(usagePath, {
   headers: { Authorization: `Bearer ${platformAccessToken}` },
 });

@@ -3,7 +3,8 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { authenticate, signedPrincipalHeaders } from "./auth.js";
+import { authenticate, callerKey, signedPrincipalHeaders } from "./auth.js";
+import { flushUsage, recordUsage } from "./usage.js";
 
 type Variables = {
   principal: Awaited<ReturnType<typeof authenticate>>;
@@ -321,14 +322,23 @@ export function createGatewayApp() {
       counters.clear();
       counterMinute = minute;
     }
-    const bucket = counters.get(principal.projectId ?? principal.actorId);
+    const caller = callerKey(principal);
+    const bucket = counters.get(caller);
     const count = bucket?.minute === minute ? bucket.count + 1 : 1;
-    counters.set(principal.projectId ?? principal.actorId, { minute, count });
-    if (count > Number(process.env.RATE_LIMIT_PER_MINUTE ?? 600)) {
+    counters.set(caller, { minute, count });
+    // The API knows an app's plan and settings, and counts exactly across
+    // instances. This is only a ceiling that no app should ever reach.
+    const most =
+      principal.credentialType === "project_api_key"
+        ? Number(process.env.APP_RATE_LIMIT_PER_MINUTE ?? 30_000)
+        : Number(process.env.RATE_LIMIT_PER_MINUTE ?? 600);
+    if (count > most) {
+      c.header("retry-after", String(Math.max(1, 60 - Math.floor((Date.now() / 1000) % 60))));
       return c.json(
         {
           error: {
             type: "rate_limit_error",
+            code: "gateway_rate_limit",
             message: "Rate limit exceeded",
             requestId: c.get("requestId"),
           },
@@ -346,7 +356,7 @@ export function createGatewayApp() {
     c.set("principal", principal);
     const restricted = principal.credentialType === "project_api_key" &&
       principal.scopes.some(scope => /^(runtime|distribution|storage|billing):/.test(scope));
-    if ((c.req.path.startsWith("/v1/storage/") || c.req.path === "/v1/project-billing") && !restricted)
+    if ((c.req.path.startsWith("/v1/storage/") || c.req.path === "/v1/project-billing" || c.req.path === "/v1/project-usage") && !restricted)
       return c.json({ error: { type: "permission_error", message: "Use a scoped project credential" } }, 403);
     const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path);
     const granted = new Set(principal.scopes);
@@ -454,7 +464,7 @@ export function createGatewayApp() {
     }
     outputHeaders.set("x-request-id", c.get("requestId"));
     outputHeaders.set("x-commons-service", service);
-    void recordUsage({
+    recordUsage({
       requestId: c.get("requestId"),
       principal: c.get("principal"),
       service,
@@ -511,53 +521,20 @@ export function createGatewayApp() {
   return app;
 }
 
-async function recordUsage(event: {
-  requestId: string;
-  principal: NonNullable<Variables["principal"]>;
-  service: string;
-  method: string;
-  path: string;
-  statusCode: number;
-  durationMs: number;
-  responseBytes: number | null;
-}) {
-  const url = process.env.COMMONS_IDENTITY_PLATFORM_URL;
-  const secret = process.env.COMMONS_GATEWAY_INTERNAL_SECRET;
-  if (!url || !secret) return;
-  try {
-    await fetch(`${url.replace(/\/$/, "")}/internal/usage`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-commons-internal-secret": secret,
-      },
-      signal: AbortSignal.timeout(3000),
-      redirect: "error",
-      body: JSON.stringify({
-        requestId: event.requestId,
-        projectId: event.principal.projectId,
-        workspaceId: event.principal.workspaceId,
-        actorId: event.principal.actorId,
-        actorType: event.principal.actorType,
-        service: event.service,
-        method: event.method,
-        path: event.path,
-        statusCode: event.statusCode,
-        durationMs: event.durationMs,
-        responseBytes: event.responseBytes,
-      }),
-    });
-  } catch {
-    // Usage telemetry must never break an API request.
-  }
-}
-
 const app = createGatewayApp();
 if (process.env.COMMONS_GATEWAY_NO_LISTEN !== "true") {
-  serve(
+  const server = serve(
     { fetch: app.fetch, port: Number(process.env.PORT ?? 8080) },
     ({ port }) => console.log(`Commons API gateway listening on ${port}`),
   );
+  // Let answers in progress finish when a deploy replaces this instance.
+  process.once("SIGTERM", () => {
+    const finished = new Promise<void>((done) => server.close(() => done()));
+    const limit = new Promise<void>((done) => setTimeout(done, 24_000));
+    void Promise.race([finished, limit])
+      .then(flushUsage)
+      .finally(() => process.exit(0));
+  });
 }
 
 export default app;
@@ -640,7 +617,7 @@ export function partnerScope(method: string, path: string) {
   if (method === "POST" && path === "/v1/realtime/calls") return "runtime:realtime";
   const call = /^\/v1\/realtime\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(\/messages)?$/.exec(path);
   if (call && (call[1] ? method === "POST" : method === "GET" || method === "DELETE")) return "runtime:realtime";
-  if (method === "GET" && path === "/v1/project-billing") return "billing:read";
+  if (method === "GET" && (path === "/v1/project-billing" || path === "/v1/project-usage")) return "billing:read";
   if (method === "GET" && path === "/v1/storage/objects") return "storage:read";
   if (/^\/v1\/storage\/objects\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(path)) {
     if (method === "GET") return "storage:read";

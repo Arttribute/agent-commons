@@ -20,6 +20,17 @@ export {
 } from "./workflow-templates";
 export type {
   Agent,
+  // Apps: usage, limits and prepaid balance
+  AppCapacity,
+  AppLimits,
+  AppReport,
+  AppUsageReport,
+  AppUsageTotals,
+  AutoTopup,
+  BusyCode,
+  DeveloperBalance,
+  DeveloperStatement,
+  DeveloperRates,
   CreateAgentParams,
   GenerateImageParams,
   GeneratedImageAsset,

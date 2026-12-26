@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   authenticate,
+  callerKey,
   verifyInternalSignature,
   signedPrincipalHeaders,
 } from "../src/auth.js";
@@ -41,14 +42,23 @@ const principal = {
 let active = true;
 let calls = 0;
 let seen = 0;
+const posts: { projectId: string; path: string }[][] = [];
+let slow: Promise<void> | undefined;
 const real = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   if (String(input).endsWith("/introspect")) {
     calls++;
+    if (JSON.parse(String(init?.body)).key.startsWith("csk_junk")) {
+      await slow;
+      return Response.json({ active: false });
+    }
     await new Promise((resolve) => setTimeout(resolve, 8));
     return Response.json({ ...principal, active });
   }
-  if (String(input).endsWith("/internal/usage")) return Response.json({});
+  if (String(input).endsWith("/internal/usage")) {
+    posts.push(JSON.parse(String(init?.body)).events);
+    return Response.json({});
+  }
   const headers = new Headers(init?.headers);
   assert(!headers.has("x-initiator"));
   assert(!headers.has("cookie"));
@@ -104,6 +114,50 @@ try {
   assert(verifyInternalSignature(headers, "POST", "/v1/agents/run"));
   headers.set("x-commons-timestamp", "invalid");
   assert(!verifyInternalSignature(headers, "POST", "/v1/agents/run"));
+
+  // A flood of made-up keys gets a small queue of its own.
+  let finish = () => {};
+  slow = new Promise((resolve) => (finish = resolve));
+  const junk = Array.from({ length: 400 }, (_, i) =>
+    authenticate("Bearer csk_junk_" + i).catch((error) => error.message),
+  );
+  assert.equal(
+    (await authenticate("Bearer csk_test_local"))?.projectId,
+    "prj_demo",
+  );
+  finish();
+  const answers = await Promise.all(junk);
+  assert.equal(answers.filter((answer) => answer === null).length, 128);
+  assert.equal(await authenticate("Bearer csk_bad key"), null);
+
+  // An app has a high ceiling, and its telemetry travels together.
+  process.env.RATE_LIMIT_PER_MINUTE = "5";
+  posts.length = 0;
+  const { flushUsage } = await import("../src/usage.js");
+  await flushUsage();
+  posts.length = 0;
+  const many = await Promise.all(
+    Array.from({ length: 300 }, () => request("/v1/audio/transcriptions")),
+  );
+  assert(many.every((response) => response.status === 200));
+  await flushUsage();
+  assert.equal(posts.flat().length, 300);
+  assert(posts.length <= 2);
+  assert.equal(posts[0]![0]!.path, "/v1/audio/transcriptions");
+  process.env.APP_RATE_LIMIT_PER_MINUTE = "5";
+  const refused = await request("/v1/audio/transcriptions");
+  assert.equal(refused.status, 429);
+  assert(Number(refused.headers.get("retry-after")) > 0);
+  delete process.env.APP_RATE_LIMIT_PER_MINUTE;
+  assert.equal(partnerScope("GET", "/v1/project-usage"), "billing:read");
+  assert.equal(partnerScope("POST", "/v1/project-usage"), undefined);
+
+  // Two people with older keys do not share one allowance.
+  assert.notEqual(
+    callerKey((await authenticate("Bearer sk-ac-one"))!),
+    callerKey((await authenticate("Bearer sk-ac-two"))!),
+  );
+
   console.log(
     "32 simultaneous lookups shared 1 request. Revocation, independent keys and path checks passed.",
   );
