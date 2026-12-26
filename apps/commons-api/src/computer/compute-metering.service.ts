@@ -4,12 +4,15 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit/credit.service';
 import { creditsPerMinute } from '~/billing/compute-pricing';
+import { DeveloperBillingService } from '~/billing/developer-billing.service';
+import { UNITS_PER_USD, computePerHour } from '~/billing/rate-card';
 import { ComputerService } from './computer.service';
 import { ComputeMeteringLock } from './compute-metering-lock';
 
@@ -35,6 +38,7 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
     private readonly credits: CreditService,
     private readonly computers: ComputerService,
     private readonly locks: ComputeMeteringLock,
+    @Optional() private readonly developer?: DeveloperBillingService,
   ) {}
 
   onModuleInit() {
@@ -166,13 +170,26 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
         `Capping computer ${inst.computerId} catch-up from ${elapsedMinutes} to ${minutes} minutes`,
       );
     }
-    const perMin = creditsPerMinute(inst.resourceProfile);
-    const principalId = inst.ownerUserId;
-    if (!principalId) {
+    const ownerId = inst.ownerUserId;
+    if (!ownerId) {
       // No billable owner (legacy/unowned) — advance cursor without charge.
       await this.advanceCursor(inst.computerId, intervalEnd);
       return;
     }
+
+    // An app's computer is paid from its owner's developer balance, once they
+    // have one, at the published hourly price.
+    const app = meteredProject(inst);
+    const balancePayer = app.commonsBilling
+      ? await this.developer?.payer(ownerId)
+      : undefined;
+    const principalId = balancePayer?.account ?? ownerId;
+    const hourly =
+      computePerHour[inst.resourceProfile as keyof typeof computePerHour] ??
+      computePerHour.standard;
+    const perMin = balancePayer
+      ? Math.ceil((hourly * UNITS_PER_USD) / 60)
+      : creditsPerMinute(inst.resourceProfile);
 
     // Keep the persisted cursor in the key even when the displayed/billed
     // interval is rebased. Concurrent API tasks that observe the same stale
@@ -208,7 +225,7 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
       description: `Computer use (${inst.resourceProfile}) ${minutes}m`,
       agentId: inst.agentId,
       metadata: {
-        ...meteredProject(inst),
+        ...app,
         computerId: inst.computerId,
         resourceProfile: inst.resourceProfile,
         units: minutes,
@@ -225,13 +242,13 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
       .values({
         computerId: inst.computerId,
         agentId: inst.agentId,
-        principalId,
+        principalId: ownerId,
         workspaceId: inst.workspaceId,
         resourceProfile: inst.resourceProfile,
         intervalStart,
         intervalEnd,
         minutes,
-        creditsCharged: charge,
+        creditsCharged: balancePayer ? 0 : charge,
         creditEntryId: entry?.entryId ?? null,
       })
       .onConflictDoNothing({

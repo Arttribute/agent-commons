@@ -1,0 +1,668 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { firstValueFrom, from } from 'rxjs';
+import * as schema from '#/models/schema';
+import { DeveloperBillingService } from '~/billing/developer-billing.service';
+import { EntitlementsService } from '~/billing/entitlements.service';
+import { UNITS_PER_USD } from '~/billing/rate-card';
+import { CreditService } from '~/credit/credit.service';
+import {
+  ProjectBillingInterceptor,
+  balanceOf,
+} from '~/credit/project-billing';
+import { UsageService } from '~/modules/usage/usage.service';
+import { StatementController } from '~/partner/statement.controller';
+import { StorageTotals } from '~/partner/storage-totals';
+import { AppCapacityService } from './app-capacity.service';
+import { AppMeter } from './app-meter.service';
+import { AppUsageService, toCsv } from './app-usage.service';
+import type { App } from './app-limits';
+import { StorageBillingService } from './storage-billing.service';
+
+jest.setTimeout(60_000);
+const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
+
+// Two API instances share one real database, because everything here is about
+// what happens when they act at the same time.
+(url ? describe : describe.skip)('apps on shared capacity', () => {
+  const namespace = `capacity_${randomUUID().replaceAll('-', '')}`;
+  let client: ReturnType<typeof postgres>;
+  const stripe = {
+    configured: true,
+    stripe: {
+      checkout: {
+        sessions: {
+          create: jest.fn(async () => ({ id: 'cs_' + randomUUID(), url: 'https://stripe' })),
+          retrieve: jest.fn(),
+        },
+      },
+      paymentIntents: { create: jest.fn(), retrieve: jest.fn() },
+    },
+  };
+  const billing = {
+    appOrigin: () => 'https://app',
+    appEnv: () => 'test',
+    getOrCreateCustomer: async () => 'cus_1',
+    listPaymentMethods: async () => ({
+      defaultPaymentMethodId: null,
+      paymentMethods: [{ id: 'pm_1', brand: 'visa', last4: '4242' }],
+    }),
+  };
+
+  function instance() {
+    const db = drizzle(client, { schema }) as any;
+    const credits = new CreditService(db);
+    const entitlements = new EntitlementsService(db);
+    const developer = new DeveloperBillingService(
+      db,
+      credits,
+      billing as any,
+      stripe as any,
+    );
+    const usage = new UsageService(db, credits, entitlements, developer);
+    const capacity = new AppCapacityService(db, entitlements);
+    const meter = new AppMeter(db, credits, usage, capacity, developer);
+    return {
+      db,
+      credits,
+      developer,
+      usage,
+      capacity,
+      meter,
+      reports: new AppUsageService(db, capacity),
+      storage: new StorageBillingService(db, credits, developer),
+    };
+  }
+  let one: ReturnType<typeof instance>;
+  let two: ReturnType<typeof instance>;
+  const app = (extra: Partial<App> = {}): App => ({
+    projectId: 'p-' + randomUUID(),
+    principalId: 'owner-' + randomUUID(),
+    workspaceId: 'w',
+    ...extra,
+  });
+  /** Runs work the way a signed app request does. */
+  const asApp = <T>(who: App, work: () => Promise<T>): Promise<T> =>
+    firstValueFrom(
+      new ProjectBillingInterceptor().intercept(
+        {
+          getType: () => 'http',
+          switchToHttp: () => ({
+            getRequest: () => ({
+              principal: { authMethod: 'gateway', scopes: [], ...who },
+            }),
+            getResponse: () => ({ setHeader() {} }),
+          }),
+        } as any,
+        { handle: () => from(Promise.resolve().then(work)) },
+      ) as any,
+    );
+  const model = { provider: 'openai', modelId: 'gpt-5.5', isByok: false };
+  const answer = (on: typeof one, who: App, costUsd = 0.004, wait = 1) =>
+    asApp(who, async () => {
+      const lease = await on.meter.authorizeAgentRun({
+        principalId: who.principalId,
+        agentId: 'agent-1',
+        traceId: randomUUID(),
+        ...model,
+      } as any);
+      try {
+        await on.meter.authorizeModelCall({
+          reservationId: lease!.reservationId,
+          ...model,
+          prompts: ['Hello'],
+          maxOutputTokens: 300,
+        } as any);
+        await new Promise((done) => setTimeout(done, wait));
+        await on.meter.record({
+          agentId: 'agent-1',
+          ...model,
+          inputTokens: 900,
+          outputTokens: 80,
+          costUsd,
+          creditReservationId: lease!.reservationId,
+        } as any);
+      } finally {
+        await on.meter.finalizeAgentRun(lease!.reservationId);
+      }
+    });
+  const give = (principalId: string, amount: number) =>
+    one.credits.grant({
+      principalId,
+      principalType: 'user',
+      amount,
+      eventType: 'test',
+      sourcePlatform: 'agent_commons',
+      idempotencyKey: randomUUID(),
+    } as any);
+  const allow = (who: App, answers: number, requests = 100_000, userAnswers = 1_000) =>
+    client`insert into app_capacity (project_id, answers_at_once, requests_per_minute, user_answers_at_once, reason)
+      values (${who.projectId}, ${answers}, ${requests}, ${userAnswers}, 'test')`;
+  const totals = async (who: App, account = who.principalId) => {
+    const [[ledger], [hours], [calls], [holder]] = await Promise.all([
+      client`select coalesce(-sum(amount), 0)::float8 as n from credit_ledger_entry where principal_id = ${account} and direction = 'debit' and voided_at is null`,
+      client`select coalesce(sum(credits), 0)::float8 as credits, coalesce(sum(price_usd), 0)::float8 as usd, coalesce(sum(calls), 0)::int as calls
+        from app_usage_hourly where project_id = ${who.projectId} and service <> 'refused'`,
+      client`select count(*)::int as n from app_usage where project_id = ${who.projectId}`,
+      client`select balance::float8 as balance, reserved::float8 as reserved from credit_account where principal_id = ${account}`,
+    ]);
+    return {
+      debited: ledger!.n as number,
+      credits: hours!.credits as number,
+      usd: hours!.usd as number,
+      hourlyCalls: hours!.calls as number,
+      calls: calls!.n as number,
+      balance: holder?.balance as number,
+      reserved: holder?.reserved as number,
+    };
+  };
+
+  beforeAll(async () => {
+    client = postgres(url!, {
+      max: 8,
+      connection: { search_path: namespace },
+      onnotice: () => {},
+      ssl: false,
+    });
+    await client.unsafe(`create schema ${namespace}`);
+    const migrate = async (path: string) =>
+      client.unsafe(
+        readFileSync(path, 'utf8')
+          .replace('create extension if not exists "uuid-ossp";', '')
+          .replaceAll('public.', `${namespace}.`),
+      );
+    await migrate('migrations/add-credit-ledger.sql');
+    await migrate('migrations/versioned/010_credit_system_hardening.sql');
+    await migrate('migrations/versioned/002_billing.sql');
+    await migrate('migrations/versioned/050_agent_run_limit_override.sql');
+    await migrate('migrations/versioned/051_agent_computer_access_grant.sql');
+    await client.unsafe(`
+      create table agent (agent_id text primary key);
+      insert into agent values ('agent-1');
+      create table usage_event (event_id uuid primary key, agent_id text not null, session_id uuid, provider text not null,
+        model_id text not null, input_tokens integer not null default 0, output_tokens integer not null default 0,
+        cached_tokens integer not null default 0, total_tokens integer not null default 0, cost_usd real not null default 0,
+        duration_ms integer, trace_id uuid, created_at timestamptz not null default now())`);
+    await migrate('migrations/versioned/054_app_capacity.sql');
+    // The pipeline can run a migration again after an interrupted deploy.
+    await migrate('migrations/versioned/054_app_capacity.sql');
+    one = instance();
+    two = instance();
+  });
+  afterEach(() => jest.clearAllMocks());
+  afterAll(async () => {
+    if (!client) return;
+    await client.unsafe(`drop schema ${namespace} cascade`);
+    await client.end();
+  });
+
+  describe('limits', () => {
+    it('start from the plan, can be raised by us and lowered by the owner', async () => {
+      const who = app();
+      expect((await one.capacity.capacity(who)).limits).toMatchObject({
+        answersAtOnce: 20,
+        requestsPerMinute: 600,
+      });
+      await expect(
+        one.reports.control(who, { answersAtOnce: 21 }),
+      ).rejects.toThrow('1 to 20');
+      const lower = await one.reports.control(who, {
+        answersAtOnce: 5,
+        monthlyBudget: 100,
+      });
+      expect(lower).toMatchObject({
+        limits: { answersAtOnce: 5, requestsPerMinute: 600 },
+        allowed: { answersAtOnce: 20 },
+        monthlyBudget: 100,
+      });
+      await allow(who, 1_000);
+      one.capacity.forget(who);
+      expect(await one.capacity.capacity(who)).toMatchObject({
+        allowed: { answersAtOnce: 1_000 },
+        limits: { answersAtOnce: 5 },
+      });
+      // Someone who guesses a project ID changes nothing about it.
+      const other = { ...who, principalId: 'someone-else' };
+      await one.reports.control(other, { answersAtOnce: 1 });
+      one.capacity.forget(who);
+      expect((await one.capacity.capacity(who)).limits.answersAtOnce).toBe(5);
+    });
+
+    it('admits exactly the requests a minute allows across instances', async () => {
+      const who = app();
+      await allow(who, 10, 500);
+      const results = await Promise.allSettled(
+        Array.from({ length: 900 }, (_, i) =>
+          (i % 2 ? one : two).capacity.admit(who),
+        ),
+      );
+      const refused = results.filter((item) => item.status === 'rejected');
+      expect(results.length - refused.length).toBe(500);
+      expect((refused[0] as any).reason.getResponse()).toMatchObject({
+        code: 'app_rate_limit',
+        retryAfter: expect.any(Number),
+      });
+    });
+
+    it('turns calls away early when an instance is full, and never counts someone who left', async () => {
+      process.env.APP_MAX_OPEN_REQUESTS = '3';
+      const { capacity } = instance();
+      const who = app();
+      const request = () => Object.assign(new EventEmitter(), { setHeader() {} }) as any;
+      const gone = Object.assign(request(), { destroyed: true });
+      for (let i = 0; i < 5; i += 1) await capacity.admit(who, gone);
+      const open = [request(), request(), request()];
+      for (const res of open) await capacity.admit(who, res);
+      await expect(capacity.admit(who, request())).rejects.toMatchObject({ status: 503 });
+      open[0].emit('close');
+      await capacity.admit(who, request());
+      delete process.env.APP_MAX_OPEN_REQUESTS;
+    });
+
+    it('stops one person without using up the app', async () => {
+      const who = app();
+      const loud = { ...who, endUser: 'loud' };
+      const results = await Promise.allSettled(
+        Array.from({ length: 400 }, () => one.capacity.admit(loud)),
+      );
+      expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(120);
+      await Promise.all(
+        Array.from({ length: 50 }, (_, i) =>
+          two.capacity.admit({ ...who, endUser: 'child-' + i }),
+        ),
+      );
+      const [row] = await client`select request_count from api_rate_limit_bucket where bucket_key = ${'app:' + who.projectId}`;
+      expect(Number(row!.request_count)).toBeLessThan(250);
+    });
+
+    it('makes a short burst wait its turn and gives freed places back', async () => {
+      const who = app();
+      await allow(who, 3);
+      let active = 0;
+      let most = 0;
+      const order: number[] = [];
+      await Promise.all(
+        Array.from({ length: 6 }, async (_, i) => {
+          const leave = await one.capacity.place(who);
+          order.push(i);
+          most = Math.max(most, ++active);
+          await new Promise((done) => setTimeout(done, 20));
+          active -= 1;
+          leave();
+          leave();
+        }),
+      );
+      expect(most).toBe(3);
+      expect(order).toEqual([0, 1, 2, 3, 4, 5]);
+      expect(one.capacity.now(who).answers).toBe(0);
+    });
+
+    it('lets others past someone who already has four answers coming', async () => {
+      const who = app();
+      const busy = { ...who, endUser: 'busy' };
+      const leave = await Promise.all(
+        Array.from({ length: 4 }, () => one.capacity.place(busy)),
+      );
+      let served = false;
+      const fifth = one.capacity.place(busy).then((free) => {
+        served = true;
+        return free;
+      });
+      (await one.capacity.place({ ...who, endUser: 'calm' }))();
+      expect(served).toBe(false);
+      leave[0]!();
+      (await fifth)();
+      leave.slice(1).forEach((free) => free());
+    });
+
+    it('counts answers on other instances and forgets a crashed one', async () => {
+      process.env.APP_QUEUE_MS = '60';
+      const who = app();
+      await allow(who, 2);
+      const held = [await one.capacity.place(who), await one.capacity.place(who)];
+      await one.capacity.tick();
+      two.capacity['book'](who, (await two.capacity.capacity(who)).limits);
+      await two.capacity.tick();
+      await expect(two.capacity.place(who)).rejects.toMatchObject({ status: 429 });
+      // Instance one dies without giving its places back.
+      await client`update app_instance_load set seen_at = now() - interval '1 minute' where project_id = ${who.projectId}`;
+      await two.capacity.tick();
+      (await two.capacity.place(who))();
+      held.forEach((free) => free());
+      delete process.env.APP_QUEUE_MS;
+      const report = await one.reports.report(who, {});
+      expect(report.refused).toEqual([{ reason: 'app_busy', calls: 1 }]);
+    });
+  });
+
+  describe('charging', () => {
+    it('charges every call once, with analytics that match the bill', async () => {
+      const who = app();
+      await allow(who, 200);
+      await give(who.principalId, 100_000);
+      await Promise.all(
+        Array.from({ length: 300 }, (_, i) =>
+          answer(i % 2 ? one : two, { ...who, endUser: 'child-' + (i % 25) }),
+        ),
+      );
+      await Promise.all([one.meter.flush(true), two.meter.flush(true)]);
+      const sum = await totals(who);
+      const each = one.credits.creditsForUsd(0.004);
+      expect(sum).toMatchObject({
+        debited: 300 * each,
+        credits: 300 * each,
+        hourlyCalls: 300,
+        calls: 300,
+        balance: 100_000 - 300 * each,
+        // Nothing stays locked up once the instances stop.
+        reserved: 0,
+      });
+      const [events] = await client`select count(*)::int as n from usage_event`;
+      expect(events!.n).toBeGreaterThanOrEqual(300);
+      const report = await one.reports.report(who, {});
+      expect(report.totals.calls).toBe(300);
+      expect(report.people.daily).toEqual([expect.objectContaining({ people: 25 })]);
+      expect(JSON.stringify(report)).not.toContain('costUsd');
+      const statement = await one.reports.statement(
+        who.principalId,
+        new Date().toISOString().slice(0, 7),
+      );
+      expect(statement.credits).toBe(sum.debited);
+      const { data } = await new StatementController(one.db).statement(
+        { principal: { authMethod: 'gateway', scopes: ['billing:read'], ...who } } as any,
+        { setHeader() {} } as any,
+      );
+      expect(data).toMatchObject({ debited: sum.debited, debitedUsd: 0 });
+      expect(data.rows.reduce((n, row) => n + row.entries, 0)).toBe(300);
+    });
+
+    it('touches the ledger a few times, not once per call', async () => {
+      const who = app();
+      await allow(who, 100);
+      await give(who.principalId, 100_000);
+      for (let round = 0; round < 3; round += 1) {
+        await Promise.all(Array.from({ length: 100 }, () => answer(one, who)));
+        await one.meter.flush();
+      }
+      const [row] = await client`select count(*)::int as n from credit_ledger_entry where principal_id = ${who.principalId} and direction = 'debit'`;
+      expect(row!.n).toBe(3);
+      await one.meter.flush(true);
+    });
+
+    it('changes nothing when a batch is sent twice', async () => {
+      const who = app();
+      await give(who.principalId, 1_000);
+      const call = {
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        endUser: 'child',
+        service: 'decisions',
+        model: 'm',
+        costUsd: 0.01,
+        credits: 20,
+        priceUsd: 0,
+      };
+      const batch = { app: who, account: who.principalId, calls: [call] };
+      await Promise.all([one.credits.settleApp(batch), two.credits.settleApp(batch)]);
+      expect(await totals(who)).toMatchObject({ debited: 20, credits: 20, calls: 1, hourlyCalls: 1, balance: 980 });
+    });
+
+    it('never starts work an account cannot pay for', async () => {
+      const who = app();
+      await allow(who, 200);
+      await give(who.principalId, 100);
+      const results = await Promise.allSettled(
+        Array.from({ length: 80 }, (_, i) => answer(i % 2 ? one : two, who, 0.0045)),
+      );
+      await Promise.all([one.meter.flush(true), two.meter.flush(true)]);
+      const refused = results.filter((item) => item.status === 'rejected');
+      expect(refused.length).toBeGreaterThan(0);
+      for (const item of refused)
+        expect((item as any).reason.getResponse()).toMatchObject({ code: 'insufficient_credits' });
+      const sum = await totals(who);
+      expect(sum.balance).toBeGreaterThanOrEqual(0);
+      expect(sum.debited).toBe(100 - sum.balance);
+      expect(sum.reserved).toBe(0);
+    });
+
+    it('keeps usage through a database failure and charges it later', async () => {
+      const who = app();
+      await give(who.principalId, 10_000);
+      await answer(one, who);
+      const settle = jest
+        .spyOn(one.credits, 'settleApp')
+        .mockRejectedValueOnce(new Error('connection lost'));
+      await one.meter.flush();
+      expect((await totals(who)).calls).toBe(0);
+      await answer(one, who);
+      await one.meter.flush();
+      await one.meter.flush(true);
+      settle.mockRestore();
+      const sum = await totals(who);
+      expect(sum).toMatchObject({ calls: 2, debited: 2 * one.credits.creditsForUsd(0.004), reserved: 0 });
+    });
+
+    it('stops at the monthly budget its owner set', async () => {
+      const who = app();
+      await give(who.principalId, 10_000);
+      await one.reports.control(who, { monthlyBudget: 20 });
+      const results: string[] = [];
+      for (let i = 0; i < 6; i += 1)
+        results.push(
+          await answer(one, who, 0.004).then(
+            () => 'ok',
+            (error) => error.getResponse().code,
+          ),
+        );
+      expect(results).toEqual(['ok', 'ok', 'ok', 'app_budget_reached', 'app_budget_reached', 'app_budget_reached']);
+      await one.meter.flush(true);
+    });
+  });
+
+  describe('a developer balance', () => {
+    const session = (principalId: string, chargeId: string, amount: number, extra = {}) =>
+      ({
+        id: 'cs_' + chargeId,
+        currency: 'usd',
+        amount_total: amount * 100,
+        payment_status: 'paid',
+        payment_intent: 'pi_' + chargeId,
+        metadata: { kind: 'developer_topup', principalId, chargeId, amountUsd: String(amount), ...extra },
+      }) as any;
+    const fund = async (who: App, amount: number, extra = {}) => {
+      await one.developer.checkout({ principalId: who.principalId }, { amountUsd: amount });
+      const [charge] = await client`select id from developer_charge where principal_id = ${who.principalId} and kind = 'manual' order by created_at desc limit 1`;
+      const paid = session(who.principalId, charge!.id, amount, extra);
+      stripe.stripe.paymentIntents.retrieve.mockResolvedValue({ payment_method: 'pm_1' });
+      // The webhook can arrive twice, on two instances.
+      await Promise.all([one.developer.onCheckout(paid), two.developer.onCheckout(paid)]);
+      two.developer['accounts'].clear();
+      return paid;
+    };
+    const auto = { autoBelowUsd: '10', autoAmountUsd: '40', autoMonthlyUsd: '100' };
+
+    it('is credited once, for what was really paid', async () => {
+      const who = app();
+      for (const amountUsd of [9, 5_001, 20.5, NaN, '50' as any])
+        await expect(
+          one.developer.checkout({ principalId: who.principalId }, { amountUsd }),
+        ).rejects.toThrow('whole amount');
+      const paid = await fund(who, 25);
+      const [sent] = stripe.stripe.checkout.sessions.create.mock.calls.at(-1) as any;
+      expect(sent.line_items[0].price_data.unit_amount).toBe(2_500);
+      // A card is kept only when automatic top-up was chosen.
+      expect(sent.payment_intent_data).toBeUndefined();
+      expect(await one.credits.developerBalance(who.principalId)).toMatchObject({ balanceUsd: 25 });
+      await expect(
+        one.developer.onCheckout({ ...paid, id: 'cs_other', amount_total: 100 }),
+      ).rejects.toThrow('does not match');
+      await one.developer.onCheckout({ ...paid, id: 'cs_unpaid', payment_status: 'unpaid' });
+      expect(await one.credits.developerBalance(who.principalId)).toMatchObject({ balanceUsd: 25 });
+    });
+
+    it('pays for app calls at provider cost plus 20%, to the fraction of a cent', async () => {
+      const who = app();
+      await give(who.principalId, 5_000);
+      await fund(who, 25);
+      await allow(who, 100);
+      await Promise.all(
+        Array.from({ length: 200 }, (_, i) => answer(i % 2 ? one : two, who, 0.000_123)),
+      );
+      await Promise.all([one.meter.flush(true), two.meter.flush(true)]);
+      const sum = await totals(who, balanceOf(who.principalId));
+      expect(sum.usd).toBeCloseTo(200 * 0.000_123 * 1.2, 9);
+      // Fractions carry over between batches. At most one unit per instance is left.
+      expect(Math.abs(sum.debited - sum.usd * UNITS_PER_USD)).toBeLessThan(2);
+      expect(sum.reserved).toBe(0);
+      expect(sum.balance).toBe(25 * UNITS_PER_USD - sum.debited);
+      // Plan credits are left alone.
+      expect((await totals(who)).balance).toBe(5_000);
+      expect(await one.developer.overview(who.principalId)).toMatchObject({
+        active: true,
+        margin: 0.2,
+        nextMargin: { fromUsd: 1_000, margin: 0.15 },
+        charges: [expect.objectContaining({ amountUsd: 25, status: 'paid' })],
+      });
+    });
+
+    it('is topped up once when two instances run low together, up to the monthly limit', async () => {
+      const who = app();
+      await fund(who, 10, auto);
+      stripe.stripe.paymentIntents.create.mockImplementation(async (_: any, { idempotencyKey }: any) => ({
+        id: 'pi_' + idempotencyKey,
+        status: 'succeeded',
+      }));
+      const low = () =>
+        Promise.all(
+          [one, two, one, two].map((on) => {
+            on.developer['accounts'].clear();
+            return on.developer.spent(who.principalId, 0);
+          }),
+        );
+      const drain = async () => {
+        const { balanceUsd } = await one.credits.developerBalance(who.principalId);
+        if (balanceUsd > 1)
+          await one.credits.record({
+          principalId: balanceOf(who.principalId),
+          principalType: 'user',
+          amount: Math.round((balanceUsd - 1) * UNITS_PER_USD),
+          direction: 'debit',
+          eventType: 'test',
+          sourcePlatform: 'agent_commons',
+          idempotencyKey: randomUUID(),
+        } as any);
+      };
+      await drain();
+      await low();
+      expect(stripe.stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+      expect(stripe.stripe.paymentIntents.create.mock.calls[0]![0]).toMatchObject({
+        amount: 4_000,
+        payment_method: 'pm_1',
+        off_session: true,
+      });
+      expect(await one.credits.developerBalance(who.principalId)).toMatchObject({ balanceUsd: 41 });
+      await low();
+      expect(stripe.stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 4; i += 1) {
+        await drain();
+        await low();
+      }
+      // 40 + 40 + 20 reaches the limit of 100.
+      expect(
+        stripe.stripe.paymentIntents.create.mock.calls.map(([item]: any) => item.amount),
+      ).toEqual([4_000, 4_000, 2_000]);
+    });
+
+    it('stops charging a declined card and repeats an unanswered charge safely', async () => {
+      const who = app();
+      await fund(who, 10, auto);
+      const spend = async () => {
+        await client`update credit_account set balance = 0 where principal_id = ${balanceOf(who.principalId)}`;
+        one.developer['accounts'].clear();
+        await one.developer.spent(who.principalId, 0);
+      };
+      stripe.stripe.paymentIntents.create.mockRejectedValueOnce(
+        Object.assign(new Error('socket hang up'), { type: 'StripeConnectionError' }),
+      );
+      await spend();
+      await spend();
+      expect(stripe.stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+      await client`update developer_charge set created_at = now() - interval '5 minutes' where status = 'pending'`;
+      stripe.stripe.paymentIntents.create.mockResolvedValueOnce({ id: 'pi_again', status: 'succeeded' });
+      await one.developer.reconcile();
+      const keys = stripe.stripe.paymentIntents.create.mock.calls.map(([, options]: any) => options.idempotencyKey);
+      expect(keys[1]).toBe(keys[0]);
+      expect(await one.credits.developerBalance(who.principalId)).toMatchObject({ balanceUsd: 40 });
+
+      stripe.stripe.paymentIntents.create.mockRejectedValueOnce(
+        Object.assign(new Error('declined'), { type: 'StripeCardError' }),
+      );
+      await spend();
+      await spend();
+      expect(stripe.stripe.paymentIntents.create).toHaveBeenCalledTimes(3);
+      expect((await one.developer.overview(who.principalId)).autoTopup).toMatchObject({
+        enabled: true,
+        stopped: 'Your card was declined',
+      });
+      const again = await one.developer.setAuto(
+        { principalId: who.principalId },
+        { enabled: true, belowUsd: 5, amountUsd: 20, monthlyUsd: 60 },
+      );
+      expect(again.autoTopup).toMatchObject({ stopped: null, belowUsd: 5 });
+    });
+
+    it('cannot turn on automatic top-ups without a saved card', async () => {
+      const who = app();
+      await fund(who, 10);
+      await expect(
+        one.developer.setAuto(
+          { principalId: who.principalId },
+          { enabled: true, belowUsd: 5, amountUsd: 20, monthlyUsd: 60 },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('pays for storage once a day, above the free gigabyte', async () => {
+      const who = app();
+      await fund(who, 10);
+      await client`insert into app_storage (project_id, principal_id, workspace_id, bytes, objects)
+        values (${who.projectId}, ${who.principalId}, 'w', ${101e9}, 9000)`;
+      const day = new Date('2026-12-26T09:00:00Z');
+      await Promise.all([one.storage.charge(day), two.storage.charge(day)]);
+      await one.storage.charge(new Date('2026-12-26T21:00:00Z'));
+      const sum = await totals(who, balanceOf(who.principalId));
+      // 100 GB at $0.05 a month, for one day of 31.
+      expect(sum.debited).toBe(Math.ceil((100 * 0.05 * UNITS_PER_USD) / 31));
+      expect(sum).toMatchObject({ hourlyCalls: 1, usd: sum.debited / UNITS_PER_USD });
+      await one.storage.charge(new Date('2026-12-27T00:10:00Z'));
+      expect((await totals(who, balanceOf(who.principalId))).debited).toBe(2 * sum.debited);
+      // An empty balance is not a reason to touch anyone's files.
+      await client`update credit_account set balance = 0 where principal_id = ${balanceOf(who.principalId)}`;
+      await one.storage.charge(new Date('2026-12-28T00:10:00Z'));
+      expect((await totals(who, balanceOf(who.principalId))).balance).toBe(0);
+    });
+  });
+
+  it('never gives out more storage than allowed to uploads side by side', async () => {
+    const who = { ...app(), workspaceId: 'w' };
+    const totals = [new StorageTotals(one.db), new StorageTotals(two.db)];
+    await Promise.all(totals.map((item) => item.set(who, 0, 0, true)));
+    const claims = await Promise.all(
+      Array.from({ length: 40 }, (_, i) =>
+        totals[i % 2]!.claim(who, 10, { bytes: 250, objects: 1_000 }),
+      ),
+    );
+    expect(claims.filter(Boolean)).toHaveLength(25);
+    await totals[0]!.release(who, 10);
+    expect(await totals[1]!.read(who)).toEqual({ bytes: 240, objects: 24 });
+    expect(await totals[1]!.claim(who, 1, { bytes: 250, objects: 24 })).toBe(false);
+  });
+
+  it('writes a statement a spreadsheet can open safely', () => {
+    const csv = toCsv([{ day: '2026-12-01', projectId: '=HYPERLINK("x")', model: 'a,b', calls: 2, priceUsd: 0.5 }]);
+    expect(csv.split('\n')[1]).toBe(`2026-12-01,"'=HYPERLINK(""x"")",,"a,b",,2,,,,,,0.5`);
+  });
+});

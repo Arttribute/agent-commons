@@ -5,13 +5,18 @@ import {
   HttpStatus,
   Injectable,
   OnModuleDestroy,
+  Optional,
   SetMetadata,
 } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { sql } from 'drizzle-orm';
+import { AppCapacityService } from '~/capacity/app-capacity.service';
+import { appOf } from '~/capacity/app-limits';
+import { sendRetryAfter } from '~/credit/project-billing';
 import { DatabaseService } from '~/modules/database/database.service';
+import type { ApiKeyPrincipal } from './api-key.service';
 
 export const RATE_LIMIT_KEY = 'rate_limit';
 
@@ -39,6 +44,9 @@ interface BucketEntry {
  *
  * Defaults (when no @RateLimit decorator is present):
  *   - 120 tool calls per agent per minute
+ *
+ * An app built on Agent Commons (a project credential) has its own allowance
+ * across every route, from AppCapacityService.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate, OnModuleDestroy {
@@ -53,6 +61,7 @@ export class RateLimitGuard implements CanActivate, OnModuleDestroy {
   constructor(
     private readonly reflector: Reflector,
     private readonly db: DatabaseService,
+    @Optional() private readonly capacity?: AppCapacityService,
   ) {
     this.cleanupTimer.unref?.();
   }
@@ -72,6 +81,17 @@ export class RateLimitGuard implements CanActivate, OnModuleDestroy {
     // store is unavailable, keeping /health reachable allows ECS to replace
     // the task instead of deadlocking a rollout on the same dependency.
     if (req.path === '/health') return true;
+    const app = appOf((req as { principal?: ApiKeyPrincipal }).principal);
+    if (app && this.capacity) {
+      const res = context.switchToHttp().getResponse();
+      try {
+        await this.capacity.admit(app, res);
+      } catch (error) {
+        sendRetryAfter(res, error);
+        throw error;
+      }
+      return true;
+    }
     // Route scoping prevents a restrictive endpoint (for example gifts) from
     // consuming the caller's allowance for unrelated reads in the same minute.
     const routeScope = `${context.getClass().name}:${context.getHandler().name}`;

@@ -21,7 +21,7 @@ import { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { decisionCost, decisionUsage } from './decision-cost';
-import { UsageService } from '~/modules/usage';
+import { AppMeter } from '~/capacity/app-meter.service';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
 export { decisionCost, decisionUsage };
@@ -113,7 +113,7 @@ export function probabilities(data: unknown, names: string[]) {
 
 @Controller({ version: '1', path: 'runtime' })
 export class RuntimeController {
-  constructor(private readonly usage: UsageService) {}
+  constructor(private readonly usage: AppMeter) {}
   // Estimate a ceiling first. Settle the reported usage before returning the result.
   // Refuse unrated deployments. Keep prices, provider keys and voice grants server-side.
   private async invoke<T>(

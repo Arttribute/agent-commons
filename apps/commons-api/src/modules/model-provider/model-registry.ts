@@ -94,7 +94,7 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   {
     provider: 'openai', modelId: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol',
     contextWindow: 1050000, supportsTools: true, supportsStreaming: true, supportsVision: true,
-    inputPricePer1kTokens: 0.004, cachedInputPricePer1kTokens: 0.0004, outputPricePer1kTokens: 0.02,
+    inputPricePer1kTokens: 0.005, cachedInputPricePer1kTokens: 0.0005, outputPricePer1kTokens: 0.03,
     longContextThreshold: 272000, longContextInputMultiplier: 2, longContextOutputMultiplier: 1.5,
     tier: 'frontier',
   },
@@ -180,7 +180,8 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     supportsVision: true,
     inputPricePer1kTokens: 0.0015,
     cachedInputPricePer1kTokens: 0.00015,
-    outputPricePer1kTokens: 0.009,
+    // The rate from 1 January 2027. Google charges half of it until then.
+    outputPricePer1kTokens: 0.0075,
     tier: 'frontier',
   },
   {
@@ -205,7 +206,10 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     supportsStreaming: true,
     supportsVision: true,
     inputPricePer1kTokens: 0.00125,
-    outputPricePer1kTokens: 0.005,
+    outputPricePer1kTokens: 0.01,
+    longContextThreshold: 200000,
+    longContextInputMultiplier: 2,
+    longContextOutputMultiplier: 1.5,
     tier: 'frontier',
   },
   // ── Mistral ────────────────────────────────────────────────────────────────
@@ -316,6 +320,7 @@ export function calculateCost(
   inputTokens: number,
   outputTokens: number,
   cachedInputTokens = 0,
+  cacheWriteTokens = 0,
 ): number {
   const model = getModelInfo(provider, modelId);
   if (!model) return 0;
@@ -324,11 +329,14 @@ export function calculateCost(
     Math.max(0, inputTokens),
   );
   const uncachedInputTokens = Math.max(0, inputTokens - cachedTokens);
+  // Writing to the prompt cache costs a quarter more than plain input, on
+  // every provider that reports it.
+  const written = Math.min(Math.max(0, cacheWriteTokens), uncachedInputTokens);
   const longContext =
     model.longContextThreshold !== undefined &&
     inputTokens > model.longContextThreshold;
   return (
-    (uncachedInputTokens / 1000) *
+    ((uncachedInputTokens + written * 0.25) / 1000) *
       model.inputPricePer1kTokens *
       (longContext ? (model.longContextInputMultiplier ?? 1) : 1) +
     (cachedTokens / 1000) *
