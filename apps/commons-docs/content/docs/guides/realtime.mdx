@@ -162,3 +162,42 @@ startLiveCall({ connect, workletUrl: '/live-audio.js' });
 ```
 
 Tell people they are talking with an AI voice, and ask before you turn on their microphone.
+
+## Dictation and hands-free controls
+
+Use `startVoiceInput` for a microphone button or continuous input. Each turn has an ID. Capture the state of the app at speech onset, then apply the result to that same state even if a network request finishes later.
+
+```ts
+import { startVoiceInput } from '@agent-commons/sdk/realtime';
+
+const input = await startVoiceInput({
+  single: true, // Omit for continuous listening.
+  onStart: id => rememberSelection(id),
+  onLevel: level => updateMeter(level),
+  onTurn: ({ id, audio }) => transcribeOnYourServer(id, audio),
+  onDiscard: id => forgetSelection(id),
+  onEnd: () => hideMeter(),
+});
+done.onclick = () => input.stop();
+cancel.onclick = () => input.cancel();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) input.cancel();
+});
+```
+
+Start from a user gesture. Speech detection and a small buffer for the start of each word run on the device. The default pause is 820 ms. A turn lasts up to 30 seconds and the input stops after five minutes. Stop finishes the current turn. Cancel discards it. The caller owns any microphone stream it supplies. For a strict content security policy, serve `voiceInputWorklet()` as JavaScript and set `workletUrl`.
+
+Without a connection, audio stays on the device until your application sends it. To show early captions, pass the same `connect` callback as a live call and handle `onCaption(id, text)`. This streams microphone audio and uses live call minutes and transcript retention. The browser plays no replies. Use captions only for previews because the last words can arrive after a pause. If the call disconnects, `onConnection("local")` signals that on-device speech capture is still available.
+
+On your authenticated server, pass the completed WAV to `commons.audio.transcribe` with `runtime:transcribe`. Validate the WAV, derive duration from its 24 kHz mono PCM16 data, enforce time and cost limits, and assign a unique request ID. To ground a spoken reference, send only short descriptions of relevant visible choices. Exclude private fields.
+
+```ts
+import { matchSpokenTarget } from '@agent-commons/sdk/realtime';
+
+const match = await matchSpokenTarget(text, [
+  { id: 'save', label: 'Save changes', role: 'button', position: 'top right' },
+  { id: 'cancel', label: 'Cancel', role: 'button' },
+], commons.runtime.decide);
+```
+
+This uses `runtime:decisions` to score up to eight choices. A weak or ambiguous result returns null. Ask the person to choose in that case. Use `previewSpokenTarget(text, choices)` for a reversible local highlight as speech arrives. A match is never authorization to click, submit or change anything.
