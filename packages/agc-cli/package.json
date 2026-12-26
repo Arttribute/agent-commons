@@ -1,6 +1,6 @@
 {
   "name": "@agent-commons/cli",
-  "version": "0.7.10",
+  "version": "0.7.11",
   "description": "Official Agent Commons CLI for building, running, and managing AI agents from the terminal",
   "license": "MIT",
   "keywords": [

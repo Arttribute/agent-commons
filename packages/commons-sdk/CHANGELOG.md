@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.20.0
+
+### Minor Changes
+
+- ddd8861: Add createRealtimeBuffer to @agent-commons/sdk/realtime for short-lived, bounded in-memory or IndexedDB state while speech turns or other events await acknowledgement.
+
 ## 0.19.0
 
 ### Minor Changes
