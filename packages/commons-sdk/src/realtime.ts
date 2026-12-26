@@ -544,3 +544,4 @@ function gathered(peer: RTCPeerConnection) {
     });
   });
 }
+export { createRealtimeBuffer, type RealtimeBuffer, type RealtimeBufferOptions } from "./realtime-buffer";

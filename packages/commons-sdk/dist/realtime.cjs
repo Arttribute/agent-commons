@@ -22,6 +22,7 @@ var realtime_exports = {};
 __export(realtime_exports, {
   LiveCall: () => LiveCall,
   addWords: () => addWords,
+  createRealtimeBuffer: () => createRealtimeBuffer,
   isBackchannel: () => isBackchannel,
   liveAudioWorklet: () => liveAudioWorklet,
   matchSpokenTarget: () => matchSpokenTarget,
@@ -589,6 +590,137 @@ async function matchSpokenTarget(words, targets, decide, options = {}) {
   return top.t;
 }
 
+// src/realtime-buffer.ts
+function createRealtimeBuffer({
+  ttlMs,
+  capacity,
+  database
+}) {
+  if (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > 2147483647 || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 1e5)
+    throw new RangeError("Invalid realtime buffer lifetime or capacity.");
+  if (database === void 0) {
+    let sweep2 = function() {
+      const now = Date.now();
+      for (const [key, item] of items)
+        if (item.expires <= now) items.delete(key);
+    };
+    var sweep = sweep2;
+    const items = /* @__PURE__ */ new Map();
+    return {
+      async put(key, value) {
+        sweep2();
+        items.delete(key);
+        if (items.size >= capacity) items.delete(items.keys().next().value);
+        items.set(key, { value, expires: Date.now() + ttlMs });
+      },
+      async get(key) {
+        const item = items.get(key);
+        if (item && item.expires > Date.now()) return item.value;
+        items.delete(key);
+      },
+      async remove(key) {
+        items.delete(key);
+      },
+      async sweep() {
+        sweep2();
+      },
+      async clear() {
+        items.clear();
+      }
+    };
+  }
+  if (!database.trim()) throw new RangeError("Provide a buffer database name.");
+  let connection;
+  function connect() {
+    return connection ?? (connection = new Promise((resolve, reject) => {
+      const req = indexedDB.open("commons.realtime." + database, 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore("entries");
+        store.createIndex("expiry", "expires");
+      };
+      req.onerror = () => {
+        connection = void 0;
+        reject(req.error);
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = db.onclose = () => {
+          db.close();
+          connection = void 0;
+        };
+        resolve(db);
+      };
+    }));
+  }
+  async function transaction(run) {
+    const db = await connect();
+    return new Promise((resolve, reject) => {
+      let result;
+      const tx = db.transaction("entries", "readwrite");
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error ?? new Error("Realtime buffer write aborted."));
+      try {
+        run(tx.objectStore("entries"), (value) => {
+          result = value;
+        });
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  }
+  function prune(store, now, keep) {
+    const expiry = store.index("expiry");
+    const expired = expiry.getAllKeys(IDBKeyRange.upperBound(now));
+    expired.onsuccess = () => {
+      for (const key of expired.result) store.delete(key);
+      const count = store.count();
+      count.onsuccess = () => {
+        const extra = count.result - capacity;
+        if (extra <= 0) return;
+        const oldest = expiry.getAllKeys(null, extra + 1);
+        oldest.onsuccess = () => {
+          for (const key of oldest.result.filter((k) => k !== keep).slice(0, extra))
+            store.delete(key);
+        };
+      };
+    };
+  }
+  return {
+    put(key, value) {
+      return transaction((store) => {
+        const now = Date.now();
+        store.put({ value, expires: now + ttlMs }, key);
+        prune(store, now, key);
+      });
+    },
+    get(key) {
+      return transaction((store, result) => {
+        const request = store.get(key);
+        request.onsuccess = () => {
+          const item = request.result;
+          if (!item) return;
+          if (item.expires <= Date.now()) store.delete(key);
+          else result(item.value);
+        };
+      });
+    },
+    remove(key) {
+      return transaction((store) => {
+        store.delete(key);
+      });
+    },
+    sweep() {
+      return transaction((store) => prune(store, Date.now()));
+    },
+    clear() {
+      return transaction((store) => {
+        store.clear();
+      });
+    }
+  };
+}
+
 // src/realtime.ts
 var channelId = 4;
 var wordsLead = 100;
@@ -1002,6 +1134,7 @@ function gathered(peer) {
 0 && (module.exports = {
   LiveCall,
   addWords,
+  createRealtimeBuffer,
   isBackchannel,
   liveAudioWorklet,
   matchSpokenTarget,
