@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.18.0
+
+### Minor Changes
+
+- 22d9323: Add voice input with local speech detection, optional live captions, bounded WAV turns, speaker-separated transcription and spoken target selection for interactive applications.
+
 ## 0.17.2
 
 ### Patch Changes
