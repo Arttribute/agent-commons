@@ -99,6 +99,30 @@ describe('isolated partner turns', () => {
     );
     expect(f.usage.finalizeAgentRun).toHaveBeenCalledWith('hold');
   });
+  it('lets the model place expressions and keeps them out of the answer', async () => {
+    const f = fixture({}, { content: '[[wow]] A star! [[curious]]Which one?' });
+    const result = await partnerTurn(
+      principal,
+      { ...body, expressions: ['wow', { name: 'curious', when: 'a question' }] },
+      f,
+    );
+    const [system] = f.invoke.mock.calls[0][0];
+    expect(system.content).toMatch(/^One question\.\n\nExpressions: /);
+    expect(system.content).toContain('curious (a question)');
+    expect(result.content).toBe('A star! Which one?');
+    expect(result.expressions).toEqual([
+      { name: 'wow', at: 0 },
+      { name: 'curious', at: 8 },
+    ]);
+    // Without the option nothing changes, not even text that looks like a mark.
+    const plain = await partnerTurn(
+      principal,
+      body,
+      fixture({}, { content: 'See [[wow]].' }),
+    );
+    expect(plain.content).toBe('See [[wow]].');
+    expect(plain).not.toHaveProperty('expressions');
+  });
   it('refuses missing grants, workspace changes and non-platform agents before billing', async () => {
     for (const patch of [
       { scopes: ['runtime:decisions'] },

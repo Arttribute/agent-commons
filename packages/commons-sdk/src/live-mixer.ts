@@ -7,7 +7,7 @@ export type MixerCommand =
   | { type: "drop"; by?: "user" | "app" }
   | { type: "deaf"; on: boolean };
 export type MixerEvent =
-  | { type: "levels"; agent: number; user: number; lag: number }
+  | { type: "levels"; agent: number; user: number; tone: number; lag: number }
   | { type: "agent"; speaking: boolean }
   | { type: "user"; speaking: boolean; ms: number }
   | { type: "paused" }
@@ -67,6 +67,10 @@ export class LiveMixer {
       sinceLevels: 0,
       peakAgent: 0,
       peakUser: 0,
+      sign: 1,
+      crossed: 0,
+      sounded: 0,
+      tone: 0.4,
     };
   }
 
@@ -210,6 +214,12 @@ export class LiveMixer {
       const v = at < 0 ? 0 : ring[at % size] * s.gain;
       out[i] = v;
       sum += v * v;
+      // How often the sound changes direction tells "oo" from "ee".
+      if (v > 0.002 || v < -0.002) {
+        const sign = v > 0 ? 1 : -1;
+        if (sign !== s.sign) s.crossed++;
+        s.sign = sign;
+      }
     }
     const heard = Math.sqrt(sum / n);
     s.agentOut = heard > 0.003 ? 0 : s.agentOut + ms;
@@ -222,12 +232,18 @@ export class LiveMixer {
     s.peakAgent = Math.max(s.peakAgent * 0.8, heard);
     s.peakUser = Math.max(s.peakUser * 0.8, level);
     s.sinceLevels += ms;
+    if (heard > 0.006) s.sounded += ms;
     if (s.sinceLevels > 45) {
-      s.sinceLevels = 0;
+      if (s.sounded > 8) {
+        const hertz = (s.crossed / 2 / s.sounded) * 1000;
+        s.tone += (Math.min(1, Math.max(0, (hertz - 200) / 2600)) - s.tone) * 0.6;
+      }
+      s.sinceLevels = s.crossed = s.sounded = 0;
       this.post({
         type: "levels",
         agent: Math.min(1, s.peakAgent * 5),
         user: Math.min(1, s.peakUser * 5),
+        tone: Math.round(s.tone * 100) / 100,
         lag: Math.round(((s.write - s.read) / this.rate) * 1000),
       });
     }

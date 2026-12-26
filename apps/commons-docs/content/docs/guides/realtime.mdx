@@ -56,7 +56,8 @@ Call `startLiveCall` from a click or tap, so the browser allows sound.
 | --- | --- |
 | `state` | `listening`, `hearing`, `thinking`, `speaking` or `ended` |
 | `caption` | A turn started or grew. Turns have an `id`, so you can update them in place |
-| `levels` | Loudness of both sides, about 20 times a second |
+| `levels` | Loudness of both sides and the `tone` of the agent's voice, about 20 times a second |
+| `expression` | What the agent's face should show, from the `expressions` you listed |
 | `interrupted` | The person cut an answer short |
 | `signal` | New answers to your `watch` questions |
 | `blocked` | A check stopped some speech |
@@ -72,7 +73,7 @@ This runs on the audio thread in the browser, so it does not wait for the networ
 
 ## Ask questions while people speak
 
-`watch` answers your questions as words arrive. Use it to show a button before a sentence has ended, or to change a character's face.
+`watch` answers your questions as words arrive. Use it to show a button before a sentence has ended. For a character's face, list `expressions` instead. See [Characters and progress](/docs/guides/presence).
 
 ```ts
 watch: {
@@ -131,6 +132,7 @@ await commons.realtime.tell(callId, { type: 'say', text: 'Your picture is ready.
 | `model` | `live-fast` (default) replies soonest. `live` is the newest conversation model |
 | `voice` | Voice name, `marin` by default |
 | `history` | Earlier messages, up to 40 |
+| `expressions` | Names your character can show, 2 to 16. The page gets `expression` events |
 | `opening` | What the agent says first. Leave it out to wait for the person |
 | `seconds` | Longest call, from 30 to 3600. Default 600 |
 | `standbyAfter` | Quiet seconds before the call goes on standby |

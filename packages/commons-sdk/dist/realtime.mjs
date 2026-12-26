@@ -88,7 +88,11 @@ var LiveMixer = class {
       quietFor: 0,
       sinceLevels: 0,
       peakAgent: 0,
-      peakUser: 0
+      peakUser: 0,
+      sign: 1,
+      crossed: 0,
+      sounded: 0,
+      tone: 0.4
     };
   }
   command(c) {
@@ -202,6 +206,11 @@ var LiveMixer = class {
       const v = at < 0 ? 0 : ring[at % size] * s.gain;
       out[i] = v;
       sum += v * v;
+      if (v > 2e-3 || v < -2e-3) {
+        const sign = v > 0 ? 1 : -1;
+        if (sign !== s.sign) s.crossed++;
+        s.sign = sign;
+      }
     }
     const heard = Math.sqrt(sum / n);
     s.agentOut = heard > 3e-3 ? 0 : s.agentOut + ms;
@@ -213,12 +222,18 @@ var LiveMixer = class {
     s.peakAgent = Math.max(s.peakAgent * 0.8, heard);
     s.peakUser = Math.max(s.peakUser * 0.8, level);
     s.sinceLevels += ms;
+    if (heard > 6e-3) s.sounded += ms;
     if (s.sinceLevels > 45) {
-      s.sinceLevels = 0;
+      if (s.sounded > 8) {
+        const hertz = s.crossed / 2 / s.sounded * 1e3;
+        s.tone += (Math.min(1, Math.max(0, (hertz - 200) / 2600)) - s.tone) * 0.6;
+      }
+      s.sinceLevels = s.crossed = s.sounded = 0;
       this.post({
         type: "levels",
         agent: Math.min(1, s.peakAgent * 5),
         user: Math.min(1, s.peakUser * 5),
+        tone: Math.round(s.tone * 100) / 100,
         lag: Math.round((s.write - s.read) / this.rate * 1e3)
       });
     }
@@ -619,6 +634,7 @@ var LiveCall = class {
     this.clock = Infinity;
     this.userQuietAt = 0;
     this.working = false;
+    this.shown = "";
     this.sources = /* @__PURE__ */ new Map();
     this.handoff = null;
     this.context = options.audioContext ?? new AudioContext({ latencyHint: "interactive" });
@@ -764,7 +780,7 @@ var LiveCall = class {
   /** Events from the audio engine. */
   heard(event) {
     if (this.state === "ended") return;
-    if (event.type === "levels") this.emit("levels", { agent: event.agent, user: event.user });
+    if (event.type === "levels") this.emit("levels", { agent: event.agent, user: event.user, tone: event.tone ?? 0.4 });
     if (event.type === "user") {
       if (event.speaking) this.set("hearing");
       else {
@@ -852,6 +868,11 @@ var LiveCall = class {
         return;
       }
       this.tick();
+      const shown = who === "agent" && answers.find((a) => a.name === "expression")?.value;
+      if (typeof shown === "string" && this.shown !== `${turn?.id}:${shown}`) {
+        this.shown = `${turn?.id}:${shown}`;
+        this.emit("expression", { name: shown, turn });
+      }
       this.emit("signal", {
         who,
         turn,

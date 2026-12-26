@@ -114,10 +114,19 @@ type LiveCallEvents = {
         answers: Record<string, number | string | null>;
         turn?: LiveTurn;
     };
-    /** Loudness from 0 to 1, about twenty times a second. */
+    /** What the voice should look like now, from your `expressions`. */
+    expression: {
+        name: string;
+        turn?: LiveTurn;
+    };
+    /**
+     * Loudness from 0 to 1, about twenty times a second. `tone` is how bright the
+     * agent sounds, from 0 like "oo" to 1 like "ee". Use both to shape a mouth.
+     */
     levels: {
         agent: number;
         user: number;
+        tone: number;
     };
     interrupted: LiveTurn | undefined;
     /** A check failed, or did not finish in time. */
@@ -194,6 +203,7 @@ declare class LiveCall {
     private clock;
     private userQuietAt;
     private working;
+    private shown;
     private sources;
     private handoff;
     constructor(options: LiveCallOptions);

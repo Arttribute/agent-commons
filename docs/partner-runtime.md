@@ -161,7 +161,7 @@ if (data.status === "ready") {
 }
 ```
 
-POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
+POST `/v1/runtime/media` returns 202. GET `/v1/runtime/media/{id}` returns `working`, `ready` or `failed`. A working job includes `progress`, an estimate from the usual time for that kind of job. Set `maxCostUsd` from your server budget. It caps the provider cost accepted for settlement in USD. Account credits include platform pricing. Check your statement separately.
 
 | Model | Use it for |
 | --- | --- |
