@@ -10,9 +10,7 @@ import type { ComputeProfile } from './plan-catalog';
  *
  * Anything a provider bills us for is sold at the provider's list price plus a
  * margin that falls as an account grows. What we run ourselves has a fixed
- * price near the market rate. The reasoning, with sources, is in
- * docs/billing/pricing-2026-12.md. Card fees take 3% to 7%, so each tier still
- * makes money on its own.
+ * price near the market rate. Customers see prices only, never the margin.
  */
 export const UNITS_PER_USD = 10_000;
 
@@ -51,7 +49,10 @@ export function publishedRates() {
   };
   return {
     currency: 'usd' as const,
-    margins: marginTiers.map((tier) => ({ ...tier })),
+    volume: marginTiers.slice(1).map((tier) => ({
+      fromUsd: tier.fromUsd,
+      discount: Math.round((1 - (1 + tier.margin) / base) * 1000) / 1000,
+    })),
     models: MODEL_REGISTRY.filter(
       (model) => model.inputPricePer1kTokens > 0 || model.outputPricePer1kTokens > 0,
     ).map((model) => ({

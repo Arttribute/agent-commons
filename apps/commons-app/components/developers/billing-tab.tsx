@@ -21,7 +21,6 @@ type Spend = AppUsageReport & { projects: ({ projectId: string } & AppUsageTotal
 type App = { id: string; name: string; environment: string };
 
 const amounts = [10, 25, 50, 100, 500];
-const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 export function BillingTab({ view, onView, projects, topup }: {
   view: BillingView; onView: (view: BillingView) => void;
@@ -67,8 +66,8 @@ function Balance({ projects, topup }: { projects: App[]; topup: string | null })
           <p className="mt-2 text-5xl font-medium tracking-tight">{money(data.availableUsd)}</p>
           <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
             {data.active
-              ? `${money(data.monthUsd)} spent this month. Your price is provider cost plus ${percent(data.margin)}${data.nextMargin ? `, and plus ${percent(data.nextMargin.margin)} after $${data.nextMargin.fromUsd.toLocaleString("en-US")} in a month` : ""}.`
-              : "Your apps use your plan credits for now. Add money and they pay from this balance instead, at the lower pay-as-you-go prices. There is no subscription."}
+              ? `${money(data.monthUsd)} spent this month.`
+              : "Your apps use your plan credits for now. Add money and they pay from this balance instead, at pay-as-you-go prices. There is no subscription."}
           </p>
           <Button className="mt-5 h-9 rounded-lg" onClick={() => setAdding(true)}><Plus strokeWidth={1.75} />Add money</Button>
         </Panel>
@@ -220,7 +219,7 @@ function AddMoney({ open, onOpenChange, balance }: { open: boolean; onOpenChange
       <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl shadow-floating">
         <DialogHeader>
           <DialogTitle className="text-lg font-medium">Add money</DialogTitle>
-          <DialogDescription>You pay once on Stripe&apos;s page. No fees on top.</DialogDescription>
+          <DialogDescription>You pay on Stripe&apos;s page and come straight back here.</DialogDescription>
         </DialogHeader>
         <form onSubmit={pay} className="space-y-5">
           <div role="radiogroup" aria-label="Amount" className="grid grid-cols-3 gap-2">
@@ -313,65 +312,50 @@ function Prices() {
   const media = card.media.filter((model) => has(`${model.name} ${model.provider} ${model.modelId} ${model.kind}`));
   const head = "sticky top-0 bg-white pb-2 text-xs font-normal text-muted-foreground";
   return (
-    <>
-      <Panel title="Provider cost plus a small margin" hint="Each step applies to what you spend after reaching it, and starts again on the first of the month (UTC).">
-        <ol className="grid gap-3 sm:grid-cols-3">
-          {card.margins.map((tier, index) => {
-            const next = card.margins[index + 1];
-            return (
-              <li key={tier.fromUsd} className="rounded-lg bg-muted px-4 py-3">
-                <p className="text-xl font-medium">+{percent(tier.margin)}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{index === 0 ? `Up to $${next.fromUsd.toLocaleString("en-US")} a month` : `After $${tier.fromUsd.toLocaleString("en-US")} a month`}</p>
-              </li>
-            );
-          })}
-        </ol>
-      </Panel>
-      <Panel className="flex max-h-[34rem] flex-col">
-        <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <Segmented label="Price list" value={kind} onChange={setKind} options={[...kinds]} />
-          {kind !== "rest" && (
-            <label className="relative"><span className="sr-only">Find a model</span>
-              <Search aria-hidden className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-              <Input className="h-9 w-52 rounded-lg pl-8" value={query} placeholder="Find a model" onChange={(event) => setQuery(event.target.value)} /></label>
-          )}
-        </div>
-        <div className="min-h-0 overflow-auto overscroll-contain">
-          {kind === "models" ? (
-            <table className="w-full min-w-[34rem] text-left text-sm">
-              <caption className="sr-only">Dollars for a million tokens</caption>
-              <thead><tr><th scope="col" className={head}>For a million tokens</th><th scope="col" className={cn(head, "text-right")}>Input</th><th scope="col" className={cn(head, "text-right")}>Cached input</th><th scope="col" className={cn(head, "text-right")}>Output</th></tr></thead>
-              <tbody className="tabular-nums">{models.map((model) => (
-                <tr key={`${model.provider}/${model.modelId}`} className="border-t border-border">
-                  <td className="py-2.5 pr-4">{model.name}<span className="ml-2 text-xs text-muted-foreground">{model.provider}</span></td>
-                  <td className="py-2.5 text-right">{rate(model.inputPerMillion)}</td><td className="py-2.5 text-right text-muted-foreground">{rate(model.cachedInputPerMillion)}</td><td className="py-2.5 text-right">{rate(model.outputPerMillion)}</td>
-                </tr>))}</tbody>
-            </table>
-          ) : kind === "media" ? (
-            <table className="w-full text-left text-sm">
-              <thead><tr><th scope="col" className={head}>Model</th><th scope="col" className={cn(head, "text-right")}>Price</th></tr></thead>
-              <tbody className="tabular-nums">{media.map((model) => (
-                <tr key={`${model.provider}/${model.modelId}`} className="border-t border-border">
-                  <td className="py-2.5 pr-4">{model.name}<span className="ml-2 text-xs text-muted-foreground">{model.provider} · {model.kind}</span></td>
-                  <td className="py-2.5 text-right">{rate(model.price)} <span className="text-xs text-muted-foreground">{unit(model.unit)}</span></td>
-                </tr>))}</tbody>
-            </table>
-          ) : (
-            <dl className="text-sm tabular-nums [&>div]:flex [&>div]:justify-between [&>div]:gap-4 [&>div]:border-t [&>div]:border-border [&>div]:py-2.5 [&>div:first-child]:border-0">
-              <div><dt>Live call</dt><dd>{rate(card.voice.liveCallPerMinute)} a minute</dd></div>
-              <div><dt>Transcription</dt><dd>{rate(card.voice.transcriptionPerMinute)} a minute</dd></div>
-              <div><dt>Checks and decisions</dt><dd>{rate(card.decisionsPerMillionTokens)} for a million tokens</dd></div>
-              {(["starter", "standard", "performance", "gpu"] as const).map((size) => (
-                <div key={size}><dt>{size === "gpu" ? "GPU" : size[0].toUpperCase() + size.slice(1)} computer</dt><dd>{rate(card.computePerHour[size])} an hour</dd></div>
-              ))}
-              <div><dt>Storage</dt><dd>{rate(card.storagePerGbMonth)} for a GB each month, first {card.freeStorageGb} GB free</dd></div>
-              <div><dt>Downloads from storage</dt><dd>{rate(card.transferPerGb)} a GB</dd></div>
-            </dl>
-          )}
-          {((kind === "models" && !models.length) || (kind === "media" && !media.length)) && <Nothing>No model matches that.</Nothing>}
-        </div>
-      </Panel>
-    </>
+    <Panel className="flex max-h-[34rem] flex-col">
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <Segmented label="Price list" value={kind} onChange={setKind} options={[...kinds]} />
+        {kind !== "rest" && (
+          <label className="relative"><span className="sr-only">Find a model</span>
+            <Search aria-hidden className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+            <Input className="h-9 w-52 rounded-lg pl-8" value={query} placeholder="Find a model" onChange={(event) => setQuery(event.target.value)} /></label>
+        )}
+      </div>
+      <div className="min-h-0 overflow-auto overscroll-contain">
+        {kind === "models" ? (
+          <table className="w-full min-w-[34rem] text-left text-sm">
+            <caption className="sr-only">Dollars for a million tokens</caption>
+            <thead><tr><th scope="col" className={head}>For a million tokens</th><th scope="col" className={cn(head, "text-right")}>Input</th><th scope="col" className={cn(head, "text-right")}>Cached input</th><th scope="col" className={cn(head, "text-right")}>Output</th></tr></thead>
+            <tbody className="tabular-nums">{models.map((model) => (
+              <tr key={`${model.provider}/${model.modelId}`} className="border-t border-border">
+                <td className="py-2.5 pr-4">{model.name}<span className="ml-2 text-xs text-muted-foreground">{model.provider}</span></td>
+                <td className="py-2.5 text-right">{rate(model.inputPerMillion)}</td><td className="py-2.5 text-right text-muted-foreground">{rate(model.cachedInputPerMillion)}</td><td className="py-2.5 text-right">{rate(model.outputPerMillion)}</td>
+              </tr>))}</tbody>
+          </table>
+        ) : kind === "media" ? (
+          <table className="w-full text-left text-sm">
+            <thead><tr><th scope="col" className={head}>Model</th><th scope="col" className={cn(head, "text-right")}>Price</th></tr></thead>
+            <tbody className="tabular-nums">{media.map((model) => (
+              <tr key={`${model.provider}/${model.modelId}`} className="border-t border-border">
+                <td className="py-2.5 pr-4">{model.name}<span className="ml-2 text-xs text-muted-foreground">{model.provider} · {model.kind}</span></td>
+                <td className="py-2.5 text-right">{rate(model.price)} <span className="text-xs text-muted-foreground">{unit(model.unit)}</span></td>
+              </tr>))}</tbody>
+          </table>
+        ) : (
+          <dl className="text-sm tabular-nums [&>div]:flex [&>div]:justify-between [&>div]:gap-4 [&>div]:border-t [&>div]:border-border [&>div]:py-2.5 [&>div:first-child]:border-0">
+            <div><dt>Live call</dt><dd>{rate(card.voice.liveCallPerMinute)} a minute</dd></div>
+            <div><dt>Transcription</dt><dd>{rate(card.voice.transcriptionPerMinute)} a minute</dd></div>
+            <div><dt>Checks and decisions</dt><dd>{rate(card.decisionsPerMillionTokens)} for a million tokens</dd></div>
+            {(["starter", "standard", "performance", "gpu"] as const).map((size) => (
+              <div key={size}><dt>{size === "gpu" ? "GPU" : size[0].toUpperCase() + size.slice(1)} computer</dt><dd>{rate(card.computePerHour[size])} an hour</dd></div>
+            ))}
+            <div><dt>Storage</dt><dd>{rate(card.storagePerGbMonth)} for a GB each month, first {card.freeStorageGb} GB free</dd></div>
+            <div><dt>Downloads from storage</dt><dd>{rate(card.transferPerGb)} a GB</dd></div>
+          </dl>
+        )}
+        {((kind === "models" && !models.length) || (kind === "media" && !media.length)) && <Nothing>No model matches that.</Nothing>}
+      </div>
+    </Panel>
   );
 }
 

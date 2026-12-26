@@ -14,7 +14,7 @@ import { CreditService } from '~/credit/credit.service';
 import { balanceOf } from '~/credit/project-billing';
 import { DatabaseService } from '~/modules/database/database.service';
 import { BillingService } from './billing.service';
-import { UNITS_PER_USD, marginFor, marginTiers } from './rate-card';
+import { UNITS_PER_USD, marginFor } from './rate-card';
 import { StripeProvider } from './stripe.provider';
 
 export const topupLimits = { minUsd: 10, maxUsd: 5_000 };
@@ -148,13 +148,10 @@ export class DeveloperBillingService implements OnModuleInit, OnModuleDestroy {
       })),
       this.autoThisMonth(principalId),
     ]);
-    const next = marginTiers.find((tier) => tier.fromUsd > account.monthUsd);
     return {
       active: account.active,
       ...balance,
       monthUsd: account.monthUsd,
-      margin: marginFor(account.monthUsd),
-      nextMargin: next ? { ...next } : null,
       autoTopup: {
         ...account.auto,
         usedThisMonthUsd: auto,

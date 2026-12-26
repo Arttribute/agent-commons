@@ -1132,11 +1132,6 @@ type DeveloperBalance = {
     availableUsd: number;
     spentUsd: number;
     monthUsd: number;
-    margin: number;
-    nextMargin: {
-        fromUsd: number;
-        margin: number;
-    } | null;
     autoTopup: AutoTopup & {
         usedThisMonthUsd: number;
         stopped: string | null;
@@ -1581,10 +1576,10 @@ interface BillingCatalog {
 }
 type DeveloperRates = {
     currency: "usd";
-    /** Added to provider prices, falling as monthly spending grows. */
-    margins: {
+    /** How much less model, media and voice prices are above each monthly amount. */
+    volume: {
         fromUsd: number;
-        margin: number;
+        discount: number;
     }[];
     models: {
         provider: string;

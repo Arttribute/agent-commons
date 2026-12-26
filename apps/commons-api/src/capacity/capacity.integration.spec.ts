@@ -520,10 +520,11 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       expect(sum.balance).toBe(25 * UNITS_PER_USD - sum.debited);
       // Plan credits are left alone.
       expect((await totals(who)).balance).toBe(5_000);
-      expect(await one.developer.overview(who.principalId)).toMatchObject({
+      const overview = await one.developer.overview(who.principalId);
+      // What we add to a provider's price is ours to know.
+      expect(JSON.stringify(overview)).not.toMatch(/margin|cost/i);
+      expect(overview).toMatchObject({
         active: true,
-        margin: 0.2,
-        nextMargin: { fromUsd: 1_000, margin: 0.15 },
         charges: [expect.objectContaining({ amountUsd: 25, status: 'paid' })],
       });
     });

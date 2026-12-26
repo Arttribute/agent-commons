@@ -1,8 +1,8 @@
 # Agent Commons credit economics
 
 > Plan credits, packs, compute rates and app prices changed in December 2026.
-> See [pricing-2026-12.md](pricing-2026-12.md) for the current numbers. The
-> rules for authorizing, capturing and gifting credits below still apply.
+> `GET /v1/billing/catalog` returns the current prices. The rules for
+> authorizing, capturing and gifting credits below still apply.
 
 Reviewed: 2026-07-16. All amounts are USD unless stated otherwise.
 

@@ -3,7 +3,7 @@
  * shape is versioned and reviewable; Stripe price IDs come from env so staging
  * uses test prices and production uses live prices.
  *
- * Product-facing tiers (reviewed 2026-12-26, docs/billing/pricing-2026-12.md):
+ * Product-facing tiers (reviewed 2026-12-26):
  *   free     $0     daily earned credits, no persistent computer
  *   builder  $20   27,000 credits, 1 computer-enabled agent
  *   pro      $50   70,000 credits, 3 computer-enabled agents
