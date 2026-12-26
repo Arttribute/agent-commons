@@ -239,6 +239,14 @@ jobs:
           PAYMENT_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
         run: pnpm --filter commons-api exec jest --runInBand computer/compute-metering
 
+      # Apps share capacity and money across API instances. These run two
+      # instances against one real database, where the races are.
+      - name: Test app capacity, metering, prepaid balance and storage
+        env:
+          APP_CAPACITY_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
+          NODE_OPTIONS: --experimental-vm-modules
+        run: pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/capacity/capacity.integration.spec.ts src/capacity/app-usage.controller.spec.ts src/partner/storage.spec.ts
+
       - name: Test migrated computer approval proposals in PostgreSQL
         env:
           RESOURCE_UPGRADE_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments

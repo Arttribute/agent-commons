@@ -300,25 +300,26 @@ export function createPlatformRouter(
       return c.json({ error: "unauthorized" }, 401);
     }
     const body = await c.req.json<Record<string, unknown>>();
+    // The gateway sends requests together. A single one is the older form.
+    const events = Array.isArray(body.events) ? body.events : [body];
+    if (!events.length || events.length > 1_000)
+      return c.json({ error: "Send 1 to 1000 events" }, 400);
+    const fields = [
+      "requestId", "projectId", "workspaceId", "actorId", "actorType", "service",
+      "method", "path", "statusCode", "durationMs", "responseBytes",
+    ];
+    const rows = events.map((_, row) =>
+      `(${fields.map((_, field) => `$${row * fields.length + field + 1}`).join(",")})`,
+    );
     await database.query(
       `insert into commons_api_usage_event
         (request_id, project_id, workspace_id, actor_id, actor_type, service,
          method, path, status_code, duration_ms, response_bytes)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       values ${rows.join(",")}
        on conflict (request_id) do nothing`,
-      [
-        body.requestId,
-        body.projectId ?? null,
-        body.workspaceId ?? null,
-        body.actorId ?? null,
-        body.actorType ?? null,
-        body.service,
-        body.method,
-        body.path,
-        body.statusCode,
-        body.durationMs,
-        body.responseBytes ?? null,
-      ],
+      events.flatMap((event: Record<string, unknown>) =>
+        fields.map((field) => event?.[field] ?? null),
+      ),
     );
     return c.body(null, 202);
   });

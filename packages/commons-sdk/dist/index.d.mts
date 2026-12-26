@@ -1032,9 +1032,141 @@ interface CommonsClientConfig {
     identityToken?: string;
     apiKey?: string;
     initiator?: string;
+    /**
+     * An opaque ID for the person your app is serving, 1 to 64 letters, digits,
+     * dashes or underscores. Gives each person a fair share of your app's limits
+     * and shows people in your usage. Never send a name or an email address.
+     */
+    endUser?: string;
+    /**
+     * How long one call may wait when Agent Commons is busy and asks to try again
+     * shortly, in milliseconds. 0 turns waiting off. Only calls that were turned
+     * away before any work began are repeated, so nothing is charged twice.
+     */
+    maxWaitMs?: number;
     /** Fetch implementation — defaults to global fetch */
     fetch?: typeof fetch;
 }
+/** Turned away for now. Wait `retryAfter` seconds and try again. */
+type BusyCode = "user_busy" | "user_rate_limit" | "app_busy" | "app_rate_limit" | "gateway_rate_limit" | "overloaded";
+type AppLimits = {
+    answersAtOnce: number;
+    requestsPerMinute: number;
+    userAnswersAtOnce: number;
+    userRequestsPerMinute: number;
+};
+type AppCapacity = {
+    plan: string;
+    /** The most your plan allows. */
+    allowed: AppLimits;
+    /** What applies now. You can set lower limits of your own. */
+    limits: AppLimits;
+    /** Dollars from your balance, or plan credits. */
+    monthlyBudget: number | null;
+    now: {
+        answers: number;
+        waiting: number;
+        requestsThisMinute: number;
+    };
+};
+type AppUsageTotals = {
+    calls: number;
+    inputTokens: number;
+    outputTokens: number;
+    cachedTokens: number;
+    /** Pictures, seconds, characters or bytes, depending on the service. */
+    units: number;
+    durationMs: number;
+    /** Plan credits spent. */
+    credits: number;
+    /** Dollars spent from your balance. */
+    priceUsd: number;
+};
+type AppUsageReport = {
+    from: string;
+    to: string;
+    by: "hour" | "day";
+    totals: AppUsageTotals;
+    series: ({
+        at: string;
+        service: string;
+    } & AppUsageTotals)[];
+    breakdown: ({
+        service: string;
+        model: string;
+        agentId: string | null;
+    } & AppUsageTotals)[];
+    /** Calls that were turned away, by reason. */
+    refused: {
+        reason: string;
+        calls: number;
+    }[];
+    people: {
+        daily: {
+            day: string;
+            people: number;
+        }[];
+        top: {
+            id: string;
+            calls: number;
+            credits: number;
+            priceUsd: number;
+            days: number;
+        }[];
+    };
+};
+type AppReport = AppUsageReport & {
+    projectId: string;
+    capacity: AppCapacity;
+};
+type AutoTopup = {
+    enabled: boolean;
+    belowUsd: number;
+    amountUsd: number;
+    /** The most automatic top-ups may charge in a calendar month. */
+    monthlyUsd: number;
+};
+type DeveloperBalance = {
+    active: boolean;
+    balanceUsd: number;
+    availableUsd: number;
+    spentUsd: number;
+    monthUsd: number;
+    autoTopup: AutoTopup & {
+        usedThisMonthUsd: number;
+        stopped: string | null;
+    };
+    card: {
+        id: string;
+        brand?: string;
+        last4?: string;
+    } | null;
+    limits: {
+        minUsd: number;
+        maxUsd: number;
+    };
+    charges: {
+        id: string;
+        kind: "manual" | "auto";
+        amountUsd: number;
+        status: "paid" | "failed";
+        error: string | null;
+        createdAt: string;
+    }[];
+};
+type DeveloperStatement = {
+    month: string;
+    priceUsd: number;
+    credits: number;
+    calls: number;
+    rows: ({
+        day: string;
+        projectId: string;
+        service: string;
+        model: string;
+        agentId: string | null;
+    } & Omit<AppUsageTotals, "durationMs">)[];
+};
 interface Skill {
     skillId: string;
     slug: string;
@@ -1439,7 +1571,43 @@ interface BillingCatalog {
         credits: number;
         priceUsd: number;
     }>;
+    /** Pay-as-you-go prices for apps, in dollars. */
+    developer?: DeveloperRates;
 }
+type DeveloperRates = {
+    currency: "usd";
+    /** How much less model, media and voice prices are above each monthly amount. */
+    volume: {
+        fromUsd: number;
+        discount: number;
+    }[];
+    models: {
+        provider: string;
+        modelId: string;
+        name: string;
+        inputPerMillion: number;
+        cachedInputPerMillion: number;
+        outputPerMillion: number;
+    }[];
+    media: {
+        provider: string;
+        modelId: string;
+        name: string;
+        kind: string;
+        unit: string;
+        price: number;
+        note?: string;
+    }[];
+    voice: {
+        liveCallPerMinute: number;
+        transcriptionPerMinute: number;
+    };
+    decisionsPerMillionTokens: number;
+    computePerHour: Record<"starter" | "standard" | "performance" | "gpu", number>;
+    storagePerGbMonth: number;
+    freeStorageGb: number;
+    transferPerGb: number;
+};
 interface SubscriptionInfo {
     planKey: PlanKey;
     planName: string;
@@ -1955,14 +2123,24 @@ type SpeakerTurn = {
     feedback: boolean;
 };
 declare class CommonsClient {
+    private readonly config;
     private readonly baseUrl;
     private readonly identityUrl;
     private readonly identityToken?;
     private readonly apiKey?;
     private readonly initiator?;
+    private readonly endUser?;
+    private readonly maxWaitMs;
     private readonly _fetch;
     constructor(config: CommonsClientConfig);
+    /**
+     * The same client, acting for one person who uses your app. Each person gets
+     * a fair share of your app's limits and shows up in your usage.
+     */
+    forUser(endUser: string): CommonsClient;
     private headers;
+    /** Every platform call. Waits its turn when asked to, then reports errors. */
+    private send;
     /**
      * Call an API route that is not yet represented by a resource namespace.
      * Most applications should use the typed helpers below.
@@ -2037,7 +2215,10 @@ declare class CommonsClient {
     };
     /** Private project files. Keep the scoped project key on the server. */
     get storage(): {
-        list: (options?: CommonsRequestOptions) => Promise<{
+        /** A very large project comes in pages. Pass `next` back as `after`. */
+        list: ({ after, ...options }?: CommonsRequestOptions & {
+            after?: string;
+        }) => Promise<{
             data: {
                 items: Array<{
                     id: string;
@@ -2045,6 +2226,8 @@ declare class CommonsClient {
                     modified: string;
                 }>;
                 bytes: number;
+                objects?: number;
+                next?: string;
                 limits: {
                     objects: number;
                     bytes: number;
@@ -2923,6 +3106,46 @@ declare class CommonsClient {
             data: CreatedDeveloperApiKey;
         }>;
         revokeApiKey: (keyId: string) => Promise<void>;
+        usage: (range?: {
+            from?: string;
+            to?: string;
+        }) => Promise<{
+            data: AppUsageReport & {
+                projects: ({
+                    projectId: string;
+                } & AppUsageTotals)[];
+            };
+        }>;
+        app: (projectId: string, range?: {
+            from?: string;
+            to?: string;
+        }) => Promise<{
+            data: AppReport;
+        }>;
+        /** Lower an app's limits or set a monthly budget. Leave a value out to clear it. */
+        setControls: (projectId: string, controls: Partial<AppLimits> & {
+            monthlyBudget?: number | null;
+        }) => Promise<{
+            data: AppCapacity;
+        }>;
+        statement: (options?: {
+            month?: string;
+            projectId?: string;
+        }) => Promise<{
+            data: DeveloperStatement;
+        }>;
+        balance: () => Promise<{
+            data: DeveloperBalance;
+        }>;
+        /** Opens Stripe Checkout. The card is saved only with `autoTopup`. */
+        addMoney: (amountUsd: number, autoTopup?: AutoTopup) => Promise<{
+            data: {
+                url: string;
+            };
+        }>;
+        setAutoTopup: (settings: AutoTopup) => Promise<{
+            data: DeveloperBalance;
+        }>;
     };
     /**
      * Legacy per-principal keys (`sk-ac-*`).
@@ -3624,6 +3847,7 @@ declare class CommonsClient {
                 month: string;
                 currency: "credits";
                 debited: number;
+                debitedUsd?: number;
                 rows: Array<{
                     day: string;
                     service: string;
@@ -3631,12 +3855,23 @@ declare class CommonsClient {
                     agentId: string | null;
                     entries: number;
                     credits: number;
+                    priceUsd?: number;
                     inputTokens: number;
                     outputTokens: number;
                     durationMs: number;
                     units: number;
                 }>;
             };
+        }>;
+        /**
+         * Your app's calls, spending, people, refusals and limits. For a project
+         * key with billing:read, on your server.
+         */
+        usage: (range?: {
+            from?: string;
+            to?: string;
+        }) => Promise<{
+            data: AppReport;
         }>;
         /** Public product catalog served from the backend source of truth. */
         catalog: () => Promise<{
@@ -3691,7 +3926,13 @@ declare class CommonsClient {
 declare class CommonsError extends Error {
     readonly status: number;
     readonly data?: unknown | undefined;
-    constructor(message: string, status: number, data?: unknown | undefined);
+    /** Why, in a form code can act on: app_busy, insufficient_balance and so on. */
+    readonly code?: string;
+    /** Seconds to wait before trying again. */
+    readonly retryAfter?: number;
+    constructor(message: string, status: number, data?: unknown | undefined, retryAfter?: number);
+    /** Turned away before any work began, so the same call can be sent again. */
+    get busy(): boolean;
 }
 
 /** An expression your character can show, with a hint on when it fits. */
@@ -3827,4 +4068,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type ChatExchange, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatResult, type ChatStage, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperProject, type DeveloperProjectEnvironment, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelConfig, type ModelProvider, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectVideoSettings, type RunParams, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type ChatExchange, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatResult, type ChatStage, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelConfig, type ModelProvider, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectVideoSettings, type RunParams, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

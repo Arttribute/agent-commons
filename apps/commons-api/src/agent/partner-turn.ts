@@ -113,8 +113,8 @@ type Dependencies = {
   models: Pick<ModelProviderFactory, 'resolveRunModel' | 'build'>;
   usage: Pick<
     UsageService,
-    'authorizeAgentRun' | 'authorizeModelCall' | 'record' | 'finalizeAgentRun'
-  >;
+    'authorizeAgentRun' | 'authorizeModelCall' | 'finalizeAgentRun'
+  > & { record: (event: Parameters<UsageService['record']>[0]) => Promise<unknown> };
 };
 
 function requirePartner(p: ApiKeyPrincipal) {
@@ -260,6 +260,7 @@ export async function partnerTurn(
       inputTokens,
       outputTokens,
       cachedTokens,
+      tokens.cacheWriteTokens,
     );
     await usage.record({
       ...meter,
@@ -430,6 +431,7 @@ export async function partnerStream(
                   inputTokens,
                   outputTokens,
                   cachedTokens: 0,
+                  cacheWriteTokens: 0,
                   totalTokens: inputTokens + outputTokens,
                 };
               })()
@@ -452,6 +454,7 @@ export async function partnerStream(
             inputTokens,
             outputTokens,
             cachedTokens,
+            tokens.cacheWriteTokens,
           ),
         });
       }

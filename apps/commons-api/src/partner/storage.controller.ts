@@ -9,8 +9,10 @@ import {
   HttpCode,
   Injectable,
   NotFoundException,
+  Optional,
   Param,
   Post,
+  Query,
   Req,
   Res,
   ServiceUnavailableException,
@@ -24,7 +26,6 @@ import { memoryStorage } from 'multer';
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { Response } from 'express';
-import { sql } from 'drizzle-orm';
 import {
   S3Client,
   DeleteObjectCommand,
@@ -34,7 +35,10 @@ import {
   ListObjectsV2Command,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
+import { DeveloperBillingService } from '~/billing/developer-billing.service';
+import { AppMeter } from '~/capacity/app-meter.service';
 import { DatabaseService } from '~/modules/database';
+import { StorageTotals, type StorageOwner } from './storage-totals';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 
 // Operators can size a deployment without a release. Listing is paged below.
@@ -47,6 +51,13 @@ const limits = {
   bytes: limit('PROJECT_STORAGE_MAX_MIB', 4096) * 1024 * 1024,
   objectBytes: 20 * 1024 * 1024,
 };
+const paidLimits = {
+  ...limits,
+  objects: limit('PROJECT_STORAGE_PAID_MAX_OBJECTS', 5_000_000),
+  bytes: limit('PROJECT_STORAGE_PAID_MAX_MIB', 5 * 1024 * 1024) * 1024 * 1024,
+};
+/** A listing this long comes in pages. */
+const wholeList = 5_000;
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function objectId(id: string) {
@@ -64,6 +75,14 @@ export function storagePrefix(
   return (
     'project-media/v1/' + hash(JSON.stringify([workspaceId, projectId])) + '/'
   );
+}
+function storageOwner(req: ProjectRequest): StorageOwner {
+  const p = req.principal!;
+  return {
+    projectId: p.projectId!,
+    workspaceId: p.workspaceId!,
+    principalId: p.principalId,
+  };
 }
 // No names, URLs, S3 options or project IDs come from multipart fields. This
 // checks container signatures only. Callers remain responsible for content.
@@ -113,6 +132,13 @@ function absent(error: unknown) {
     (error as { name?: string })?.name || '',
   );
 }
+function taken(error: unknown) {
+  const { name, $metadata } = (error ?? {}) as {
+    name?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return name === 'PreconditionFailed' || $metadata?.httpStatusCode === 412;
+}
 @Injectable()
 class StorageUploadGuard implements CanActivate {
   canActivate(ctx: ExecutionContext) {
@@ -129,15 +155,22 @@ export class StorageController {
     region: process.env.AGENT_FILES_S3_REGION || process.env.AWS_REGION,
     maxAttempts: 2,
   });
-  constructor(private readonly db: DatabaseService) {}
+  private readonly totals: StorageTotals;
+  constructor(
+    db: DatabaseService,
+    @Optional() private readonly developer?: DeveloperBillingService,
+    @Optional() private readonly meter?: AppMeter,
+  ) {
+    this.totals = new StorageTotals(db);
+  }
   private bucket() {
     const bucket = process.env.AGENT_FILES_S3_BUCKET;
     if (!bucket)
       throw new ServiceUnavailableException('Private storage unavailable');
     return bucket;
   }
-  // The bounded bucket prefix is the inventory. There is no second index
-  // to rebuild after a failed request or a process restart.
+  // The bucket prefix is the inventory. Running totals sit beside it so an
+  // upload does not have to list every file.
   private async inventory(prefix: string) {
     const found: { Key?: string; Size?: number; LastModified?: Date }[] = [];
     let token: string | undefined;
@@ -155,8 +188,20 @@ export class StorageController {
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
       if (page.IsTruncated && !token)
         throw new ServiceUnavailableException('Check storage quota');
-    } while (token && found.length <= limits.objects);
-    const items = found.map((entry) => {
+    } while (token && found.length <= wholeList);
+    if (token) throw new ServiceUnavailableException('List this project in pages');
+    const items = this.items(prefix, found);
+    return {
+      items,
+      bytes: items.reduce((n, item) => n + item.bytes, 0),
+      limits,
+    };
+  }
+  private items(
+    prefix: string,
+    found: { Key?: string; Size?: number; LastModified?: Date }[],
+  ) {
+    return found.map((entry) => {
       if (
         !entry.Key?.startsWith(prefix) ||
         !uuid.test(entry.Key.slice(prefix.length)) ||
@@ -169,19 +214,45 @@ export class StorageController {
         modified: entry.LastModified,
       };
     });
-    return {
-      items,
-      bytes: items.reduce((n, item) => n + item.bytes, 0),
-      limits,
-    };
   }
   @Get()
   async list(
     @Req() req: ProjectRequest,
     @Res({ passthrough: true }) res: Response,
+    @Query('after') after?: string,
   ) {
+    const prefix = storagePrefix(req, 'read');
+    const owner = storageOwner(req);
     res.setHeader('Cache-Control', 'private, no-store');
-    return { data: await this.inventory(storagePrefix(req, 'read')) };
+    const [totals, most] = await Promise.all([
+      this.totals.read(owner),
+      this.allowance(owner),
+    ]);
+    if (!after && (totals?.objects ?? 0) <= wholeList) {
+      const all = await this.inventory(prefix);
+      if (totals?.bytes !== all.bytes || totals.objects !== all.items.length)
+        await this.totals.set(owner, all.bytes, all.items.length);
+      return { data: { ...all, limits: most } };
+    }
+    const page = await this.s3.send(
+      new ListObjectsV2Command({
+        Bucket: this.bucket(),
+        Prefix: prefix,
+        MaxKeys: 1000,
+        ...(after ? { StartAfter: prefix + objectId(after) } : {}),
+      }),
+      { abortSignal: AbortSignal.timeout(4000) },
+    );
+    const items = this.items(prefix, page.Contents || []);
+    return {
+      data: {
+        items,
+        bytes: totals?.bytes ?? 0,
+        objects: totals?.objects ?? items.length,
+        limits: most,
+        next: page.IsTruncated ? items.at(-1)?.id : undefined,
+      },
+    };
   }
   @Post(':id')
   @UseGuards(StorageUploadGuard)
@@ -197,6 +268,7 @@ export class StorageController {
     @UploadedFile() file?: Express.Multer.File,
   ) {
     const prefix = storagePrefix(req, 'write');
+    const owner = storageOwner(req);
     const object = { Bucket: this.bucket(), Key: prefix + objectId(id) };
     if (!file?.buffer?.length || file.buffer.length > limits.objectBytes)
       throw new BadRequestException('Check file size');
@@ -205,48 +277,59 @@ export class StorageController {
       sha256 = hash(file.buffer);
     if (mimeType !== file.mimetype)
       throw new BadRequestException('Mismatched media type');
-    // Serialize capacity checks across replicas. Do not wait behind a slow
-    // writer. Lock only after the bounded upload has arrived in full.
-    return this.db.transaction(async (tx) => {
-      const [lock] = await tx.execute(
-        sql`select pg_try_advisory_xact_lock(hashtextextended(${prefix}, 42)) as acquired`,
+    const most = await this.allowance(owner);
+    if (!(await this.totals.read(owner))) {
+      const counted = await this.inventory(prefix);
+      await this.totals.set(owner, counted.bytes, counted.items.length, true);
+    }
+    // Claim the space first. Files are then written side by side.
+    if (!(await this.totals.claim(owner, bytes, most))) {
+      if (await this.same(object, sha256)) return { data: { id, bytes, mimeType, sha256 } };
+      throw new ConflictException('Storage limit reached');
+    }
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          ...object,
+          IfNoneMatch: '*',
+          Body: file.buffer,
+          ContentLength: bytes,
+          ContentType: mimeType,
+          ContentDisposition: 'attachment',
+          CacheControl: 'private, no-store',
+          Metadata: { sha256 },
+          ChecksumSHA256: Buffer.from(sha256, 'hex').toString('base64'),
+          ServerSideEncryption: process.env.AGENT_FILES_S3_KMS_KEY_ID
+            ? 'aws:kms'
+            : 'AES256',
+          SSEKMSKeyId: process.env.AGENT_FILES_S3_KMS_KEY_ID,
+        }),
+        { abortSignal: AbortSignal.timeout(12000) },
       );
-      if (!lock?.acquired)
-        throw new ConflictException('Project is writing. Retry shortly.');
-      const existing = await this.inventory(prefix);
-      if (existing.items.some((item) => item.id === id)) {
-        const head = await this.s3.send(new HeadObjectCommand(object), {
-          abortSignal: AbortSignal.timeout(3000),
-        });
-        if (head.Metadata?.sha256 !== sha256)
-          throw new ConflictException('Object ID already used');
-      } else {
-        if (
-          existing.items.length >= limits.objects ||
-          existing.bytes + bytes > limits.bytes
-        )
-          throw new ConflictException('Storage limit reached');
-        await this.s3.send(
-          new PutObjectCommand({
-            ...object,
-            IfNoneMatch: '*',
-            Body: file.buffer,
-            ContentLength: bytes,
-            ContentType: mimeType,
-            ContentDisposition: 'attachment',
-            CacheControl: 'private, no-store',
-            Metadata: { sha256 },
-            ChecksumSHA256: Buffer.from(sha256, 'hex').toString('base64'),
-            ServerSideEncryption: process.env.AGENT_FILES_S3_KMS_KEY_ID
-              ? 'aws:kms'
-              : 'AES256',
-            SSEKMSKeyId: process.env.AGENT_FILES_S3_KMS_KEY_ID,
-          }),
-          { abortSignal: AbortSignal.timeout(12000) },
-        );
-      }
-      return { data: { id, bytes, mimeType, sha256 } };
-    });
+    } catch (error) {
+      await this.totals.release(owner, bytes);
+      if (!taken(error)) throw error;
+      // The same file again is a retry. A different one must not replace it.
+      if (!(await this.same(object, sha256)))
+        throw new ConflictException('Object ID already used');
+    }
+    return { data: { id, bytes, mimeType, sha256 } };
+  }
+  private async same(object: { Bucket: string; Key: string }, sha256: string) {
+    const head = await this.s3
+      .send(new HeadObjectCommand(object), {
+        abortSignal: AbortSignal.timeout(3000),
+      })
+      .catch((error) => {
+        if (absent(error)) return null;
+        throw error;
+      });
+    return head?.Metadata?.sha256 === sha256;
+  }
+  /** An app that pays for its storage is not held to the included allowance. */
+  private async allowance(owner: StorageOwner) {
+    const paid = await this.developer?.payer(owner.principalId);
+    return paid ? paidLimits : limits;
   }
   @Get(':id')
   async download(
@@ -255,6 +338,7 @@ export class StorageController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const output = await this.source(req, id);
+    await this.meter?.transferred(output.ContentLength ?? 0);
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
@@ -311,5 +395,6 @@ export class StorageController {
       new DeleteObjectCommand({ ...object, VersionId: head.VersionId }),
       { abortSignal: AbortSignal.timeout(5000) },
     );
+    await this.totals.release(storageOwner(req), head.ContentLength ?? 0);
   }
 }

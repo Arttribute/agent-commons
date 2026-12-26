@@ -7,6 +7,7 @@ import {
   Header,
   HttpCode,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Req,
@@ -20,6 +21,7 @@ import {
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { DatabaseService } from '~/modules/database';
+import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { UsageService } from '~/modules/usage';
 import { BytePlusMediaProvider } from '~/media/providers/byteplus-media.provider';
 import { OpenAIMediaProvider } from '~/media/providers/openai-media.provider';
@@ -278,8 +280,9 @@ export class PartnerMediaController {
   constructor(
     db: DatabaseService,
     private readonly usage: UsageService,
+    @Optional() developer?: DeveloperBillingService,
   ) {
-    this.files = new StorageController(db);
+    this.files = new StorageController(db, developer);
   }
   private bucket() {
     const bucket = process.env.AGENT_FILES_S3_BUCKET;

@@ -12,6 +12,8 @@ export interface ApiKeyPrincipal {
   workspaceId?: string | null;
   projectId?: string | null;
   scopes?: string[];
+  /** Opaque ID an app sent for the person it is serving. */
+  endUser?: string;
   authMethod?:
     | 'identity_token'
     | 'personal_access_token'

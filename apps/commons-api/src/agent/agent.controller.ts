@@ -28,6 +28,7 @@ import { memoryStorage } from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { AgentService } from './agent.service';
 import { HeartbeatService } from './heartbeat.service';
+import { PartnerStreamGuard, openedStream } from './partner-stream.guard';
 import { RunStreamRegistry } from './run-stream.registry';
 import { PinataService } from '~/pinata/pinata.service';
 import { TypedBody } from '@nestia/core';
@@ -169,6 +170,7 @@ export class AgentController {
 
   @Post('run/stream')
   @Sse('run/stream')
+  @UseGuards(PartnerStreamGuard)
   @Header('X-Accel-Buffering', 'no')
   @Header('Cache-Control', 'no-cache, no-transform')
   async runAgentStream(
@@ -176,10 +178,8 @@ export class AgentController {
     @Headers('x-initiator') initiatorHeader: string,
     @Req() req: any,
   ) {
-    if (restrictedPartner(req.principal)) {
-      const stream = await this.agent.streamPartnerTurn(req.principal, body);
-      return stream.pipe(map((data) => ({ data })));
-    }
+    const opened = openedStream(req);
+    if (opened) return opened;
     // Accept initiator from header (SDK / proxied web requests) or body (direct callers).
     const principal = req.principal as
       | {

@@ -52,6 +52,72 @@ describe("CommonsClient", () => {
     await client.storage.list();
     expect(fetch.mock.calls[3][0]).toBe("http://api.test/v1/storage/objects");
   });
+  describe("when Agent Commons is busy", () => {
+    const busy = (code: string, retryAfter = 0.01, status = 429) =>
+      Response.json({ code, message: "Busy", retryAfter }, { status });
+    const answer = () =>
+      new Response(
+        'data: {"type":"done","content":"Hi","usage":{"inputTokens":1,"outputTokens":1},"metadata":{"execution":"isolated-text","complete":true,"model":{"modelId":"m"}}}\n\n',
+      );
+    const read = async (client: CommonsClient, signal?: AbortSignal) => {
+      const events = [];
+      for await (const event of client.chat.stream({ agentId: "a", content: "Hi", signal })) events.push(event);
+      return events;
+    };
+    it("waits as asked and sends the same call again", async () => {
+      const fetch = jest.fn()
+        .mockResolvedValueOnce(busy("app_busy"))
+        .mockResolvedValueOnce(busy("overloaded", 0.01, 503))
+        .mockResolvedValueOnce(answer());
+      expect(await read(makeClient(fetch))).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch.mock.calls[2][1].body).toBe(fetch.mock.calls[0][1].body);
+    });
+    it("reports the reason once waiting would take too long", async () => {
+      const fetch = jest.fn().mockImplementation(async () => busy("app_rate_limit", 40));
+      await expect(read(makeClient(fetch))).rejects.toMatchObject({
+        status: 429, code: "app_rate_limit", retryAfter: 40, busy: true, message: "Busy",
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+    it("never repeats a call that may have started, or one that needs money", async () => {
+      for (const response of [
+        () => busy("insufficient_balance", 0.01, 402),
+        () => Response.json({ message: "Partner model unavailable" }, { status: 503 }),
+        () => Response.json({ message: "Too many" }, { status: 429 }),
+      ]) {
+        const fetch = jest.fn().mockImplementation(async () => response());
+        await expect(read(makeClient(fetch))).rejects.toMatchObject({ busy: false });
+        expect(fetch).toHaveBeenCalledTimes(1);
+      }
+    });
+    it("reads the gateway's errors and its Retry-After header", async () => {
+      const fetch = jest.fn().mockImplementation(async () =>
+        Response.json({ error: { code: "gateway_rate_limit", message: "Slow down" } }, { status: 429, headers: { "retry-after": "30" } }));
+      await expect(makeClient(fetch).runtime.speech({} as never)).rejects.toMatchObject({
+        code: "gateway_rate_limit", retryAfter: 30, message: "Slow down",
+      });
+    });
+    it("stops waiting when the caller gives up", async () => {
+      const fetch = jest.fn().mockImplementation(async () => busy("user_busy", 5));
+      const stop = new AbortController();
+      const reading = read(makeClient(fetch), stop.signal);
+      setTimeout(() => stop.abort(new Error("left")), 20);
+      await expect(reading).rejects.toThrow("left");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+  it("tells people apart without letting a name through", async () => {
+    const fetch = makeFetch({ data: {} });
+    const client = makeClient(fetch);
+    await client.forUser("c_81f2").billing.usage({ from: "2026-12-01T00:00:00Z" });
+    expect(fetch.mock.calls[0][0]).toBe("http://api.test/v1/project-usage?from=2026-12-01T00%3A00%3A00Z");
+    expect(fetch.mock.calls[0][1].headers["commons-end-user"]).toBe("c_81f2");
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer test-key");
+    await client.billing.usage();
+    expect(fetch.mock.calls[1][1].headers["commons-end-user"]).toBeUndefined();
+    expect(() => client.forUser("zoe@example.com")).toThrow("endUser");
+  });
   it.each(["gpt-transcribe", "gpt-4o-transcribe"] as const)("passes %s in the multipart body", async (model) => {
     const fetch = makeFetch({ data: { text: "example" } });
     const client = makeClient(fetch);

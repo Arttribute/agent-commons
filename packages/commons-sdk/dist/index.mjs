@@ -169,8 +169,9 @@ async function* streamedChat(open, { agentId, content, images, maxOutputTokens, 
 }
 
 // src/client.ts
-var CommonsClient = class {
+var CommonsClient = class _CommonsClient {
   constructor(config) {
+    this.config = config;
     this.baseUrl = (config.baseUrl ?? "https://api.agentcommons.io").replace(
       /\/$/,
       ""
@@ -179,7 +180,20 @@ var CommonsClient = class {
     this.identityToken = config.identityToken;
     this.apiKey = config.apiKey;
     this.initiator = config.initiator;
+    if (config.endUser !== void 0 && !/^[A-Za-z0-9_-]{1,64}$/.test(config.endUser))
+      throw new TypeError(
+        "endUser takes 1 to 64 letters, digits, dashes or underscores"
+      );
+    this.endUser = config.endUser;
+    this.maxWaitMs = config.maxWaitMs ?? 8e3;
     this._fetch = config.fetch ?? fetch;
+  }
+  /**
+   * The same client, acting for one person who uses your app. Each person gets
+   * a fair share of your app's limits and shows up in your usage.
+   */
+  forUser(endUser) {
+    return new _CommonsClient({ ...this.config, endUser });
   }
   // ── Helpers ───────────────────────────────────────────────────────────────
   headers(extra, json = true) {
@@ -187,7 +201,27 @@ var CommonsClient = class {
     if (json) h["Content-Type"] = "application/json";
     if (this.apiKey) h["Authorization"] = `Bearer ${this.apiKey}`;
     if (this.initiator) h["x-initiator"] = this.initiator;
+    if (this.endUser) h["commons-end-user"] = this.endUser;
     return { ...h, ...extra };
+  }
+  /** Every platform call. Waits its turn when asked to, then reports errors. */
+  async send(path, init) {
+    const started = Date.now();
+    for (; ; ) {
+      const res = await this._fetch(`${this.baseUrl}${path}`, init);
+      if (res.ok) return res;
+      const data = await this.errorPayload(res);
+      const error = new CommonsError(
+        this.errorMessage(data, res.statusText),
+        res.status,
+        data,
+        Number(res.headers.get("retry-after")) || void 0
+      );
+      const wait = (error.retryAfter ?? 1) * 1e3 * (1 + Math.random() / 4);
+      if (!error.busy || Date.now() - started + wait > this.maxWaitMs)
+        throw error;
+      await pause(wait, init.signal);
+    }
   }
   /**
    * Call an API route that is not yet represented by a resource namespace.
@@ -195,20 +229,12 @@ var CommonsClient = class {
    */
   async request(method, path, body, options = {}) {
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
-    const res = await this._fetch(`${this.baseUrl}${path}`, {
+    const res = await this.send(path, {
       method,
       headers: this.headers(options.headers, !isFormData),
       body: body === void 0 ? void 0 : isFormData ? body : JSON.stringify(body),
       signal: options.signal
     });
-    if (!res.ok) {
-      const err = await this.errorPayload(res);
-      throw new CommonsError(
-        this.errorMessage(err, res.statusText),
-        res.status,
-        err
-      );
-    }
     if (res.status === 204) return void 0;
     const contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("json")) {
@@ -266,16 +292,12 @@ var CommonsClient = class {
     return {
       checked: (params) => checkedChat(this, params),
       /** One isolated turn as it is written. Check every part before release. */
-      stream: (params) => streamedChat(async (body, signal) => {
-        const res = await this._fetch(this.baseUrl + "/v1/agents/run/stream", {
-          method: "POST",
-          headers: this.headers({ Accept: "text/event-stream" }),
-          body: JSON.stringify(body),
-          signal
-        });
-        if (!res.ok) throw new CommonsError("Chat stream unavailable", res.status, {});
-        return res;
-      }, params)
+      stream: (params) => streamedChat((body, signal) => this.send("/v1/agents/run/stream", {
+        method: "POST",
+        headers: this.headers({ Accept: "text/event-stream" }),
+        body: JSON.stringify(body),
+        signal
+      }), params)
     };
   }
   get runtime() {
@@ -287,13 +309,13 @@ var CommonsClient = class {
       },
       decide: (body, options = {}) => this.request("POST", "/v1/runtime/decisions", body, options),
       speech: async (body, signal) => {
-        const response = await this._fetch(this.baseUrl + "/v1/runtime/speech", {
+        const response = await this.send("/v1/runtime/speech", {
           method: "POST",
           headers: this.headers(),
           body: JSON.stringify(body),
           signal
         });
-        if (!response.ok || !response.body) throw new CommonsError("Speech unavailable", response.status, {});
+        if (!response.body) throw new CommonsError("Speech unavailable", response.status, {});
         return response.body;
       }
     };
@@ -325,7 +347,13 @@ var CommonsClient = class {
       return base + "/" + id;
     };
     return {
-      list: (options = {}) => this.request("GET", base, void 0, options),
+      /** A very large project comes in pages. Pass `next` back as `after`. */
+      list: ({ after, ...options } = {}) => this.request(
+        "GET",
+        base + (after ? "?after=" + encodeURIComponent(after) : ""),
+        void 0,
+        options
+      ),
       upload: (id, file, options = {}) => {
         const form = new FormData();
         form.set("file", file, "media");
@@ -337,12 +365,12 @@ var CommonsClient = class {
         );
       },
       download: async (id, options = {}) => {
-        const response = await this._fetch(this.baseUrl + path(id), {
+        const response = await this.send(path(id), {
           headers: this.headers(options.headers, false),
           signal: options.signal,
           redirect: "error"
         });
-        if (!response.ok || !response.body)
+        if (!response.body)
           throw new CommonsError("Private file unavailable", response.status, {});
         return response;
       },
@@ -554,14 +582,14 @@ var CommonsClient = class {
       get: () => this.request("GET", "/v1/copilot"),
       updateSettings: (params) => this.request("PUT", "/v1/copilot/settings", params),
       listChanges: (filter) => {
-        const query = new URLSearchParams();
-        if (filter?.status) query.set("status", filter.status);
+        const query2 = new URLSearchParams();
+        if (filter?.status) query2.set("status", filter.status);
         if (filter?.resourceType)
-          query.set("resourceType", filter.resourceType);
-        if (filter?.resourceId) query.set("resourceId", filter.resourceId);
+          query2.set("resourceType", filter.resourceType);
+        if (filter?.resourceId) query2.set("resourceId", filter.resourceId);
         return this.request(
           "GET",
-          `/v1/copilot/changes${query.size ? `?${query}` : ""}`
+          `/v1/copilot/changes${query2.size ? `?${query2}` : ""}`
         );
       },
       acceptChange: (changeId) => this.request("POST", `/v1/copilot/changes/${changeId}/accept`),
@@ -606,13 +634,13 @@ var CommonsClient = class {
         `/v1/workflows?ownerId=${ownerId}&ownerType=${ownerType}`
       ),
       discoverPublic: (filter) => {
-        const query = new URLSearchParams();
-        if (filter?.category) query.set("category", filter.category);
-        if (filter?.tags?.length) query.set("tags", filter.tags.join(","));
-        if (filter?.limit) query.set("limit", String(filter.limit));
+        const query2 = new URLSearchParams();
+        if (filter?.category) query2.set("category", filter.category);
+        if (filter?.tags?.length) query2.set("tags", filter.tags.join(","));
+        if (filter?.limit) query2.set("limit", String(filter.limit));
         return this.request(
           "GET",
-          `/v1/workflows/public${query.size ? `?${query}` : ""}`
+          `/v1/workflows/public${query2.size ? `?${query2}` : ""}`
         );
       },
       get: (workflowId) => this.request("GET", `/v1/workflows/${workflowId}`),
@@ -636,8 +664,8 @@ var CommonsClient = class {
         "DELETE",
         `/v1/workflows/${encodeURIComponent(workflowId)}/webhook-token`
       ),
-      executeWebhook: (token, payload, query) => {
-        const search = query ? new URLSearchParams(query).toString() : "";
+      executeWebhook: (token, payload, query2) => {
+        const search = query2 ? new URLSearchParams(query2).toString() : "";
         return this.request(
           "POST",
           `/v1/workflows/webhooks/${encodeURIComponent(token)}${search ? `?${search}` : ""}`,
@@ -831,14 +859,14 @@ var CommonsClient = class {
         `/v1/tool-permissions/tool/${encodeURIComponent(toolId)}`
       ),
       listForSubject: (subjectId, subjectType) => {
-        const query = new URLSearchParams({ subjectId, subjectType });
-        return this.request("GET", `/v1/tool-permissions/subject?${query}`);
+        const query2 = new URLSearchParams({ subjectId, subjectType });
+        return this.request("GET", `/v1/tool-permissions/subject?${query2}`);
       },
       accessibleTools: (subjectId, subjectType) => {
-        const query = new URLSearchParams({ subjectId, subjectType });
+        const query2 = new URLSearchParams({ subjectId, subjectType });
         return this.request(
           "GET",
-          `/v1/tool-permissions/accessible-tools?${query}`
+          `/v1/tool-permissions/accessible-tools?${query2}`
         );
       },
       grant: (params) => this.request("POST", "/v1/tool-permissions/grant", params),
@@ -852,11 +880,11 @@ var CommonsClient = class {
         `/v1/tool-permissions/check?${new URLSearchParams(params)}`
       ),
       checkAgentAccess: (toolId, agentId, userId) => {
-        const query = new URLSearchParams({ toolId, agentId });
-        if (userId) query.set("userId", userId);
+        const query2 = new URLSearchParams({ toolId, agentId });
+        if (userId) query2.set("userId", userId);
         return this.request(
           "GET",
-          `/v1/tool-permissions/check-agent-access?${query}`
+          `/v1/tool-permissions/check-agent-access?${query2}`
         );
       },
       transferOwnership: (params) => this.request("POST", "/v1/tool-permissions/transfer-ownership", params)
@@ -1016,6 +1044,7 @@ var CommonsClient = class {
   }
   // ── Developer projects and project API keys ──────────────────────────────
   get developer() {
+    const app = (id) => "/v1/developer/apps/" + encodeURIComponent(id);
     return {
       scopes: () => this.identityRequest("GET", "/api/platform/scopes"),
       exportPage: (projectId, cursor) => this.identityRequest(
@@ -1036,7 +1065,20 @@ var CommonsClient = class {
       revokeApiKey: (keyId) => this.identityRequest(
         "DELETE",
         `/api/platform/api-keys/${encodeURIComponent(keyId)}`
-      )
+      ),
+      // Usage, limits and prepaid balance, for the signed-in owner.
+      usage: (range = {}) => this.request(
+        "GET",
+        "/v1/developer/usage" + query(range)
+      ),
+      app: (projectId, range = {}) => this.request("GET", app(projectId) + query(range)),
+      /** Lower an app's limits or set a monthly budget. Leave a value out to clear it. */
+      setControls: (projectId, controls) => this.request("PUT", app(projectId) + "/controls", controls),
+      statement: (options = {}) => this.request("GET", "/v1/developer/statement" + query(options)),
+      balance: () => this.request("GET", "/v1/developer/balance"),
+      /** Opens Stripe Checkout. The card is saved only with `autoTopup`. */
+      addMoney: (amountUsd, autoTopup) => this.request("POST", "/v1/developer/balance/checkout", { amountUsd, autoTopup }),
+      setAutoTopup: (settings) => this.request("PUT", "/v1/developer/balance/auto", settings)
     };
   }
   // ── Legacy principal API keys ─────────────────────────────────────────────
@@ -1067,26 +1109,18 @@ var CommonsClient = class {
   }
   // ── SSE Streaming internals ───────────────────────────────────────────────
   async *_streamAgentRun(params) {
-    const res = await this._fetch(`${this.baseUrl}/v1/agents/run/stream`, {
+    const res = await this.send("/v1/agents/run/stream", {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify(params)
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ message: res.statusText }));
-      throw new CommonsError(err.message ?? res.statusText, res.status, err);
-    }
     yield* this._parseEventStream(res);
   }
   async *_streamSse(path) {
-    const res = await this._fetch(`${this.baseUrl}${path}`, {
+    const res = await this.send(path, {
       method: "GET",
       headers: this.headers({ Accept: "text/event-stream" })
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ message: res.statusText }));
-      throw new CommonsError(err.message ?? res.statusText, res.status, err);
-    }
     yield* this._parseEventStream(res);
   }
   async *_parseEventStream(res) {
@@ -1223,8 +1257,8 @@ var CommonsClient = class {
       /** Get memory stats for an agent. */
       stats: (agentId) => this.request("GET", `/v1/memory/agents/${agentId}/stats`),
       /** Retrieve memories most relevant to a query. */
-      retrieve: (agentId, query, limit) => {
-        const params = new URLSearchParams({ q: query });
+      retrieve: (agentId, query2, limit) => {
+        const params = new URLSearchParams({ q: query2 });
         if (limit) params.set("limit", String(limit));
         return this.request(
           "GET",
@@ -1267,14 +1301,14 @@ var CommonsClient = class {
   get activity() {
     return {
       list: (filter) => {
-        const query = new URLSearchParams();
-        if (filter?.actorId) query.set("actorId", filter.actorId);
-        if (filter?.eventType) query.set("eventType", filter.eventType);
-        if (filter?.since) query.set("since", filter.since);
-        if (filter?.limit) query.set("limit", String(filter.limit));
+        const query2 = new URLSearchParams();
+        if (filter?.actorId) query2.set("actorId", filter.actorId);
+        if (filter?.eventType) query2.set("eventType", filter.eventType);
+        if (filter?.since) query2.set("since", filter.since);
+        if (filter?.limit) query2.set("limit", String(filter.limit));
         return this.request(
           "GET",
-          `/v1/activity/events${query.size ? `?${query}` : ""}`
+          `/v1/activity/events${query2.size ? `?${query2}` : ""}`
         );
       }
     };
@@ -1282,22 +1316,22 @@ var CommonsClient = class {
   get logs() {
     return {
       list: (agentId, filter) => {
-        const query = new URLSearchParams();
-        if (filter?.sessionId) query.set("sessionId", filter.sessionId);
-        if (filter?.limit) query.set("limit", String(filter.limit));
+        const query2 = new URLSearchParams();
+        if (filter?.sessionId) query2.set("sessionId", filter.sessionId);
+        if (filter?.limit) query2.set("limit", String(filter.limit));
         return this.request(
           "GET",
-          `/v1/logs/agents/${encodeURIComponent(agentId)}${query.size ? `?${query}` : ""}`
+          `/v1/logs/agents/${encodeURIComponent(agentId)}${query2.size ? `?${query2}` : ""}`
         );
       },
       observability: (agentId, filter) => {
-        const query = new URLSearchParams();
-        if (filter?.from) query.set("from", filter.from);
-        if (filter?.to) query.set("to", filter.to);
-        if (filter?.limit) query.set("limit", String(filter.limit));
+        const query2 = new URLSearchParams();
+        if (filter?.from) query2.set("from", filter.from);
+        if (filter?.to) query2.set("to", filter.to);
+        if (filter?.limit) query2.set("limit", String(filter.limit));
         return this.request(
           "GET",
-          `/v1/logs/agents/${encodeURIComponent(agentId)}/observability${query.size ? `?${query}` : ""}`
+          `/v1/logs/agents/${encodeURIComponent(agentId)}/observability${query2.size ? `?${query2}` : ""}`
         );
       }
     };
@@ -1318,29 +1352,29 @@ var CommonsClient = class {
         return this.request("POST", "/v1/files/upload", body);
       },
       get: (fileId, context) => {
-        const query = new URLSearchParams();
-        if (context?.agentId) query.set("agentId", context.agentId);
-        if (context?.sessionId) query.set("sessionId", context.sessionId);
+        const query2 = new URLSearchParams();
+        if (context?.agentId) query2.set("agentId", context.agentId);
+        if (context?.sessionId) query2.set("sessionId", context.sessionId);
         return this.request(
           "GET",
-          `/v1/files/${encodeURIComponent(fileId)}${query.size ? `?${query}` : ""}`
+          `/v1/files/${encodeURIComponent(fileId)}${query2.size ? `?${query2}` : ""}`
         );
       },
       content: (fileId, options) => {
-        const query = new URLSearchParams();
-        if (options?.agentId) query.set("agentId", options.agentId);
-        if (options?.sessionId) query.set("sessionId", options.sessionId);
+        const query2 = new URLSearchParams();
+        if (options?.agentId) query2.set("agentId", options.agentId);
+        if (options?.sessionId) query2.set("sessionId", options.sessionId);
         if (options?.offset !== void 0)
-          query.set("offset", String(options.offset));
+          query2.set("offset", String(options.offset));
         if (options?.maxChars !== void 0)
-          query.set("maxChars", String(options.maxChars));
+          query2.set("maxChars", String(options.maxChars));
         if (options?.includeImageUrls !== void 0)
-          query.set("includeImageUrls", String(options.includeImageUrls));
+          query2.set("includeImageUrls", String(options.includeImageUrls));
         if (options?.includeDownloadUrl !== void 0)
-          query.set("includeDownloadUrl", String(options.includeDownloadUrl));
+          query2.set("includeDownloadUrl", String(options.includeDownloadUrl));
         return this.request(
           "GET",
-          `/v1/files/${encodeURIComponent(fileId)}/content${query.size ? `?${query}` : ""}`
+          `/v1/files/${encodeURIComponent(fileId)}/content${query2.size ? `?${query2}` : ""}`
         );
       }
     };
@@ -1348,21 +1382,21 @@ var CommonsClient = class {
   get library() {
     return {
       list: (filter) => {
-        const query = new URLSearchParams();
-        if (filter?.query) query.set("query", filter.query);
-        if (filter?.view) query.set("view", filter.view);
-        if (filter?.source) query.set("source", filter.source);
+        const query2 = new URLSearchParams();
+        if (filter?.query) query2.set("query", filter.query);
+        if (filter?.view) query2.set("view", filter.view);
+        if (filter?.source) query2.set("source", filter.source);
         if (filter?.favorite !== void 0)
-          query.set("favorite", String(filter.favorite));
-        if (filter?.sessionId) query.set("sessionId", filter.sessionId);
-        if (filter?.agentId) query.set("agentId", filter.agentId);
+          query2.set("favorite", String(filter.favorite));
+        if (filter?.sessionId) query2.set("sessionId", filter.sessionId);
+        if (filter?.agentId) query2.set("agentId", filter.agentId);
         if (filter?.limit !== void 0)
-          query.set("limit", String(filter.limit));
+          query2.set("limit", String(filter.limit));
         if (filter?.offset !== void 0)
-          query.set("offset", String(filter.offset));
+          query2.set("offset", String(filter.offset));
         return this.request(
           "GET",
-          `/v1/library${query.size ? `?${query}` : ""}`
+          `/v1/library${query2.size ? `?${query2}` : ""}`
         );
       },
       get: (itemId) => this.request("GET", `/v1/library/${encodeURIComponent(itemId)}`),
@@ -1436,15 +1470,15 @@ var CommonsClient = class {
         `${spacePath(spaceId)}/folders/${encodeURIComponent(folderId)}`
       ),
       listDocuments: (spaceId, options) => {
-        const query = new URLSearchParams();
-        if (options?.query) query.set("query", options.query);
+        const query2 = new URLSearchParams();
+        if (options?.query) query2.set("query", options.query);
         if (options?.includeContent !== void 0)
-          query.set("includeContent", String(options.includeContent));
+          query2.set("includeContent", String(options.includeContent));
         if (options?.limit !== void 0)
-          query.set("limit", String(options.limit));
+          query2.set("limit", String(options.limit));
         return this.request(
           "GET",
-          `${spacePath(spaceId)}/documents${query.size ? `?${query}` : ""}`
+          `${spacePath(spaceId)}/documents${query2.size ? `?${query2}` : ""}`
         );
       },
       getDocument: (spaceId, documentId) => this.request("GET", documentPath(spaceId, documentId)),
@@ -1457,12 +1491,12 @@ var CommonsClient = class {
       }),
       graph: (spaceId) => this.request("GET", `${spacePath(spaceId)}/graph`),
       search: (params) => {
-        const query = new URLSearchParams({ query: params.query });
+        const query2 = new URLSearchParams({ query: params.query });
         if (params.spaceIds?.length)
-          query.set("spaceIds", params.spaceIds.join(","));
+          query2.set("spaceIds", params.spaceIds.join(","));
         if (params.limit !== void 0)
-          query.set("limit", String(params.limit));
-        return this.request("GET", `/v1/knowledge/search?${query}`);
+          query2.set("limit", String(params.limit));
+        return this.request("GET", `/v1/knowledge/search?${query2}`);
       }
     };
   }
@@ -1470,23 +1504,23 @@ var CommonsClient = class {
   get spaces() {
     return {
       list: (filter) => {
-        const query = new URLSearchParams();
-        if (filter?.memberId) query.set("memberId", filter.memberId);
-        if (filter?.memberType) query.set("memberType", filter.memberType);
+        const query2 = new URLSearchParams();
+        if (filter?.memberId) query2.set("memberId", filter.memberId);
+        if (filter?.memberType) query2.set("memberType", filter.memberType);
         if (filter?.agentIds?.length)
-          query.set("agentIds", filter.agentIds.join(","));
+          query2.set("agentIds", filter.agentIds.join(","));
         if (filter?.publicOnly !== void 0)
-          query.set("publicOnly", String(filter.publicOnly));
-        if (filter?.search) query.set("search", filter.search);
+          query2.set("publicOnly", String(filter.publicOnly));
+        if (filter?.search) query2.set("search", filter.search);
         if (filter?.includeMembers !== void 0)
-          query.set("includeMembers", String(filter.includeMembers));
+          query2.set("includeMembers", String(filter.includeMembers));
         if (filter?.limit !== void 0)
-          query.set("limit", String(filter.limit));
+          query2.set("limit", String(filter.limit));
         if (filter?.offset !== void 0)
-          query.set("offset", String(filter.offset));
+          query2.set("offset", String(filter.offset));
         return this.request(
           "GET",
-          `/v1/spaces${query.size ? `?${query}` : ""}`
+          `/v1/spaces${query2.size ? `?${query2}` : ""}`
         );
       },
       create: (params, creator) => this.request("POST", "/v1/spaces", params, {
@@ -1527,15 +1561,15 @@ var CommonsClient = class {
         `/v1/spaces/${encodeURIComponent(spaceId)}/members/${encodeURIComponent(memberId)}?memberType=${memberType}`
       ),
       listMessages: (spaceId, filter) => {
-        const query = new URLSearchParams();
+        const query2 = new URLSearchParams();
         if (filter?.limit !== void 0)
-          query.set("limit", String(filter.limit));
+          query2.set("limit", String(filter.limit));
         if (filter?.offset !== void 0)
-          query.set("offset", String(filter.offset));
-        if (filter?.memberId) query.set("memberId", filter.memberId);
+          query2.set("offset", String(filter.offset));
+        if (filter?.memberId) query2.set("memberId", filter.memberId);
         return this.request(
           "GET",
-          `/v1/spaces/${encodeURIComponent(spaceId)}/messages${query.size ? `?${query}` : ""}`
+          `/v1/spaces/${encodeURIComponent(spaceId)}/messages${query2.size ? `?${query2}` : ""}`
         );
       },
       sendMessage: (spaceId, params, sender) => this.request(
@@ -1688,6 +1722,11 @@ var CommonsClient = class {
   get billing() {
     return {
       project: (month) => this.request("GET", "/v1/project-billing" + (month ? "?month=" + encodeURIComponent(month) : "")),
+      /**
+       * Your app's calls, spending, people, refusals and limits. For a project
+       * key with billing:read, on your server.
+       */
+      usage: (range = {}) => this.request("GET", "/v1/project-usage" + query(range)),
       /** Public product catalog served from the backend source of truth. */
       catalog: () => this.request("GET", "/v1/billing/catalog"),
       /** Current plan, status, and entitlements for the caller. */
@@ -1716,14 +1755,51 @@ var CommonsClient = class {
     };
   }
 };
+var busyCodes = /* @__PURE__ */ new Set([
+  "user_busy",
+  "user_rate_limit",
+  "app_busy",
+  "app_rate_limit",
+  "gateway_rate_limit",
+  "overloaded"
+]);
 var CommonsError = class extends Error {
-  constructor(message, status, data) {
+  constructor(message, status, data, retryAfter) {
     super(message);
     this.status = status;
     this.data = data;
     this.name = "CommonsError";
+    const body = data ?? {};
+    const code = body.code ?? body.error?.code;
+    if (typeof code === "string") this.code = code;
+    this.retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : retryAfter;
+  }
+  /** Turned away before any work began, so the same call can be sent again. */
+  get busy() {
+    return this.code !== void 0 && busyCodes.has(this.code);
   }
 };
+function query(values) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(values))
+    if (value) params.set(name, value);
+  const text = params.toString();
+  return text ? "?" + text : "";
+}
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
 
 // src/workflow-templates.ts
 function toolName(prefix, name) {

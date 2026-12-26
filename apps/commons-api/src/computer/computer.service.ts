@@ -12,7 +12,7 @@ import { EntitlementsService } from '~/billing/entitlements.service';
 import { ComputeProfile } from '~/billing/plan-catalog';
 import { creditsPerMinute } from '~/billing/compute-pricing';
 import { CreditService } from '~/credit';
-import { computerWindow } from '~/credit/project-billing';
+import { billedApp, computerWindow } from '~/credit/project-billing';
 import { v4 as uuidv4 } from 'uuid';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
@@ -246,6 +246,12 @@ export class ComputerService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
+    // An app with a developer balance pays for its computers from that.
+    if (
+      billedApp()?.principalId === ownerId &&
+      (await this.credits.developerBalance(ownerId)).availableUsd >= 0.01
+    )
+      return;
     const balance = await this.credits.getBalance({ principalId: ownerId });
     const required = creditsPerMinute(resourceProfile);
     if (balance.available < required) {

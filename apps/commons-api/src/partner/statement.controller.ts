@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
+import { UNITS_PER_USD } from '~/billing/rate-card';
+import { balanceOf } from '~/credit/project-billing';
 import { DatabaseService } from '~/modules/database';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 
@@ -33,24 +35,30 @@ export class StatementController {
   ) {
     const p = requireProject(req, 'billing:read');
     const [start, end] = period(month);
+    const balance = balanceOf(p.principalId);
     res.setHeader('Cache-Control', 'private, no-store');
     const entries = await this.db.execute(sql`
     select to_char(created_at at time zone 'UTC','YYYY-MM-DD') as day,
       event_type as service, coalesce(metadata->>'modelId',metadata->>'model') as model,
-      agent_id as "agentId", count(*)::int as entries, -sum(amount)::bigint as credits,
+      agent_id as "agentId",
+      sum(case when metadata->>'calls' ~ '^[0-9]{1,9}$' then (metadata->>'calls')::bigint else 1 end)::float8 as entries,
+      -coalesce(sum(amount) filter (where principal_id=${p.principalId}),0)::float8 as credits,
+      -coalesce(sum(amount) filter (where principal_id=${balance}),0)::float8 / ${UNITS_PER_USD} as "priceUsd",
       sum(case when metadata->>'inputTokens' ~ '^[0-9]{1,12}$' then (metadata->>'inputTokens')::bigint else 0 end) as "inputTokens",
       sum(case when metadata->>'outputTokens' ~ '^[0-9]{1,12}$' then (metadata->>'outputTokens')::bigint else 0 end) as "outputTokens",
       sum(case when metadata->>'durationMs' ~ '^[0-9]{1,12}$' then (metadata->>'durationMs')::bigint else 0 end) as "durationMs",
       sum(case when metadata->>'units' ~ '^[0-9]{1,12}$' then (metadata->>'units')::bigint else 0 end) as units
     from credit_ledger_entry
-    where principal_id=${p.principalId} and created_at>=${start}::timestamptz and created_at<${end}::timestamptz
+    where principal_id in (${p.principalId}, ${balance}) and created_at>=${start}::timestamptz and created_at<${end}::timestamptz
       and metadata->'commonsBilling'->>'projectId'=${p.projectId}
       and metadata->'commonsBilling'->>'workspaceId'=${p.workspaceId!}
       and voided_at is null and direction='debit'
     group by 1,2,3,4 order by 1,2,3,4`);
     const rows = Array.from(entries, (item) => ({
       ...item,
+      entries: Number(item.entries),
       credits: Number(item.credits),
+      priceUsd: Number(item.priceUsd),
       inputTokens: Number(item.inputTokens),
       outputTokens: Number(item.outputTokens),
       durationMs: Number(item.durationMs),
@@ -62,6 +70,10 @@ export class StatementController {
         month,
         currency: 'credits',
         debited: rows.reduce((sum, item) => sum + item.credits, 0),
+        // Calls paid from the prepaid dollar balance.
+        debitedUsd:
+          Math.round(rows.reduce((sum, item) => sum + item.priceUsd, 0) * 1e4) /
+          1e4,
         rows,
       },
     };

@@ -1198,9 +1198,115 @@ export interface CommonsClientConfig {
   identityToken?: string;
   apiKey?: string;
   initiator?: string;
+  /**
+   * An opaque ID for the person your app is serving, 1 to 64 letters, digits,
+   * dashes or underscores. Gives each person a fair share of your app's limits
+   * and shows people in your usage. Never send a name or an email address.
+   */
+  endUser?: string;
+  /**
+   * How long one call may wait when Agent Commons is busy and asks to try again
+   * shortly, in milliseconds. 0 turns waiting off. Only calls that were turned
+   * away before any work began are repeated, so nothing is charged twice.
+   */
+  maxWaitMs?: number;
   /** Fetch implementation — defaults to global fetch */
   fetch?: typeof fetch;
 }
+
+// ─── Apps: usage, limits and prepaid balance ─────────────────────────────────
+
+/** Turned away for now. Wait `retryAfter` seconds and try again. */
+export type BusyCode =
+  | "user_busy"
+  | "user_rate_limit"
+  | "app_busy"
+  | "app_rate_limit"
+  | "gateway_rate_limit"
+  | "overloaded";
+
+export type AppLimits = {
+  answersAtOnce: number;
+  requestsPerMinute: number;
+  userAnswersAtOnce: number;
+  userRequestsPerMinute: number;
+};
+export type AppCapacity = {
+  plan: string;
+  /** The most your plan allows. */
+  allowed: AppLimits;
+  /** What applies now. You can set lower limits of your own. */
+  limits: AppLimits;
+  /** Dollars from your balance, or plan credits. */
+  monthlyBudget: number | null;
+  now: { answers: number; waiting: number; requestsThisMinute: number };
+};
+export type AppUsageTotals = {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  /** Pictures, seconds, characters or bytes, depending on the service. */
+  units: number;
+  durationMs: number;
+  /** Plan credits spent. */
+  credits: number;
+  /** Dollars spent from your balance. */
+  priceUsd: number;
+};
+export type AppUsageReport = {
+  from: string;
+  to: string;
+  by: "hour" | "day";
+  totals: AppUsageTotals;
+  series: ({ at: string; service: string } & AppUsageTotals)[];
+  breakdown: ({ service: string; model: string; agentId: string | null } & AppUsageTotals)[];
+  /** Calls that were turned away, by reason. */
+  refused: { reason: string; calls: number }[];
+  people: {
+    daily: { day: string; people: number }[];
+    top: { id: string; calls: number; credits: number; priceUsd: number; days: number }[];
+  };
+};
+export type AppReport = AppUsageReport & { projectId: string; capacity: AppCapacity };
+export type AutoTopup = {
+  enabled: boolean;
+  belowUsd: number;
+  amountUsd: number;
+  /** The most automatic top-ups may charge in a calendar month. */
+  monthlyUsd: number;
+};
+export type DeveloperBalance = {
+  active: boolean;
+  balanceUsd: number;
+  availableUsd: number;
+  spentUsd: number;
+  monthUsd: number;
+  autoTopup: AutoTopup & { usedThisMonthUsd: number; stopped: string | null };
+  card: { id: string; brand?: string; last4?: string } | null;
+  limits: { minUsd: number; maxUsd: number };
+  charges: {
+    id: string;
+    kind: "manual" | "auto";
+    amountUsd: number;
+    status: "paid" | "failed";
+    error: string | null;
+    createdAt: string;
+  }[];
+};
+export type DeveloperStatement = {
+  month: string;
+  priceUsd: number;
+  credits: number;
+  calls: number;
+  rows: ({
+    day: string;
+    projectId: string;
+    service: string;
+    model: string;
+    agentId: string | null;
+  } & Omit<AppUsageTotals, "durationMs">)[];
+};
 
 // ─── Skill ────────────────────────────────────────────────────────────────────
 
@@ -1687,7 +1793,38 @@ export interface BillingCatalog {
     credits: number;
     priceUsd: number;
   }>;
+  /** Pay-as-you-go prices for apps, in dollars. */
+  developer?: DeveloperRates;
 }
+
+export type DeveloperRates = {
+  currency: "usd";
+  /** How much less model, media and voice prices are above each monthly amount. */
+  volume: { fromUsd: number; discount: number }[];
+  models: {
+    provider: string;
+    modelId: string;
+    name: string;
+    inputPerMillion: number;
+    cachedInputPerMillion: number;
+    outputPerMillion: number;
+  }[];
+  media: {
+    provider: string;
+    modelId: string;
+    name: string;
+    kind: string;
+    unit: string;
+    price: number;
+    note?: string;
+  }[];
+  voice: { liveCallPerMinute: number; transcriptionPerMinute: number };
+  decisionsPerMillionTokens: number;
+  computePerHour: Record<"starter" | "standard" | "performance" | "gpu", number>;
+  storagePerGbMonth: number;
+  freeStorageGb: number;
+  transferPerGb: number;
+};
 
 export interface SubscriptionInfo {
   planKey: PlanKey;

@@ -12,6 +12,7 @@ import {
   verifyCommonsIdentityToken,
 } from './identity-token';
 import { gatewayPrincipal } from './gateway-principal';
+import { endUserHeader, readEndUser } from '~/capacity/app-limits';
 
 export const PUBLIC_KEY = 'isPublic';
 
@@ -66,7 +67,12 @@ export class ApiKeyGuard implements CanActivate {
     // principal envelope. Public credentials never reach internal services.
     const forwardedPrincipal = gatewayPrincipal(request);
     if (forwardedPrincipal) {
-      request.principal = forwardedPrincipal;
+      const endUser =
+        forwardedPrincipal.projectId &&
+        readEndUser(request.headers[endUserHeader]);
+      request.principal = endUser
+        ? { ...forwardedPrincipal, endUser }
+        : forwardedPrincipal;
       return true;
     }
     if (forwardedPrincipal === null) {

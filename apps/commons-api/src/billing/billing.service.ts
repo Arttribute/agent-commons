@@ -4,6 +4,7 @@ import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { StripeProvider } from './stripe.provider';
 import { EntitlementsService } from './entitlements.service';
+import { publishedRates } from './rate-card';
 import {
   DEFAULT_PLAN,
   PLANS,
@@ -28,11 +29,11 @@ export class BillingService {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  private appEnv(): string {
+  appEnv(): string {
     return process.env.APP_ENV || process.env.NODE_ENV || 'development';
   }
 
-  private appOrigin(): string {
+  appOrigin(): string {
     // Where Stripe should send the user back to after checkout/portal.
     return (
       process.env.APP_ORIGIN ||
@@ -330,6 +331,7 @@ export class BillingService {
         credits: pack.credits,
         priceUsd: pack.priceUsd,
       })),
+      developer: publishedRates(),
     };
   }
 }

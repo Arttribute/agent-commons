@@ -1,3 +1,4 @@
+import { CapacityModule } from './capacity/capacity.module';
 import { Module } from '@nestjs/common';
 import { OperationsModule } from './operations/operations.module';
 import { AppController } from './app.controller';
@@ -69,6 +70,7 @@ import { MediaModule } from './media';
     A2aModule,
     SkillModule,
     UsageModule,
+    CapacityModule, // Global: limits, metering and analytics for apps
     CreditModule,
     BillingModule,
     FlagModule,

@@ -3,16 +3,16 @@ import { ComputeProfile } from './plan-catalog';
 /**
  * Credits charged per minute of computer uptime, by resource profile.
  *
- * Anchoring: raw sandbox compute runs ~$0.05/vCPU-hr (e2b/Daytona 2026). A
- * standard 2-vCPU box is ~$0.10-0.12/hr raw; at a ~4x margin that's ~$0.42/hr =
- * 7 credits/min at 1000 credits/USD. Tune with scripts/analyze-usage-margins.mjs
- * and the COMPUTE_CREDITS_PER_MIN env override (JSON) after observing real cost.
+ * Anchoring: E2B and Daytona sell a 2 vCPU, 4 GiB sandbox for about $0.17 an
+ * hour (December 2026). A standard box here costs 240 credits an hour, about
+ * $0.18 at plan prices, against a node share of $0.03 to $0.09. Tune with the
+ * COMPUTE_CREDITS_PER_MIN env override (JSON) after observing real cost.
  */
 const DEFAULT_CREDITS_PER_MIN: Record<ComputeProfile, number> = {
   starter: 2,
-  standard: 7,
-  performance: 14,
-  gpu: 70,
+  standard: 4,
+  performance: 8,
+  gpu: 54,
 };
 
 let cached: Record<ComputeProfile, number> | null = null;

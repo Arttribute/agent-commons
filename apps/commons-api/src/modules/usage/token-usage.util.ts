@@ -2,6 +2,8 @@ export interface NormalizedTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  /** Part of inputTokens written to the prompt cache, when reported. */
+  cacheWriteTokens?: number;
   totalTokens: number;
   source: string;
 }
@@ -51,6 +53,17 @@ function fromUsageObject(usage: any, source: string): NormalizedTokenUsage | nul
     promptTokenDetails.cached_tokens,
     promptTokenDetails.cachedTokens,
   );
+  const inputDetails = usage.input_tokens_details ?? {};
+  const cacheWriteTokens = Math.min(
+    inputTokens,
+    firstNumber(
+      usage.cache_creation_input_tokens,
+      inputTokenDetails.cache_creation,
+      inputTokenDetails.cache_write_tokens,
+      inputDetails.cache_write_tokens,
+      promptTokenDetails.cache_write_tokens,
+    ),
+  );
   const totalTokens = firstNumber(
     usage.total_tokens,
     usage.totalTokens,
@@ -64,6 +77,7 @@ function fromUsageObject(usage: any, source: string): NormalizedTokenUsage | nul
     inputTokens,
     outputTokens,
     cachedTokens: Math.min(cachedTokens, inputTokens),
+    ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
     totalTokens: totalTokens || inputTokens + outputTokens,
     source,
   };
