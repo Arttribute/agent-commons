@@ -229,3 +229,19 @@ it("starts and steers calls from a server", async () => {
   ]);
   expect(() => client.realtime.end("../x")).toThrow();
 });
+
+describe("levels for a mouth", () => {
+  it("tells a dark sound from a bright one", () => {
+    const tone = (hertz: number) => {
+      let last = 0;
+      const mixer = new LiveMixer(rate, {}, (e) => e.type === "levels" && (last = e.tone));
+      for (let n = 0; n < rate; n += block) {
+        const voice = Float32Array.from({ length: block }, (_, i) => Math.sin(((n + i) / rate) * 2 * Math.PI * hertz) * 0.2);
+        mixer.process(voice, undefined, new Float32Array(block));
+      }
+      return last;
+    };
+    expect(tone(250)).toBeLessThan(0.1);
+    expect(tone(2400)).toBeGreaterThan(0.7);
+  });
+});

@@ -2,6 +2,12 @@
 function validText(value) {
   return typeof value === "string" && !!value.trim() && value.length <= 4096;
 }
+function placed(value, answer) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (m) => typeof m?.name === "string" && Number.isInteger(m.at) && m.at >= 0 && m.at <= answer.length
+  ).slice(0, 16).map(({ name, at }) => ({ name, at }));
+}
 function packChatPrompt({ question, task, context = [] }) {
   if (!validText(question) || task !== void 0 && !validText(task))
     throw new TypeError("Expected a short chat question and optional task");
@@ -24,7 +30,7 @@ function packChatPrompt({ question, task, context = [] }) {
   return pack();
 }
 async function checkedChat(client, params) {
-  const { agentId, check, resolve, onStage, signal, question, expectedModel } = params;
+  const { agentId, check, resolve, onStage, signal, question, expectedModel, expressions } = params;
   const content = packChatPrompt(params);
   if (!validText(agentId) || agentId.length > 128 || typeof check !== "function")
     throw new TypeError("An agent and a chat check are required");
@@ -36,7 +42,7 @@ async function checkedChat(client, params) {
   stage("input");
   if (await check(question, "input", signal) !== true)
     return { status: "blocked", stage: "input" };
-  let answer, usage;
+  let answer, usage, marks;
   if (resolve) {
     stage("tool");
     answer = await resolve(question, signal);
@@ -50,7 +56,8 @@ async function checkedChat(client, params) {
         agentId,
         provenance: { mode: "off" },
         computerRequest: { enabled: false },
-        messages: [{ role: "user", content }]
+        messages: [{ role: "user", content }],
+        ...expressions?.length ? { expressions } : {}
       },
       { signal }
     );
@@ -59,6 +66,7 @@ async function checkedChat(client, params) {
     if (result?.metadata?.execution !== "isolated-text" || !validText(model) || expectedModel !== void 0 && model !== expectedModel || !Number.isSafeInteger(counts?.inputTokens) || counts.inputTokens < 1 || !Number.isSafeInteger(counts?.outputTokens) || counts.outputTokens < 0)
       throw new Error("Invalid isolated chat receipt");
     answer = result.content;
+    if (expressions?.length) marks = placed(result.expressions, answer);
     usage = {
       model,
       inputTokens: counts.inputTokens,
@@ -68,12 +76,13 @@ async function checkedChat(client, params) {
       usage.traceId = result.metadata.traceId;
   }
   if (!validText(answer)) throw new Error("Invalid chat response");
-  const value = answer.trim();
+  const value = answer.trim(), lead = answer.length - answer.trimStart().length;
+  if (lead) marks = marks?.map((m) => ({ ...m, at: Math.max(0, m.at - lead) }));
   stage("output");
   const ok = await check(value, "output", signal);
   signal?.throwIfAborted();
   if (ok !== true) return { status: "blocked", stage: "output", usage };
-  return usage ? { status: "ok", source: "agent", answer: value, usage } : { status: "ok", source: "tool", answer: value };
+  return usage ? { status: "ok", source: "agent", answer: value, ...marks ? { expressions: marks } : {}, usage } : { status: "ok", source: "tool", answer: value };
 }
 function delay(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -100,7 +109,7 @@ async function recoverChatTurn(requestId, read, signal) {
     await delay(Math.min(250 * 2 ** attempt, 2e3), signal);
   }
 }
-async function* streamedChat(open, { agentId, content, images, maxOutputTokens, reasoningEffort, signal }) {
+async function* streamedChat(open, { agentId, content, images, maxOutputTokens, reasoningEffort, expressions, signal }) {
   if (!agentId || agentId.length > 128 || !content?.trim())
     throw new TypeError("An agent and a prompt are required");
   const response = await open(
@@ -111,7 +120,8 @@ async function* streamedChat(open, { agentId, content, images, maxOutputTokens, 
       messages: [{ role: "user", content }],
       ...images?.length ? { images } : {},
       ...maxOutputTokens ? { maxOutputTokens } : {},
-      ...reasoningEffort ? { reasoningEffort } : {}
+      ...reasoningEffort ? { reasoningEffort } : {},
+      ...expressions?.length ? { expressions } : {}
     },
     signal
   );
@@ -129,6 +139,7 @@ async function* streamedChat(open, { agentId, content, images, maxOutputTokens, 
         if (!line.startsWith("data:")) continue;
         const event = JSON.parse(line.slice(5));
         if (event.type === "delta") yield { type: "delta", text: event.text };
+        if (event.type === "expression") yield { type: "expression", name: event.name, at: event.at };
         if (event.type === "error")
           throw new Error(event.message || "Chat stream failed");
         if (event.type === "done") {
@@ -138,6 +149,7 @@ async function* streamedChat(open, { agentId, content, images, maxOutputTokens, 
           yield {
             type: "done",
             answer: event.content,
+            ...expressions?.length ? { expressions: placed(event.expressions, event.content) } : {},
             complete: event.metadata.complete === true,
             usage: {
               model,

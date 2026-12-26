@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/realtime.ts"],
+  entry: ["src/index.ts", "src/realtime.ts", "src/presence.ts"],
   format: ["esm", "cjs"],
   dts: true,
   sourcemap: true,

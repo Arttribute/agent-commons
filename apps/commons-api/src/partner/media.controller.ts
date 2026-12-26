@@ -177,9 +177,64 @@ function fingerprinted(body: unknown, job: object) {
   const settings = (body as { settings?: unknown }).settings;
   return settings === undefined ? job : { ...job, settings };
 }
+/**
+ * How far a job is. Providers do not report this, so it comes from how long
+ * the same kind of job usually takes, and never claims to be finished.
+ */
+export type JobProgress = {
+  fraction: number;
+  estimated: true;
+  startedAt: string;
+  expectedMs: number;
+};
+export function jobProgress(
+  started: number,
+  expectedMs: number,
+  now = Date.now(),
+): JobProgress {
+  const t = Math.max(0, now - started) / expectedMs;
+  // Steady up to the usual time, then slower and slower.
+  const fraction = t < 1 ? 0.85 * t : 0.85 + 0.13 * (1 - Math.exp(1 - t));
+  return {
+    fraction: Math.round(fraction * 1000) / 1000,
+    estimated: true,
+    startedAt: new Date(started).toISOString(),
+    expectedMs,
+  };
+}
+/** Remembers recent jobs, so the estimate follows the provider's real speed. */
+export class UsualTimes {
+  private readonly seen = new Map<string, number[]>();
+  add(kind: string, ms: number) {
+    const list = [...(this.seen.get(kind) ?? []), ms].slice(-15);
+    this.seen.set(kind, list);
+  }
+  of(kind: string, fallback: number) {
+    const list = [...(this.seen.get(kind) ?? [])].sort((a, b) => a - b);
+    return list.length < 3 ? fallback : list[Math.floor(list.length / 2)];
+  }
+}
+/** A first guess, before this server has finished a few of its own. */
+export function firstGuess(plan: {
+  model: { kind: string; provider: string; modelId: string };
+  inputs: string[];
+  settings: Record<string, unknown>;
+}) {
+  const { model, settings, inputs } = plan;
+  if (model.kind === 'video')
+    return 45_000 + Number(settings.durationSeconds ?? 4) * 6_000;
+  if (model.provider === 'openai')
+    return settings.quality === 'high' ? 60_000 : 30_000;
+  return (
+    (/flash/.test(model.modelId) ? 9_000 : 18_000) *
+      (settings.imageSize === '2K' ? 1.5 : 1) +
+    Math.min(3, inputs.length) * 2_000
+  );
+}
 type JobState = {
   id: string;
   status: 'working' | 'ready' | 'failed';
+  progress?: JobProgress;
   outputId: string;
   model: string;
   estimatedCostUsd: number;
@@ -189,7 +244,13 @@ type JobState = {
   mimeType?: string;
 };
 const maxReferenceBytes = 12 * 1024 * 1024;
-type Claim = { state: JobState; fingerprint: string; started: number };
+type Claim = {
+  state: JobState;
+  fingerprint: string;
+  started: number;
+  /** Missing on jobs from before progress was reported. */
+  expectedMs?: number;
+};
 function receipts(req: ProjectRequest, id: string) {
   requireProject(req, 'runtime:media');
   if (!uuid.safeParse(id).success)
@@ -213,6 +274,7 @@ export class PartnerMediaController {
   private readonly files: StorageController;
   private readonly provider = new BytePlusMediaProvider();
   private readonly openai = new OpenAIMediaProvider();
+  private readonly times = new UsualTimes();
   constructor(
     db: DatabaseService,
     private readonly usage: UsageService,
@@ -263,7 +325,15 @@ export class PartnerMediaController {
     const claim = await this.read<Claim>(key);
     if (!claim) throw new NotFoundException();
     if (Date.now() - claim.started > 30 * 60000) claim.state.status = 'failed';
-    return { data: claim.state };
+    return {
+      data:
+        claim.state.status === 'working' && claim.expectedMs
+          ? {
+              ...claim.state,
+              progress: jobProgress(claim.started, claim.expectedMs),
+            }
+          : claim.state,
+    };
   }
   @Post()
   @HttpCode(202)
@@ -289,8 +359,16 @@ export class PartnerMediaController {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(fingerprinted(body, job)))
       .digest('hex');
+    const started = Date.now(),
+      kind = [
+        model.modelId,
+        plan.settings.durationSeconds,
+        plan.settings.resolution ?? plan.settings.imageSize,
+        inputs.length > 0,
+      ].join(':'),
+      expectedMs = this.times.of(kind, firstGuess(plan));
     try {
-      await this.write(key, { state, fingerprint, started: Date.now() });
+      await this.write(key, { state, fingerprint, started, expectedMs });
     } catch (e) {
       if ((e as Error).name !== 'PreconditionFailed')
         throw new ServiceUnavailableException(
@@ -328,8 +406,12 @@ export class PartnerMediaController {
         buffers,
         mask,
         hold?.reservationId,
-      ).catch(() => console.error('Media receipt unavailable', job.id));
-      return { data: state };
+      )
+        .then((ready) => ready && this.times.add(kind, Date.now() - started))
+        .catch(() => console.error('Media receipt unavailable', job.id));
+      return {
+        data: { ...state, progress: jobProgress(started, expectedMs) },
+      };
     } catch (e) {
       await this.write(key + '.done', { ...state, status: 'failed' });
       throw e;
@@ -419,5 +501,6 @@ export class PartnerMediaController {
           .catch(() => console.error('Media hold needs review', job.id));
     }
     await this.write(key + '.done', result);
+    return result.status === 'ready';
   }
 }

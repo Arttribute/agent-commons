@@ -796,6 +796,7 @@ export type StreamEventType =
   | "failed"
   | "cancelled"
   | "status"
+  | "expression"
   | "keepalive"
   | "cli_tool_request"
   | "error";

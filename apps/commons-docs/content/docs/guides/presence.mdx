@@ -1,0 +1,103 @@
+---
+title: Characters and progress
+description: Let a character, an avatar or a progress display follow what an agent is doing, saying and making.
+---
+
+`Presence` turns a run, a live call or a media job into one small state: what the agent is doing, how it comes across, and what it is working on. You draw it. It works for a full character, a chat avatar, a status light or a plain progress bar.
+
+It runs in the browser, has no interface of its own and needs no key.
+
+```ts
+import { Presence } from '@agent-commons/sdk/presence';
+
+const presence = new Presence();
+```
+
+## Follow something
+
+| Source | Call |
+| --- | --- |
+| An agent run or `chat.stream` | `for await (const event of presence.run(events))` |
+| A [live call](/docs/guides/realtime) | `const stop = presence.follow(call)` |
+| A picture, video or other job | `await presence.track({ id, kind, read })` |
+| Anything else | `presence.set('thinking')`, `presence.activity(id, { kind })`, `presence.finish(id)` |
+
+`run` passes every event through, so your existing code keeps working. `track` reads the job until it ends and returns the last reading.
+
+## Draw it
+
+```tsx
+import { useSyncExternalStore } from 'react';
+
+function Avatar() {
+  const { phase, expression, activity } = useSyncExternalStore(
+    presence.subscribe, presence.get, presence.get,
+  );
+  return <Face phase={phase} mood={expression?.name} making={activity?.kind} />;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | `idle`, `listening`, `hearing`, `thinking`, `working`, `speaking` or `paused`. A live call adds `connecting` and `ended` |
+| `expression` | The latest expression of this answer, with a new `id` each time one starts |
+| `activity` | The newest work that is still running. `activities` lists all of it |
+
+Short moments arrive as cues: `heard`, `reply`, `interrupted`, `blocked`, `done` and `failed`.
+
+```ts
+presence.on('cue', ({ name, activity }) => name === 'done' && celebrate(activity));
+```
+
+`presence.levels` holds the loudness of both sides and the brightness of the agent's voice. It changes about 20 times a second without triggering a render, so read it inside your animation frame to move a mouth.
+
+## Let the model choose expressions
+
+List what your character can show. The model picks and places them. The answer stays plain text, and names you did not list are dropped.
+
+```ts
+const result = await commons.chat.checked({
+  agentId, question, context, check,
+  expressions: [
+    'happy',
+    'curious',
+    { name: 'cheer', when: 'the person worked something out' },
+  ],
+});
+// { answer: 'You did it! What next?', expressions: [{ name: 'cheer', at: 0 }, { name: 'curious', at: 12 }] }
+```
+
+`at` is the position in the answer. `splitExpressions(answer, expressions)` cuts the text at those points, so you can show each expression with its words. `chat.stream` sends an `expression` event just before the words it belongs to.
+
+Live calls take the same list in `realtime.start`. There, a small check reads what the voice is saying and sends an `expression` event. It adds a little to the cost of the call, like any `watch` question.
+
+`commonExpressions` is a starter list. Leave out anything your character should never show.
+
+Expressions work for isolated project turns and live calls. Full agent runs drive the phase and the activity, and you can call `presence.express(name)` yourself.
+
+## Show honest progress
+
+`commons.runtime.mediaStatus(id)` returns `progress` while a job is working:
+
+```json
+{ "status": "working", "progress": { "fraction": 0.42, "estimated": true, "startedAt": "2026-12-26T10:00:00.000Z", "expectedMs": 20000 } }
+```
+
+Image and video providers do not report real progress. The estimate comes from how long the same kind of job usually takes. It slows down when a job runs late and never reaches 1 before the job is ready.
+
+`progressOf(activity)` gives the value for the current frame, so a bar moves smoothly between reads.
+
+```ts
+await presence.track({
+  id: job.id,
+  kind: 'image',
+  read: (signal) => fetch(`/api/jobs/${job.id}`, { signal }).then((r) => r.json()),
+  signal: pageSignal,
+});
+```
+
+When the signal aborts, the activity disappears without a `failed` cue. Leaving a page is not a failure of the work.
+
+## Accessibility
+
+Keep the words on the page. Give a character a short label, and hide decorative frames from screen readers. Follow `prefers-reduced-motion`: keep the expression and drop the bouncing.

@@ -40,6 +40,11 @@
       "types": "./dist/realtime.d.ts",
       "import": "./dist/realtime.mjs",
       "require": "./dist/realtime.cjs"
+    },
+    "./presence": {
+      "types": "./dist/presence.d.ts",
+      "import": "./dist/presence.mjs",
+      "require": "./dist/presence.cjs"
     }
   },
   "scripts": {

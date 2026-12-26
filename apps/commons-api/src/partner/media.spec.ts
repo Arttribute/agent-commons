@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mediaPlan, PartnerMediaController } from './media.controller';
+import {
+  firstGuess,
+  jobProgress,
+  mediaPlan,
+  PartnerMediaController,
+  UsualTimes,
+} from './media.controller';
 import {
   seedanceReferenceRoles,
   seedanceVideoParameters,
@@ -295,5 +301,38 @@ describe('scoped media jobs', () => {
     ).toBe('RIFF');
     expect(() => validateSpeech('Try it', 'Try it now', usage, pcm)).toThrow();
     expect(() => validateSpeech('Try it', 'Try it', {}, pcm)).toThrow();
+  });
+});
+
+describe('media progress', () => {
+  it('moves forward, slows after the usual time and never finishes by itself', () => {
+    const at = (ms: number) => jobProgress(1000, 20_000, 1000 + ms).fraction;
+    expect(at(0)).toBe(0);
+    expect(at(10_000)).toBeCloseTo(0.425);
+    const steps = [0, 5, 10, 20, 30, 60, 600].map((s) => at(s * 1000));
+    expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+    expect(at(3_600_000)).toBeLessThan(0.99);
+    expect(jobProgress(1000, 20_000, 0).fraction).toBe(0);
+  });
+  it('learns the usual time from finished jobs', () => {
+    const times = new UsualTimes();
+    times.add('a', 5000);
+    times.add('a', 90_000);
+    expect(times.of('a', 12_000)).toBe(12_000);
+    times.add('a', 7000);
+    expect(times.of('a', 12_000)).toBe(7000);
+    expect(times.of('b', 12_000)).toBe(12_000);
+    const video = mediaPlan({ ...job, settings: { seconds: 8 }, maxCostUsd: 5 });
+    expect(firstGuess(video)).toBeGreaterThan(firstGuess(mediaPlan(job)));
+  });
+  it('reports progress while working and not after', async () => {
+    const { ctl } = fixture();
+    const started = await ctl.start(req, job);
+    expect(started.data.progress).toMatchObject({
+      estimated: true,
+      expectedMs: expect.any(Number),
+    });
+    await new Promise((done) => setTimeout(done, 20));
+    expect((await ctl.status(req, job.id)).data).not.toHaveProperty('progress');
   });
 });

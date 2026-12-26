@@ -1,5 +1,5 @@
 import type { LiveCallTicket } from "./realtime";
-import {checkedChat, streamedChat, type CheckedChat, type StreamedChat} from "./chat";
+import {checkedChat, streamedChat, type CheckedChat, type StreamedChat, type ExpressionChoice} from "./chat";
 import {
   Agent,
   CreateAgentParams,
@@ -165,6 +165,11 @@ export type ProjectMediaJob = {
   id: string;
   model: string;
   status: "working" | "ready" | "failed";
+  /**
+   * While it is working. Providers do not report progress, so it comes from how
+   * long this kind of job usually takes. Use `Presence.track` to draw it.
+   */
+  progress?: { fraction: number; estimated: true; startedAt: string; expectedMs: number };
   outputId: string;
   estimatedCostUsd: number;
   actualCostUsd?: number;
@@ -197,6 +202,8 @@ export type LiveCallRequest = {
   opening?: string;
   /** Questions answered continuously as either side speaks. */
   watch?: { user?: LiveQuestion[]; agent?: LiveQuestion[] };
+  /** What your character can show. The browser gets `expression` events. */
+  expressions?: readonly ExpressionChoice[];
   /** Limits for yes or no questions. Speech stops when one is reached. */
   guard?: {
     user?: Record<string, number>;
