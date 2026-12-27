@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.26.0
+
+### Minor Changes
+
+- 5e2f4ed: `billing.usage()` and `developer` limits now say how far an app may go in a rush (`burst`) and what its next step is (`grows`). Projects can move between any two workspaces where you are an owner or admin.
+
 ## 0.25.0
 
 ### Minor Changes
