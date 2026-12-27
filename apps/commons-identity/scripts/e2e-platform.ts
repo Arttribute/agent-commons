@@ -410,10 +410,15 @@ try {
     assert.deepEqual(Object.fromEntries(people.map((p: any) => [p.userId, p.role])), { usr_ada: "viewer", usr_ben: "owner" });
     // An invitation to own it ends with the ownership of whoever sent it.
     ok(await call("dee", "POST", "/invites/accept", { token: token(forDee.data.link) }), 410);
+    assert.equal((await call("ben", "GET", "/projects/prj_old/api-keys")).data
+      .find((key: any) => key.id === "key_old").creatorLeft, false);
     // The app never noticed, not even when the person who built it leaves.
     ok(await call("ada", "DELETE", `/workspaces/${olive}/members/usr_ada?keepKeys=true`), 204);
     assert.equal((await introspect(oldKey)).actorId, olive);
     ok(await call("ada", "GET", "/projects/prj_old/access"), 403);
+    const left = async () => (await call("ben", "GET", "/projects/prj_old/api-keys")).data
+      .find((key: any) => key.id === "key_old").creatorLeft;
+    assert.equal(await left(), true);
     ok(await call("ben", "POST", "/api-keys/key_old/rotate", { graceHours: 24 }), 201);
     assert((await introspect(oldKey)).active);
     const said = (await call("ben", "GET", `/workspaces/${olive}/activity`)).data.events.map((entry: any) => entry.action);

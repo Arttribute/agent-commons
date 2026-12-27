@@ -297,10 +297,11 @@ export async function listProjectApiKeys(
             k.scopes, k.status, k.expires_at as "expiresAt",
             k.last_used_at as "lastUsedAt", k.created_at as "createdAt",
             k.created_by_user_id as "createdById", u.name as "createdBy",
-            not exists (select 1 from commons_project p
-              join commons_workspace_membership m on m.workspace_id = p.workspace_id
-              where p.id = k.project_id and m.user_id = k.created_by_user_id and m.status = 'active') as "creatorLeft"
+            (m.user_id is null) as "creatorLeft"
        from commons_project_api_key k
+       join commons_project p on p.id = k.project_id
+       left join commons_workspace_membership m
+         on m.user_id = k.created_by_user_id and m.workspace_id = p.workspace_id and m.status = 'active'
        left join "user" u on u.id = k.created_by_user_id
       where k.project_id = $1 and k.kind = 'standard' order by k.created_at desc`,
     [projectId],
