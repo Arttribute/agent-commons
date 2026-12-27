@@ -38,6 +38,7 @@ import {
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { AppMeter } from '~/capacity/app-meter.service';
 import { DatabaseService } from '~/modules/database';
+import { ProjectHomeGuard } from './project-home.guard';
 import { StorageTotals, type StorageOwner } from './storage-totals';
 import { requireProject, type ProjectRequest } from './runtime.controller';
 
@@ -72,16 +73,19 @@ export function storagePrefix(
   req: ProjectRequest,
   action: 'write' | 'read' | 'delete',
 ) {
-  const { workspaceId, projectId } = requireProject(req, 'storage:' + action);
+  const { workspaceId, filesWorkspaceId, projectId } = requireProject(
+    req,
+    'storage:' + action,
+  );
   return (
-    'project-media/v1/' + hash(JSON.stringify([workspaceId, projectId])) + '/'
+    'project-media/v1/' + hash(JSON.stringify([filesWorkspaceId ?? workspaceId, projectId])) + '/'
   );
 }
 function storageOwner(req: ProjectRequest): StorageOwner {
   const p = req.principal!;
   return {
     projectId: p.projectId!,
-    workspaceId: p.workspaceId!,
+    workspaceId: p.filesWorkspaceId ?? p.workspaceId!,
     principalId: p.principalId,
   };
 }
@@ -151,6 +155,7 @@ class StorageUploadGuard implements CanActivate {
 }
 
 @Controller({ version: '1', path: 'storage/objects' })
+@UseGuards(ProjectHomeGuard)
 export class StorageController {
   private readonly s3 = new S3Client({
     region: process.env.AGENT_FILES_S3_REGION || process.env.AWS_REGION,

@@ -158,6 +158,15 @@ describe('isolated partner turns', () => {
       expect(f.usage.authorizeAgentRun).not.toHaveBeenCalled();
     }
   });
+  it('looks an agent up again when it has just moved here with its project', async () => {
+    const f = fixture();
+    const agent = await f.getAgent();
+    f.getAgent.mockReset();
+    f.getAgent.mockResolvedValueOnce({ ...agent, ownerUserId: 'before', workspaceId: 'before' });
+    f.getAgent.mockResolvedValueOnce(agent);
+    expect((await partnerTurn(principal, body, f)).content).toBeTruthy();
+    expect(f.getAgent).toHaveBeenLastCalledWith({ agentId: body.agentId, fresh: true });
+  });
   it('accepts no history, initiating identity, custom prompts, tools or model overrides', async () => {
     for (const override of [
       { sessionId: 'existing' },

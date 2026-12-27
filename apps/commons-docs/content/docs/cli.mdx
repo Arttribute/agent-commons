@@ -67,6 +67,7 @@ agc workspaces invite ana@example.com --role member --workspace wsp_123
 agc workspaces members --workspace wsp_123
 agc workspaces role ana@example.com admin --workspace wsp_123
 agc workspaces remove ana@example.com --workspace wsp_123
+agc workspaces handover ana@example.com --workspace wsp_123 --then admin
 ```
 
 ## Signing in
@@ -393,14 +394,19 @@ Add `--json` to the first two for the complete machine-readable trajectory.
 ```bash
 agc keys projects list
 agc keys projects create --name "Production"
+agc keys projects move <projectId> --to <workspace> --dry-run
 agc keys list --project prj_123
-agc keys create --name "CI" --scopes agents:read,agents:run
+agc keys create --name "Website server"
+agc keys create --name "CI" --access models
+agc keys create --name "Reports" --scopes usage:read,activity:read
 agc keys rotate <keyId> --keep-hours 24 --env-file .env
 agc keys revoke <keyId>
 agc keys scopes
 ```
 
-`agc api-keys` is an alias.
+A new key can do everything an app needs, except delete files. Choose less with
+`--access app|models|agents|read`, or list the scopes yourself. `agc api-keys` is
+an alias. [Hand over a project](/docs/guides/handover) covers `projects move`.
 
 ## Usage, logs, and billing
 

@@ -5,6 +5,8 @@ import { DatabaseModule } from '~/modules/database';
 import { UsageModule } from '~/modules/usage';
 import { AppCapacityService } from './app-capacity.service';
 import { AppMeter } from './app-meter.service';
+import { AppOwnerController } from './app-owner.controller';
+import { AppOwnerService } from './app-owner.service';
 import {
   DeveloperController,
   ProjectUsageController,
@@ -16,10 +18,11 @@ import { StorageBillingService } from './storage-billing.service';
 @Global()
 @Module({
   imports: [DatabaseModule, CreditModule, BillingModule, UsageModule],
-  controllers: [ProjectUsageController, DeveloperController],
+  controllers: [ProjectUsageController, DeveloperController, AppOwnerController],
   providers: [
     AppCapacityService,
     AppMeter,
+    AppOwnerService,
     AppUsageService,
     StorageBillingService,
   ],

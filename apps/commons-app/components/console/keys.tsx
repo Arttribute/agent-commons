@@ -16,6 +16,8 @@ import { Confirm, CopyButton, Drawer, Empty, Environment, Field, Gate, Page, Sta
 export type ApiKey = {
   id: string; projectId: string; keyPrefix: string; name: string; scopes: string[]; status: string;
   expiresAt: string | null; lastUsedAt: string | null; createdAt: string; createdById?: string; createdBy?: string | null;
+  /** Whoever made it is no longer in the workspace. */
+  creatorLeft?: boolean;
 };
 export type NewKey = ApiKey & { key: string };
 
@@ -31,6 +33,7 @@ function List({ project }: { project: Project }) {
   const [made, setMade] = useState<{ key: NewKey; replaces?: { name: string; until: string } } | null>(null);
   const [editing, setEditing] = useState<{ key: ApiKey; what: "rename" | "rotate" | "revoke" | "view" } | null>(null);
   const live = keys.data?.filter((key) => stateOf(key) !== "Revoked") ?? [];
+  const orphans = live.filter((key) => key.creatorLeft);
   const gone = keys.data?.filter((key) => stateOf(key) === "Revoked") ?? [];
   const create = can("keys.create") && <Button className="h-9 rounded-lg" onClick={() => setAsked("1")}><Plus strokeWidth={1.75} />Create key</Button>;
   const row = (key: ApiKey) => {
@@ -42,7 +45,7 @@ function List({ project }: { project: Project }) {
         <td className="max-w-56"><span className="block truncate" title={key.scopes.map(scopeLabel).join("\n")}>{scopeSummary(key.scopes)}</span></td>
         <td className="whitespace-nowrap">{ago(key.lastUsedAt)}</td>
         <td className="whitespace-nowrap"><Status tone={state === "Active" ? "good" : state === "Expired" || state === "Revoked" ? "off" : "warn"}>{state}</Status></td>
-        <td className="whitespace-nowrap text-muted-foreground">{key.createdBy ?? "–"}</td>
+        <td className="whitespace-nowrap text-muted-foreground">{key.createdBy ?? "–"}{key.creatorLeft && state !== "Revoked" && <span className="block text-xs text-amber-700 dark:text-amber-400">Has left</span>}</td>
         <td className="w-12 text-right">{state !== "Revoked" && can("keys.create") && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><button type="button" aria-label={`Actions for ${key.name}`} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="h-4 w-4" strokeWidth={1.75} /></button></DropdownMenuTrigger>
@@ -62,6 +65,9 @@ function List({ project }: { project: Project }) {
     <Page title="API keys" hint="A key lets your server use this project. Keep it out of browsers, apps and public code." actions={live.length > 0 && create}>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Keys for <span className="font-medium text-foreground">{project.name}</span><Environment value={project.environment} /></p>
       {keys.error && <Problem retry={keys.reload}>{keys.error}</Problem>}
+      {orphans.length > 0 && can("keys.create") && (
+        <p role="status" className="rounded-xl border border-border bg-white px-4 py-3 text-sm leading-6 shadow-card">{orphans.length === 1 ? "One key was" : `${orphans.length} keys were`} made by someone who has left, and who may still have a copy. Choose <span className="font-medium">Replace with a new key</span> in {orphans.length === 1 ? "its" : "each"} menu. The old key keeps working while you change your app.</p>
+      )}
       {!keys.data ? !keys.error && <Waiting rows={2} />
         : !live.length ? <Empty icon={KeyRound} title="No keys yet" action={create}>Create one to call models, agents and storage from your own code.</Empty>
         : <Table label="API keys" min="52rem" head={head}>{live.map(row)}</Table>}

@@ -18,6 +18,7 @@ import { StatementController } from '~/partner/statement.controller';
 import { StorageTotals } from '~/partner/storage-totals';
 import { AppCapacityService } from './app-capacity.service';
 import { AppMeter } from './app-meter.service';
+import { AppOwnerService } from './app-owner.service';
 import { AppUsageService, toCsv } from './app-usage.service';
 import type { App } from './app-limits';
 import { StorageBillingService } from './storage-billing.service';
@@ -46,6 +47,8 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     appOrigin: () => 'https://app',
     appEnv: () => 'test',
     getOrCreateCustomer: async () => 'cus_1',
+    contact: async () => null,
+    forgetCard: jest.fn(async () => undefined),
     listPaymentMethods: async () => ({
       defaultPaymentMethodId: null,
       paymentMethods: [{ id: 'pm_1', brand: 'visa', last4: '4242' }],
@@ -74,6 +77,7 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       meter,
       reports: new AppUsageService(db, capacity),
       storage: new StorageBillingService(db, credits, developer),
+      owners: new AppOwnerService(db, capacity, credits, developer),
     };
   }
   let one: ReturnType<typeof instance>;
@@ -180,8 +184,19 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     await migrate('migrations/versioned/050_agent_run_limit_override.sql');
     await migrate('migrations/versioned/051_agent_computer_access_grant.sql');
     await client.unsafe(`
-      create table agent (agent_id text primary key);
+      create table agent (agent_id text primary key, name text, avatar text, owner text, owner_user_id text, workspace_id text,
+        is_default boolean not null default false, is_system_managed boolean not null default false);
       insert into agent values ('agent-1');
+      create table agent_wallet (agent_id text);
+      create table agent_skill (agent_id text, skill_id text, is_enabled boolean);
+      create table skill (skill_id text, owner_id text);
+      create table agent_tool (agent_id text, tool_id text, is_enabled boolean);
+      create table tool (tool_id text, owner text);
+      create table agent_computer_instance (agent_id text, owner_user_id text, workspace_id text);
+      create table code_project (agent_id text, owner_user_id text, workspace_id text);
+      create table library_item (source_agent_id text, owner_user_id text, workspace_id text);
+      create table session (agent_id text, initiator text);
+      create table task (agent_id text, created_by text);
       create table usage_event (event_id uuid primary key, agent_id text not null, session_id uuid, provider text not null,
         model_id text not null, input_tokens integer not null default 0, output_tokens integer not null default 0,
         cached_tokens integer not null default 0, total_tokens integer not null default 0, cost_usd real not null default 0,
@@ -191,6 +206,8 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     await migrate('migrations/versioned/054_app_capacity.sql');
     await migrate('migrations/versioned/055_app_usage_request.sql');
     await migrate('migrations/versioned/055_app_usage_request.sql');
+    await migrate('migrations/versioned/057_app_owner.sql');
+    await migrate('migrations/versioned/057_app_owner.sql');
     one = instance();
     two = instance();
   });
@@ -566,6 +583,62 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       });
     });
 
+    /** One model call of a whole agent run, as AgentService makes it. */
+    const run = async (on: typeof one, owner: string, costUsd: number) => {
+      const hold = await on.meter.authorizeRun({
+        ...model, principalId: owner, traceId: randomUUID(),
+        expectedCall: { promptCharacters: 4_000, maxOutputTokens: 100 },
+      });
+      const { reservationId } = hold!;
+      await on.usage.authorizeModelCall({ ...model, reservationId, prompts: ['x'.repeat(8_000)], maxOutputTokens: 200 });
+      jest.spyOn(on.db.query.agent, 'findFirst').mockResolvedValue({ ownerUserId: owner, workspaceId: 'w' });
+      await (on.usage as any).debitCreditsForUsage(
+        { ...model, eventId: randomUUID(), agentId: randomUUID(), costUsd: String(costUsd), inputTokens: 10, outputTokens: 5 },
+        reservationId,
+      );
+      await on.usage.finalizeAgentRun(reservationId);
+      return reservationId;
+    };
+    const priceOf = async (owner: string, costUsd: number) =>
+      one.developer.units(costUsd, (await one.developer.payer(owner))!.margin);
+    const spentOf = async (account: string) =>
+      Number((await client`select coalesce(sum(-amount), 0) as spent from credit_ledger_entry where principal_id = ${account} and amount < 0`)[0].spent);
+
+    it('pays for whole agent runs too, and never for the owner\'s own', async () => {
+      const who = app();
+      await client`insert into developer_account (principal_id, active) values (${who.principalId}, true)`;
+      await client`insert into credit_account (principal_id, balance) values (${balanceOf(who.principalId)}, ${UNITS_PER_USD}), (${who.principalId}, 1000)`;
+      const price = await priceOf(who.principalId, 0.01);
+      await asApp(who, () => run(one, who.principalId, 0.01));
+      expect(await spentOf(balanceOf(who.principalId))).toBe(price);
+      expect(await spentOf(who.principalId)).toBe(0);
+      const [row] = await client`select price_usd, credits from app_usage_hourly where project_id = ${who.projectId}`;
+      expect(Number(row.price_usd)).toBeCloseTo(price / UNITS_PER_USD, 9);
+      expect(Number(row.credits)).toBe(0);
+      // Chatting with the same agent on the website still uses the plan.
+      await run(one, who.principalId, 0.01);
+      expect(await spentOf(balanceOf(who.principalId))).toBe(price);
+      expect(await spentOf(who.principalId)).toBeGreaterThan(0);
+    });
+
+    it('pays for what a team\'s agents do by themselves, and says so when it is empty', async () => {
+      const team = 'wsp_' + randomUUID();
+      await client`insert into developer_account (principal_id, active) values (${team}, true)`;
+      await client`insert into credit_account (principal_id, balance) values (${balanceOf(team)}, 200)`;
+      await run(two, team, 0.01);
+      expect(await spentOf(balanceOf(team))).toBe(await priceOf(team, 0.01));
+      await expect(run(two, team, 0.01)).rejects.toMatchObject({ status: 402, response: { code: 'insufficient_balance' } });
+    });
+
+    it('holds whole runs to the monthly budget', async () => {
+      const who = app();
+      await client`insert into developer_account (principal_id, active) values (${who.principalId}, true)`;
+      await client`insert into credit_account (principal_id, balance) values (${balanceOf(who.principalId)}, ${UNITS_PER_USD})`;
+      await client`insert into app_control (project_id, principal_id, monthly_budget) values (${who.projectId}, ${who.principalId}, 0.01)`;
+      await asApp(who, () => run(one, who.principalId, 0.01));
+      await expect(asApp(who, () => run(two, who.principalId, 0.01))).rejects.toMatchObject({ response: { code: 'app_budget_reached' } });
+    });
+
     it('is topped up once when two instances run low together, up to the monthly limit', async () => {
       const who = app();
       await fund(who, 10, auto);
@@ -697,6 +770,122 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     await totals[0]!.release(who, 10);
     expect(await totals[1]!.read(who)).toEqual({ bytes: 240, objects: 24 });
     expect(await totals[1]!.claim(who, 1, { bytes: 250, objects: 24 })).toBe(false);
+  });
+
+  describe('an app that moves to another workspace', () => {
+    const fund = async (principalId: string, usd: number) => {
+      await give(balanceOf(principalId), usd * UNITS_PER_USD);
+      await client`insert into developer_account (principal_id, active) values (${principalId}, true)`;
+    };
+    const month = () => new Date().toISOString().slice(0, 7);
+
+    it('keeps its history, limits, files and agents, and leaves past bills alone', async () => {
+      const old = app({ workspaceId: 'home' });
+      const team = 'team-' + randomUUID();
+      const next = { ...old, principalId: team, workspaceId: team };
+      const other = app({ principalId: old.principalId });
+      const [mine, shared, bystander] = ['a-' + randomUUID(), 'b-' + randomUUID(), 'c-' + randomUUID()];
+      for (const id of [mine, shared, bystander])
+        await client`insert into agent (agent_id, name, owner, owner_user_id, workspace_id)
+          values (${id}, ${id}, ${old.principalId}, ${old.principalId}, 'home')`;
+      await client`insert into agent (agent_id, name, owner_user_id, is_default) values (${'d-' + mine}, 'Copilot', ${old.principalId}, true)`;
+      const used = (projectId: string, agentId: string, calls: number) => client`
+        insert into app_usage_hourly (project_id, principal_id, hour, service, model, agent_id, calls, credits)
+        values (${projectId}, ${old.principalId}, date_trunc('hour', now()), 'chat', 'm', ${agentId}, ${calls}, ${calls})`;
+      await used(old.projectId, mine, 9);
+      await used(old.projectId, shared, 3);
+      await used(old.projectId, 'd-' + mine, 1);
+      await used(other.projectId, shared, 5);
+      await used(other.projectId, bystander, 5);
+      await client`insert into session values (${mine}, ${old.principalId}), (${mine}, 'someone')`;
+      await client`insert into library_item values (${mine}, ${old.principalId}, 'home')`;
+      await client`insert into agent_wallet values (${mine})`;
+      await client`insert into subscription (principal_id, stripe_customer_id, stripe_subscription_id, plan_key, status)
+        values (${old.principalId}, 'cus', ${randomUUID()}, 'pro', 'active')`;
+      await one.reports.control(old, { answersAtOnce: 7, monthlyBudget: 40 });
+      await new StorageTotals(one.db).set({ projectId: old.projectId, principalId: old.principalId, workspaceId: 'home' }, 5e9, 12);
+
+      const move = {
+        projectId: old.projectId,
+        from: { principalId: old.principalId, workspaceId: 'home' },
+        to: { principalId: team, workspaceId: team },
+      };
+      const before = await one.owners.preview(move);
+      expect(before.agents.map((item) => [item.agentId, item.calls, item.others, item.wallet])).toEqual([
+        [mine, 9, 0, true],
+        [shared, 3, 1, false],
+      ]);
+      expect(before.files).toEqual({ bytes: 5e9, count: 12 });
+      expect(before.pays).toMatchObject({ active: false, balanceUsd: 0 });
+      expect(before.limits.now.answersAtOnce).toBe(150);
+      expect(before.limits.after.answersAtOnce).toBe(20);
+
+      await fund(team, 50);
+      const paid = await two.owners.preview(move);
+      expect(paid.pays).toMatchObject({ active: true, balanceUsd: 50 });
+      expect(paid.limits.after.answersAtOnce).toBe(150);
+
+      const agentIds = [mine, 'd-' + mine, 'agent-1'];
+      // Two people press the button at once, and one of them presses twice.
+      await Promise.all([one, two, one].map((on) => on.owners.move({ ...move, agentIds })));
+
+      const owners = await client`select agent_id, owner_user_id, owner, workspace_id from agent where owner_user_id = ${team}`;
+      expect(Array.from(owners)).toEqual([{ agent_id: mine, owner_user_id: team, owner: team, workspace_id: team }]);
+      expect((await client`select initiator from session where agent_id = ${mine} order by initiator = 'someone'`).map((row) => row.initiator)).toEqual([team, 'someone']);
+      expect(Array.from(await client`select owner_user_id, workspace_id from library_item where source_agent_id = ${mine}`)).toEqual([{ owner_user_id: team, workspace_id: team }]);
+
+      // Its new owner sees everything it ever did, with the limits it had.
+      const report = await one.reports.report(next, {});
+      expect(report.totals.calls).toBe(13);
+      const limits = await two.reports.limits(next);
+      expect(limits.allowed.answersAtOnce).toBe(150);
+      expect(limits.limits.answersAtOnce).toBe(7);
+      expect(limits.monthlyBudget).toBe(40);
+      // Files are still counted where they are, and now charged to the team.
+      expect(await new StorageTotals(one.db).read({ projectId: old.projectId, principalId: team, workspaceId: 'home' })).toEqual({ bytes: 5e9, objects: 12 });
+      await one.storage.charge();
+      expect((await totals(old, balanceOf(team))).debited).toBeGreaterThan(0);
+
+      // New work is paid by the new owner. The old one's bill does not change.
+      await answer(two, next);
+      expect((await totals(old, balanceOf(old.principalId))).debited).toBe(0);
+      expect((await one.reports.statement(old.principalId, month(), old.projectId)).calls).toBe(13);
+      expect((await one.reports.statement(team, month(), old.projectId)).calls).toBeGreaterThan(0);
+      const signed = { principal: { authMethod: 'gateway', scopes: ['billing:read'], ...next } } as any;
+      const statement = await new StatementController(one.db).statement(signed, { setHeader() {} } as any);
+      expect(statement.data.debitedUsd).toBeGreaterThan(0);
+      expect(statement.data.rows.map((row: any) => row.service)).toContain('storage');
+
+      // Someone who only knows the project's ID sees nothing.
+      expect((await one.reports.report({ ...old, principalId: 'stranger' }, {})).totals.calls).toBe(0);
+      expect((await one.reports.limits({ ...old, principalId: 'stranger' })).allowed.answersAtOnce).toBe(20);
+      // The old owner keeps their own past, not what happens next.
+      expect((await one.reports.report(old, {})).totals.calls).toBe(13);
+      await expect(one.owners.move({ ...move, to: { principalId: 'thief', workspaceId: 'thief' }, agentIds: [] })).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('can move on, and come back, without losing its past or its files', async () => {
+      const first = app({ workspaceId: 'home' });
+      const [a, b] = ['x-' + randomUUID(), 'y-' + randomUUID()];
+      const holder = (id: string, workspaceId = id) => ({ principalId: id, workspaceId });
+      const go = (from: any, to: any) => one.owners.move({ projectId: first.projectId, from, to, agentIds: [] });
+      const spend = (principalId: string) => client`
+        insert into app_usage_hourly (project_id, principal_id, hour, service, model, calls)
+        values (${first.projectId}, ${principalId}, date_trunc('hour', now()), 'chat', 'm', 1)`;
+      await spend(first.principalId);
+      await go(holder(first.principalId, 'home'), holder(a));
+      await spend(a);
+      await go(holder(a), holder(b));
+      await spend(b);
+      const seen = async (principalId: string) =>
+        (await one.reports.report({ ...first, principalId }, {})).totals.calls;
+      expect([await seen(b), await seen(a), await seen(first.principalId)]).toEqual([3, 1, 1]);
+      await go(holder(b), holder(a));
+      expect([await seen(a), await seen(b)]).toEqual([3, 1]);
+      const [row] = await client`select files_workspace_id, earlier from app_owner where project_id = ${first.projectId}`;
+      expect(row!.files_workspace_id).toBe('home');
+      expect([...row!.earlier].sort()).toEqual([first.principalId, b].sort());
+    });
   });
 
   it('writes a statement a spreadsheet can open safely', () => {

@@ -1,7 +1,10 @@
 import { envPath, keepOutOfGit, KEY_NAME, writeEnv } from '../env-file.js';
 import { open } from 'node:fs/promises';
+import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
+import { access, scopesFor } from '../access.js';
 import { loadConfig, makeClient } from '../config.js';
+import { findWorkspace } from './workspaces.js';
 import {
   c,
   detail,
@@ -93,7 +96,8 @@ export function apiKeysCommand(): Command {
     .description('Create a project-scoped API key')
     .requiredOption('--name <name>', 'Key name')
     .option('--project <projectId>', 'Developer project ID (defaults to newest)')
-    .option('--scopes <scopes>', 'Comma-separated scopes (defaults to all project scopes)')
+    .option('--access <name>', `What the key may do: ${Object.keys(access).join(', ')}`, 'app')
+    .option('--scopes <scopes>', 'Comma-separated scopes, in place of --access')
     .option('--expires <iso>', 'Expiration timestamp in ISO 8601 format')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
@@ -105,7 +109,7 @@ export function apiKeysCommand(): Command {
               .split(',')
               .map((scope) => scope.trim())
               .filter(Boolean)
-          : undefined;
+          : scopesFor(opts.access);
         const result = await makeClient().developer.createApiKey(project.id, {
           name: opts.name,
           scopes,
@@ -269,6 +273,52 @@ export function apiKeysCommand(): Command {
         spinner.stop();
         printError(error);
         process.exit(1);
+      }
+    });
+
+  projects
+    .command('move <projectId>')
+    .description('Move a live project to a team workspace. Its keys keep working')
+    .requiredOption('--to <workspace>', 'Workspace ID or name')
+    .option('--agents <which>', 'Agents that go along: all, none, or a list of IDs (default: those no other project of yours runs)')
+    .option('--dry-run', 'Show what would happen and change nothing')
+    .option('--yes', 'Move without asking, even if the workspace cannot pay yet')
+    .option('--json', 'Output as JSON')
+    .action(async (projectId: string, opts) => {
+      try {
+        const { developer } = makeClient();
+        const workspace = await findWorkspace(opts.to);
+        const { data: plan } = await developer.previewMove(projectId, workspace.id);
+        const agentIds = opts.agents === 'none' ? []
+          : opts.agents === 'all' ? plan.agents.map((agent) => agent.agentId)
+          : !opts.agents ? plan.agents.filter((agent) => !agent.others).map((agent) => agent.agentId)
+          : String(opts.agents).split(',').map((id) => id.trim()).filter(Boolean);
+        const canPay = plan.pays.balanceUsd > 0;
+        if (opts.dryRun && opts.json) return jsonOut(plan);
+        if (!opts.json) {
+          section(`${plan.from.name} → ${plan.to.name}`);
+          detail([
+            ['Keys', `${plan.keys} keep working, unchanged`],
+            ['Files', `${plan.files.count} (${(plan.files.bytes / 1e6).toFixed(1)} MB)`],
+            ['Agents', plan.agents.length ? plan.agents.map((agent) => `${agent.name}${agentIds.includes(agent.agentId) ? '' : ' (stays)'}`).join(', ') : 'none'],
+            ['Paid by', `the workspace balance, $${plan.pays.balanceUsd.toFixed(2)}`],
+          ]);
+        }
+        if (opts.dryRun) return;
+        if (!opts.yes) {
+          if (!canPay) throw new Error(`${plan.to.name} has no money yet, so the app could stop. Add some to its balance first, or use --yes.`);
+          if (!process.stdin.isTTY || opts.json) throw new Error('Add --yes to move it.');
+          const ask = createInterface({ input: process.stdin, output: process.stdout });
+          const answer = await ask.question(`\n  Move it to ${plan.to.name}? (y/N) `);
+          ask.close();
+          if (!/^y(es)?$/i.test(answer.trim())) return;
+        }
+        const { data } = await developer.moveProject(projectId, { workspaceId: workspace.id, agentIds });
+        if (opts.json) return jsonOut(data);
+        console.log(`\n${sym.ok} ${c.bold(data.project.name)} now belongs to ${data.workspace.name}.`);
+      } catch (error) {
+        printError(error);
+        process.exitCode = 1;
       }
     });
 

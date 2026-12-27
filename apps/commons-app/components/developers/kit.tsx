@@ -73,11 +73,10 @@ export function reason(body: unknown, fallback: string) {
   return fallback;
 }
 
-export async function send(url: string, method: "POST" | "PUT", body: unknown) {
+export async function send(url: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown) {
   const response = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(reason(answer, "That did not go through. Try again."));

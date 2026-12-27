@@ -22,15 +22,16 @@ import {
   rotateProjectApiKey,
   updateProject,
 } from "../lib/platform-api.js";
+import { moveProject, previewMove } from "../lib/moves.js";
 import {
-  acceptInvite, changeRole, closeWorkspace, createInvite, createWorkspace, invitesFor,
+  acceptInvite, changeRole, closeWorkspace, createInvite, createWorkspace, handOver, invitesFor,
   listActivity, listMembers, listWorkspaces, lookupInvite, PERMISSIONS, PlatformError,
   removeMember, renameWorkspace, renewInvite, revokeInvite, ROLES, workspaceFor,
 } from "../lib/workspaces.js";
 import { escapeHtml } from "./ui.js";
 
 const ROLE_TEXT: Record<string, string> = {
-  admin: "an admin", member: "a member", billing: "a billing manager", viewer: "a viewer",
+  owner: "an owner", admin: "an admin", member: "a member", billing: "a billing manager", viewer: "a viewer",
 };
 
 function secureEqual(left: string, right: string) {
@@ -157,6 +158,11 @@ export function createPlatformRouter(
     return c.body(null, 204);
   }));
 
+  router.post("/workspaces/:workspaceId/handover", signedIn(async (c, user) => {
+    await handOver(database, param(c, "workspaceId"), user.id, await c.req.json());
+    return c.json({ data: await workspaceFor(database, param(c, "workspaceId"), user.id) });
+  }));
+
   router.post("/workspaces/:workspaceId/invites", signedIn(async (c, user) => {
     const made = await createInvite(database, param(c, "workspaceId"), user, await c.req.json());
     return c.json({ data: await sendInvite(user, made) }, 201);
@@ -213,6 +219,10 @@ export function createPlatformRouter(
 
   router.patch("/projects/:projectId", signedIn(async (c, user) =>
     c.json({ data: await updateProject(database, param(c, "projectId"), user.id, await c.req.json()) })));
+  router.get("/projects/:projectId/move", signedIn(async (c, user) =>
+    c.json({ data: await previewMove(database, param(c, "projectId"), user.id, c.req.query("workspaceId")) })));
+  router.post("/projects/:projectId/move", signedIn(async (c, user) =>
+    c.json({ data: await moveProject(database, param(c, "projectId"), user.id, await c.req.json()) })));
   router.get("/projects/:projectId/access", signedIn(async (c, user) =>
     c.json({ data: await projectAccess(database, param(c, "projectId"), user.id) })));
   router.post("/projects/:projectId/playground-key", signedIn(async (c, user) =>
