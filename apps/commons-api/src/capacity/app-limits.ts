@@ -31,6 +31,34 @@ export const planLimits: Record<PlanKey, AppLimits> = {
   max: { answersAtOnce: 500, requestsPerMinute: 20_000, ...person },
 };
 
+/**
+ * An app that pays from a balance grows past its plan by itself: its limits rise
+ * with everything its owner has paid in. Steps above APP_MOST_ANSWERS wait until
+ * there are servers for them (docs/billing/app-capacity.md).
+ */
+const steps = [
+  { paidUsd: 0, answersAtOnce: 60, requestsPerMinute: 2_400 },
+  { paidUsd: 100, answersAtOnce: 150, requestsPerMinute: 6_000 },
+  { paidUsd: 500, answersAtOnce: 500, requestsPerMinute: 20_000 },
+  { paidUsd: 2_500, answersAtOnce: 1_000, requestsPerMinute: 40_000 },
+  { paidUsd: 10_000, answersAtOnce: 2_500, requestsPerMinute: 100_000 },
+];
+export type GrowthStep = (typeof steps)[number];
+/** What an app with these limits has grown to, and the next step past that. */
+export function growth(limits: AppLimits, paidUsd: number) {
+  const open = steps.filter((step) => step.answersAtOnce <= setting('APP_MOST_ANSWERS', 500));
+  const reached = open.filter((step) => step.paidUsd <= paidUsd).at(-1);
+  const now = {
+    ...limits,
+    answersAtOnce: Math.max(limits.answersAtOnce, reached?.answersAtOnce ?? 0),
+    requestsPerMinute: Math.max(limits.requestsPerMinute, reached?.requestsPerMinute ?? 0),
+  };
+  const next = open.find(
+    (step) => step.paidUsd > paidUsd && step.answersAtOnce > now.answersAtOnce,
+  );
+  return { now, next: next ?? null };
+}
+
 export const limitNames = [
   'answersAtOnce',
   'requestsPerMinute',

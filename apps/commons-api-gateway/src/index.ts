@@ -390,7 +390,7 @@ export function createGatewayApp() {
     // instances. This is only a ceiling that no app should ever reach.
     const most =
       principal.credentialType === "project_api_key"
-        ? Number(process.env.APP_RATE_LIMIT_PER_MINUTE ?? 30_000)
+        ? Number(process.env.APP_RATE_LIMIT_PER_MINUTE ?? 100_000)
         : Number(process.env.RATE_LIMIT_PER_MINUTE ?? 600);
     if (count > most) {
       c.header("retry-after", String(Math.max(1, 60 - Math.floor((Date.now() / 1000) % 60))));

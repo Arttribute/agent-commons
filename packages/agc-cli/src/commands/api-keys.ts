@@ -278,7 +278,7 @@ export function apiKeysCommand(): Command {
 
   projects
     .command('move <projectId>')
-    .description('Move a live project to a team workspace. Its keys keep working')
+    .description('Move a live project to another workspace. Its keys keep working')
     .requiredOption('--to <workspace>', 'Workspace ID or name')
     .option('--agents <which>', 'Agents that go along: all, none, or a list of IDs (default: those no other project of yours runs)')
     .option('--dry-run', 'Show what would happen and change nothing')
