@@ -14,14 +14,26 @@ export {
   type LiveQuestion,
 } from "./client";
 export type { LiveCallTicket } from "./realtime";
+export type {
+  ChatCompletion, ChatCompletionChunk, ChatContentPart, ChatFinish, ChatFunction, CompletionMessage, ChatRequest, ChatTokens, ChatToolCall,
+} from "./completions";
+export type {
+  ProjectAccess, ProjectStats, ReceivedInvite, RequestLog, RequestLogFilters, SentInvite, StatsRange,
+  Workspace, WorkspaceActivity, WorkspaceInvite, WorkspaceMember, WorkspaceRole,
+} from "./platform";
 export {
   buildWorkflowTemplate,
   listWorkflowTemplates,
 } from "./workflow-templates";
 export type {
   Agent,
+  RunAnswer,
   // Apps: usage, limits and prepaid balance
   AppCapacity,
+  CatalogModel,
+  ModelCatalog,
+  ModelKind,
+  ModelSetting,
   AppLimits,
   AppReport,
   AppUsageReport,

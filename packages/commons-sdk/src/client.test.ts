@@ -238,7 +238,7 @@ describe("client.agents", () => {
           fileId: "file-1",
           name: "world.png",
           prompt: "A world",
-          model: "gpt-image-2",
+          model: "gpt-image-2.6-flare",
         },
       ],
     });
