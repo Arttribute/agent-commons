@@ -46,13 +46,14 @@ You can also pick single permissions, called scopes:
 | `compute:read`, `compute:write` | See agent computers, wake them and run commands |
 | `storage:read`, `storage:write`, `storage:delete` | List, upload and delete files in `/v1/storage/objects` |
 | `usage:read`, `activity:read`, `billing:read` | Read usage, activity and spending |
+| `people:credits` | See and change [people's credits](/docs/guides/app-credits) in your app |
 
 A call without the right scope gets a 403 that names the scope it needs.
 
 ### Which routes a key reaches
 
-A key with any model, storage or `billing:read` permission can call only the
-routes in the table above. That keeps a leaked app key away from the rest of
+A key with any model, storage, `billing:read` or `people:credits` permission can
+call only the routes in the table above. That keeps a leaked app key away from the rest of
 your account.
 
 To manage sessions, tasks, workflows, tools, skills, knowledge or memory, use a

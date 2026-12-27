@@ -21,6 +21,11 @@ import {
   ToolPermission,
   CommonsClientConfig,
   AppCapacity,
+  AppCreditChange,
+  AppCreditPlan,
+  AppCreditResult,
+  AppPeople,
+  AppPersonDetail,
   AppLimits,
   AppReport,
   AppUsageReport,
@@ -1975,6 +1980,12 @@ export class CommonsClient {
       /** Lower an app's limits or set a monthly budget. Leave a value out to clear it. */
       setControls: (projectId: string, controls: Partial<AppLimits> & { monthlyBudget?: number | null }) =>
         this.request<{ data: AppCapacity }>("PUT", app(projectId) + "/controls", controls),
+      /** The credits an app gives its own people. Null until you set them up. */
+      credits: (projectId: string) =>
+        this.request<{ data: AppCreditPlan | null }>("GET", app(projectId) + "/credits"),
+      /** Anything left out goes back to its default. */
+      setCredits: (projectId: string, plan: Partial<AppCreditPlan>) =>
+        this.request<{ data: AppCreditPlan }>("PUT", app(projectId) + "/credits", plan),
       statement: (options: { month?: string; projectId?: string } = {}) =>
         this.request<{ data: DeveloperStatement }>("GET", "/v1/developer/statement" + query(options)),
       balance: () => this.request<{ data: DeveloperBalance }>("GET", "/v1/developer/balance"),
@@ -3298,6 +3309,26 @@ export class CommonsClient {
         params: CreditWriteParams,
       ): Promise<{ data: CreditLedgerEntry }> =>
         this.request("POST", "/v1/credits/debits", params),
+    };
+  }
+
+  // ── People ─────────────────────────────────────────────────────────────────
+
+  /**
+   * The people who use your app and the credits you give them. For a project
+   * key with people:credits, on your server.
+   */
+  get people() {
+    const one = (id: string) => "/v1/project-people/" + encodeURIComponent(id);
+    return {
+      list: (options: { search?: string; after?: string } = {}) =>
+        this.request<{ data: AppPeople }>("GET", "/v1/project-people" + query(options)),
+      get: (id: string) => this.request<{ data: AppPersonDetail }>("GET", one(id)),
+      /** Give credits, or take them back with a minus. */
+      give: (id: string, change: AppCreditChange) =>
+        this.request<{ data: AppCreditResult }>("POST", one(id) + "/credits", change),
+      /** Forget someone who closed their account. */
+      remove: (id: string) => this.request<void>("DELETE", one(id)),
     };
   }
 

@@ -1,5 +1,5 @@
 import {
-  Boxes, ChartNoAxesColumn, CircleGauge, FolderClosed, House, KeyRound, Rocket, ScrollText,
+  Boxes, ChartNoAxesColumn, CircleGauge, Coins, FolderClosed, House, KeyRound, Rocket, ScrollText,
   Settings, SquareTerminal, Users, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./context";
@@ -33,6 +33,7 @@ export const navigation: { label?: string; items: NavItem[] }[] = [
     label: "Manage",
     items: [
       { href: "/developers/projects", label: "Projects", icon: FolderClosed, words: "apps environments" },
+      { href: "/developers/credits", label: "App credits", icon: Coins, needs: "usage.read", words: "people allowance refill gift balance price" },
       { href: "/developers/team", label: "Team", icon: Users, needs: "members.read", words: "members invite roles permissions" },
       { href: "/developers/billing", label: "Billing", icon: Wallet, needs: "billing.read", words: "balance money payments invoices" },
       { href: "/developers/settings", label: "Settings", icon: Settings, words: "workspace export activity" },

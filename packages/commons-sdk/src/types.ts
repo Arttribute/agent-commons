@@ -1300,9 +1300,56 @@ export type AppUsageReport = {
   refused: { reason: string; calls: number }[];
   people: {
     daily: { day: string; people: number }[];
-    top: { id: string; calls: number; credits: number; priceUsd: number; days: number }[];
+    top: { id: string; calls: number; credits: number; priceUsd: number; personCredits?: number; days: number }[];
   };
 };
+/** What an app can put its own price on. */
+export type AppCreditKind =
+  | "answer" | "image" | "video" | "music" | "speech" | "transcription" | "live" | "search" | "decisions";
+/** The credits an app gives its own people. */
+export type AppCreditPlan = {
+  /** Calls stop for someone with nothing left while this is on. */
+  active: boolean;
+  /** What your app calls them: credits, stars, coins. */
+  name: string;
+  /** Credits for one call of a kind. For `live`, for each minute. */
+  prices: Partial<Record<AppCreditKind, number>>;
+  /** Credits for each dollar of use, for everything without its own price. */
+  perDollar: number;
+  /** Given once, the first time your app names someone. */
+  start: number;
+  /** Given again every day, week or month. `carry` is how much unused refill is kept. */
+  refill: { amount: number; every: "day" | "week" | "month"; carry?: number } | null;
+  /** Where a day starts, such as Africa/Nairobi. */
+  timezone: string;
+};
+export type AppPerson = {
+  id: string;
+  balance: number;
+  /** Left of the current refill. Used first. */
+  refill: number;
+  /** Given or bought. Never expires. */
+  kept: number;
+  used: number;
+  refillAt: string | null;
+  since: string;
+  seenAt: string;
+};
+export type AppPersonDetail = AppPerson & {
+  /** The name of your credits. */
+  unit: string;
+  history: { at: string; kind: "start" | "refill" | "expired" | "given" | "taken"; amount: number; balance: number; note: string | null; key: string | null }[];
+  days: { day: string; calls: number; used: number }[];
+};
+export type AppPeople = { plan: AppCreditPlan | null; people: AppPerson[]; next: string | null };
+export type AppCreditChange = {
+  /** A minus takes credits back. A balance never goes below zero. */
+  amount: number;
+  note?: string;
+  /** Your own reference, such as a payment ID. The same key never counts twice. */
+  key?: string;
+};
+export type AppCreditResult = AppPerson & { unit: string; changed: number; repeated: boolean };
 export type AppReport = AppUsageReport & { projectId: string; capacity: AppCapacity };
 export type AutoTopup = {
   enabled: boolean;

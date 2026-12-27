@@ -113,6 +113,12 @@ export class AppOwnerService {
         await tx.execute(sql`delete from app_control where project_id = ${projectId} and principal_id = ${to.principalId}`);
         await tx.execute(sql`update app_control set principal_id = ${to.principalId}
           where project_id = ${projectId} and principal_id = ${from.principalId}`);
+        // Everyone keeps the credits they have in the app.
+        for (const table of ['app_credit_plan', 'app_credit_entry', 'app_person'].map((name) => sql.raw(name))) {
+          await tx.execute(sql`delete from ${table} where project_id = ${projectId} and principal_id = ${to.principalId}`);
+          await tx.execute(sql`update ${table} set principal_id = ${to.principalId}
+            where project_id = ${projectId} and principal_id = ${from.principalId}`);
+        }
         await tx.execute(sql`update app_storage set principal_id = ${to.principalId} where project_id = ${projectId}`);
       }
       if (!agentIds.length) return [];

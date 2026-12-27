@@ -62,6 +62,7 @@ a `Retry-After` header in seconds.
 | 503 | `overloaded` | Try again after `Retry-After` |
 | 402 | `insufficient_balance`, `insufficient_credits` | Add money or credits |
 | 402 | `app_budget_reached` | Your own monthly budget is used up |
+| 402 | `person_out_of_credits` | Give this person more of [your app's credits](/docs/guides/app-credits) |
 
 The SDK waits and tries again for the temporary ones, for up to 8 seconds. Set
 `maxWaitMs` to change that, or 0 to turn it off. After that you get an error you
@@ -128,6 +129,7 @@ there at any time.
 
 ### Stay in control
 
+- Give each person an allowance with [app credits](/docs/guides/app-credits).
 - Set a monthly budget for an app under [Limits](https://www.agentcommons.io/developers/limits). When it is reached,
   new calls get a 402 until the first of the next month (UTC).
 - Without automatic top-up, spending stops when the balance is empty. It never

@@ -39,6 +39,7 @@ const operation = ({ id, summary, tag, scope, open, text, parameters, body, form
 const agentId = path('agentId', 'Agent ID');
 const callId = path('id', 'Call ID');
 const fileId = path('id', 'The UUID you chose for the file');
+const personId = path('id', 'Your own random ID for the person');
 
 export const openapi = {
   openapi: '3.1.0',
@@ -99,12 +100,19 @@ export const openapi = {
     },
     '/v1/identity': { get: operation({ id: 'getIdentity', tag: 'Account', summary: 'See who a key belongs to and what it may do', answer: json(object({ actorId: string(), actorType: string(), scopes: list(string()), credentialType: string() }, ['actorId', 'scopes'])) }) },
     '/v1/project-usage': { get: operation({ id: 'getUsage', tag: 'Account', scope: 'billing:read', summary: 'Usage, spending and limits of the project', parameters: [query('from', 'Start, as an ISO date', { type: 'string', format: 'date-time' }), query('to', 'End, as an ISO date', { type: 'string', format: 'date-time' })], answer: json(data(any('Totals, a series over time, people, refused calls and capacity'))) }) },
+    '/v1/project-people': { get: operation({ id: 'listPeople', tag: 'Account', scope: 'people:credits', summary: 'Everyone in your app and the credits they have left', parameters: [query('search', 'The start of an ID'), query('after', 'The next value of the page before')], answer: json(data(object({ plan: any('Your rules for credits, or null'), people: list(ref('Person')), next: { type: ['string', 'null'] } }))) }) },
+    '/v1/project-people/{id}': {
+      get: operation({ id: 'getPerson', tag: 'Account', scope: 'people:credits', summary: 'One person, with what was added and what they used', parameters: [personId], answer: json(data(ref('Person'))) }),
+      delete: operation({ id: 'forgetPerson', tag: 'Account', scope: 'people:credits', status: 204, summary: 'Delete a person\'s balance and its history', parameters: [personId], answer: null, describe: 'Deleted' }),
+    },
+    '/v1/project-people/{id}/credits': { post: operation({ id: 'giveCredits', tag: 'Account', scope: 'people:credits', summary: 'Give a person credits, or take some back with a minus', parameters: [personId], body: json(object({ amount: number('Up to two decimals. A balance never goes below zero.'), note: string(undefined, { maxLength: 200 }), key: string('Your own reference, such as a payment ID. The same key never counts twice.', { maxLength: 128 }) }, ['amount'])), answer: json(data(ref('Person'))) }) },
   },
   components: {
     securitySchemes: { projectKey: { type: 'http', scheme: 'bearer', description: 'A project key, such as csk_live_… or csk_test_…. Keep it on a server.' } },
     responses: { Error: { description: 'The call was refused or failed', content: json(ref('Error')) } },
     schemas: {
       Error: object({ error: object({ type: string('authentication_error, permission_error, invalid_request_error, rate_limit_error and so on'), code: { type: ['string', 'null'], description: 'What to act on, such as insufficient_balance' }, message: string('What went wrong, in plain words'), param: { type: ['string', 'null'] }, requestId: string('Look this up in the logs') }, ['message']) }),
+      Person: object({ id: string(), balance: number('What is left'), refill: number('Left of the current refill, used first'), kept: number('Given or bought, never expires'), used: number(), refillAt: { type: ['string', 'null'], format: 'date-time' }, unit: string('What your app calls its credits'), changed: number('After giving or taking: how many'), repeated: boolean('This key was already used'), history: list(any('What was added or taken')), days: list(any('What was used each day')) }, ['id', 'balance']),
       CatalogModel: object({ id: string('Use exactly as given'), name: string(), kind: choice(['text', 'image', 'video', 'speech', 'transcription', 'live', 'music', 'decisions']), makerName: string(), description: string(), access: choice(['ready', 'own_key', 'self_hosted'], 'ready works with a project key alone'), contextWindow: integer(), features: list(string()), prices: list(object({ label: string(), usd: number(), unit: string() })), settings: list(any('A setting for media models')), endpoint: object({ method: string(), path: string(), scope: string() }) }, ['id', 'name', 'kind', 'access', 'prices', 'endpoint']),
       ChatMessage: object({ role: choice(['system', 'developer', 'user', 'assistant', 'tool']), content: { oneOf: [{ type: 'string' }, list(object({ type: choice(['text', 'image_url']), text: string(), image_url: object({ url: string('An https address or a base64 data URL') }, ['url']) }, ['type'])), { type: 'null' }] }, tool_calls: list(ref('ToolCall')), tool_call_id: string('For the tool role') }, ['role']),
       ToolCall: object({ id: string(), type: choice(['function']), function: object({ name: string(), arguments: string('JSON text') }, ['name', 'arguments']) }, ['id', 'function']),

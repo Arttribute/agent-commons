@@ -58,6 +58,7 @@ const refusalNames = new Set([
   'user_busy',
   'app_budget_reached',
   'insufficient_credits',
+  'person_out_of_credits',
 ]);
 
 /**

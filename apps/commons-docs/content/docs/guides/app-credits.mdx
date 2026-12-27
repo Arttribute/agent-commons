@@ -1,0 +1,124 @@
+---
+title: App credits
+description: Give the people who use your app their own credits, with your own rules.
+---
+
+Your app pays Agent Commons for what it uses. What the people in your app pay
+you is up to you. App credits let you give each person an allowance, decide what
+things cost and stop when it is used up, without building any of it yourself.
+
+They are off until you turn them on, and they never change your own bill.
+
+## Set them up
+
+Open [App credits](https://www.agentcommons.io/developers/credits) in the
+console, or use the SDK signed in as the owner:
+
+```typescript
+await commons.developer.setCredits(projectId, {
+  name: 'stars',
+  start: 20,
+  refill: { amount: 10, every: 'day', carry: 5 },
+  timezone: 'Africa/Nairobi',
+  prices: { answer: 1, image: 5, live: 2 },
+  perDollar: 100,
+});
+```
+
+| Setting | What it does |
+|---|---|
+| `name` | What your app calls them |
+| `start` | Given once, the first time your app names someone |
+| `refill` | Given again every `day`, `week` or `month`. `carry` is how much of an unused refill is kept |
+| `timezone` | Refills arrive at midnight here |
+| `prices` | Your own price for each kind of call. 0 makes it free |
+| `perDollar` | Credits for each dollar of use, for everything without its own price |
+| `active` | Set it to `false` to stop counting |
+
+You can price an `answer`, `image`, `video`, `music`, `speech`,
+`transcription`, `search` and `decisions` (checks) by the call, and `live` by the
+minute. An answer counts once, however many steps the agent takes. Tools it uses
+on the way, such as making a picture, have their own price.
+
+<Callout>
+  If your app pays with plan credits instead of a developer balance, 1,000 plan
+  credits count as a dollar of use.
+</Callout>
+
+## Say who a call is for
+
+Credits apply to calls that name a person. Send an ID of your own, as described
+in [Tell people apart](/docs/guides/scaling#tell-people-apart).
+
+```typescript
+const person = commons.forUser(user.randomId);
+await person.agents.stream({ agentId, messages });
+```
+
+Calls without an ID are your app's own work and use nobody's credits.
+
+## When someone runs out
+
+The call does not start, costs nothing, and gets a 402 with the code
+`person_out_of_credits`:
+
+```typescript
+import { CommonsError } from '@agent-commons/sdk';
+
+try {
+  await person.agents.stream({ agentId, messages });
+} catch (error) {
+  if (error instanceof CommonsError && error.code === 'person_out_of_credits') showTopUp();
+  else throw error;
+}
+```
+
+Something priced by use, and a live call, can cost more than what is left. It
+finishes, and the balance stops at zero.
+
+## Show and change a balance
+
+Your server needs a key with the `people:credits` permission. Existing keys do
+not get it by themselves, so [create one](https://www.agentcommons.io/developers/keys).
+
+```typescript
+const { data } = await commons.people.get(user.randomId);
+data.balance;   // what is left
+data.refillAt;  // when more arrives
+data.history;   // what was added and taken
+data.days;      // what was used each day
+```
+
+### Sell more
+
+Take the payment however you like, then give the credits. Send the payment's ID
+as the `key`, so a repeated webhook never counts twice.
+
+```typescript
+await commons.people.give(user.randomId, {
+  amount: 50,
+  note: 'Holiday pack',
+  key: payment.id,
+});
+```
+
+A minus takes credits back, for a refund. A balance never goes below zero.
+Credits you give do not expire, and a person's refill is always used first.
+
+### Someone leaves
+
+```typescript
+await commons.people.remove(user.randomId);
+```
+
+This deletes their balance and its history. If your app sends the same ID again
+later, it starts again as a new person.
+
+## Without the SDK
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/v1/project-people` | Everyone, 50 at a time. `search` finds an ID, `after` gets the next page |
+| GET | `/v1/project-people/:id` | One person |
+| POST | `/v1/project-people/:id/credits` | Give or take: `{ "amount": 50, "note": "…", "key": "…" }` |
+| DELETE | `/v1/project-people/:id` | Forget a person |

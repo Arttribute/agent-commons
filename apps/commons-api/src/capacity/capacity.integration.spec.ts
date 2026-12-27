@@ -9,6 +9,7 @@ import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { EntitlementsService } from '~/billing/entitlements.service';
 import { UNITS_PER_USD } from '~/billing/rate-card';
 import { CreditService } from '~/credit/credit.service';
+import { PeopleCredits } from '~/credit/people-credits.service';
 import {
   ProjectBillingInterceptor,
   balanceOf,
@@ -65,12 +66,14 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       billing as any,
       stripe as any,
     );
-    const usage = new UsageService(db, credits, entitlements, developer);
+    const people = new PeopleCredits(db);
+    const usage = new UsageService(db, credits, entitlements, developer, people);
     const capacity = new AppCapacityService(db, entitlements);
-    const meter = new AppMeter(db, credits, usage, capacity, developer);
+    const meter = new AppMeter(db, credits, usage, capacity, developer, people);
     return {
       db,
       credits,
+      people,
       developer,
       usage,
       capacity,
@@ -208,6 +211,8 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     await migrate('migrations/versioned/055_app_usage_request.sql');
     await migrate('migrations/versioned/057_app_owner.sql');
     await migrate('migrations/versioned/057_app_owner.sql');
+    await migrate('migrations/versioned/058_app_credits.sql');
+    await migrate('migrations/versioned/058_app_credits.sql');
     one = instance();
     two = instance();
   });
@@ -885,6 +890,186 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       const [row] = await client`select files_workspace_id, earlier from app_owner where project_id = ${first.projectId}`;
       expect(row!.files_workspace_id).toBe('home');
       expect([...row!.earlier].sort()).toEqual([first.principalId, b].sort());
+    });
+  });
+
+  describe('credits an app gives its own people', () => {
+    const zoe = 'zoe_1';
+    const paying = async (plan: object, extra: Partial<App> = {}) => {
+      const who = app({ endUser: zoe, ...extra });
+      await give(who.principalId, 100_000);
+      await one.people.setPlan(who, plan);
+      return who;
+    };
+    const code = (work: Promise<unknown>) =>
+      work.then(() => 'ok', (error) => error.getResponse?.().code ?? error.message);
+    const settled = () => Promise.all([one.meter.flush(true), two.meter.flush(true)]);
+
+    it('changes nothing until they are set up, or for calls that name nobody', async () => {
+      const who = app({ endUser: zoe });
+      await give(who.principalId, 1_000);
+      await answer(one, who);
+      await expect(one.people.person(who, zoe)).rejects.toMatchObject({ status: 409 });
+      await one.people.setPlan(who, { start: 0, prices: { answer: 1 } });
+      await answer(two, { ...who, endUser: undefined });
+      await settled();
+      expect((await one.people.list(who)).people).toEqual([]);
+      expect((await totals(who)).hourlyCalls).toBe(2);
+    });
+
+    it('starts everyone once and stops at the last credit, on every instance', async () => {
+      const who = await paying({ name: 'stars', start: 5, prices: { answer: 1 } });
+      const first = await Promise.all(Array.from({ length: 4 }, (_, i) => code(answer(i % 2 ? one : two, who))));
+      expect(first).toEqual(['ok', 'ok', 'ok', 'ok']);
+      await settled();
+      expect(await two.people.person(who, zoe)).toMatchObject({ balance: 1, used: 4, unit: 'stars' });
+      expect(await code(answer(one, who))).toBe('ok');
+      // Known on this instance before it is written down.
+      expect(await code(answer(one, who))).toBe('person_out_of_credits');
+      await settled();
+      expect(await code(answer(two, who))).toBe('person_out_of_credits');
+      const after = await one.people.person(who, zoe);
+      expect(after).toMatchObject({ balance: 0, used: 5 });
+      expect(after.history).toMatchObject([{ kind: 'start', amount: 5, balance: 5 }]);
+      expect(after.days).toMatchObject([{ calls: 5, used: 5 }]);
+      // The app is still charged for what was really used, and nothing else.
+      const bill = await totals(who);
+      expect(bill.calls).toBe(5);
+      expect(bill.debited).toBe(bill.credits);
+      expect(bill.reserved).toBe(0);
+      // Somebody else in the same app is not affected.
+      expect(await code(answer(one, { ...who, endUser: 'max_2' }))).toBe('ok');
+      await one.capacity.tick();
+      expect((await one.reports.report(who, {})).refused.map((row) => row.reason)).toContain('person_out_of_credits');
+    });
+
+    it('holds credits for answers on their way, so one credit buys one answer', async () => {
+      const who = await paying({ start: 1, prices: { answer: 1 } });
+      const tries = await Promise.all(Array.from({ length: 4 }, () => code(answer(one, who, 0.004, 40))));
+      expect(tries.sort()).toEqual(['ok', 'person_out_of_credits', 'person_out_of_credits', 'person_out_of_credits']);
+      await settled();
+      expect(await one.people.person(who, zoe)).toMatchObject({ balance: 0, used: 1 });
+    });
+
+    it('counts an answer once, however many model calls it takes', async () => {
+      const who = await paying({ start: 10, prices: { answer: 2 } });
+      await asApp(who, async () => {
+        const run = await one.meter.authorizeAgentRun({ principalId: who.principalId, agentId: 'agent-1', traceId: randomUUID(), ...model } as any);
+        for (let i = 0; i < 3; i += 1)
+          await one.meter.record({ agentId: 'agent-1', ...model, inputTokens: 10, outputTokens: 5, costUsd: 0.003, creditReservationId: run!.reservationId } as any);
+        await one.meter.finalizeAgentRun(run!.reservationId);
+      });
+      await settled();
+      expect(await one.people.person(who, zoe)).toMatchObject({ balance: 8, used: 2 });
+
+      // A whole agent run is charged as it goes, by another path.
+      await asApp(who, async () => {
+        const run = await one.meter.authorizeRun({ principalId: who.principalId, traceId: randomUUID(), ...model } as any);
+        jest.spyOn(one.db.query.agent, 'findFirst').mockResolvedValue({ ownerUserId: who.principalId, workspaceId: 'w' });
+        for (let i = 0; i < 3; i += 1)
+          await (one.usage as any).debitCreditsForUsage(
+            { ...model, eventId: randomUUID(), agentId: randomUUID(), costUsd: '0.003', inputTokens: 10, outputTokens: 5 },
+            run!.reservationId,
+          );
+        await one.usage.finalizeAgentRun(run!.reservationId);
+      });
+      expect(await one.people.person(who, zoe)).toMatchObject({ balance: 6, used: 4 });
+    });
+
+    it('prices pictures by the picture, calls by the minute and the rest by use', async () => {
+      const who = await paying({ start: 100, perDollar: 1_000, prices: { image: 5, live: 2 } });
+      const use = (capability: string, costUsd: number, metadata: object = {}) =>
+        asApp(who, async () => {
+          const id = randomUUID();
+          const hold = await one.usage.authorizeCapability({ principalId: who.principalId, capability, estimatedCostUsd: costUsd, idempotencyKey: id });
+          await one.usage.settleCapability({ reservationId: (hold as any).reservationId, capability, actualCostUsd: costUsd, idempotencyKey: id + ':c', metadata: metadata as any });
+        });
+      const left = async () => (await one.people.person(who, zoe)).balance;
+      await use('image_generation', 0.04);
+      expect(await left()).toBe(95);
+      await use('realtime', 0.2, { units: 90, durationMs: 90_000 });
+      expect(await left()).toBe(92);
+      await use('web_search', 0.01);
+      const spent = 92 - (await left());
+      // By use: what the app pays, times the owner's own rate.
+      const [row] = await client`select credits from app_usage_hourly where project_id = ${who.projectId} and service = 'web_search'`;
+      expect(spent).toBeCloseTo(Number(row!.credits), 3);
+      // A video nobody can afford never starts.
+      await one.people.setPlan(who, { start: 100, prices: { video: 500 } });
+      expect(await code(use('video_generation', 1))).toBe('person_out_of_credits');
+      expect((await totals(who)).reserved).toBe(0);
+    });
+
+    it('refills on time, keeps what was bought and carries over only what it may', async () => {
+      const who = await paying({ start: 3, refill: { amount: 10, every: 'day', carry: 4 }, prices: { answer: 1 }, timezone: 'Africa/Nairobi' });
+      expect(await one.people.person(who, zoe)).toMatchObject({ balance: 13, refill: 10, kept: 3 });
+      const nairobi = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      const { refillAt } = await one.people.person(who, zoe);
+      expect(nairobi.format(new Date(refillAt!))).toBe('00:00');
+      expect(Date.parse(refillAt!)).toBeGreaterThan(Date.now());
+      await answer(one, who);
+      await settled();
+      // The refill goes first. What was given stays.
+      expect(await one.people.person(who, zoe)).toMatchObject({ refill: 9, kept: 3 });
+      const daysPass = (days: number) => client`update app_person set refill_at = refill_at - make_interval(days => ${days}) where project_id = ${who.projectId}`;
+      await daysPass(1);
+      const next = await Promise.all([one, two, one, two].map((on) => on.people.person(who, zoe)));
+      expect(next.every((row) => row.refill === 14 && row.kept === 3)).toBe(true);
+      const { history } = await one.people.person(who, zoe);
+      expect(history.map((row: any) => [row.kind, row.amount]).reverse()).toEqual([['start', 3], ['refill', 10], ['expired', -5], ['refill', 10]]);
+      // Away for a week with nothing left: today's refill and one carried over.
+      await client`update app_person set refill = 0 where project_id = ${who.projectId}`;
+      await daysPass(7);
+      expect(await two.people.person(who, zoe)).toMatchObject({ refill: 14, kept: 3 });
+    });
+
+    it('gives once for each payment, and never takes more than there is', async () => {
+      const who = await paying({ start: 0 });
+      const given = await Promise.all(Array.from({ length: 6 }, (_, i) =>
+        (i % 2 ? one : two).people.give(who, zoe, { amount: 50, note: 'Holiday pack', key: 'pay_1' })));
+      expect(given.filter((row) => !row.repeated)).toHaveLength(1);
+      expect(given.every((row) => row.balance === 50)).toBe(true);
+      await expect(one.people.give(who, 'max_2', { amount: 50, key: 'pay_1' })).rejects.toMatchObject({ status: 409 });
+      expect(await one.people.give(who, zoe, { amount: -20 })).toMatchObject({ balance: 30, changed: -20 });
+      expect(await one.people.give(who, zoe, { amount: -100 })).toMatchObject({ balance: 0, changed: -30 });
+      for (const amount of [0, 0.001, Number.NaN, 2e9, '5'])
+        await expect(one.people.give(who, zoe, { amount })).rejects.toMatchObject({ status: 400 });
+      const list = await one.people.list(who, { search: 'zo' });
+      expect(list.people.map((row) => row.id)).toEqual([zoe]);
+      expect((await one.people.list(who, { search: "zo' or 1=1" })).people).toEqual([]);
+      await one.people.forget(who, zoe);
+      await expect(one.people.forget(who, zoe)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('lists everyone a page at a time', async () => {
+      const who = await paying({ start: 1 });
+      await client`insert into app_person (project_id, principal_id, end_user)
+        select ${who.projectId}, ${who.principalId}, 'p' || n from generate_series(1, 120) n`;
+      const seen: string[] = [];
+      let after: string | undefined;
+      do {
+        const page = await one.people.list(who, { after });
+        seen.push(...page.people.map((row) => row.id));
+        after = page.next ?? undefined;
+      } while (after);
+      expect(new Set(seen).size).toBe(120);
+      expect(seen).toHaveLength(120);
+    });
+
+    it('checks the plan, belongs to one owner and moves with the app', async () => {
+      const who = await paying({ start: 7, name: 'coins' });
+      for (const plan of [{ start: -1 }, { prices: { teleport: 1 } }, { timezone: 'Mars/Base' }, { refill: { amount: 0, every: 'day' } }, { refill: { amount: 1, every: 'hour' } }, { name: '' }])
+        await expect(one.people.setPlan(who, plan)).rejects.toMatchObject({ status: 400 });
+      await one.people.person(who, zoe);
+      // Knowing a project's ID gives nobody else a way in.
+      const thief = { ...who, principalId: 'thief' };
+      expect((await one.people.list(thief)).people).toEqual([]);
+      await one.people.setPlan(thief, { start: 1_000 });
+      expect(await one.people.person(who, zoe)).toMatchObject({ balance: 7 });
+      const team = 'team-' + randomUUID();
+      await one.owners.move({ projectId: who.projectId, from: { principalId: who.principalId, workspaceId: 'w' }, to: { principalId: team, workspaceId: team }, agentIds: [] });
+      expect(await two.people.person({ projectId: who.projectId, principalId: team }, zoe)).toMatchObject({ balance: 7, unit: 'coins' });
+      expect(await one.people.plan(who)).toBeNull();
     });
   });
 
