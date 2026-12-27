@@ -75,7 +75,7 @@ export function toolsCommand(): Command {
         section(`Tools (${tools.length})`);
         table(
           tools.map((t: any) => ({
-            ID:          (t.toolId ?? '').slice(0, 8) + '…',
+            ID:          (t.toolId ?? ''),
             Name:        t.name ?? '',
             Description: (t.description ?? '').slice(0, 50),
             Tags:        (t.tags ?? []).join(', '),

@@ -88,6 +88,7 @@ import {
   LibraryItem,
   LibraryGrant,
   LibraryShareLink,
+  SharedLibraryItem,
   KnowledgePermission,
   KnowledgeProviderDefinition,
   KnowledgeProviderId,
@@ -357,6 +358,18 @@ export class CommonsClient {
       return (await res.text()) as T;
     }
     return res.json() as Promise<T>;
+  }
+
+  /** Some routes answer with the value itself and others with `{ data }`. */
+  private async enveloped<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ data: T }> {
+    const result = await this.request<T | { data: T }>(method, path, body);
+    return result && typeof result === "object" && "data" in result
+      ? result
+      : { data: result as T };
   }
 
   private async errorPayload(res: Response): Promise<unknown> {
@@ -2492,14 +2505,17 @@ export class CommonsClient {
           query.set("limit", String(filter.limit));
         if (filter?.offset !== undefined)
           query.set("offset", String(filter.offset));
-        return this.request(
+        return this.enveloped<LibraryItem[]>(
           "GET",
           `/v1/library${query.size ? `?${query}` : ""}`,
-        );
+        ).then((result) => ({ ...result, data: result.data.map(libraryItem) }));
       },
 
       get: (itemId: string): Promise<{ data: LibraryItem }> =>
-        this.request("GET", `/v1/library/${encodeURIComponent(itemId)}`),
+        this.enveloped<LibraryItem>(
+          "GET",
+          `/v1/library/${encodeURIComponent(itemId)}`,
+        ).then((result) => ({ ...result, data: libraryItem(result.data) })),
 
       download: (itemId: string): Promise<Record<string, unknown>> =>
         this.request(
@@ -2521,11 +2537,11 @@ export class CommonsClient {
           isFavorite?: boolean;
         },
       ): Promise<{ data: LibraryItem }> =>
-        this.request(
+        this.enveloped<LibraryItem>(
           "PATCH",
           `/v1/library/${encodeURIComponent(itemId)}`,
           params,
-        ),
+        ).then((result) => ({ ...result, data: libraryItem(result.data) })),
 
       delete: (itemId: string): Promise<{ success?: boolean }> =>
         this.request("DELETE", `/v1/library/${encodeURIComponent(itemId)}`),
@@ -2554,7 +2570,7 @@ export class CommonsClient {
           expiresAt?: string | null;
         },
       ): Promise<{ data: LibraryGrant }> =>
-        this.request(
+        this.enveloped<LibraryGrant>(
           "POST",
           `/v1/library/${encodeURIComponent(itemId)}/grants`,
           params,
@@ -2573,7 +2589,7 @@ export class CommonsClient {
         itemId: string,
         expiresAt?: string | null,
       ): Promise<{ data: LibraryShareLink }> =>
-        this.request(
+        this.enveloped<LibraryShareLink>(
           "POST",
           `/v1/library/${encodeURIComponent(itemId)}/share-links`,
           { expiresAt },
@@ -2588,11 +2604,14 @@ export class CommonsClient {
           `/v1/library/${encodeURIComponent(itemId)}/share-links/${encodeURIComponent(shareId)}`,
         ),
 
-      resolveShare: (token: string): Promise<{ data: LibraryItem }> =>
-        this.request(
+      resolveShare: (token: string): Promise<SharedLibraryItem> =>
+        this.request<SharedLibraryItem & { item?: LibraryItem | null }>(
           "GET",
           `/v1/shared/artifacts/${encodeURIComponent(token)}`,
-        ),
+        ).then(({ item, ...rest }) => ({
+          ...rest,
+          data: libraryItem((item ?? rest.data) as LibraryItem),
+        })),
     };
   }
 
@@ -3379,6 +3398,16 @@ export class CommonsError extends Error {
   get busy(): boolean {
     return this.code !== undefined && busyCodes.has(this.code);
   }
+}
+
+/** Library items name the file by `itemId` and `sizeBytes`; keep both spellings. */
+function libraryItem(item: LibraryItem): LibraryItem {
+  if (!item) return item;
+  return {
+    ...item,
+    fileId: item.fileId ?? (item.itemId as string),
+    size: item.size ?? item.sizeBytes ?? undefined,
+  };
 }
 
 function query(values: Record<string, string | undefined>) {

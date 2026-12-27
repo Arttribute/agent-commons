@@ -67,7 +67,7 @@ export function workflowCommand(): Command {
         section(`Workflows (${workflows.length})`);
         table(
           workflows.map((w) => ({
-            ID:      w.workflowId.slice(0, 8) + '…',
+            ID:      w.workflowId,
             Name:    w.name,
             Nodes:   String((w.definition?.nodes ?? []).length),
             Public:  w.isPublic ? 'yes' : 'no',
@@ -430,7 +430,7 @@ export function workflowCommand(): Command {
         section(`Executions (${executions.length})`);
         table(
           executions.map((e) => ({
-            ID:       e.executionId.slice(0, 8) + '…',
+            ID:       e.executionId,
             Status:   statusBadge(e.status),
             Node:     e.currentNode ?? '',
             Started:  e.startedAt ? relativeTime(e.startedAt) : '',

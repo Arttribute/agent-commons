@@ -61,6 +61,8 @@ export interface Agent {
   agentId: string;
   name: string;
   owner?: string;
+  /** What people and other agents read about this agent. */
+  description?: string | null;
   instructions?: string;
   persona?: string;
   greeting?: string;
@@ -70,6 +72,10 @@ export interface Agent {
   modelId: string;
   /** Whether the agent has its own provider key. The key itself is never returned. */
   hasModelApiKey?: boolean;
+  /** Whether agents outside your account can find and call this one. */
+  a2aEnabled?: boolean;
+  /** What the agent card says it can do. */
+  a2aSkills?: AgentCardSkill[] | null;
   temperature?: number;
   maxTokens?: number;
   topP?: number;
@@ -392,8 +398,20 @@ export interface AgentComputerEvent {
   createdAt: string;
 }
 
+export interface AgentCardSkill {
+  id: string;
+  name: string;
+  description?: string;
+  tags?: string[];
+}
+
 export interface CreateAgentParams {
   name: string;
+  /** What people and other agents read about this agent. */
+  description?: string | null;
+  /** Let agents outside your account find and call this one. */
+  a2aEnabled?: boolean;
+  a2aSkills?: AgentCardSkill[] | null;
   instructions?: string;
   persona?: string;
   greeting?: string;
@@ -1951,8 +1969,14 @@ export interface UploadFileInput {
 export interface LibraryItem extends FileArtifact {
   itemId?: string;
   description?: string | null;
+  /** image, document, code, app, audio, video and so on. */
+  kind?: string;
+  sizeBytes?: number | null;
   isFavorite?: boolean;
   source?: string;
+  visibility?: string;
+  /** Short-lived image to show in a list. */
+  previewUrl?: string | null;
   grants?: LibraryGrant[];
   shareLinks?: LibraryShareLink[];
 }
@@ -1968,10 +1992,21 @@ export interface LibraryGrant {
 
 export interface LibraryShareLink {
   shareId: string;
+  /** Not returned: open `url` instead. */
   token?: string;
+  /** The page to share. It is only returned when the link is made. */
   url?: string;
   expiresAt?: string | null;
   [key: string]: unknown;
+}
+
+/** What a share link shows to the person who opens it. */
+export interface SharedLibraryItem {
+  data: LibraryItem;
+  disclosure?: { artifact: boolean; provenance: boolean; events: boolean };
+  download?: { url?: string; [key: string]: unknown } | null;
+  provenance?: Record<string, unknown> | null;
+  unavailable?: { artifact?: string; provenance?: string };
 }
 
 export interface Space {

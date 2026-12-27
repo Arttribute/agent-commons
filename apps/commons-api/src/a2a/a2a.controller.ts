@@ -8,12 +8,18 @@ import {
   Req,
   Res,
   Sse,
+  UseGuards,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Observable } from 'rxjs';
-import { Public } from '../modules/auth';
+import {
+  OwnerGuard,
+  OwnerOnly,
+  Public,
+  resolveCallerId,
+} from '../modules/auth';
 import { A2aService } from './a2a.service';
 import {
   JsonRpcRequest,
@@ -54,8 +60,7 @@ export class A2aController {
     @Req() req: Request,
   ) {
     if (!agentId) throw new BadRequestException('agentId query param is required');
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
-    return this.a2aService.getAgentCard(agentId, baseUrl);
+    return this.a2aService.getAgentCard(agentId, publicBase(req));
   }
 
   /**
@@ -65,8 +70,7 @@ export class A2aController {
   @Public()
   @Get('v1/a2a/:agentId/.well-known')
   async getAgentCard(@Param('agentId') agentId: string, @Req() req: Request) {
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
-    return this.a2aService.getAgentCard(agentId, baseUrl);
+    return this.a2aService.getAgentCard(agentId, publicBase(req));
   }
 
   // ── JSON-RPC 2.0 task handler ──────────────────────────────────────────────
@@ -98,6 +102,17 @@ export class A2aController {
     const callerId = req.headers['x-agent-id'] as string | undefined;
 
     try {
+      const principal = (req as any).principal;
+      // Our own services act for many people and check access before they call.
+      if (principal && !(principal.principalType === 'service' && !req.headers['x-owner-id'] && !req.headers['x-initiator']))
+        await this.a2aService.assertCallable(agentId, {
+          id: resolveCallerId(req),
+          type: principal.principalType,
+          workspaceId: principal.workspaceId,
+        });
+      const taskId = (rpc.params as { id?: string } | undefined)?.id;
+      if (taskId && !rpc.method.startsWith('tasks/send'))
+        await this.a2aService.assertTaskOf(agentId, taskId);
       switch (rpc.method) {
         case 'tasks/send':
           await this.handleSend(agentId, rpc, req, res, callerId);
@@ -196,6 +211,8 @@ export class A2aController {
    * List recent A2A tasks for an agent.
    * GET /v1/a2a/:agentId/tasks?limit=50
    */
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
   @Get('v1/a2a/:agentId/tasks')
   async listTasks(
     @Param('agentId') agentId: string,
@@ -330,4 +347,9 @@ export class A2aController {
   private errorResponse(id: string | number | null, error: { code: number; message: string; data?: any }): JsonRpcResponse {
     return { jsonrpc: '2.0', id: id ?? 0, error };
   }
+}
+
+/** The address people used, which is the gateway's when the call came through it. */
+function publicBase(req: Request): string {
+  return `${req.protocol}://${req.get('x-forwarded-host') ?? req.get('host')}`;
 }

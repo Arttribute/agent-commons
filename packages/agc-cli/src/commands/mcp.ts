@@ -50,7 +50,7 @@ Add it to your coding agent once:
         }
         table(
           servers.map((s: any) => ({
-            ID:      (s.serverId ?? '').slice(0, 8) + '…',
+            ID:      (s.serverId ?? ''),
             Name:    s.name ?? '',
             Type:    s.connectionType ?? '',
             Tools:   String(s.toolCount ?? 0),

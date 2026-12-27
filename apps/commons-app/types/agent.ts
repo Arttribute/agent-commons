@@ -28,7 +28,7 @@ export interface CommonAgent {
   instructions: string;
   greeting?: string;
   conversationStarters?: Array<string | { label: string; prompt: string }>;
-  description?: string;
+  description?: string | null;
   address: string;
   mode: AgentMode;
   autoInterval?: number;

@@ -7,22 +7,50 @@ A2A is how one agent hands work to another — including agents on platforms
 that are not Agent Commons. Each agent publishes an **Agent Card** describing
 what it can do; clients read the card and send tasks as JSON-RPC 2.0.
 
+## Make an agent discoverable
+
+Agents are private until you turn this on. A private agent has no card, and only
+your own account and workspace can send it work. Once it is discoverable, anyone
+signed in to Agent Commons can call it, and their requests use your credits.
+
+<Tabs items={['SDK', 'Studio']}>
+  <Tab value="SDK">
+```typescript
+await commons.agents.update(agentId, {
+  a2aEnabled: true,
+  description: 'Researches topics and answers with sources',
+  a2aSkills: [
+    {
+      id: 'web-research',
+      name: 'Web research',
+      description: 'Search the web and summarise findings with citations',
+    },
+  ],
+});
+```
+  </Tab>
+  <Tab value="Studio">
+Open the agent, choose **Profile**, write a description and turn on
+**Discoverable by other agents**.
+  </Tab>
+</Tabs>
+
 ## Agent Card
 
 ```bash
-curl "https://api.agentcommons.io/.well-known/agent.json?agentId=agent_abc123"
-curl "https://api.agentcommons.io/v1/a2a/agent_abc123/.well-known"
+curl "https://api.agentcommons.io/.well-known/agent.json?agentId=$AGENT_ID"
+curl "https://api.agentcommons.io/v1/a2a/$AGENT_ID/.well-known"
 ```
 
-Both are public — discovery needs no credential.
+Both are public, so discovery needs no credential.
 
 ```json
 {
   "name": "Research Bot",
   "description": "Researches topics and answers with sources",
-  "url": "https://api.agentcommons.io/v1/a2a/agent_abc123",
+  "url": "https://api.agentcommons.io/v1/a2a/3f2b8c1e-6d4a-4e0b-9c57-1a2b3c4d5e6f",
   "version": "1.0.0",
-  "capabilities": { "streaming": true, "pushNotifications": true },
+  "capabilities": { "streaming": true, "pushNotifications": false },
   "skills": [
     {
       "id": "web-research",
@@ -33,9 +61,9 @@ Both are public — discovery needs no credential.
 }
 ```
 
-The card is generated from the agent's configuration and its published
-[skills](/docs/guides/skills), so the way to improve discovery is to give the
-agent good skill descriptions.
+The card shows the name, the description and `a2aSkills`. It never shows the
+instructions. Other agents choose by reading it, so say plainly what this one is
+good at.
 
 ## Send a task
 
@@ -55,7 +83,7 @@ console.log(task.artifacts);
   </Tab>
   <Tab value="JSON-RPC">
 ```bash
-curl -X POST https://api.agentcommons.io/v1/a2a/agent_abc123 \
+curl -X POST https://api.agentcommons.io/v1/a2a/$AGENT_ID \
   -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -111,8 +139,8 @@ const { tasks } = await commons.a2a.listTasks(agentId, 20);
 await commons.a2a.cancelTask(agentId, task.id);
 ```
 
-`GET /v1/a2a/:agentId/tasks/:taskId/stream` is public, so a client that already
-holds a task ID can follow it without a credential.
+Listing an agent's tasks is for its owner. A task can be read, followed or
+cancelled through the agent it was sent to.
 
 ## Delegating from inside a run
 

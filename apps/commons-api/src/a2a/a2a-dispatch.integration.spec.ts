@@ -33,6 +33,7 @@ function makeDb() {
     agent: {
       findFirst: jest.fn().mockResolvedValue({
         agentId: 'agent-1', name: 'Test Agent', instructions: 'Be helpful.',
+        a2aEnabled: true,
       }),
     },
     a2aTask: {
