@@ -120,7 +120,7 @@ function Plan({ plan, pays, agents, setAgents, anyway, setAnyway }: {
           <ul className="divide-y divide-border rounded-lg border border-border">{plan.agents.map((agent) => {
             const on = agents.includes(agent.agentId);
             const notes = [
-              `${compact(agent.calls)} calls in 90 days`,
+              `${compact(agent.calls)} ${agent.calls === 1 ? "call" : "calls"} in 90 days`,
               agent.wallet && "its wallet goes along",
               agent.skills + agent.tools > 0 && `${[agent.skills && many(agent.skills, "skill"), agent.tools && many(agent.tools, "tool")].filter(Boolean).join(" and ")} of yours stay with you`,
             ].filter(Boolean).join(", ");
