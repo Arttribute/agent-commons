@@ -1268,10 +1268,17 @@ export type AppLimits = {
 };
 export type AppCapacity = {
   plan: string;
-  /** The most your plan allows. */
+  /** The most your app may use, from your plan or from what you have paid in. */
   allowed: AppLimits;
   /** What applies now. You can set lower limits of your own. */
   limits: AppLimits;
+  /** How far your app may go for a while when our servers have room. */
+  burst?: Pick<AppLimits, "answersAtOnce" | "requestsPerMinute">;
+  /** Set while a balance pays: your limits grow with what you have paid in. */
+  grows?: {
+    paidUsd: number;
+    next: ({ paidUsd: number } & Pick<AppLimits, "answersAtOnce" | "requestsPerMinute">) | null;
+  } | null;
   /** Dollars from your balance, or plan credits. */
   monthlyBudget: number | null;
   now: { answers: number; waiting: number; requestsThisMinute: number };

@@ -132,16 +132,18 @@ export class AppUsageService {
         select request_count from api_rate_limit_bucket
         where bucket_key = ${'app:' + app.projectId} and window_start = date_trunc('minute', now())`),
     ]);
-    const { limits, allowed, plan, monthlyBudget } = capacity;
+    const { limits, allowed, burst, grows, plan, monthlyBudget } = capacity;
     return {
       plan,
       allowed,
       limits,
+      burst,
+      grows,
       monthlyBudget,
       now: {
         ...this.capacity.now(app),
         requestsThisMinute: Math.min(
-          limits.requestsPerMinute,
+          burst.requestsPerMinute,
           Number(minute[0]?.request_count ?? 0),
         ),
       },

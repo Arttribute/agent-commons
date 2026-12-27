@@ -63,6 +63,7 @@ export const docs = {
   limits: "/guides/scaling#limits",
   limitMeaning: "/guides/scaling#what-each-limit-means",
   limitSize: "/guides/scaling#how-many-people-is-that",
+  growth: "/guides/scaling#limits-that-grow",
   refused: "/guides/scaling#when-a-call-is-turned-away",
   budget: "/guides/scaling#stay-in-control",
 
