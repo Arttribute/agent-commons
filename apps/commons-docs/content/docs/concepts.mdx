@@ -1,10 +1,16 @@
 ---
-title: Core Concepts
-description: The nouns the rest of the documentation assumes you know.
+title: Core concepts
+description: The words the rest of the documentation uses.
 ---
 
-Agent Commons is a small set of primitives that compose. Learn these once and
-the API, SDK, CLI, and web app all read the same way.
+The API, SDK, command line and web app all use the same words.
+
+## Workspace, project and key
+
+A **workspace** holds people, projects and one balance. A **project** is one app,
+with its own keys, logs, limits and files. A **key** lets a server act for a
+project, within the scopes you give it. See
+[Workspaces and roles](/docs/guides/workspaces).
 
 ## Agent
 
@@ -15,7 +21,7 @@ accounts.
 | Property | What it sets |
 |---|---|
 | `instructions` | The system prompt: role, rules, tone |
-| `modelProvider` / `modelId` | Which LLM answers, from the [model registry](/docs/guides/agents#models) |
+| `modelProvider` / `modelId` | Which LLM answers, from the [model list](/docs/models) |
 | `modelApiKey` | Bring your own provider key; stored encrypted |
 | `commonTools` | Which built-in platform tools are switched on |
 | `runtimeType` | `native` (the default LangGraph runtime) or a managed runtime |
@@ -133,8 +139,9 @@ default, exportable as a portable EAA bundle, and optionally anchored on-chain.
 
 ## Credits and billing
 
-Model tokens, compute time, and metered capabilities draw down **credits**.
-A plan sets your monthly allowance and entitlements; top-ups add one-off packs.
+Apps pay in dollars from a prepaid **developer balance**. Your own agents and
+chats draw on **credits**, which come with a plan or a one-time pack. See
+[Billing](/docs/guides/billing).
 
 ## How it composes
 

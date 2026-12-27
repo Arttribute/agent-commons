@@ -1,0 +1,105 @@
+---
+title: Errors
+description: What each error means, whether to try again and how to find the cause.
+---
+
+A refused or failed call returns a JSON body that says what to do:
+
+```json
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "model_not_found",
+    "message": "There is no model called gpt-9. See https://www.agentcommons.io/models for the full list.",
+    "param": "model"
+  }
+}
+```
+
+Agent, media and storage routes send `message` and, where there is one, `code`
+at the top level. Read the `code` when there is one. Messages are for people and
+can change.
+
+The `x-request-id` header identifies the request in your
+[logs](/docs/guides/observability).
+
+## What to do
+
+| Status | Usual cause | Try again? |
+|---|---|---|
+| 400 | Something in the request is wrong. The message names it | No, fix it first |
+| 401 | The key is missing, revoked or has expired | No |
+| 402 | No money left, or your own budget is used up | After you add money |
+| 403 | The key lacks a scope, or this route is not open to it | No, change the key |
+| 404 | The model, agent or file does not exist | No |
+| 409 | The ID is already used for something else, or storage is full | No |
+| 429 | Too many calls at once | Yes, after `Retry-After` |
+| 500, 503, 504 | A problem here or at the model's provider | Yes, with a growing pause |
+
+## Codes
+
+| Code | Status | Meaning |
+|---|---|---|
+| `invalid_request` | 400 | A field is missing or has the wrong shape. `param` names it |
+| `unsupported_parameter` | 400 | This model does not take that setting |
+| `own_key_required` | 400 | The model needs [your own provider key](/docs/guides/agents#bring-your-own-key) |
+| `model_rejected_request` | 400 | The model's provider refused the request, for example because it is too long |
+| `invalid_image` | 400 | An image could not be read |
+| `insufficient_balance`, `insufficient_credits` | 402 | Add money or credits under [Billing](https://www.agentcommons.io/developers/billing) |
+| `app_budget_reached` | 402 | The monthly budget you set for this project is used up |
+| `model_not_found` | 404 | Check the ID in the [catalogue](/docs/models) |
+| `app_busy`, `app_rate_limit`, `gateway_rate_limit` | 429 | The whole app is over its [limits](/docs/guides/scaling#limits) |
+| `user_busy`, `user_rate_limit` | 429 | One person is over their share. Others are fine |
+| `model_busy` | 429 | The provider is busy. Wait, or use another model |
+| `overloaded` | 503 | We are busy. Try again after `Retry-After` |
+| `model_unavailable` | 503 | The provider is not answering |
+| `model_timeout` | 504 | The answer took longer than about five minutes |
+
+## Retries
+
+The TypeScript SDK waits and retries for you when a call was turned away before
+it started, for up to 8 seconds. OpenAI client libraries retry 429 and 5xx twice
+by default.
+
+If you write your own, honour `Retry-After` and add some randomness, so that
+every client does not come back in the same second:
+
+```typescript
+async function call(url: string, options: RequestInit, tries = 4) {
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(url, options);
+    if (response.ok || attempt === tries || ![429, 500, 503, 504].includes(response.status)) return response;
+    const wait = Number(response.headers.get("retry-after")) || 2 ** attempt;
+    await new Promise((done) => setTimeout(done, wait * 1000 * (1 + Math.random() / 4)));
+  }
+}
+```
+
+Media jobs and uploads take an ID that you choose. Send the same ID when you
+retry, and nothing runs or is stored twice.
+
+## In the SDK
+
+```typescript
+import { CommonsError } from "@agent-commons/sdk";
+
+try {
+  await commons.runtime.decide(check);
+} catch (error) {
+  if (!(error instanceof CommonsError)) throw error;
+  console.error(error.status, error.code, error.message);
+  if (error.busy) showMessage(`Try again in ${error.retryAfter ?? 1} seconds.`);
+}
+```
+
+## Common questions
+
+**My chat answer is empty.** The model used its whole allowance to think. Raise
+`max_completion_tokens` or lower `reasoning_effort`.
+
+**The key works for chat but not for sessions or tasks.** Keys with model
+permissions reach a fixed list of routes. See
+[Which routes a key reaches](/docs/authentication#which-routes-a-key-reaches).
+
+**It works in the playground but not in my app.** The playground uses a key with
+every model and agent permission. Compare the scopes of your own key.

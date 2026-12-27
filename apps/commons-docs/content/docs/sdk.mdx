@@ -1,14 +1,14 @@
 ---
 title: TypeScript SDK
-description: "@agent-commons/sdk — one typed client for the whole platform."
+description: One typed client for models, agents, files, live voice and your account.
 ---
 
 ```bash
 npm install @agent-commons/sdk
 ```
 
-Zero runtime dependencies, ESM and CJS builds, full type declarations. Node 18+
-or any runtime with `fetch`.
+It has no dependencies, works as ESM and CommonJS, and includes types. Use it with
+Node 18 or newer, or anywhere with `fetch`.
 
 ## The client
 
@@ -16,24 +16,27 @@ or any runtime with `fetch`.
 import { CommonsClient } from '@agent-commons/sdk';
 
 const commons = new CommonsClient({
-  apiKey: process.env.COMMONS_API_KEY,
+  apiKey: process.env.AGENT_COMMONS_API_KEY,
 });
 ```
 
 | Option | Default | Purpose |
 |---|---|---|
-| `apiKey` | — | Bearer credential for platform calls |
+| `apiKey` | none | Bearer credential for platform calls |
 | `baseUrl` | `https://api.agentcommons.io` | Platform origin |
-| `identityToken` | — | Commons session token, for developer-project calls |
+| `identityToken` | none | A signed-in person's token, for workspaces, projects, keys and logs |
 | `identityUrl` | `https://auth.agentcommons.io` | Identity origin |
-| `initiator` | — | Sent as `x-initiator` to act for a user |
+| `endUser` | none | Your own random ID for the person this client acts for |
+| `maxWaitMs` | `8000` | How long to wait and retry when the platform is busy. 0 turns it off |
 | `fetch` | global `fetch` | Inject your own implementation |
 
-Create and manage project keys in the [Developer console](https://www.agentcommons.io/developers).
-Keep API keys in server-side environment variables.
+`npx -y @agent-commons/cli init` puts a key in your env file. Keep it on a server.
+To act for one person who uses your app, take `commons.forUser(id)`. See
+[Apps with many users](/docs/guides/scaling).
 
-Every call resolves to `{ data }` unless noted, and throws `CommonsError` —
-carrying `status` and the parsed `body` — on a non-2xx response.
+Most calls resolve to `{ data }`. A refused or failed call throws `CommonsError`
+with `status`, `code`, `message`, `retryAfter` and the parsed `data`. See
+[Errors](/docs/errors).
 
 ```typescript
 import { CommonsError } from '@agent-commons/sdk';
@@ -57,14 +60,39 @@ const result = await commons.request<{ data: unknown }>(
 );
 ```
 
+## Models and media
+
+| Call | Does | Guide |
+|---|---|---|
+| `chat.complete(request)` | One answer from a language model | [Chat](/docs/models/chat) |
+| `chat.completeStream(request)` | The same, in pieces | [Chat](/docs/models/chat#stream-the-answer) |
+| `runtime.createMedia(request)` · `runtime.mediaStatus(id)` | Make images, video and music | [Media](/docs/models/media) |
+| `runtime.speech(request)` | Read text aloud | [Speech](/docs/models/voice) |
+| `audio.transcribe(file, options)` | Turn a recording into text | [Transcription](/docs/models/voice#transcribe-a-recording) |
+| `runtime.decide(request)` | Answer yes or no questions about a text | [Checks](/docs/models/checks) |
+| `realtime.start` · `get` · `tell` · `end` | Live voice calls | [Live voice](/docs/guides/realtime) |
+| `storage.upload` · `list` · `download` · `remove` | Private files | [File storage](/docs/guides/storage) |
+| `models.catalog()` | Every model with prices and settings | [Models](/docs/models) |
+
+```typescript
+const answer = await commons.chat.complete({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Say hello" }],
+});
+console.log(answer.choices[0].message.content);
+```
+
+The browser parts of live voice and characters come from separate entries,
+`@agent-commons/sdk/realtime` and `@agent-commons/sdk/presence`.
+
 ## Agents
 
 ```typescript
 const { data: agent } = await commons.agents.create({
   name: 'Research Bot',
   instructions: 'You research topics and answer with sources.',
-  modelProvider: 'anthropic',
-  modelId: 'claude-sonnet-4-6',
+  modelProvider: 'openai',
+  modelId: 'gpt-5.4-mini',
   temperature: 0.3,
 });
 
@@ -92,8 +120,10 @@ await commons.agents.update(agent.agentId, { temperature: 0.1 });
 const result = await commons.run.once({
   agentId,
   messages: [{ role: 'user', content: 'Summarise this quarter.' }],
-  sessionId,
+  sessionId, // leave out to start a new conversation
 });
+
+console.log(result.content, result.sessionId, result.usage?.costUsd);
 ```
 
 ### Streaming
@@ -114,7 +144,7 @@ for await (const event of commons.agents.stream({
       console.log(`\n→ ${event.toolName}`);
       break;
     case 'final':
-      console.log(`\nsession ${event.sessionId}`);
+      console.log(`\nsession ${event.payload.sessionId}`);
       break;
     case 'error':
       throw new Error(event.message);
@@ -438,15 +468,15 @@ const { data: bundle } = await commons.provenance.bundle(traceId);
 | Namespace | Methods |
 |---|---|
 | `auth` | `me` |
-| `developer` | `scopes` · `listProjects` · `createProject` · `listApiKeys` · `createApiKey` · `revokeApiKey` |
-| `apiKeys` | `create` · `list` · `revoke` — legacy `sk-ac-` keys |
+| `developer` | `listWorkspaces` · `createWorkspace` · `renameWorkspace` · `closeWorkspace` · `activity` · `listMembers` · `setRole` · `removeMember` · `invite` · `resendInvite` · `cancelInvite` · `receivedInvites` · `acceptInvite` · `listProjects` · `createProject` · `getProject` · `updateProject` · `listApiKeys` · `createApiKey` · `renameApiKey` · `rotateApiKey` · `revokeApiKey` · `logs` · `log` · `stats` · `roles` · `scopes` |
+| `apiKeys` | `create` · `list` · `revoke`, for older `sk-ac-` keys |
 | `usage` | `getAgentUsage` · `getSessionUsage` |
 | `logs` | `list` · `observability` |
 | `activity` | `list` |
 | `credits` | `balance` · `ledger` · `summary` · `campaigns` · `claimCampaign` · `transfers` · `gift` · `grant` · `debit` |
-| `billing` | `catalog` · `subscription` · `entitlements` · `invoices` · `paymentMethods` · `subscribe` · `topup` · `portal` |
+| `billing` | `usage` · `catalog` · `subscription` · `entitlements` · `invoices` · `paymentMethods` · `subscribe` · `topup` · `portal` |
 | `flags` | `all` · `evaluate` |
-| `models` | `list` |
+| `models` | `list` · `catalog` |
 | `providers` | `list` · `configure` · `remove` |
 | `uiPlugins` | `list` · `getBySlug` · `create` · `setStatus` · `delete` |
 | `spaces` | `list` · `create` · `get` · `getFull` · `update` · `delete` · `issueRtcTicket` · `listMembers` · `addMember` · `updateMember` · `removeMember` · `listMessages` · `sendMessage` · `updateMessage` · `deleteMessage` |

@@ -42,7 +42,7 @@ A form to define your agent:
 | Persona | Optional character/tone description |
 | Avatar | Upload an image |
 | Model Provider | OpenAI, Anthropic, Google, Groq, Mistral, Ollama |
-| Model ID | e.g. `gpt-4o`, `claude-sonnet-4-6`, `gemini-1.5-pro` |
+| Model ID | e.g. `gpt-5.5`, `claude-sonnet-5-6`, `gemini-3.6-flash` |
 | Temperature | Creativity (0 = focused, 1 = creative) |
 | API Key | Optional — bring your own key (BYOK) |
 
@@ -202,9 +202,9 @@ Real-time streaming log viewer. Filter by agent, workflow, or task. Useful for d
 - Display name, avatar
 - Notification preferences
 
-### `/settings/api-keys` — API Keys
+### `/developers`: developer console
 
-Create, name, and revoke API keys for programmatic access. Each key can be scoped to specific permissions.
+Projects, API keys, models, playgrounds, logs, usage, limits, team and billing. API keys are at `/developers/keys`.
 
 ---
 

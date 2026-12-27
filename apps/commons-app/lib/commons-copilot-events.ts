@@ -55,6 +55,13 @@ export function takePendingCommonsCopilotPrompt() {
   return pending.detail;
 }
 
+export const COMMONS_COPILOT_OPEN_EVENT = "commons-copilot-open";
+
+/** Open Commons Copilot as it was left, with nothing typed. */
+export function openCommonsCopilot() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(COMMONS_COPILOT_OPEN_EVENT));
+}
+
 /** Open Commons Copilot with a prompt from another part of the product. */
 export function openCommonsCopilotPrompt(detail: CommonsCopilotPromptDetail) {
   if (typeof window === "undefined") return;

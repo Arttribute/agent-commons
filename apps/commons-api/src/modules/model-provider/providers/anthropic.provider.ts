@@ -7,7 +7,7 @@ import { ModelConfig } from '../model-provider.interface';
  * `budget_tokens` is deprecated on 4.6 and rejected (400) on 4.7+/Sonnet 5/Fable.
  */
 const ADAPTIVE_FAMILY =
-  /^claude-(opus-4-[6-9]|opus-[5-9]|sonnet-4-[6-9]|sonnet-[5-9]|fable-\d|mythos-\d)/;
+  /^claude-(opus-4-[6-9]|opus-[5-9]|sonnet-4-[6-9]|sonnet-[5-9]|haiku-[5-9]|fable-\d|mythos-\d)/;
 
 /**
  * Models that reject temperature/top_p outright (Opus 4.7+, Sonnet 5+,
@@ -15,7 +15,24 @@ const ADAPTIVE_FAMILY =
  * omitted entirely for these — regardless of thinking configuration.
  */
 const NO_SAMPLING_FAMILY =
-  /^claude-(opus-4-[7-9]|opus-[5-9]|sonnet-[5-9]|fable-\d|mythos-\d)/;
+  /^claude-(opus-4-[7-9]|opus-[5-9]|sonnet-[5-9]|haiku-[5-9]|fable-\d|mythos-\d)/;
+
+/**
+ * The 5 family thinks on every turn. Most of it refuses `thinking: disabled`,
+ * which LangChain sends when the field is left out, so always ask for adaptive.
+ */
+const ALWAYS_THINKS = /^claude-(opus|sonnet|haiku|fable|mythos)-[5-9]/;
+
+/**
+ * Its thinking is tied to the system prompt and tools it was written under.
+ * Ours change between turns, so let the API drop stale thinking. The default
+ * is to refuse the whole request.
+ */
+const THINKING = {
+  type: 'adaptive',
+  block_binding: { prefix_mismatch_behavior: 'drop_block' },
+};
+const THINKING_BETA = 'thinking-binding-controls-2026-08-01';
 
 /** Pre-4.6 models where thinking is opt-in via a manual token budget. */
 const BUDGET_THINKING_FAMILY =
@@ -34,9 +51,9 @@ const THINKING_BUDGET_TOKENS: Record<string, number> = {
  * Supports BYOK via config.apiKey.
  *
  * reasoningEffort mapping:
- * - 4.6+/5 family — none/minimal/low run at `effort: low` with no explicit
- *   thinking config (fastest first token); medium+ enable adaptive thinking
- *   with a matching effort. Unset keeps the model's own defaults.
+ * - 4.6+/5 family — none/minimal/low run at `effort: low` (fastest first
+ *   token); medium+ enable adaptive thinking with a matching effort. Unset
+ *   keeps the model's own defaults. The 5 family always runs adaptive.
  * - Pre-4.6 thinking models — low+ enable `{type: enabled, budget_tokens}`;
  *   sampling params are omitted (extended thinking requires default sampling)
  *   and maxTokens is raised above the budget.
@@ -52,7 +69,9 @@ export function buildAnthropicModel(config: ModelConfig): ChatAnthropic {
 
   const effort = config.reasoningEffort;
   const extra: Record<string, any> = {};
-  let maxTokens = config.maxTokens ?? 8096;
+  const alwaysThinks = ALWAYS_THINKS.test(config.modelId);
+  // Thinking counts toward this limit, so leave room for the answer after it.
+  let maxTokens = config.maxTokens ?? (alwaysThinks ? 32_000 : 8096);
   let omitSampling = NO_SAMPLING_FAMILY.test(config.modelId);
 
   if (ADAPTIVE_FAMILY.test(config.modelId)) {
@@ -60,6 +79,8 @@ export function buildAnthropicModel(config: ModelConfig): ChatAnthropic {
       extra.outputConfig = { effort: 'low' };
     } else if (effort) {
       extra.thinking = { type: 'adaptive' };
+      // Thinking only runs with the default sampling.
+      omitSampling = true;
       // xhigh only exists on Opus 4.7+/Sonnet 5/Fable — clamp to high on 4.6.
       extra.outputConfig = {
         effort:
@@ -67,6 +88,10 @@ export function buildAnthropicModel(config: ModelConfig): ChatAnthropic {
             ? 'high'
             : effort,
       };
+    }
+    if (alwaysThinks) {
+      extra.thinking = THINKING;
+      extra.betas = [THINKING_BETA];
     }
   } else if (
     BUDGET_THINKING_FAMILY.test(config.modelId) &&

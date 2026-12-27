@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { MediaModelDescriptor, MediaSettingField } from './media.types';
+import { speechCost, speechModel, speechVoice, speechVoices } from '~/audio/speech';
 import { estimateSeedanceTokens, SEEDANCE_MODELS } from './seedance';
 
 const GOOGLE_PRICING = 'https://ai.google.dev/gemini-api/docs/pricing';
@@ -11,7 +12,6 @@ const SEEDREAM_50_PRO_MODEL_ID = 'dola-seedream-5-0-pro-260628';
 const SEEDREAM_50_FLASH_MODEL_ID = 'dola-seedream-5-0-flash-260915';
 
 const OPENAI_PRICING = 'https://developers.openai.com/api/docs/pricing';
-const OPENAI_SORA_DOCS = 'https://developers.openai.com/api/reference/typescript/resources/videos/methods/create';
 
 const options = (values: string[]) => values.map((value) => ({ label: value, value }));
 const ASPECT_RATIOS = options(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '21:9']);
@@ -24,7 +24,12 @@ const GOOGLE_IMAGE_SETTINGS: MediaSettingField[] = [
   aspect(ASPECT_RATIOS.filter((value) => value.value !== 'auto')),
   { key: 'imageSize', label: 'Resolution', type: 'select', default: '1K', options: options(['0.5K', '1K', '2K', '4K']) },
 ];
-const GOOGLE_VIDEO_SETTINGS: MediaSettingField[] = [aspect(options(['16:9', '9:16'])), duration([4, 6, 8], 8), resolution(['720p', '1080p', '4k'], '720p')];
+const GOOGLE_VOICES = [
+  'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina',
+  'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck',
+  'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi',
+];
+const GOOGLE_VIDEO_SETTINGS: MediaSettingField[] = [aspect(options(['16:9', '9:16'])), duration([4, 6, 8, 10], 8), resolution(['360p', '720p', '1080p', '4k'], '720p')];
 const KLING_VIDEO_SETTINGS: MediaSettingField[] = [aspect(options(['16:9', '9:16', '1:1'])), duration([5, 10, 15], 5), resolution(['720p', '1080p', '4k'], '1080p'), nativeAudio];
 const fixedPrice = (unit: MediaModelDescriptor['pricing']['unit'], usd: number, note: string, sourceUrl: string, extra: Partial<MediaModelDescriptor['pricing']> = {}): MediaModelDescriptor['pricing'] => ({ unit, usd, note, sourceUrl, settlement: 'catalog', ...extra });
 const usagePrice = (unit: MediaModelDescriptor['pricing']['unit'], usd: number, note: string, sourceUrl: string, extra: Partial<MediaModelDescriptor['pricing']> = {}): MediaModelDescriptor['pricing'] => ({ unit, usd, note, sourceUrl, settlement: 'provider_usage', ...extra });
@@ -35,7 +40,6 @@ const openaiModels: MediaModelDescriptor[] = [
     ['gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 'Fast image generation and editing.', ['OpenAI', 'current', 'edits', 'transparent PNG']],
     ['gpt-image-2.5-flare', 'GPT Image 2.5 Flare', 'Fast, high-quality everyday image generation and editing.', ['OpenAI', 'current', 'default', 'edits', 'transparent PNG']],
     ['gpt-image-2.5-sunburst', 'GPT Image 2.5 Sunburst', 'Precise image editing and high-quality generation.', ['OpenAI', 'current', 'precise edits', 'transparent PNG']],
-    ['gpt-image-2', 'GPT Image 2', 'Previous-generation OpenAI image generation and reference-based editing.', ['OpenAI', 'edits', 'transparent PNG']],
   ].map(([modelId, displayName, description, badges]) => ({
     modelKey: `openai:image:${modelId}`, provider: 'openai', modelId: String(modelId), displayName: String(displayName),
     description: String(description), kind: 'image' as const, operations: ['generate', 'transform'] as MediaModelDescriptor['operations'], inputKinds: ['image'] as MediaModelDescriptor['inputKinds'], maxInputs: 16, tier: 'frontier' as const, async: false,
@@ -54,26 +58,16 @@ const openaiModels: MediaModelDescriptor[] = [
     badges: badges as string[],
   })),
   {
-    modelKey: 'openai:audio:gpt-4o-mini-tts', provider: 'openai', modelId: 'gpt-4o-mini-tts', displayName: 'GPT-4o mini TTS',
-    description: 'Natural, instruction-guided text-to-speech.', kind: 'audio', operations: ['generate'], inputKinds: [], maxInputs: 0, tier: 'fast', async: false,
+    modelKey: `openai:audio:${speechModel}`, provider: 'openai', modelId: speechModel, displayName: 'GPT Realtime 2.1 Mini Speech',
+    description: 'Reads your words aloud in the voice and style you choose.', kind: 'audio', operations: ['generate'], inputKinds: [], maxInputs: 0, tier: 'fast', async: false,
     settings: [
-      { key: 'voice', label: 'Voice', type: 'select', default: 'coral', options: options(['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar']) },
-      { key: 'instructions', label: 'Delivery', type: 'text', default: 'Speak clearly and naturally.' },
+      { key: 'voice', label: 'Voice', type: 'select', default: 'coral', options: options(speechVoices) },
+      { key: 'style', label: 'Style', type: 'text', help: 'How to say it, such as calm, excited or whispering.' },
       { key: 'format', label: 'Format', type: 'select', default: 'mp3', options: options(['mp3', 'wav', 'aac', 'opus']) },
     ],
-    pricing: fixedPrice('audio_token', 0.000012, '$12 per 1M output audio tokens plus $0.60 per 1M input text tokens', OPENAI_PRICING),
-    badges: ['OpenAI', 'instruction guided'],
+    pricing: fixedPrice('audio_token', 0.00002, 'about 20 audio tokens a second', OPENAI_PRICING),
+    badges: ['OpenAI', 'styles'],
   },
-  ...[
-    ['sora-2', 'Sora 2', 'Legacy video generation with synchronized audio.', 'standard', 0.1],
-    ['sora-2-pro', 'Sora 2 Pro', 'Legacy higher-fidelity video generation with synchronized audio.', 'frontier', 0.3],
-  ].map(([modelId, displayName, description, tier, usd]) => ({
-    modelKey: `openai:video:${modelId}`, provider: 'openai', modelId: String(modelId), displayName: String(displayName), description: String(description), kind: 'video' as const,
-    operations: ['generate'] as ('generate')[], inputKinds: [] as MediaModelDescriptor['inputKinds'], maxInputs: 0, tier: tier as MediaModelDescriptor['tier'], async: true,
-    settings: [aspect(options(['16:9', '9:16'])), duration([4, 8, 12], 8), resolution(['720p'], '720p')],
-    pricing: fixedPrice('second', Number(usd), 'per generated second at 720p; API retires September 24, 2026', OPENAI_SORA_DOCS),
-    badges: ['OpenAI', 'native audio', 'retires 24 Sep 2026'],
-  })),
 ];
 
 const googleModels: MediaModelDescriptor[] = [
@@ -85,36 +79,43 @@ const googleModels: MediaModelDescriptor[] = [
   {
     modelKey: 'google:image:gemini-3.1-flash-image', provider: 'google', modelId: 'gemini-3.1-flash-image', displayName: 'Nano Banana 2',
     description: 'High-quality image creation, references, and edits.', kind: 'image', operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs: 14, tier: 'standard', async: false,
-    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.067, '1K image, standard tier', GOOGLE_PRICING), badges: ['SynthID', 'up to 4K'],
+    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.067, 'per image; rate varies by resolution', GOOGLE_PRICING, { variants: { '0.5k': 0.045, '1k': 0.067, '2k': 0.101, '4k': 0.151 } }), badges: ['SynthID', 'up to 4K'],
   },
   {
     modelKey: 'google:image:gemini-3-pro-image', provider: 'google', modelId: 'gemini-3-pro-image', displayName: 'Nano Banana Pro',
     description: 'Precision control, text rendering, and brand consistency.', kind: 'image', operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs: 14, tier: 'frontier', async: false,
-    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.134, '1K/2K image, standard tier', GOOGLE_PRICING), badges: ['SynthID', 'up to 4K'],
+    settings: GOOGLE_IMAGE_SETTINGS.map((field) => field.key === 'imageSize' ? { ...field, options: options(['1K', '2K', '4K']) } : field),
+    pricing: fixedPrice('image', 0.134, 'per image; rate varies by resolution', GOOGLE_PRICING, { variants: { '1k': 0.134, '2k': 0.134, '4k': 0.24 } }), badges: ['SynthID', 'up to 4K'],
   },
-  ...[
-    ['veo-3.1-lite-generate-preview', 'Veo 3.1 Lite', 'Fast generation and image-to-video with native audio.', 'fast', 0.05],
-    ['veo-3.1-fast-generate-preview', 'Veo 3.1 Fast', 'High-speed cinematic generation with native audio.', 'standard', 0.1],
-    ['veo-3.1-generate-preview', 'Veo 3.1', 'Premium cinematic generation with advanced controls.', 'frontier', 0.4],
-  ].map(([modelId, displayName, description, tier, usd]) => ({
-    modelKey: `google:video:${modelId}`, provider: 'google', modelId: String(modelId), displayName: String(displayName), description: String(description), kind: 'video' as const,
-    operations: ['generate', 'transform'] as ('generate' | 'transform')[], inputKinds: ['image'] as ('image')[], maxInputs: 2, tier: tier as MediaModelDescriptor['tier'], async: true,
-    settings: String(modelId).includes('lite') ? GOOGLE_VIDEO_SETTINGS.map((field) => field.key === 'resolution' ? resolution(['720p', '1080p'], '720p') : field) : GOOGLE_VIDEO_SETTINGS,
-    pricing: fixedPrice('second', Number(usd), 'per generated second with audio', GOOGLE_PRICING), badges: ['native audio', ...(String(modelId).includes('lite') ? [] : ['up to 4K'])],
-  })),
   {
-    modelKey: 'google:audio:gemini-3.1-flash-tts-preview', provider: 'google', modelId: 'gemini-3.1-flash-tts-preview', displayName: 'Gemini 3.1 Speech',
-    description: 'Controllable speech with voice, style, pacing, and tone.', kind: 'audio', operations: ['generate'], inputKinds: [], maxInputs: 0, tier: 'standard', async: false,
-    settings: [{ key: 'voice', label: 'Voice', type: 'select', default: 'Kore', options: options(['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr']) }],
-    pricing: fixedPrice('audio_token', 0.00002, '$20 per 1M output audio tokens; about 25 tokens/second', GOOGLE_PRICING),
+    modelKey: 'google:video:gemini-omni-1.2-flash', provider: 'google', modelId: 'gemini-omni-1.2-flash', displayName: 'Gemini Omni 1.2 Flash',
+    description: 'Fast video with native audio from words, a picture, or a first and last frame.', kind: 'video', operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs: 2, tier: 'standard', async: true,
+    settings: GOOGLE_VIDEO_SETTINGS,
+    // $12 per 1M output tokens, at 1,931, 5,792, 8,688 and 17,376 tokens a second.
+    pricing: fixedPrice('second', 0.0695, 'per generated second with audio; rate varies by resolution', GOOGLE_PRICING, { variants: { '360p': 0.0232, '720p': 0.0695, '1080p': 0.1043, '4k': 0.2085 } }),
+    badges: ['native audio', 'up to 4K', 'SynthID'],
   },
-  ...[
-    ['lyria-3-clip-preview', 'Lyria 3 Clip', 'Thirty-second musical clips, loops, and previews.', 'fast', 0.04],
-    ['lyria-3-pro-preview', 'Lyria 3 Pro', 'Full-length music with coherent structure and image guidance.', 'frontier', 0.08],
-  ].map(([modelId, displayName, description, tier, usd]) => ({
-    modelKey: `google:music:${modelId}`, provider: 'google', modelId: String(modelId), displayName: String(displayName), description: String(description), kind: 'music' as const,
-    operations: ['generate'] as ('generate')[], inputKinds: ['image'] as ('image')[], maxInputs: 1, tier: tier as MediaModelDescriptor['tier'], async: false, settings: [],
-    pricing: fixedPrice('request', Number(usd), 'per generation request', GOOGLE_PRICING), badges: ['48 kHz stereo'],
+  ...([
+    ['gemini-3.8-flash-lite-tts', 'Gemini 3.8 Speech Lite', 'Reads words exactly as written, in a voice and style you choose. Quick and low priced.', 'fast', 0.000012],
+    ['gemini-3.8-flash-tts', 'Gemini 3.8 Speech', 'The most expressive reading, with close control of voice, pace and tone.', 'standard', 0.000018],
+  ] as const).map(([modelId, displayName, description, tier, usd]) => ({
+    modelKey: `google:audio:${modelId}`, provider: 'google', modelId, displayName, description, kind: 'audio' as const,
+    operations: ['generate'] as ('generate')[], inputKinds: [] as MediaModelDescriptor['inputKinds'], maxInputs: 0, tier, async: false,
+    settings: [
+      { key: 'voice', label: 'Voice', type: 'select' as const, default: 'Kore', options: options(GOOGLE_VOICES) },
+      { key: 'style', label: 'Style', type: 'text' as const, help: 'How to say it, such as calm, excited or whispering.' },
+      { key: 'format', label: 'Format', type: 'select' as const, default: 'mp3', options: options(['mp3', 'wav']) },
+    ],
+    pricing: fixedPrice('audio_token', usd, 'about 25 audio tokens a second', GOOGLE_PRICING), badges: ['styles', '30 voices', 'SynthID'],
+  })),
+  ...([
+    ['lyria-3-clip-preview', 'Lyria 3 Clip', 'Thirty-second musical clips, loops, and previews.', 'fast', 0.04, 1],
+    ['lyria-3.5', 'Lyria 3.5', 'Full songs with clear structure, guided by words or a picture.', 'standard', 0.08, 1],
+    ['lyria-4', 'Lyria 4', 'The newest music model, for songs of up to five minutes.', 'frontier', 0.1, 0],
+  ] as const).map(([modelId, displayName, description, tier, usd, maxInputs]) => ({
+    modelKey: `google:music:${modelId}`, provider: 'google', modelId, displayName, description, kind: 'music' as const,
+    operations: ['generate'] as ('generate')[], inputKinds: (maxInputs ? ['image'] : []) as MediaModelDescriptor['inputKinds'], maxInputs, tier, async: false, settings: [],
+    pricing: fixedPrice('request', usd, 'per generation request', GOOGLE_PRICING), badges: ['48 kHz stereo'],
   })),
 ];
 
@@ -188,12 +189,50 @@ const seedreamModels: MediaModelDescriptor[] = ([
 /** A provider-neutral catalog drives Canvas, agent tools, workflows, pricing, and provenance. */
 export const MEDIA_MODEL_REGISTRY: MediaModelDescriptor[] = [...openaiModels, ...googleModels, ...klingVideoModels, ...klingImageModels, ...seedreamModels, ...SEEDANCE_MODELS];
 
-export function getMediaModel(provider: string, selector: string, kind?: string) {
-  const byKey = MEDIA_MODEL_REGISTRY.find((entry) => entry.provider === provider && entry.modelKey === selector);
-  const matches = MEDIA_MODEL_REGISTRY.filter((entry) => entry.provider === provider && entry.modelId === selector && (!kind || entry.kind === kind));
+/**
+ * Models a provider has switched off or is about to, and what answers for
+ * them now, so saved projects, agents and apps that name one keep working.
+ */
+const omni = 'google:video:gemini-omni-1.2-flash';
+const REPLACED: Record<string, string> = {
+  'gpt-image-2': 'openai:image:gpt-image-2.6-flare', // 10 February 2027
+  'gpt-4o-mini-tts': `openai:audio:${speechModel}`, // 6 January 2027
+  'sora-2': omni, // 24 September 2026
+  'sora-2-pro': omni,
+  'veo-3.1-generate-preview': omni, // 22 October 2026
+  'veo-3.1-fast-generate-preview': omni,
+  'veo-3.1-lite-generate-preview': omni,
+  'gemini-3.1-flash-tts-preview': 'google:audio:gemini-3.8-flash-tts', // 30 January 2027
+  'lyria-3-pro-preview': 'google:music:lyria-3.5',
+};
+const replacement = (name: string) => REPLACED[name.slice(name.lastIndexOf(':') + 1)];
+
+/** The model that answers for this name today: a model key if it was replaced. */
+export const currentMediaModel = (name: string) => replacement(name) ?? name;
+
+export function getMediaModel(provider: string, name: string, kind?: string) {
+  const current = replacement(name);
+  const selector = current ?? name;
+  const from = current ? current.split(':')[0] : provider;
+  const byKey = MEDIA_MODEL_REGISTRY.find((entry) => entry.provider === from && entry.modelKey === selector);
+  const matches = MEDIA_MODEL_REGISTRY.filter((entry) => entry.provider === from && entry.modelId === selector && (!kind || entry.kind === kind));
   const model = byKey ?? (matches.length === 1 ? matches[0] : undefined);
-  if (!model) throw new BadRequestException(`Unsupported or ambiguous media model "${selector}"`);
+  if (!model) throw new BadRequestException(`Unsupported or ambiguous media model "${name}"`);
   return model;
+}
+
+/** Settings saved for a replaced model, in the words of the one that took over. */
+export function currentSettings(model: MediaModelDescriptor, name: string, saved: Record<string, unknown>) {
+  if (!replacement(name)) return saved;
+  const { instructions, ...rest } = saved;
+  const settings: Record<string, unknown> = { ...(instructions !== undefined ? { style: instructions } : {}), ...rest };
+  if (typeof settings.voice === 'string') settings.voice = speechVoice(settings.voice);
+  return Object.fromEntries(
+    Object.entries(settings).filter(([key, value]) => {
+      const field = model.settings.find((entry) => entry.key === key);
+      return field && (!field.options || field.options.some((option) => option.value === String(value)));
+    }),
+  );
 }
 
 export function mediaPriceOverride(model: MediaModelDescriptor) {
@@ -214,10 +253,11 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
   if (model.pricing.unit === 'million_video_tokens') {
     return (estimateSeedanceTokens(model, settings, inputKinds) * unitPrice) / 1_000_000;
   }
+  if (model.pricing.unit === 'audio_token' && model.provider === 'openai') return (speechCost(prompt.length) * unitPrice) / model.pricing.usd;
   if (model.pricing.unit === 'audio_token') {
-    const seconds = Math.max(1, prompt.length / 15);
+    const seconds = Math.max(1, prompt.length / 12);
     const estimatedInputTokens = Math.ceil(prompt.length / 4);
-    return seconds * 25 * unitPrice + (estimatedInputTokens * 0.6) / 1_000_000;
+    return seconds * 25 * unitPrice + estimatedInputTokens / 1_000_000;
   }
   if (model.kind === 'image') {
     if (model.provider === 'openai') {
@@ -232,8 +272,7 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
     }
     const size = String(settings.imageSize ?? settings.resolution ?? '1K').toLowerCase();
     if (model.provider === 'byteplus') return seedreamImagePrice(model, settings, inputKinds.length).totalUsd;
-    const multiplier = model.provider === 'google' ? size === '0.5k' ? 0.67 : size === '2k' ? 1.5 : size === '4k' ? 2.25 : 1 : 1;
-    return unitPrice * multiplier;
+    return override ?? model.pricing.variants?.[size] ?? unitPrice;
   }
   return unitPrice;
 }
@@ -283,10 +322,10 @@ function selectUnitPrice(model: MediaModelDescriptor, settings: Record<string, u
       : variants[resolution] ?? model.pricing.usd;
   }
   if (model.pricing.unit === 'second') {
-    const resolution = String(settings.resolution ?? '1080p').toLowerCase();
+    const resolution = String(settings.resolution ?? model.settings.find((field) => field.key === 'resolution')?.default ?? '1080p').toLowerCase();
     const audio = Boolean(settings.nativeAudio ?? false) ? 'audio' : 'silent';
     const video = inputKinds.includes('video') ? ':video' : '';
-    return variants[`${resolution}${video}:${audio}`] ?? variants[`${resolution}:${audio}`] ?? model.pricing.usd;
+    return variants[`${resolution}${video}:${audio}`] ?? variants[`${resolution}:${audio}`] ?? variants[resolution] ?? model.pricing.usd;
   }
   return model.pricing.usd;
 }

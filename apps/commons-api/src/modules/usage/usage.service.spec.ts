@@ -67,6 +67,25 @@ describe('UsageService', () => {
     service = module.get(UsageService);
   });
 
+  it('keeps a plan with its own key on the successor of a stopped model', async () => {
+    const plan = { principalId: 'user-1', provider: 'google' };
+    jest
+      .spyOn(service['entitlements'], 'getEntitlements')
+      .mockResolvedValue(PLANS.free.entitlements);
+    await expect(
+      service.checkModel({ ...plan, modelId: 'gemini-2.5-flash', isByok: true }),
+    ).resolves.toBeDefined();
+    await expect(
+      service.checkModel({ ...plan, modelId: 'gemini-2.5-flash', isByok: false }),
+    ).rejects.toMatchObject({ status: 402 });
+    await expect(
+      service.checkModel({ ...plan, modelId: 'gemini-3.6-flash', isByok: true }),
+    ).rejects.toMatchObject({ status: 402 });
+    await expect(
+      service.checkModel({ ...plan, provider: 'mistral', modelId: 'mistral-large-latest', isByok: true }),
+    ).resolves.toBeDefined();
+  });
+
   describe('credit authorization', () => {
     it('lets Free users run the platform default with credits while other frontier models require an upgrade', async () => {
       const free = new UsageService(db as any, credits as any, {

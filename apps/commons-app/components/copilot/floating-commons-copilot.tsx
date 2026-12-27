@@ -32,6 +32,7 @@ import {
 import { cn } from "@/lib/utils";
 import { normalizeSessionHistory } from "@/lib/session-history";
 import {
+  COMMONS_COPILOT_OPEN_EVENT,
   COMMONS_COPILOT_PROMPT_EVENT,
   CREATE_UI_PLUGIN_HASH,
   CREATE_UI_PLUGIN_INTENT_ID,
@@ -150,6 +151,7 @@ function FloatingCommonsCopilotInner() {
       !ready ||
       !authenticated ||
       pathname.startsWith("/login") ||
+      pathname.startsWith("/invite") ||
       pathname.startsWith("/oauth") ||
       pathname.startsWith("/legal") ||
       pathname.startsWith("/privacy") ||
@@ -294,6 +296,11 @@ function FloatingCommonsCopilotInner() {
       openWithPrompt((event as CustomEvent<CommonsCopilotPromptDetail>).detail);
     };
     window.addEventListener(COMMONS_COPILOT_PROMPT_EVENT, onPrompt);
+    const onOpen = () => {
+      setOpen(true);
+      setView("chat");
+    };
+    window.addEventListener(COMMONS_COPILOT_OPEN_EVENT, onOpen);
     const pendingPrompt = takePendingCommonsCopilotPrompt();
     if (pendingPrompt) openWithPrompt(pendingPrompt);
     const openCreatorFromLocation = () => {
@@ -313,6 +320,7 @@ function FloatingCommonsCopilotInner() {
     openCreatorFromLocation();
     return () => {
       window.removeEventListener(COMMONS_COPILOT_PROMPT_EVENT, onPrompt);
+      window.removeEventListener(COMMONS_COPILOT_OPEN_EVENT, onOpen);
       window.removeEventListener("hashchange", openCreatorFromLocation);
     };
   }, []);
@@ -540,6 +548,8 @@ function FloatingCommonsCopilotInner() {
             "fixed bottom-5 right-5 z-40 rounded-full border border-border bg-background p-1 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl",
             // On phones a chat's composer owns the bottom edge.
             pathname.startsWith("/sessions/") && "max-md:hidden",
+            // The developer console opens it from its own sidebar.
+            /^\/developers(\/|$)/.test(pathname) && "hidden",
           )}
         >
           <AgentAvatar

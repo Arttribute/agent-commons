@@ -1,0 +1,111 @@
+---
+title: File storage
+description: Private files for your app, with one bucket for each project and nothing to set up.
+---
+
+Each project has its own private storage. Only a key of that project can read
+it. Results of [image, video and music jobs](/docs/models/media) land here too.
+
+[Try it in the playground](https://www.agentcommons.io/developers/play/storage).
+
+<Tabs items={['TypeScript', 'Python', 'cURL']}>
+  <Tab value="TypeScript">
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+// You choose the ID, so a retry never makes a second copy.
+const id = randomUUID();
+await commons.storage.upload(id, await openAsBlob("photo.png", { type: "image/png" }));
+
+const { data } = await commons.storage.list();
+console.log(data.items.length, "files,", data.bytes, "bytes");
+
+const file = await commons.storage.download(id); // a standard Response
+const bytes = await file.arrayBuffer();
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+import os, uuid, requests
+
+api = requests.Session()
+api.headers["Authorization"] = f"Bearer {os.environ['AGENT_COMMONS_API_KEY']}"
+url = "https://api.agentcommons.io/v1/storage/objects"
+
+# You choose the ID, so a retry never makes a second copy.
+file_id = str(uuid.uuid4())
+api.post(f"{url}/{file_id}", files={"file": ("photo.png", open("photo.png", "rb"), "image/png")})
+
+print(api.get(url).json()["data"]["items"])
+photo = api.get(f"{url}/{file_id}").content
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+ID=$(uuidgen | tr A-Z a-z)
+
+curl https://api.agentcommons.io/v1/storage/objects/$ID \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -F "file=@photo.png;type=image/png"
+
+curl https://api.agentcommons.io/v1/storage/objects \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY"
+```
+
+  </Tab>
+</Tabs>
+
+| Action | Scope |
+|---|---|
+| List and download | `storage:read` |
+| Upload | `storage:write` |
+| Delete | `storage:delete` |
+
+The usual app key cannot delete. Make a separate key for the part of your system
+that should.
+
+## Rules
+
+- IDs are lowercase version 4 UUIDs. Keep the ID in your own database beside the file's name and owner.
+- Files are PNG, JPEG, WebP, MP4, WebM, MP3 or WAV, up to 20 MB each. The type you send must match the content.
+- A file never changes. The same ID with the same file is a safe retry. A different file needs a new ID, or you get a 409.
+- Deleting is final.
+
+## Show a file to someone
+
+There are no public links. Check who is asking on your own server, then pass the
+file on:
+
+```typescript
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await requireOwner(request, id); // your own check
+  const file = await commons.storage.download(id);
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": file.headers.get("content-type") ?? "application/octet-stream",
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
+}
+```
+
+## Space and price
+
+Every project gets 4 GB and 5,000 files. With money in your
+[developer balance](/docs/guides/scaling#pay-as-you-go) that limit goes away:
+the first GB is free, then each GB costs $0.05 a month. Downloads cost $0.108
+for each GB.
+
+Documents that agents read and write live in
+[Knowledge](/docs/guides/knowledge) and the [Library](/docs/guides/library)
+instead.

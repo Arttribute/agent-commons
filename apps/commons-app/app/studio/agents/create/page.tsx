@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import ImageUploader from "@/components/agents/ImageUploader";
@@ -24,22 +24,11 @@ import {
 } from "@/components/billing/upgrade-dialog";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { notifyAgentsChanged } from "@/hooks/use-agents";
-import { useModelCatalog, type ModelCatalogEntry } from "@/hooks/use-model-catalog";
+import { ModelField, needsOwnKey, providerName } from "@/components/agents/model-field";
+import { InfoHint } from "@/components/ui/info-hint";
+import { savedModelDefault, useModelCatalog } from "@/hooks/use-model-catalog";
 import type { AgentRuntimeType } from "@/types/agent";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
-
-const FALLBACK_PROVIDERS = [
-  "openai",
-  "anthropic",
-  "google",
-  "mistral",
-  "groq",
-  "openrouter",
-  "xai",
-  "ollama",
-];
-
-const CUSTOM_MODEL = "__custom__";
 
 const runtimeDescriptions: Record<string, string> = {
   native:
@@ -60,9 +49,8 @@ export default function CreateAgentPage() {
   const { entitlements } = useEntitlements();
   const userAddress = authState.walletAddress?.toLowerCase();
 
-  const cloudModels = useModelCatalog(!local);
-  const [localModels, setLocalModels] = useState<ModelCatalogEntry[]>([]);
-  const models = local ? localModels : cloudModels;
+  const models = useModelCatalog(!local);
+  const [localModels, setLocalModels] = useState<string[]>([]);
   const [form, setForm] = useState({
     name: "",
     avatar: "",
@@ -70,7 +58,7 @@ export default function CreateAgentPage() {
     runtimeType: "native" as AgentRuntimeType,
     modelProvider: "openai",
     modelId: "",
-    customModelId: "",
+    modelApiKey: "",
   });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +72,7 @@ export default function CreateAgentPage() {
         window.agentCommonsLocal?.getState(),
         window.agentCommonsLocal?.listModels(),
       ]).then(([state, available]) => {
-        setLocalModels((available ?? []).map((modelId) => ({ provider: "ollama", modelId })));
+        setLocalModels(available ?? []);
         setForm((current) => ({
           ...current,
           modelProvider: "ollama",
@@ -92,26 +80,17 @@ export default function CreateAgentPage() {
           runtimeType: "native",
         }));
       }).catch(() => undefined);
+      return;
     }
+    const preferred = savedModelDefault();
+    if (preferred) setForm((current) => ({ ...current, modelProvider: preferred.provider, modelId: preferred.modelId }));
   }, [local]);
 
-  const providers = useMemo(() => {
-    const fromRegistry = models
-      .filter((model) => model.provider !== "byteplus" || form.runtimeType === "native")
-      .map((model) => model.provider);
-    return local ? ["ollama"] : [...new Set([...FALLBACK_PROVIDERS, ...fromRegistry])];
-  }, [models, local, form.runtimeType]);
-
-  const providerModels = useMemo(
-    () => models.filter((m) => m.provider === form.modelProvider),
-    [models, form.modelProvider],
-  );
-
-  const effectiveModelId =
-    form.modelId === CUSTOM_MODEL ? form.customModelId.trim() : form.modelId;
-
+  const choice = { provider: form.modelProvider, modelId: form.modelId.trim() };
+  const ownKey = !local && needsOwnKey(models, choice);
   const canSubmit =
-    Boolean(form.name.trim()) && Boolean(userAddress) && !creating;
+    Boolean(form.name.trim()) && Boolean(userAddress) && !creating &&
+    (Boolean(choice.modelId) || form.modelProvider === "openai");
 
   const selectRuntime = (runtimeType: AgentRuntimeType) => {
     if (runtimeType !== "native" && entitlements && !entitlements.computerUse) {
@@ -152,7 +131,7 @@ export default function CreateAgentPage() {
           avatar: form.avatar || undefined,
           instructions: form.instructions.trim(),
           description: form.instructions.trim(),
-          model: effectiveModelId,
+          model: choice.modelId,
         });
         if (!state) throw new Error("The local Desktop provider is unavailable.");
         const created = state?.agents.at(-1);
@@ -178,7 +157,8 @@ export default function CreateAgentPage() {
             memoryMode: "hybrid",
           },
           modelProvider: form.modelProvider,
-          ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
+          ...(choice.modelId ? { modelId: choice.modelId } : {}),
+          ...(ownKey && form.modelApiKey.trim() ? { modelApiKey: form.modelApiKey.trim() } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -298,71 +278,46 @@ export default function CreateAgentPage() {
             </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          {local ? (
             <div className="grid gap-1.5">
-              <Label>Model provider</Label>
-              <Select
-                value={form.modelProvider}
-                onValueChange={(value) =>
-                  setForm((f) => ({
-                    ...f,
-                    modelProvider: value,
-                    modelId: value === "byteplus"
-                      ? models.find((model) => model.provider === value)?.modelId ?? ""
-                      : "",
-                    customModelId: "",
-                  }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
+              <Label htmlFor="local-model">Model</Label>
+              <Select value={form.modelId} onValueChange={(modelId) => setForm((f) => ({ ...f, modelId }))}>
+                <SelectTrigger id="local-model">
+                  <SelectValue placeholder="Choose an installed model" />
                 </SelectTrigger>
                 <SelectContent>
-                  {providers.map((provider) => (
-                    <SelectItem key={provider} value={provider}>
-                      {provider === "byteplus" ? "BytePlus ModelArk" : provider}
-                    </SelectItem>
-                  ))}
+                  {localModels.map((modelId) => <SelectItem key={modelId} value={modelId}>{modelId}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+          ) : (
+            <ModelField
+              models={models}
+              value={{ provider: form.modelProvider, modelId: form.modelId }}
+              managed={form.runtimeType !== "native"}
+              onChange={({ provider, modelId }) => setForm((f) => ({
+                ...f,
+                modelProvider: provider,
+                modelId,
+                ...(provider !== f.modelProvider ? { modelApiKey: "" } : {}),
+              }))}
+            />
+          )}
+          {ownKey && (
             <div className="grid gap-1.5">
-              <Label>Model</Label>
-              <Select
-                value={form.modelId}
-                onValueChange={(value) =>
-                  setForm((f) => ({ ...f, modelId: value }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Provider default" />
-                </SelectTrigger>
-                <SelectContent>
-                  {providerModels.map((model) => (
-                    <SelectItem key={model.modelId} value={model.modelId}>
-                      {model.displayName || model.modelId}
-                    </SelectItem>
-                  ))}
-                  {form.modelProvider !== "byteplus" && (
-                    <SelectItem value={CUSTOM_MODEL}>Type a model ID…</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="own-model-key" className="flex items-center gap-1.5">
+                {providerName(form.modelProvider)} API key
+                <InfoHint label="About your key">Kept encrypted and used only by this agent. You can add or change it later in the agent&apos;s model settings.</InfoHint>
+              </Label>
+              <Input
+                id="own-model-key"
+                type="password"
+                autoComplete="new-password"
+                value={form.modelApiKey}
+                onChange={(event) => setForm((f) => ({ ...f, modelApiKey: event.target.value }))}
+              />
             </div>
-            {form.modelId === CUSTOM_MODEL && (
-              <div className="grid gap-1.5 sm:col-span-2">
-                <Label htmlFor="custom-model-id">Model ID</Label>
-                <Input
-                  id="custom-model-id"
-                  value={form.customModelId}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, customModelId: e.target.value }))
-                  }
-                  placeholder="e.g. claude-sonnet-5"
-                />
-              </div>
-            )}
-          </div>
+          )}
 
           <Button
             type="submit"

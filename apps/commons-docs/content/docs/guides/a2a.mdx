@@ -1,6 +1,6 @@
 ---
-title: Agent-to-Agent (A2A)
-description: Let agents discover and delegate to each other over an open JSON-RPC protocol.
+title: Agent to agent (A2A)
+description: Let agents find each other and hand over work through an open protocol.
 ---
 
 A2A is how one agent hands work to another — including agents on platforms
@@ -56,7 +56,7 @@ console.log(task.artifacts);
   <Tab value="JSON-RPC">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/a2a/agent_abc123 \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "jsonrpc": "2.0",

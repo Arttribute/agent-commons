@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  accountAuthHeaders,
   backendAuthHeaders,
   backendServiceAuthRetryAfterMs,
   invalidateBackendServiceAuthCache,
@@ -20,6 +21,11 @@ export async function proxyBackend(
     headers?: Record<string, string>;
     /** Already authenticated by a server-owned session/token verifier. */
     session?: Session | null;
+    /**
+     * Act for a workspace instead of the signed-in person. Only pass an id that
+     * identity has just confirmed this person may use, never one from a browser.
+     */
+    account?: string;
   } = {},
 ) {
   if (!baseUrl) {
@@ -40,12 +46,15 @@ export async function proxyBackend(
         { status: 401, headers: { "Cache-Control": "no-store" } },
       );
     }
+    const team = options.account && options.account !== userId ? options.account : null;
     const hasBody = options.body !== undefined;
     const body = hasBody ? JSON.stringify(options.body) : undefined;
     // A request without a credential can only come back as the gateway's
     // 401, which reads as a sign-in problem. Skip it and say what happened.
     const request = async (preferUserToken = false) => {
-      const authHeaders = await backendAuthHeaders({ session, preferUserToken });
+      const authHeaders = team
+        ? await accountAuthHeaders(team)
+        : await backendAuthHeaders({ session, preferUserToken });
       if (!authHeaders.Authorization) return null;
       return fetch(`${baseUrl}${path}`, {
         method: options.method ?? "GET",
@@ -66,7 +75,9 @@ export async function proxyBackend(
       invalidateBackendServiceAuthCache();
       res = await request();
     }
+    // The person's own token can only ever answer for them, not for a team.
     if (
+      !team &&
       (!res || res.status === 401) &&
       session.accessToken &&
       !session.accessTokenError

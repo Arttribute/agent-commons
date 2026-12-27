@@ -1,21 +1,53 @@
 ---
 title: REST API
-description: Every endpoint on api.agentcommons.io, grouped by resource.
+description: Every route on api.agentcommons.io, starting with the ones an app calls.
 ---
 
 **Base URL** `https://api.agentcommons.io`
-
-All routes are versioned under `/v1`. Send a bearer token on every request —
-see [Authentication](/docs/authentication) for credential types, scopes, and
-rate limits.
 
 ```http
 Authorization: Bearer csk_live_xxx
 Content-Type: application/json
 ```
 
-Responses wrap payloads in `data` unless noted. Errors return a typed envelope
-with a `requestId`.
+Every route starts with `/v1` and takes a [project key](/docs/authentication).
+Most answers wrap their result in `data`. [Errors](/docs/errors) say what to do.
+
+There is an [OpenAPI description](https://docs.agentcommons.io/openapi.json) of
+the routes in the first table, for client generators and assistants.
+
+## Building blocks
+
+What an app calls. Any project key with the right scope reaches these.
+
+| Method | Path | Scope | Guide |
+|---|---|---|---|
+| GET | `/v1/catalog` | none | [Models](/docs/models) |
+| GET | `/v1/models` | none | [Models](/docs/models) |
+| POST | `/v1/chat/completions` | `runtime:chat` | [Chat](/docs/models/chat) |
+| POST | `/v1/runtime/media` | `runtime:media` | [Images, video and music](/docs/models/media) |
+| GET | `/v1/runtime/media/:id` | `runtime:media` | [Images, video and music](/docs/models/media#the-job) |
+| POST | `/v1/runtime/speech` | `runtime:speech` | [Speech](/docs/models/voice#read-text-aloud) |
+| POST | `/v1/audio/transcriptions` | `runtime:transcribe` | [Transcription](/docs/models/voice#transcribe-a-recording) |
+| POST | `/v1/runtime/decisions` | `runtime:decisions` | [Checks](/docs/models/checks) |
+| POST | `/v1/realtime/calls` | `runtime:realtime` | [Live voice](/docs/guides/realtime) |
+| GET, DELETE | `/v1/realtime/calls/:id` | `runtime:realtime` | [Live voice](/docs/guides/realtime#read-and-end-calls) |
+| POST | `/v1/realtime/calls/:id/messages` | `runtime:realtime` | [Live voice](/docs/guides/realtime#bring-in-an-agent) |
+| GET | `/v1/storage/objects` | `storage:read` | [File storage](/docs/guides/storage) |
+| GET, POST, DELETE | `/v1/storage/objects/:id` | `storage:read`, `write`, `delete` | [File storage](/docs/guides/storage) |
+| GET, POST | `/v1/agents` | `agents:read`, `agents:create` | [Agents](/docs/guides/agents) |
+| GET, PUT | `/v1/agents/:agentId` | `agents:read`, `agents:write` | [Agents](/docs/guides/agents) |
+| POST | `/v1/agents/run`, `/v1/agents/run/stream` | `agents:run` | [Running an agent](#running-an-agent) |
+| GET, POST | `/v1/agents/:agentId/computer/…` | `compute:read`, `compute:write` | [Computers](/docs/guides/computers) |
+| GET | `/v1/project-usage` | `billing:read` | [Logs and usage](/docs/guides/observability) |
+| GET | `/v1/identity` | any | [Authentication](/docs/authentication#check-a-key) |
+
+<Callout>
+  The rest of this page manages an account: sessions, tasks, workflows, tools,
+  knowledge and so on. Those routes take a key that holds agent permissions
+  alone, or a signed-in person. See [Which routes a key
+  reaches](/docs/authentication#which-routes-a-key-reaches).
+</Callout>
 
 ## Agents
 
@@ -23,13 +55,13 @@ with a `requestId`.
 
 ```bash
 curl -X POST https://api.agentcommons.io/v1/agents \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Research Bot",
     "instructions": "You research topics and answer with sources.",
-    "modelProvider": "anthropic",
-    "modelId": "claude-sonnet-4-6",
+    "modelProvider": "openai",
+    "modelId": "gpt-5.4-mini",
     "temperature": 0.3,
     "maxTokens": 4096
   }'
@@ -86,17 +118,29 @@ runtime with its own channels.
 
 ```bash
 curl -X POST https://api.agentcommons.io/v1/agents/run \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "agentId": "agent_abc123",
-    "messages": [{ "role": "user", "content": "Hello!" }],
-    "sessionId": "session_xyz"
+    "agentId": "AGENT_ID",
+    "messages": [{ "role": "user", "content": "Hello!" }]
   }'
 ```
 
-Omit `sessionId` to start a new session — the response tells you the one that
-was created.
+```json
+{
+  "content": "Hello! How can I help?",
+  "sessionId": "0045ad56-db72-4fb0-976f-9511f52dad21",
+  "title": "Greeting",
+  "traceId": "b7c0715b-b370-4341-b418-a0a6078ac007",
+  "durationMs": 1467,
+  "usage": { "inputTokens": 14664, "outputTokens": 9, "cachedTokens": 12544, "totalTokens": 14673, "costUsd": 0.0026 }
+}
+```
+
+Leave out `sessionId` to start a new conversation. Send back the one you get to
+continue it. An agent's instructions, tools and memory count as input, which is
+why a short question can use many tokens. Most of them are cached after the
+first call.
 
 ### Request body
 
@@ -116,24 +160,25 @@ was created.
 <Endpoint method="SSE" path="/v1/agents/run/stream">Same body; responds with Server-Sent Events.</Endpoint>
 
 ```
-data: {"type":"run_started","runId":"run_1a2b","seq":0}
-data: {"type":"token","content":"Hi","seq":1}
-data: {"type":"toolStart","toolName":"webSearch","args":{...},"seq":2}
-data: {"type":"toolEnd","toolName":"webSearch","output":"...","seq":3}
-data: {"type":"final","sessionId":"session_xyz","content":"…","seq":9}
+data: {"type":"run_started","runId":"9235a04e-…","seq":1}
+data: {"type":"status","stage":"model","status":"running","message":"Thinking","seq":10}
+data: {"type":"toolStart","toolName":"webSearch","args":{"query":"…"},"seq":11}
+data: {"type":"toolEnd","toolName":"webSearch","output":"…","seq":12}
+data: {"type":"token","content":"Hi","seq":13}
+data: {"type":"final","payload":{"content":"Hi there","sessionId":"0045ad56-…","usage":{…}},"seq":20}
 ```
 
 | Event | Meaning |
 |---|---|
 | `run_started` | Run accepted; carries `runId` |
-| `token` | A chunk of text. `phase` separates `commentary` from `final_answer` |
+| `token` | A piece of text in `content`. `phase` separates `commentary` from `final_answer` |
 | `agent_step` | The agent moved to a new reasoning step |
 | `toolStart` / `toolEnd` | A tool call opened and returned |
 | `toolProgress` | Incremental output from a long-running tool |
 | `status` | Stage change — `queued`, `running`, … |
 | `cli_tool_request` | The caller must execute a tool and POST the result back |
 | `keepalive` | Periodic no-op so proxies hold the connection open |
-| `final` | Completed; carries the full response and usage |
+| `final` | Done. `payload` is the same object that `/v1/agents/run` returns |
 | `completed` / `failed` / `cancelled` | Terminal status for task and workflow streams |
 | `error` | Something went wrong; see `message` |
 
@@ -500,8 +545,7 @@ JSON-RPC methods: `tasks/send`, `tasks/sendSubscribe`, `tasks/get`,
 | Method | Path | Description |
 |---|---|---|
 | GET | `/health` | Liveness — no auth |
-| GET | `/v1/models` | Model registry — no auth |
-| GET | `/v1/auth/me` | Identify the caller |
+| GET | `/v1/auth/me` | Identify a signed-in person |
 | POST | `/v1/auth/api-keys` | Create a principal key |
 | GET | `/v1/auth/api-keys` | List principal keys |
 | DELETE | `/v1/auth/api-keys/:id` | Revoke |
@@ -524,15 +568,9 @@ JSON-RPC methods: `tasks/send`, `tasks/sendSubscribe`, `tasks/get`,
 | GET | `/v1/ui-plugins/layout` | Pinned apps by page |
 | PUT | `/v1/ui-plugins/layout` | Pin apps for a page or all pages |
 | DELETE | `/v1/ui-plugins/layout?scope=` | Use the all-pages pins again |
-| POST | `/v1/audio/transcriptions` | Transcribe audio |
 | POST | `/v1/goals` | Create a goal |
 | GET | `/v1/goals/:goalId` | Get a goal |
 | PUT | `/v1/goals/:goalId` | Update progress |
 | POST | `/v1/liaison` | Create a liaison agent |
 | POST | `/v1/liaison/interact` | Interact with a liaison |
 | GET | `/v1/compute/*` | Common OS compute, proxied by the gateway |
-
-## OpenAPI
-
-A development server publishes Swagger at `http://localhost:3001/docs`. It is
-disabled in production.

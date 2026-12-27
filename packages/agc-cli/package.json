@@ -34,6 +34,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
+    "test": "tsup --config tsup.test.ts --silent && node --test .test/*.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

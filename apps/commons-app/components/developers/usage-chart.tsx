@@ -4,10 +4,21 @@ import { useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { groups, type GroupId } from "./services";
 
-export type Column = { at: string; parts: Partial<Record<GroupId, number>> };
+export type Column = { at: string; parts: Partial<Record<string, number>> };
+export type Series = readonly { id: string; label: string; color: string }[];
+export type Bucket = "minute" | "hour" | "hours" | "day";
+
+/** What to call one step of time. Days are in UTC, shorter steps in local time. */
+export function timeName(at: string, by: Bucket, long = false) {
+  return new Date(at).toLocaleString(undefined, by === "day"
+    ? { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}), timeZone: "UTC" }
+    : by === "hours" && !long
+      ? { weekday: "short", day: "numeric" }
+      : { hour: "numeric", minute: "2-digit", ...(long && by !== "minute" ? { weekday: "short", day: "numeric", month: "short" } : {}) });
+}
 
 /** Round steps, so the scale reads 0, 50, 100 whatever the data. */
-function scale(max: number) {
+export function scale(max: number) {
   if (!(max > 0)) return { top: 1, ticks: [0, 1] };
   const rough = max / 3;
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -16,21 +27,25 @@ function scale(max: number) {
   return { top: step * count, ticks: Array.from({ length: count + 1 }, (_, i) => i * step) };
 }
 
-const total = (column: Column) => Object.values(column.parts).reduce((sum, n) => sum + (n ?? 0), 0);
+const total = (column: Column): number => Object.values(column.parts).reduce<number>((sum, n) => sum + (n ?? 0), 0);
 
-export function StackedColumns({ columns, by, format, tick: axis = format, label }: {
-  columns: Column[]; by: "hour" | "day"; format: (value: number) => string; label: string;
+export function StackedColumns({ columns, by, format, tick: axis = format, label, series = groups, whole }: {
+  columns: Column[]; by: Bucket; format: (value: number) => string; label: string;
+  /** What the parts are, bottom first. */
+  series?: Series;
+  /** Counts have no fractions, so neither should their scale. */
+  whole?: boolean;
   /** Shorter numbers for the scale. */
   tick?: (value: number) => string;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
-  const used = useMemo(() => groups.filter((group) => columns.some((column) => (column.parts[group.id] ?? 0) > 0)), [columns]);
-  const { top, ticks } = useMemo(() => scale(Math.max(0, ...columns.map(total))), [columns]);
-  const name = (at: string, long = false) => new Date(at).toLocaleString(undefined, by === "hour"
-    ? { hour: "numeric", minute: "2-digit", ...(long ? { weekday: "short", day: "numeric", month: "short" } : {}) }
-    : { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}), timeZone: "UTC" });
-  const every = Math.max(1, Math.ceil(columns.length / 7));
+  const used = useMemo(() => series.filter((group) => columns.some((column) => (column.parts[group.id] ?? 0) > 0)), [columns, series]);
+  const { top, ticks } = useMemo(() => {
+    const most = Math.max(0, ...columns.map(total));
+    return scale(whole ? Math.max(3, most) : most);
+  }, [columns, whole]);
+  const name = (at: string, long = false) => timeName(at, by, long);
   const shown = picked === null ? undefined : columns[picked];
 
   function move(event: React.KeyboardEvent) {
@@ -50,7 +65,7 @@ export function StackedColumns({ columns, by, format, tick: axis = format, label
           ))}
         </div>
         <div ref={plot} tabIndex={0} role="group" onKeyDown={move} onBlur={() => setPicked(null)} onPointerLeave={() => setPicked(null)}
-          aria-label={`${label}. Use the left and right arrow keys to read each ${by}.`}
+          aria-label={`${label}. Use the left and right arrow keys to read each ${by === "hours" ? "step" : by}.`}
           className="relative h-52 min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4">
           {ticks.map((tick) => (
             <span key={tick} aria-hidden className="absolute inset-x-0 border-t border-border" style={{ bottom: `${(tick / top) * 100}%` }} />
@@ -88,10 +103,10 @@ export function StackedColumns({ columns, by, format, tick: axis = format, label
           )}
         </div>
       </div>
-      <div aria-hidden className="ml-[60px] mt-2 flex text-[11px] text-muted-foreground">
+      <div aria-hidden className="ml-[60px] mt-2 flex [container-type:inline-size] text-[11px] text-muted-foreground">
         {columns.map((column, index) => (
           <span key={column.at} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center">
-            <span className="inline-block w-0"><span className="-translate-x-1/2 inline-block">{index % every === 0 && index <= columns.length - every / 2 ? name(column.at) : ""}</span></span>
+            <AxisLabel index={index} count={columns.length}>{name(column.at)}</AxisLabel>
           </span>
         ))}
       </div>
@@ -104,6 +119,14 @@ export function StackedColumns({ columns, by, format, tick: axis = format, label
       )}
     </div>
   );
+}
+
+/** Names the latest step and then every few before it. Narrow charts show half as many. */
+export function AxisLabel({ index, count, children }: { index: number; count: number; children: React.ReactNode }) {
+  const every = Math.max(1, Math.ceil(count / 7));
+  const back = count - 1 - index;
+  if (back % every || (index < every / 3 && back > 0)) return null;
+  return <span className={cn("inline-block w-0", (back / every) % 2 === 1 && "[@container(max-width:26rem)]:hidden")}><span className="inline-block -translate-x-1/2">{children}</span></span>;
 }
 
 /** Every hour or day in the range, so quiet times show as gaps and not as nothing. */

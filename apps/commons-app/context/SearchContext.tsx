@@ -29,6 +29,8 @@ export function GlobalSearchProvider({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        // The developer console has its own search.
+        if (/^\/developers(\/|$)/.test(window.location.pathname)) return;
         e.preventDefault();
         setOpen((prev) => !prev);
       }

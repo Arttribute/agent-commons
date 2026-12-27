@@ -19,6 +19,7 @@ export type AppCall = {
   id: string;
   at: string;
   endUser?: string;
+  requestId?: string;
   service: string;
   provider?: string;
   model: string;
@@ -454,6 +455,7 @@ export class CreditService {
       cost_usd: call.costUsd,
       credits: call.credits,
       price_usd: call.priceUsd,
+      request_id: call.requestId ?? null,
     }));
     return this.db.transaction(async (tx) => {
       await this.lockPrincipal(tx, accountId);
@@ -466,7 +468,7 @@ export class CreditService {
             id uuid, at timestamptz, project_id text, workspace_id text, principal_id text, end_user text,
             service text, provider text, model text, agent_id text, trace_id uuid, input_tokens bigint,
             output_tokens bigint, cached_tokens bigint, units bigint, duration_ms bigint,
-            cost_usd double precision, credits integer, price_usd double precision)
+            cost_usd double precision, credits integer, price_usd double precision, request_id text)
         ), fresh as (
           insert into app_usage select * from given on conflict (id) do nothing returning *
         ), events as (
@@ -628,6 +630,15 @@ export class CreditService {
         cost_usd = app_usage_hourly.cost_usd + excluded.cost_usd,
         credits = app_usage_hourly.credits + excluded.credits,
         price_usd = app_usage_hourly.price_usd + excluded.price_usd`);
+    if (typeof data.requestId === 'string')
+      await tx.execute(sql`
+        insert into app_usage (id, at, project_id, workspace_id, principal_id, end_user, service, model, agent_id,
+          input_tokens, output_tokens, cached_tokens, units, duration_ms, cost_usd, credits, price_usd, request_id)
+        values (gen_random_uuid(), now(), ${app.projectId}, ${app.workspaceId ?? null}, ${app.principalId},
+          ${typeof data.endUser === 'string' ? data.endUser : null}, ${serviceOf(entry.eventType)},
+          ${String(data.modelId ?? data.model ?? data.resourceProfile ?? '')}, ${entry.agentId ?? null},
+          ${whole(data.inputTokens)}, ${whole(data.outputTokens)}, ${whole(data.cachedTokens)}, ${whole(data.units)},
+          ${whole(data.durationMs)}, ${cost}, ${credits}, ${price}, ${data.requestId})`);
     if (typeof data.endUser === 'string')
       await tx.execute(sql`
         insert into app_user_daily (project_id, principal_id, day, end_user, calls, credits, price_usd)

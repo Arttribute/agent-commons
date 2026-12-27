@@ -31,14 +31,14 @@ import { Separator } from "@/components/ui/separator";
 
 const MODEL_PLACEHOLDERS: Record<string, string> = {
   openai: "gpt-5.5",
-  anthropic: "claude-sonnet-4-6",
-  google: "gemini-2.0-flash",
+  anthropic: "claude-sonnet-5-6",
+  google: "gemini-3.6-flash",
   mistral: "mistral-large-latest",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
   openrouter: "openai/gpt-5.4-mini",
   xai: "grok-4",
   custom: "your-model-id",
-  ollama: "llama3",
+  ollama: "llama3.2",
 };
 
 export default function AgentIdentity({
@@ -70,7 +70,7 @@ export default function AgentIdentity({
         const catalog = payload.data ?? payload;
         const options: Record<string, Array<{ id: string; name: string }>> = {};
         for (const kind of ["image", "video", "audio", "music"]) options[`${kind}Model`] = (catalog.models ?? []).filter((model: any) => model.kind === kind && model.available).map((model: any) => ({ id: model.modelKey, name: model.displayName }));
-        options.transcriptionModel = ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1'].map((id) => ({ id, name: id }));
+        options.transcriptionModel = [{ id: "gpt-transcribe", name: "GPT Transcribe" }];
         setMediaOptions(options);
       }).catch(() => undefined);
     }
@@ -169,9 +169,6 @@ export default function AgentIdentity({
           "ballad",
           "coral",
           "echo",
-          "fable",
-          "nova",
-          "onyx",
           "sage",
           "shimmer",
           "verse",
@@ -368,7 +365,7 @@ export default function AgentIdentity({
               </Select>
               <p className="text-xs text-muted-foreground mt-1">
                 {editData.ttsProvider === "openai"
-                  ? "OpenAI example voices: alloy, coral, verse"
+                  ? "The voices built into Agent Commons"
                   : "Requires ELEVENLABS_API_KEY in the server env"}
               </p>
               {editData.ttsProvider === "elevenlabs" && (
@@ -477,7 +474,7 @@ export default function AgentIdentity({
           )}
 
           {modelLoadError && <p role="alert" className="text-xs text-destructive">{modelLoadError}</p>}
-          {Object.entries(mediaOptions).map(([key, options]) => <div key={key}><Label>{key.replace(/Model$/, "").replace(/^./, (letter) => letter.toUpperCase())} model</Label><select className="mt-1 w-full rounded-md border bg-background p-2 text-sm" value={editData.mediaModels[key] ?? ""} onChange={(event) => setEditData((current) => ({ ...current, mediaModels: { ...current.mediaModels, [key]: event.target.value } }))}><option value="">{local ? "Use workspace default" : "Let the agent choose"}</option>{options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></div>)}
+          {Object.entries(mediaOptions).map(([key, options]) => <div key={key}><Label>{key.replace(/Model$/, "").replace(/^./, (letter) => letter.toUpperCase())} model</Label><select className="mt-1 w-full rounded-md border bg-background p-2 text-sm" value={editData.mediaModels[key] ?? ""} onChange={(event) => setEditData((current) => ({ ...current, mediaModels: { ...current.mediaModels, [key]: event.target.value } }))}><option value="">{local ? "Use workspace default" : "Let the agent choose"}</option>{editData.mediaModels[key] && !options.some((option) => option.id === editData.mediaModels[key]) && <option value={editData.mediaModels[key]}>Earlier model (its successor answers)</option>}{options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></div>)}
           <div className="grid grid-cols-2 gap-2">
             <div className="col-span-1">
               <Label className="text-sm font-semibold">Temperature</Label>

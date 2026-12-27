@@ -16,7 +16,6 @@ export default function SettingsPage() {
         <div className="min-h-0 flex-1 min-w-0">
           <SettingsPanel
             walletAddress={walletAddress}
-            workspaceId={authState.workspaceId}
             className="h-full"
           />
         </div>

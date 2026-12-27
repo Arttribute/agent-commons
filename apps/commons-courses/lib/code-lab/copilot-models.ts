@@ -18,19 +18,19 @@ export const labModels = {
     modelId: "gemini-3.5-flash-lite",
   },
   haiku: {
-    label: "Claude Haiku 4.5",
+    label: "Claude Haiku 5.5",
     provider: "anthropic",
-    modelId: "claude-haiku-4-5-20251001",
+    modelId: "claude-haiku-5-5",
   },
   sonnet: {
-    label: "Claude Sonnet 4.6",
+    label: "Claude Sonnet 5.6",
     provider: "anthropic",
-    modelId: "claude-sonnet-4-6",
+    modelId: "claude-sonnet-5-6",
   },
   opus: {
-    label: "Claude Opus 4.6",
+    label: "Claude Opus 5.6",
     provider: "anthropic",
-    modelId: "claude-opus-4-6",
+    modelId: "claude-opus-5-6",
   },
 } as const;
 export type CopilotModel = keyof typeof labModels;

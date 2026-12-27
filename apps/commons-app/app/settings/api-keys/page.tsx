@@ -16,7 +16,6 @@ export default function ApiKeysPage() {
         <div className="min-h-0 min-w-0 flex-1">
           <SettingsPanel
             walletAddress={principalId}
-            workspaceId={authState.workspaceId}
             initialSection="api-keys"
             className="h-full"
           />

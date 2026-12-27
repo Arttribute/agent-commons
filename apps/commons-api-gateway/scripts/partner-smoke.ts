@@ -9,7 +9,8 @@ process.env.COMMONS_GATEWAY_NO_LISTEN = "true";
 process.env.COMMONS_IDENTITY_PLATFORM_URL = "https://identity.invalid";
 process.env.COMMONS_GATEWAY_INTERNAL_SECRET = "test-only";
 process.env.AGENT_COMMONS_INTERNAL_URL = "https://runtime.invalid";
-const { createGatewayApp, partnerScope } = await import("../src/index.js");
+const { createGatewayApp, measured, partnerScope } = await import("../src/index.js");
+const { describeError } = await import("../src/usage.js");
 const app = createGatewayApp();
 const object = "/v1/storage/objects/2123ab45-1212-4abc-b444-000000000000";
 assert.equal(partnerScope("GET", "/v1/storage/objects"), "storage:read");
@@ -31,10 +32,33 @@ assert.equal(partnerScope("DELETE", object), "storage:delete");
 assert.equal(partnerScope("DELETE", "/v1/storage/objects"), undefined);
 assert.equal(partnerScope("PUT", object), undefined);
 assert.equal(partnerScope("GET", object + "/files"), undefined);
+// A runtime key may also look after agents, from a closed list.
+assert.equal(partnerScope("POST", "/v1/chat/completions"), "runtime:chat");
+assert.equal(partnerScope("GET", "/v1/chat/completions"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents"), "agents:read");
+assert.equal(partnerScope("POST", "/v1/agents"), "agents:create");
+assert.equal(partnerScope("PUT", "/v1/agents/agt_1"), "agents:write");
+assert.equal(partnerScope("DELETE", "/v1/agents/agt_1"), undefined);
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/trigger"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents/runs"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents/runs/active"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents/sessions/abc/chat"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents/agt_1/computer"), "compute:read");
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/wake"), "compute:write");
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/exec"), "compute:write");
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/destroy"), undefined);
+assert.equal(partnerScope("GET", "/v1/agents/agt_1/computer/wake"), undefined);
+
+// Errors are described from our own response, in any of its shapes.
+assert.deepEqual(describeError('{"error":{"type":"a","code":"b","message":"c"}}'), { errorType: "b", errorMessage: "c" });
+assert.deepEqual(describeError('{"statusCode":400,"message":["x","y"],"error":"Bad Request"}'), { errorType: "Bad Request", errorMessage: "x" });
+assert.deepEqual(describeError("<html>"), {});
+
 const principal = {
   actorId: "usr_test",
   actorType: "user",
   projectId: "prj_demo",
+  keyId: "key_demo",
   workspaceId: "wsp_test",
   scopes: ["runtime:transcribe", "agents:run"],
   credentialType: "project_api_key",
@@ -42,7 +66,8 @@ const principal = {
 let active = true;
 let calls = 0;
 let seen = 0;
-const posts: { projectId: string; path: string }[][] = [];
+const posts: { projectId: string; path: string; [field: string]: unknown }[][] = [];
+let answer = () => Response.json({ ok: true });
 let slow: Promise<void> | undefined;
 const real = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -59,13 +84,17 @@ globalThis.fetch = async (input, init) => {
     posts.push(JSON.parse(String(init?.body)).events);
     return Response.json({});
   }
+  if (String(input).includes("/v1/models")) {
+    assert(!new Headers(init?.headers).has("authorization"));
+    return Response.json({ object: "list", data: [] });
+  }
   const headers = new Headers(init?.headers);
   assert(!headers.has("x-initiator"));
   assert(!headers.has("cookie"));
   assert(!headers.has("x-commons-extra"));
   assert.equal(headers.get("x-commons-project-id"), "prj_demo");
   seen++;
-  return Response.json({ ok: true });
+  return answer();
 };
 try {
   await Promise.all(
@@ -135,11 +164,63 @@ try {
   posts.length = 0;
   const { flushUsage } = await import("../src/usage.js");
   await flushUsage();
+  // Refused requests are in the owner's logs too, with the reason and the key.
+  const refusals = posts.flat().filter((event) => event.statusCode === 403);
+  assert.equal(refusals.length, 6);
+  assert.equal(refusals[0]!.keyId, "key_demo");
+  assert.equal(refusals[0]!.errorType, "permission_error");
   posts.length = 0;
+
+  // The reason for a failure is kept, and the caller still receives it all.
+  answer = () => Response.json({ code: "insufficient_balance", message: "Add money" }, { status: 402 });
+  const unpaid = await request("/v1/audio/transcriptions");
+  assert.equal(unpaid.status, 402);
+  assert.equal((await unpaid.json() as any).message, "Add money");
+  // A stream is recorded when it ends, with its whole length and size.
+  answer = () => new Response(new ReadableStream({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode("one "));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      controller.enqueue(new TextEncoder().encode("two"));
+      controller.close();
+    },
+  }), { headers: { "content-type": "text/event-stream" } });
+  const streamed = await request("/v1/audio/transcriptions");
+  assert.equal(await streamed.text(), "one two");
+  answer = () => Response.json({ ok: true });
+  await flushUsage();
+  const [failed, stream] = posts.flat();
+  assert.deepEqual([failed!.errorType, failed!.errorMessage], ["insufficient_balance", "Add money"]);
+  assert.equal(stream!.responseBytes, 7);
+  assert(Number(stream!.durationMs) >= 55 && Number(stream!.firstByteMs) < Number(stream!.durationMs));
+  // Hanging up part way still counts, once, and stops the source.
+  let stopped = 0;
+  const counts: number[] = [];
+  const partial = measured(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(4)); },
+    cancel() { stopped++; },
+  }), (bytes) => counts.push(bytes)).getReader();
+  await partial.read();
+  await partial.cancel();
+  assert.equal(stopped, 1);
+  assert.equal(counts.length, 1);
+  assert(counts[0]! >= 4);
+  posts.length = 0;
+
+  // Prices and models are public. A missing key says where to get one.
+  assert.equal((await app.request("/v1/models")).status, 200);
+  assert.equal((await app.request("/v1/models/openai/gpt-5.5")).status, 200);
+  const unknown = await app.request("/v1/agents");
+  assert.equal(unknown.status, 401);
+  assert.match(unknown.headers.get("www-authenticate") ?? "", /oauth-protected-resource/);
+  const resource = await (await app.request("/.well-known/oauth-protected-resource")).json() as any;
+  assert(resource.scopes_supported.includes("runtime:chat"));
+
   const many = await Promise.all(
     Array.from({ length: 300 }, () => request("/v1/audio/transcriptions")),
   );
   assert(many.every((response) => response.status === 200));
+  await Promise.all(many.map((response) => response.text()));
   await flushUsage();
   assert.equal(posts.flat().length, 300);
   assert(posts.length <= 2);

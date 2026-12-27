@@ -35,6 +35,8 @@ await database.query(
 
 const { commonsAuthOptions } = await import("../lib/auth-config");
 await database.query(await readFile(resolve("migrations/006-signup-credits.sql"), "utf8"));
+const { PLATFORM_SCHEMA } = await import("../lib/platform-schema");
+await database.query(PLATFORM_SCHEMA);
 const { ensureOAuthClient } = await import("../lib/oauth-client-store");
 const { PLATFORM_SCOPES } = await import("../lib/platform-api");
 const auth = betterAuth(commonsAuthOptions(database));

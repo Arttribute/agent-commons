@@ -8,7 +8,7 @@ import { EMPTY, Observable, map } from 'rxjs';
 import { chargedTo, sendRetryAfter } from '~/credit/project-billing';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { AgentService } from './agent.service';
-import { restrictedPartner, type PartnerStreamEvent } from './partner-turn';
+import { isolatedPartner, type PartnerStreamEvent } from './partner-turn';
 
 type StreamRequest = Request & {
   principal?: ApiKeyPrincipal;
@@ -27,7 +27,7 @@ export class PartnerStreamGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<StreamRequest>();
     const { principal } = req;
-    if (!principal || !restrictedPartner(principal)) return true;
+    if (!principal || !isolatedPartner(principal)) return true;
     try {
       req.partnerStream = await chargedTo(principal, () =>
         this.agent.streamPartnerTurn(principal, req.body),

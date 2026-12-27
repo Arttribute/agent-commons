@@ -58,7 +58,7 @@ export class LogService {
       action: props.action,
       message: props.message,
       status: props.status,
-      responseTime: props.responseTime || 0,
+      responseTime: Math.round(props.responseTime || 0),
       tools: props.tools || [],
     });
   }

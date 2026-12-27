@@ -33,7 +33,7 @@ function AccountMenu() {
                 <Link href="/settings">Profile</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/settings/api-keys">API Keys</Link>
+                <Link href="/developers/keys">API keys</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <a

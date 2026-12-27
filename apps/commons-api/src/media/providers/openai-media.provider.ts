@@ -6,25 +6,23 @@ import {
 } from '@nestjs/common';
 import OpenAI from 'openai';
 import { toFile } from 'openai/uploads';
+import { speechBuffer, speechModel, speechTypes, type SpeechFormat } from '~/audio/speech';
 import { estimateMediaCost } from '../media-model.registry';
 import type { MediaGenerateRequest, MediaProviderAdapter, MediaProviderOutput } from '../media.types';
-
-const API_BASE = 'https://api.openai.com/v1';
 
 @Injectable()
 export class OpenAIMediaProvider implements MediaProviderAdapter {
   readonly id = 'openai';
 
   supports(modelId: string) {
-    return /^(gpt-image-|gpt-4o-mini-tts|sora-2)/.test(modelId);
+    return modelId === speechModel || modelId.startsWith('gpt-image-');
   }
 
   async generate(input: MediaGenerateRequest): Promise<MediaProviderOutput> {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) throw new ServiceUnavailableException('OpenAI media generation is not configured on this environment.');
     if (input.model.kind === 'image') return this.image(new OpenAI({ apiKey }), input);
-    if (input.model.kind === 'audio') return this.speech(new OpenAI({ apiKey }), input);
-    if (input.model.kind === 'video') return this.video(apiKey, input);
+    if (input.model.kind === 'audio') return this.speech(input);
     throw new BadRequestException(`OpenAI does not provide ${input.model.kind} generation in this catalog.`);
   }
 
@@ -68,70 +66,19 @@ export class OpenAIMediaProvider implements MediaProviderAdapter {
     };
   }
 
-  private async speech(client: OpenAI, input: MediaGenerateRequest): Promise<MediaProviderOutput> {
-    const format = String(input.settings.format ?? 'mp3');
-    const response = await client.audio.speech.create({
-      model: input.model.modelId,
-      voice: String(input.settings.voice ?? 'coral') as any,
-      input: input.prompt,
-      instructions: String(input.settings.instructions ?? 'Speak clearly and naturally.'),
-      response_format: format as any,
-    } as any);
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const actualCostUsd = estimateMediaCost(input.model, input.prompt, input.settings);
-    const mimeType = format === 'wav' ? 'audio/wav' : format === 'aac' ? 'audio/aac' : format === 'opus' ? 'audio/ogg' : 'audio/mpeg';
-    return {
-      buffer, mimeType, extension: format,
-      metadata: { voice: input.settings.voice, instructions: input.settings.instructions },
-      billing: { actualCostUsd, quantity: Math.ceil(input.prompt.length / 15), unit: 'estimated_audio_second', unitPriceUsd: actualCostUsd, source: 'catalog' },
-    };
-  }
-
-  private async video(apiKey: string, input: MediaGenerateRequest): Promise<MediaProviderOutput> {
-    const ratio = String(input.settings.aspectRatio ?? '16:9');
-    const created = await openaiRequest(apiKey, '/videos', {
-      method: 'POST',
-      body: JSON.stringify({
-        model: input.model.modelId,
-        prompt: input.prompt,
-        size: ratio === '9:16' ? '720x1280' : '1280x720',
-        seconds: String(input.settings.durationSeconds ?? 8),
-      }),
+  private async speech(input: MediaGenerateRequest): Promise<MediaProviderOutput> {
+    const format = String(input.settings.format ?? 'mp3') as SpeechFormat;
+    const buffer = await speechBuffer({
+      text: input.prompt,
+      voice: String(input.settings.voice ?? 'coral'),
+      style: String(input.settings.style ?? '').trim() || undefined,
+      format,
     });
-    const videoId = String(created.id ?? '');
-    if (!videoId) throw new BadGatewayException('OpenAI returned no video job identifier.');
-    let job = created;
-    for (let poll = 0; poll < 240; poll += 1) {
-      const status = String(job.status ?? '').toLowerCase();
-      if (status === 'completed') break;
-      if (['failed', 'cancelled'].includes(status)) throw new BadGatewayException(job.error?.message || `OpenAI video generation ${status}.`);
-      if (poll) await delay(5_000);
-      job = await openaiRequest(apiKey, `/videos/${encodeURIComponent(videoId)}`);
-      await input.onProgress?.(Math.min(94, Number(job.progress ?? 4 + poll * 2)), videoId);
-    }
-    if (String(job.status).toLowerCase() !== 'completed') throw new BadGatewayException('OpenAI video generation timed out.');
-    const content = await fetch(`${API_BASE}/videos/${encodeURIComponent(videoId)}/content`, { headers: { Authorization: `Bearer ${apiKey}` } });
-    if (!content.ok) throw new BadGatewayException(`Could not download OpenAI video (${content.status}).`);
-    const buffer = Buffer.from(await content.arrayBuffer());
     const actualCostUsd = estimateMediaCost(input.model, input.prompt, input.settings);
     return {
-      buffer, mimeType: 'video/mp4', extension: 'mp4', providerOperationId: videoId,
-      metadata: { videoId, status: job.status, progress: job.progress, expiresAt: job.expires_at },
-      billing: { actualCostUsd, quantity: Number(input.settings.durationSeconds ?? 8), unit: 'second', unitPriceUsd: input.model.pricing.usd, source: 'catalog' },
+      buffer, mimeType: speechTypes[format].split(';')[0]!, extension: format,
+      metadata: { voice: input.settings.voice, style: input.settings.style },
+      billing: { actualCostUsd, quantity: Math.ceil(input.prompt.length / 13), unit: 'estimated_audio_second', unitPriceUsd: actualCostUsd, source: 'catalog' },
     };
   }
-}
-
-async function openaiRequest(apiKey: string, path: string, init: RequestInit = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
-  });
-  const payload = await response.json().catch(() => null) as any;
-  if (!response.ok) throw new BadGatewayException(payload?.error?.message || `OpenAI API returned ${response.status}.`);
-  return payload;
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

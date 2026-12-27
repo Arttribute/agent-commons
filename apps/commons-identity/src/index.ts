@@ -9,6 +9,7 @@ import { appEmailBrand, sendIdentityEmail } from "../lib/auth-config.js";
 import { CLIENT_IP_HEADER, resolveClientIp, withClientIp } from "../lib/client-ip.js";
 import { pool } from "../lib/db.js";
 import { createCommonsId } from "../lib/ids.js";
+import { PLATFORM_SCHEMA } from "../lib/platform-schema.js";
 import { SIGNUP_CREDITS_START_AT, signupCreditDelivery } from "../lib/signup-credits.js";
 import { authErrorMessage, authErrorMessages, deviceErrorMessage, deviceErrorMessages } from "./auth-errors.js";
 import { clientName, escapeHtml, page, safeReturnPath, scopeList } from "./ui.js";
@@ -280,95 +281,15 @@ app.get("/", async (c) => {
         : `<h1>Your Commons account</h1>
        <p>One account for Agent Commons, CommonLab, the desktop app, the CLI, and the SDKs.</p>
        <div class="row"><a class="button" href="/sign-in">Sign in</a>
-       <a class="button secondary" href="/platform">API platform</a></div>`,
+       <a class="button secondary" href="/platform">Developers</a></div>`,
     ),
   );
 });
 
-app.get("/platform", async (c) => {
-  const session = await authService.api.getSession({ headers: c.req.raw.headers });
-  if (!session) {
-    return c.redirect("/sign-in?redirect=%2Fplatform");
-  }
-  const memberships = await database.query(
-    `select m.workspace_id as "workspaceId", w.name
-       from commons_workspace_membership m
-       join commons_workspace w on w.id = m.workspace_id
-      where m.user_id = $1 and m.status = 'active'
-      order by m.created_at asc`,
-    [session.user.id],
-  );
-  return c.html(
-    page(
-      "Commons API Platform",
-      `<h1>Commons API Platform</h1>
-       <p>Projects isolate credentials, usage, limits, and environments across Agent Commons and Common OS.</p>
-       <form id="project-form">
-         <label>Project name<input id="project-name" required value="My project"></label>
-         <label>Workspace<select id="workspace">${memberships.rows
-           .map(
-             (membership) =>
-               `<option value="${escapeHtml(String(membership.workspaceId))}">${escapeHtml(String(membership.name))}</option>`,
-           )
-           .join("")}</select></label>
-         <label>Environment<select id="environment"><option value="production">Production</option><option value="development">Development</option><option value="staging">Staging</option></select></label>
-         <button>Create project</button>
-       </form>
-       <h2>Projects</h2><div id="projects"></div>
-       <p id="message" role="alert"></p>`,
-      `
-      const projects = document.querySelector("#projects");
-      const message = document.querySelector("#message");
-      async function request(path, options) {
-        const response = await fetch(path, {
-          credentials:"include",
-          headers:{"Content-Type":"application/json"},
-          ...options
-        });
-        const data = response.status === 204 ? null : await response.json();
-        if (!response.ok) throw new Error(data?.error || "Request failed");
-        return data;
-      }
-      async function load() {
-        const result = await request("/api/platform/projects");
-        projects.innerHTML = result.data.length ? result.data.map(project => \`
-          <section class="card">
-            <h3>\${project.name}</h3>
-            <p class="muted"><code>\${project.id}</code> · \${project.environment}</p>
-            <button data-key-project="\${project.id}" class="secondary">Create API key</button>
-            <div id="keys-\${project.id}"></div>
-          </section>\`).join("") : "<p>No projects yet.</p>";
-        document.querySelectorAll("[data-key-project]").forEach(button => {
-          button.onclick = () => createKey(button.dataset.keyProject);
-        });
-      }
-      async function createKey(projectId) {
-        const name = prompt("Key name", "Development key");
-        if (!name) return;
-        const result = await request(\`/api/platform/projects/\${projectId}/api-keys\`, {
-          method:"POST", body:JSON.stringify({name})
-        });
-        const target = document.querySelector(\`#keys-\${projectId}\`);
-        target.innerHTML = \`<p class="success">Copy this key now. It will not be shown again.</p><code style="word-break:break-all">\${result.data.key}</code>\`;
-      }
-      document.querySelector("#project-form").onsubmit = async event => {
-        event.preventDefault(); message.textContent="";
-        try {
-          await request("/api/platform/projects", {
-            method:"POST",
-            body:JSON.stringify({
-              name:document.querySelector("#project-name").value,
-              workspaceId:document.querySelector("#workspace").value,
-              environment:document.querySelector("#environment").value
-            })
-          });
-          await load();
-        } catch (error) { message.className="error"; message.textContent=error.message; }
-      };
-      load().catch(error => { message.className="error"; message.textContent=error.message; });`,
-    ),
-  );
-});
+// Projects and keys are managed in the developer console.
+app.get("/platform", (c) =>
+  c.redirect(new URL("/developers", nativeApps["agent-commons"].defaultReturnTo).toString()),
+);
 
 app.get("/sign-in", (c) => {
   const redirect = safeReturnPath(c.req.query("redirect") ?? null, "/");
@@ -800,6 +721,7 @@ app.get("/device/approve", async (c) => {
        <p>Check that this code matches the one on your device.</p>
        <span class="code">${escapeHtml(code)}</span>
        <div class="account"><span class="avatar">${escapeHtml(session.user.email.slice(0, 1).toUpperCase())}</span><span>${escapeHtml(session.user.email)}</span></div>
+       <p>It can use Agent Commons as you, which includes projects, API keys, agents and logs. Connect it only if you started this.</p>
        <div class="row"><button class="secondary" id="deny">Deny</button><button id="approve">Connect</button></div>
        <p id="message"></p>`,
       `
@@ -1066,6 +988,7 @@ if (process.env.COMMONS_IDENTITY_NO_LISTEN !== "true") {
   );
   create index if not exists commons_signup_credit_grant_pending
     on commons_signup_credit_grant (signed_up_at) where delivered_at is null;`);
+  await pool.query(PLATFORM_SCHEMA);
   // Include signups earlier on the policy's first day, before this deploy.
   await pool.query(`insert into commons_signup_credit_grant (user_id, signed_up_at)
     select id, "createdAt" from "user" where "createdAt" >= $1

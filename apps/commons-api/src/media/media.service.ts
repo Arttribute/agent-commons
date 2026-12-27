@@ -17,6 +17,7 @@ import { ProvenanceService } from '~/provenance';
 import { CanvasService } from './canvas.service';
 import {
   estimateMediaCost,
+  currentSettings,
   getMediaModel,
   isMediaModelPriceConfigured,
   MEDIA_MODEL_REGISTRY,
@@ -25,7 +26,7 @@ import { BytePlusMediaProvider } from './providers/byteplus-media.provider';
 import { GoogleMediaProvider } from './providers/google-media.provider';
 import { KlingMediaProvider } from './providers/kling-media.provider';
 import { OpenAIMediaProvider } from './providers/openai-media.provider';
-import { isSeedanceModel } from './seedance';
+import { normalizeSettings } from './media-settings';
 import type {
   CreateMediaGenerationInput,
   MediaGenerateRequest,
@@ -80,8 +81,7 @@ export class MediaService {
           id: 'openai',
           displayName: 'OpenAI',
           configured: openaiConfigured,
-          capabilities: ['image', 'video', 'audio'],
-          note: 'Sora video models retire September 24, 2026; OpenAI has no music-generation API.',
+          capabilities: ['image', 'audio'],
         },
         {
           id: 'google',
@@ -111,7 +111,7 @@ export class MediaService {
 
   async quote(input: CreateMediaGenerationInput, principal: MediaPrincipal) {
     const model = this.resolveModel(input);
-    const settings = normalizeSettings(model, input.settings ?? {});
+    const settings = normalizeSettings(model, currentSettings(model, input.modelKey ?? input.modelId ?? '', input.settings ?? {}));
     const itemIds = uniqueItemIds(input.inputItemIds);
     if (input.projectId && input.operation === 'transform' && !itemIds.length) {
       const project = await this.canvas.requireProject(input.projectId, principal, 'edit');
@@ -146,7 +146,7 @@ export class MediaService {
     if (!model.operations.includes(operation)) {
       throw new BadRequestException(`${model.displayName} does not support ${operation}.`);
     }
-    const settings = normalizeSettings(model, input.settings ?? {});
+    const settings = normalizeSettings(model, currentSettings(model, input.modelKey ?? input.modelId ?? '', input.settings ?? {}));
     let inputItemIds = uniqueItemIds(input.inputItemIds);
     let project: typeof schema.canvasProject.$inferSelect | undefined;
     if (input.projectId) {
@@ -336,8 +336,9 @@ export class MediaService {
     let settledCostUsd = 0;
     const startedAt = Date.now();
     try {
-      const model = getMediaModel(job.provider, String(request.modelKey ?? job.modelId), job.mediaKind);
-      const provider = this.provider(job.provider, job.modelId);
+      const named = String(request.modelKey ?? job.modelId);
+      const model = getMediaModel(job.provider, named, job.mediaKind);
+      const provider = this.provider(model.provider, model.modelId);
       reservation = await this.usage.authorizeCapability({
         principalId: job.ownerUserId,
         capability: `${job.mediaKind}_generation`,
@@ -371,7 +372,7 @@ export class MediaService {
         model,
         prompt: job.prompt,
         operation: job.operation as MediaGenerateRequest['operation'],
-        settings,
+        settings: currentSettings(model, named, settings),
         onProgress: async (progress, providerOperationId) => {
           await this.db
             .update(schema.mediaGenerationJob)
@@ -558,36 +559,6 @@ export class MediaService {
     const { prompt: _prompt, request: _request, ...safe } = job;
     return safe;
   }
-}
-
-function normalizeSettings(
-  model: MediaModelDescriptor,
-  provided: Record<string, unknown>,
-) {
-  const fields = model.settings;
-  const allowed = new Set(fields.map((field) => field.key));
-  const seedance = isSeedanceModel(model);
-  // Earlier Seedance settings included controls some model versions ignore.
-  const legacySeedanceKeys = ['fps', 'cameraFixed', 'generateAudio'];
-  const unknown = Object.keys(provided).filter((key) => !allowed.has(key) && !(seedance && legacySeedanceKeys.includes(key)));
-  if (unknown.length) throw new BadRequestException(`Unsupported setting(s): ${unknown.join(', ')}`);
-  const output: Record<string, unknown> = {};
-  for (const field of fields) {
-    const value = provided[field.key] ?? field.default;
-    if (value === undefined) continue;
-    if (field.options?.length && !field.options.some((option) => option.value === String(value))) {
-      throw new BadRequestException(`Invalid ${field.key} setting.`);
-    }
-    if (seedance && field.type === 'boolean') {
-      if (value !== true && value !== false && value !== 'true' && value !== 'false') {
-        throw new BadRequestException(`Invalid ${field.key} setting.`);
-      }
-      output[field.key] = value === true || value === 'true';
-    } else {
-      output[field.key] = value;
-    }
-  }
-  return output;
 }
 
 function uniqueItemIds(itemIds: string[] = []) {

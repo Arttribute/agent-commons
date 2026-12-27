@@ -1,6 +1,6 @@
 ---
-title: Projects
-description: Keep related chats together with shared instructions, files, and knowledge.
+title: Chat projects
+description: Keep related chats in the web app together, with shared instructions, files and knowledge.
 ---
 
 A project groups chats around one piece of work. Every chat in a project
@@ -48,17 +48,17 @@ files can be copied to the computer from the Library.
 ```bash
 # List projects
 curl https://api.agentcommons.io/v1/projects \
-  -H "Authorization: Bearer $COMMONS_API_KEY"
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY"
 
 # Create a project
 curl https://api.agentcommons.io/v1/projects \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name":"Acme brief","description":"Weekly market brief","knowledgeSpaceIds":["<spaceId>"]}'
 
 # Start a chat in the project
 curl https://api.agentcommons.io/v1/sessions \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"agentId":"<agentId>","projectId":"<projectId>"}'
 ```

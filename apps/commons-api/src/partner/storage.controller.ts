@@ -56,6 +56,7 @@ const paidLimits = {
   objects: limit('PROJECT_STORAGE_PAID_MAX_OBJECTS', 5_000_000),
   bytes: limit('PROJECT_STORAGE_PAID_MAX_MIB', 5 * 1024 * 1024) * 1024 * 1024,
 };
+const generatedBytes = 200 * 1024 * 1024;
 /** A listing this long comes in pages. */
 const wholeList = 5_000;
 const uuid =
@@ -267,10 +268,20 @@ export class StorageController {
     @Param('id') id: string,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    if (!file?.buffer?.length || file.buffer.length > limits.objectBytes)
+      throw new BadRequestException('Check file size');
+    return this.keep(req, id, file);
+  }
+  /** Generated video can be larger than an upload may be. */
+  async keep(
+    req: ProjectRequest,
+    id: string,
+    file: { buffer: Buffer; mimetype: string },
+  ) {
     const prefix = storagePrefix(req, 'write');
     const owner = storageOwner(req);
     const object = { Bucket: this.bucket(), Key: prefix + objectId(id) };
-    if (!file?.buffer?.length || file.buffer.length > limits.objectBytes)
+    if (!file.buffer.length || file.buffer.length > generatedBytes)
       throw new BadRequestException('Check file size');
     const bytes = file.buffer.length,
       mimeType = mediaType(file.buffer),
@@ -304,7 +315,7 @@ export class StorageController {
             : 'AES256',
           SSEKMSKeyId: process.env.AGENT_FILES_S3_KMS_KEY_ID,
         }),
-        { abortSignal: AbortSignal.timeout(12000) },
+        { abortSignal: AbortSignal.timeout(12000 + Math.round(bytes / 2000)) },
       );
     } catch (error) {
       await this.totals.release(owner, bytes);

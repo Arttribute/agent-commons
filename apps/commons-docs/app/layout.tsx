@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     default: 'Agent Commons Docs',
   },
   description:
-    'Documentation for Agent Commons — the open platform for building, running, and connecting AI agents.',
+    'Models, agents, agent computers, live voice and file storage behind one API key. Guides and working code.',
   openGraph: {
     siteName: 'Agent Commons Docs',
     url: 'https://docs.agentcommons.io',

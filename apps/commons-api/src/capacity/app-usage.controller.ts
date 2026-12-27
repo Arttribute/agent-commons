@@ -100,6 +100,20 @@ export class DeveloperController {
     return { data: { projectId, capacity, ...report } };
   }
 
+  @Get('apps/:projectId/calls')
+  async calls(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Query('requests') requests = '',
+  ) {
+    return {
+      data: await this.usage.calls(
+        this.app(req, projectId),
+        requests.split(',').filter(Boolean),
+      ),
+    };
+  }
+
   @Put('apps/:projectId/controls')
   async control(
     @Req() req: Request,

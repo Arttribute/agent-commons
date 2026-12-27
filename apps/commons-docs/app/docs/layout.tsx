@@ -25,7 +25,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               priority
               className="h-8 w-auto rounded-md object-contain"
             />
-            <span className="rounded-full border border-fd-border px-1.5 py-px font-space text-[10px] font-medium uppercase tracking-widest text-fd-muted-foreground">
+            <span className="rounded-full border border-fd-border px-1.5 py-px font-space text-[11px] font-medium text-fd-muted-foreground">
               Docs
             </span>
           </span>

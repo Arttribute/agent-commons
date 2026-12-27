@@ -189,6 +189,8 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
     await migrate('migrations/versioned/054_app_capacity.sql');
     // The pipeline can run a migration again after an interrupted deploy.
     await migrate('migrations/versioned/054_app_capacity.sql');
+    await migrate('migrations/versioned/055_app_usage_request.sql');
+    await migrate('migrations/versioned/055_app_usage_request.sql');
     one = instance();
     two = instance();
   });
@@ -377,6 +379,41 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       );
       expect(data).toMatchObject({ debited: sum.debited, debitedUsd: 0 });
       expect(data.rows.reduce((n, row) => n + row.entries, 0)).toBe(300);
+    });
+
+    it('ties every charge to the request that made it', async () => {
+      const who = app({ requestId: 'req-answer' });
+      await give(who.principalId, 1_000_000);
+      await answer(one, who);
+      await one.meter.flush();
+      const drawing = { ...who, requestId: 'req-image' };
+      await asApp(drawing, async () => {
+        const hold = await one.usage.authorizeCapability({
+          principalId: who.principalId,
+          capability: 'image_generation',
+          estimatedCostUsd: 0.05,
+          idempotencyKey: 'image',
+          metadata: { model: 'm' },
+        } as any);
+        await one.usage.settleCapability({
+          reservationId: hold!.reservationId,
+          capability: 'image_generation',
+          actualCostUsd: 0.02,
+          idempotencyKey: 'image:capture',
+          metadata: { model: 'seedream', units: 1 },
+        } as any);
+      });
+      const calls = (await one.reports.calls(who, ['req-answer', 'req-image', 'req-none'])) as any[];
+      expect(calls).toEqual([
+        expect.objectContaining({ requestId: 'req-answer', service: 'answers', model: 'gpt-5.5', inputTokens: 900, outputTokens: 80 }),
+        expect.objectContaining({ requestId: 'req-image', service: 'image_generation', model: 'seedream', units: 1 }),
+      ]);
+      const sum = await totals(who);
+      expect(calls.reduce((n, call) => n + call.credits, 0)).toBe(sum.debited);
+      expect(sum.hourlyCalls).toBe(2);
+      // Somebody else who knows the ID sees nothing.
+      expect(await one.reports.calls({ ...who, principalId: 'other' }, ['req-answer'])).toEqual([]);
+      await expect(one.reports.calls(who, ["' or 1=1"])).rejects.toThrow('1 to 100');
     });
 
     it('touches the ledger a few times, not once per call', async () => {

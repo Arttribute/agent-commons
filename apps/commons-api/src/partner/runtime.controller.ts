@@ -5,6 +5,7 @@ import {
   premiumModel,
   premiumMax,
 } from './read-aloud';
+import { speechCost, speechModel, speechReady, speechTypes, streamSpeech, knownVoice } from '~/audio/speech';
 import {
   BadRequestException,
   Body,
@@ -66,34 +67,10 @@ const speech = z
   })
   .strict()
   .refine((v) => v.voice.startsWith('fast-') || (!v.style && !v.format));
-// A dedicated speech model reads its input verbatim and starts sending audio
-// before the sentence is finished. The realtime voices hold back a whole
-// readback to compare its transcript. Pick per product need.
-export const fastVoices = [
-  'alloy',
-  'ash',
-  'ballad',
-  'cedar',
-  'coral',
-  'echo',
-  'fable',
-  'marin',
-  'nova',
-  'onyx',
-  'sage',
-  'shimmer',
-  'verse',
-] as const;
-export const fastModel = 'gpt-4o-mini-tts';
-// $0.60 per million text tokens and $12 per million audio tokens, with about
-// 1,250 audio tokens a minute. The endpoint reports no usage, so charge a slow
-// reading pace of 12 characters a second.
-export function fastSpeechCost(characters: number) {
-  return (
-    (characters / 4) * (0.6 / 1e6) +
-    Math.max(1, characters / 12) * (1250 / 60) * (12 / 1e6)
-  );
-}
+// Fast voices check the opening words and send audio as it is spoken. Studio
+// and premium voices hold back a whole readback to compare its transcript.
+export const fastModel = speechModel;
+export const fastSpeechCost = speechCost;
 export function probabilities(data: unknown, names: string[]) {
   const result = z
     .object({
@@ -267,7 +244,7 @@ export class RuntimeController {
         () =>
           readAloud(
             text,
-            voice.split('-')[1] as 'marin' | 'cedar' | 'coral',
+            voice.split('-')[1]!,
             key,
             model,
           ),
@@ -279,10 +256,9 @@ export class RuntimeController {
       );
       return new StreamableFile(value.audio, { type: 'audio/wav' });
     }
-    const fast = fastVoices.find((name) => voice === 'fast-' + name);
-    if (fast) {
-      const key = process.env.OPENAI_API_KEY;
-      if (!key) throw new ServiceUnavailableException('Speech unavailable');
+    const fast = voice.startsWith('fast-') ? voice.slice(5) : '';
+    if (knownVoice(fast)) {
+      if (!speechReady()) throw new ServiceUnavailableException('Speech unavailable');
       const { style, format = 'mp3' } = parsed.data;
       const characters = Array.from(text).length;
       const abort = new AbortController();
@@ -294,32 +270,17 @@ export class RuntimeController {
         fastModel,
         characters,
         (1000 * fastSpeechCost(characters)) / characters,
-        async () => {
-          const r = await fetch('https://api.openai.com/v1/audio/speech', {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              authorization: 'Bearer ' + key,
-            },
-            body: JSON.stringify({
-              model: fastModel,
+        async () =>
+          new StreamableFile(
+            await streamSpeech({
+              text,
               voice: fast,
-              input: text,
-              response_format: format,
-              ...(style ? { instructions: style } : {}),
+              style,
+              format,
+              signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
             }),
-            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
-          });
-          if (!r.ok || !r.body) throw new Error();
-          return new StreamableFile(Readable.fromWeb(r.body as any), {
-            type:
-              format === 'mp3'
-                ? 'audio/mpeg'
-                : format === 'wav'
-                  ? 'audio/wav'
-                  : 'audio/pcm',
-          });
-        },
+            { type: speechTypes[format] },
+          ),
       );
     }
     let voiceId: unknown;

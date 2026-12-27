@@ -1,0 +1,89 @@
+---
+title: Checks
+description: Ask yes or no questions about a text and get a probability for each answer.
+---
+
+A check reads a text and answers up to eight questions at once, each with a
+number from 0 to 1. Use it to moderate messages, route support requests or
+decide which model should answer. It usually takes well under a second. The key
+needs the `runtime:decisions` scope.
+
+[Try it in the playground](https://www.agentcommons.io/developers/play/checks).
+
+<Tabs items={['TypeScript', 'Python', 'cURL']}>
+  <Tab value="TypeScript">
+
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+const { data } = await commons.runtime.decide({
+  input: "My card was charged twice, please fix this today.",
+  questions: [
+    { name: "billing", instructions: "Is this about a payment?" },
+    { name: "urgent", instructions: "Does the person need help soon?" },
+  ],
+});
+
+if (data.probabilities.billing > 0.8) console.log("Send to billing");
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+import os, requests
+
+response = requests.post(
+    "https://api.agentcommons.io/v1/runtime/decisions",
+    headers={"Authorization": f"Bearer {os.environ['AGENT_COMMONS_API_KEY']}"},
+    json={
+        "input": "My card was charged twice, please fix this today.",
+        "questions": [
+            {"name": "billing", "instructions": "Is this about a payment?"},
+            {"name": "urgent", "instructions": "Does the person need help soon?"},
+        ],
+    },
+)
+print(response.json()["data"]["probabilities"])
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/runtime/decisions \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input": "My card was charged twice, please fix this today.",
+    "questions": [
+      { "name": "billing", "instructions": "Is this about a payment?" },
+      { "name": "urgent", "instructions": "Does the person need help soon?" }
+    ]
+  }'
+```
+
+  </Tab>
+</Tabs>
+
+```json
+{
+  "data": {
+    "probabilities": { "billing": 0.99, "urgent": 0.97 }
+  }
+}
+```
+
+## Write questions that work
+
+- Ask about one thing. "Is this rude or off topic?" is two questions.
+- Say what counts. "Does it include a phone number, email or street address?" is clearer than "Is it private?"
+- Choose the limit from real examples. Block at 0.9 for a rare, harmless mistake and at 0.3 when missing one is worse.
+
+A check lowers risk. It does not replace a person for decisions that affect
+someone's rights, money or safety.
+
+To check speech while people talk, see
+[Live voice](/docs/guides/realtime#stop-unsuitable-speech).

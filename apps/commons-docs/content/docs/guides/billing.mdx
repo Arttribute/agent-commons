@@ -1,20 +1,25 @@
 ---
-title: Credits & Billing
-description: How plans, credits, and metered usage work.
+title: Billing
+description: Pay as you go for apps, and plans with credits for your own agents.
 ---
 
-Everything an agent consumes — model tokens, compute time, metered
-capabilities like image generation — draws down **credits**. A plan grants a
-monthly allowance and sets what you can reach; top-up packs add one-off
-credits that do not expire with the month.
+There are two ways to pay, and you can use both:
+
+| | For | How it works |
+|---|---|---|
+| **Developer balance** | Apps you build | Add dollars, pay the listed price for each call. No subscription |
+| **Plan and credits** | You and your own agents | A monthly allowance of credits, plus one-time packs |
+
+An app pays from the developer balance when it holds money, and from credits
+otherwise. [Pay as you go](/docs/guides/scaling#pay-as-you-go) covers adding
+money, automatic top-up and budgets. The rest of this page is about plans and
+credits.
 
 <Callout type="info">
   Prices and allowances below come from the live catalogue. Confirm the current
   numbers with `GET /v1/billing/catalog`, which needs no credential.
 </Callout>
 
-Building an app that other people use? Apps can pay in dollars from a prepaid
-[developer balance](/docs/guides/scaling#pay-as-you-go) instead of plan credits.
 
 ## Plans
 

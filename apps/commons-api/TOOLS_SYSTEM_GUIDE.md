@@ -204,7 +204,7 @@ const tool = await toolService.createTool({
     authType: 'bearer',
     authKeyName: 'OPENAI_API_KEY',
     bodyTemplate: {
-      model: 'gpt-4',
+      model: 'gpt-6-luna',
       prompt: '{{prompt}}',
       max_tokens: '{{maxTokens}}',
     },

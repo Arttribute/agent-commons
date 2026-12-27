@@ -43,6 +43,8 @@ interface Agent {
     avatar?: string;
     modelProvider: ModelProvider;
     modelId: string;
+    /** Whether the agent has its own provider key. The key itself is never returned. */
+    hasModelApiKey?: boolean;
     temperature?: number;
     maxTokens?: number;
     topP?: number;
@@ -318,7 +320,8 @@ interface CreateAgentParams {
     metadata?: Record<string, unknown>;
     modelProvider?: ModelProvider;
     modelId?: string;
-    modelApiKey?: string;
+    /** Your own key for the provider. Send null in an update to remove it. */
+    modelApiKey?: string | null;
     modelBaseUrl?: string;
     temperature?: number;
     maxTokens?: number;
@@ -358,6 +361,33 @@ interface Session {
     source?: "cli" | "web";
     /** Same as source; returned from the backend column `initiator_type` */
     initiatorType?: "cli" | "web";
+}
+/** The whole answer of a run. */
+interface RunAnswer {
+    /** What the agent said. */
+    content: string;
+    /** Send it with the next message to continue the conversation. */
+    sessionId: string;
+    title?: string;
+    traceId?: string;
+    durationMs?: number;
+    usage?: {
+        inputTokens: number;
+        outputTokens: number;
+        cachedTokens: number;
+        totalTokens: number;
+        costUsd: number;
+    };
+    metadata?: {
+        toolCalls?: any[];
+        agentCalls?: any[];
+        model?: {
+            provider: string;
+            modelId: string;
+        };
+        [key: string]: any;
+    };
+    [key: string]: any;
 }
 interface RunParams {
     agentId: string;
@@ -1936,15 +1966,93 @@ interface CreateApiKeyParams {
 interface CreatedApiKey extends ApiKey {
     key: string;
 }
+type ModelKind = "text" | "image" | "video" | "speech" | "music" | "transcription" | "live" | "decisions";
+type ModelSetting = {
+    key: string;
+    label: string;
+    type: string;
+    default?: unknown;
+    options?: {
+        label: string;
+        value: string;
+    }[];
+    min?: number;
+    max?: number;
+    step?: number;
+    help?: string;
+};
+type CatalogModel = {
+    /** Send this as `model`. */
+    id: string;
+    name: string;
+    kind: ModelKind;
+    maker: string;
+    makerName: string;
+    /** Where it runs, when that is not its maker. */
+    host?: string;
+    description: string;
+    tier: "frontier" | "standard" | "fast" | "free" | "local";
+    /** `own_key` models run on an agent that holds your key for that provider. */
+    access: "ready" | "own_key" | "self_hosted" | "unavailable";
+    recommended?: boolean;
+    contextWindow?: number;
+    inputs: string[];
+    outputs: string[];
+    features: string[];
+    /** In US dollars, for each `unit`. */
+    prices: {
+        label: string;
+        usd: number;
+        unit: string;
+    }[];
+    settings?: ModelSetting[];
+    /** The most pictures a request may refer to. */
+    maxInputs?: number;
+    voices?: string[];
+    endpoint: {
+        method: "POST";
+        path: string;
+        scope: string;
+    };
+};
+type ModelCatalog = {
+    currency: "usd";
+    defaultModel: string;
+    makers: {
+        id: string;
+        name: string;
+    }[];
+    models: CatalogModel[];
+    computers: {
+        id: string;
+        vcpu: number;
+        memoryGb: number;
+        storageGb: number;
+        gpu?: string;
+        usdPerHour: number;
+    }[];
+    storage: {
+        perGbMonth: number;
+        freeGb: number;
+        transferPerGb: number;
+    };
+};
 type DeveloperProjectEnvironment = "production" | "development" | "staging";
 interface DeveloperProject {
     id: string;
     workspaceId: string;
     name: string;
     slug: string;
+    description?: string | null;
     environment: DeveloperProjectEnvironment;
     status: string;
     createdAt: string;
+    /** Your role in the project's workspace. Present in lists. */
+    role?: string;
+    workspaceName?: string;
+    workspaceKind?: "personal" | "team";
+    /** You created it. */
+    mine?: boolean;
 }
 interface DeveloperApiKey {
     id: string;
@@ -1979,6 +2087,269 @@ interface OutputPresentation {
     label?: string;
 }
 
+type WorkspaceRole = "owner" | "admin" | "member" | "billing" | "viewer";
+type Workspace = {
+    id: string;
+    name: string;
+    slug: string;
+    kind: "personal" | "team";
+    role: WorkspaceRole;
+    /** What you may do here, such as `keys.create`. */
+    permissions: string[];
+    members?: number;
+    projects?: number;
+    createdAt: string;
+};
+type WorkspaceMember = {
+    userId: string;
+    name: string | null;
+    email: string | null;
+    image: string | null;
+    role: WorkspaceRole;
+    joinedAt: string;
+    /** Active API keys this person created. */
+    keys: number;
+    you: boolean;
+};
+type WorkspaceInvite = {
+    id: string;
+    email: string;
+    role: WorkspaceRole;
+    sentAt: string;
+    expiresAt: string;
+    expired: boolean;
+    invitedBy: string | null;
+};
+/** `link` opens the invitation. Share it yourself when `emailed` is false. */
+type SentInvite = Pick<WorkspaceInvite, "id" | "email" | "role" | "sentAt" | "expiresAt"> & {
+    link: string;
+    emailed: boolean;
+};
+/** An invitation waiting for the person who is signed in. */
+type ReceivedInvite = {
+    id: string;
+    workspace: string;
+    role: WorkspaceRole;
+    invitedBy: string | null;
+    expiresAt: string;
+};
+type WorkspaceActivity = {
+    id: string;
+    action: string;
+    at?: string;
+    [key: string]: unknown;
+};
+type ProjectAccess = {
+    project: DeveloperProject;
+    workspace: {
+        id: string;
+        name: string;
+        kind: "personal" | "team";
+    };
+    role: WorkspaceRole;
+    permissions: string[];
+};
+type StatsRange = "1h" | "24h" | "7d" | "30d" | "90d";
+type Counts = {
+    requests: number;
+    clientErrors: number;
+    serverErrors: number;
+    /** Median response time in milliseconds. */
+    p50: number;
+    /** 95 in 100 requests finish within this many milliseconds. */
+    p95: number;
+};
+type ProjectStats = {
+    range: StatsRange;
+    from: string;
+    bucketSeconds: number;
+    totals: Counts & {
+        lastAt: string | null;
+    };
+    /** The same length of time just before. */
+    previous: Counts;
+    series: (Omit<Counts, "p50" | "p95"> & {
+        at: string;
+        p50: number | null;
+        p95: number | null;
+    })[];
+    endpoints: (Counts & {
+        method: string;
+        path: string;
+    })[];
+    keys: (Counts & {
+        keyId: string | null;
+        name: string | null;
+        kind: string | null;
+        prefix: string | null;
+        lastAt: string;
+    })[];
+    errors: {
+        statusCode: number;
+        type: string | null;
+        message: string | null;
+        requests: number;
+        lastAt: string;
+    }[];
+};
+type RequestLog = {
+    id: string;
+    requestId: string;
+    service: string;
+    method: string;
+    path: string;
+    statusCode: number;
+    durationMs: number;
+    firstByteMs: number | null;
+    responseBytes: number | null;
+    errorType: string | null;
+    errorMessage: string | null;
+    keyId: string | null;
+    keyName: string | null;
+    keyPrefix: string | null;
+    source: "standard" | "playground";
+    createdAt: string;
+};
+type RequestLogFilters = {
+    /** `error` for every failure, a class such as `4xx`, or one code such as `429`. */
+    status?: string;
+    keyId?: string;
+    method?: string;
+    source?: "api" | "playground";
+    /** Start of the path, such as `/v1/agents`. */
+    path?: string;
+    /** Part of a path or error, or a full request ID. */
+    q?: string;
+    from?: string;
+    to?: string;
+    /** `next` from the page before. */
+    cursor?: string;
+    /** Up to 100. */
+    limit?: number;
+};
+
+/** Direct calls to a language model, in the shape of the OpenAI chat API. */
+type ChatContentPart = {
+    type: "text";
+    text: string;
+} | {
+    type: "image_url";
+    image_url: {
+        url: string;
+        detail?: "auto" | "low" | "high";
+    };
+};
+type ChatToolCall = {
+    id: string;
+    type: "function";
+    function: {
+        name: string;
+        arguments: string;
+    };
+};
+type CompletionMessage = {
+    role: "system" | "developer";
+    content: string;
+} | {
+    role: "user";
+    content: string | ChatContentPart[];
+} | {
+    role: "assistant";
+    content: string | null;
+    tool_calls?: ChatToolCall[];
+} | {
+    role: "tool";
+    tool_call_id: string;
+    content: string;
+};
+type ChatFunction = {
+    type: "function";
+    function: {
+        name: string;
+        description?: string;
+        parameters?: Record<string, unknown>;
+        strict?: boolean;
+    };
+};
+type ChatRequest = {
+    /** Any language model from `client.models.catalog()`, such as `gpt-5.4-mini`. */
+    model: string;
+    messages: CompletionMessage[];
+    max_completion_tokens?: number;
+    temperature?: number;
+    top_p?: number;
+    stop?: string | string[];
+    reasoning_effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+    tools?: ChatFunction[];
+    tool_choice?: "auto" | "none" | "required" | {
+        type: "function";
+        function: {
+            name: string;
+        };
+    };
+    response_format?: {
+        type: "text";
+    } | {
+        type: "json_object";
+    } | {
+        type: "json_schema";
+        json_schema: {
+            name: string;
+            schema: Record<string, unknown>;
+            strict?: boolean;
+        };
+    };
+};
+type ChatTokens = {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    prompt_tokens_details?: {
+        cached_tokens?: number;
+    };
+};
+type ChatFinish = "stop" | "length" | "tool_calls" | "content_filter";
+type ChatCompletion = {
+    id: string;
+    object: "chat.completion";
+    created: number;
+    model: string;
+    choices: {
+        index: number;
+        message: {
+            role: "assistant";
+            content: string | null;
+            tool_calls?: ChatToolCall[];
+        };
+        finish_reason: ChatFinish;
+    }[];
+    usage?: ChatTokens;
+};
+type ChatCompletionChunk = {
+    id: string;
+    object: "chat.completion.chunk";
+    created: number;
+    model: string;
+    choices: {
+        index: number;
+        delta: {
+            role?: "assistant";
+            content?: string | null;
+            tool_calls?: {
+                index: number;
+                id?: string;
+                type?: "function";
+                function?: {
+                    name?: string;
+                    arguments?: string;
+                };
+            }[];
+        };
+        finish_reason: ChatFinish | null;
+    }[];
+    usage?: ChatTokens | null;
+};
+
 interface CommonsRequestOptions {
     headers?: Record<string, string>;
     signal?: AbortSignal;
@@ -1999,7 +2370,8 @@ type ProjectVideoSettings = {
     frames?: "first" | "first_last" | "reference";
 };
 type ProjectMediaRequest = {
-    id: string;
+    /** Your own ID makes a retry safe: the same ID never runs twice. Left out, we make one. */
+    id?: string;
     prompt: string;
     maxCostUsd: number;
     /** Up to eight private images, in the order the prompt refers to them. Use instead of input. */
@@ -2018,6 +2390,12 @@ type ProjectMediaRequest = {
     model: "seedance-flash" | "seedance-fast";
     input?: string;
     settings?: ProjectVideoSettings;
+}
+/** Any other image, video or music model. Its settings are listed in `client.models.catalog()`. */
+ | {
+    model: string & {};
+    input?: string;
+    settings?: Record<string, string | number | boolean | undefined>;
 });
 type ProjectSpeechRequest = {
     text: string;
@@ -2048,6 +2426,11 @@ type ProjectMediaJob = {
     sha256?: string;
     mimeType?: string;
     bytes?: number;
+    /** Why it failed. `declined` means the model refused the prompt or an image. */
+    error?: {
+        code: "declined" | "provider_error" | "storage";
+        message: string;
+    };
 };
 type LiveQuestion = {
     name: string;
@@ -2154,6 +2537,10 @@ declare class CommonsClient {
         checked: (params: CheckedChat) => Promise<ChatResult>;
         /** One isolated turn as it is written. Check every part before release. */
         stream: (params: StreamedChat) => AsyncGenerator<StreamedChatEvent, any, any>;
+        /** Call a language model directly, without an agent. The shape matches the OpenAI chat API. */
+        complete: (body: ChatRequest, options?: CommonsRequestOptions) => Promise<ChatCompletion>;
+        /** The same call as it is written. Leaving the loop stops the model. */
+        completeStream: (body: ChatRequest, options?: CommonsRequestOptions | undefined) => AsyncGenerator<ChatCompletionChunk, any, any>;
     };
     get runtime(): {
         createMedia: (body: ProjectMediaRequest, options?: CommonsRequestOptions) => Promise<{
@@ -2283,6 +2670,10 @@ declare class CommonsClient {
         list: () => Promise<{
             data: any[];
             grouped: Record<string, any[]>;
+        }>;
+        /** Every model of every kind, with prices, settings and how to call it. Needs no key. */
+        catalog: () => Promise<{
+            data: ModelCatalog;
         }>;
     };
     get agents(): {
@@ -2536,7 +2927,7 @@ declare class CommonsClient {
         }>;
     };
     get run(): {
-        once: (params: RunParams) => Promise<any>;
+        once: (params: RunParams) => Promise<RunAnswer>;
     };
     get provenance(): {
         session: (sessionId: string) => Promise<{
@@ -3091,6 +3482,7 @@ declare class CommonsClient {
         createProject: (params: {
             workspaceId: string;
             name: string;
+            description?: string;
             environment?: DeveloperProjectEnvironment;
         }) => Promise<{
             data: DeveloperProject;
@@ -3145,6 +3537,93 @@ declare class CommonsClient {
         }>;
         setAutoTopup: (settings: AutoTopup) => Promise<{
             data: DeveloperBalance;
+        }>;
+        roles: () => Promise<{
+            data: {
+                roles: WorkspaceRole[];
+                permissions: Record<string, WorkspaceRole[]>;
+            };
+        }>;
+        listWorkspaces: () => Promise<{
+            data: Workspace[];
+        }>;
+        createWorkspace: (params: {
+            name: string;
+        }) => Promise<{
+            data: Workspace;
+        }>;
+        renameWorkspace: (workspaceId: string, name: string) => Promise<{
+            data: Workspace;
+        }>;
+        closeWorkspace: (workspaceId: string) => Promise<void>;
+        activity: (workspaceId: string, before?: string) => Promise<{
+            data: WorkspaceActivity[];
+        }>;
+        listMembers: (workspaceId: string) => Promise<{
+            data: {
+                members: WorkspaceMember[];
+                invites: WorkspaceInvite[];
+            };
+        }>;
+        setRole: (workspaceId: string, userId: string, role: WorkspaceRole) => Promise<{
+            data: {
+                members: WorkspaceMember[];
+                invites: WorkspaceInvite[];
+            };
+        }>;
+        removeMember: (workspaceId: string, userId: string, options?: {
+            keepKeys?: boolean;
+        }) => Promise<void>;
+        invite: (workspaceId: string, params: {
+            email: string;
+            role?: Exclude<WorkspaceRole, "owner">;
+        }) => Promise<{
+            data: SentInvite;
+        }>;
+        resendInvite: (workspaceId: string, inviteId: string) => Promise<{
+            data: SentInvite;
+        }>;
+        cancelInvite: (workspaceId: string, inviteId: string) => Promise<void>;
+        receivedInvites: () => Promise<{
+            data: ReceivedInvite[];
+        }>;
+        acceptInvite: (invite: {
+            inviteId: string;
+        } | {
+            token: string;
+        }) => Promise<{
+            data: Workspace;
+        }>;
+        getProject: (projectId: string) => Promise<{
+            data: ProjectAccess;
+        }>;
+        updateProject: (projectId: string, changes: {
+            name?: string;
+            description?: string | null;
+            environment?: DeveloperProject["environment"];
+            status?: "active" | "archived";
+        }) => Promise<{
+            data: DeveloperProject;
+        }>;
+        renameApiKey: (keyId: string, name: string) => Promise<{
+            data: DeveloperApiKey;
+        }>;
+        rotateApiKey: (keyId: string, graceHours?: number) => Promise<{
+            data: DeveloperApiKey & {
+                key: string;
+            };
+        }>;
+        stats: (projectId: string, range?: StatsRange) => Promise<{
+            data: ProjectStats;
+        }>;
+        logs: (projectId: string, filters?: RequestLogFilters) => Promise<{
+            data: {
+                requests: RequestLog[];
+                next: string | null;
+            };
+        }>;
+        log: (projectId: string, requestId: string) => Promise<{
+            data: RequestLog;
         }>;
     };
     /**
@@ -3768,6 +4247,7 @@ declare class CommonsClient {
         }>;
         transcribe: (file: UploadFileInput, options?: {
             durationMs?: number;
+            /** Leave it out for the current model. The earlier names still work and use it too. */
             model?: "gpt-transcribe" | "gpt-4o-mini-transcribe" | "gpt-4o-transcribe" | "whisper-1";
             idempotencyKey?: string;
         }) => Promise<{
@@ -4068,4 +4548,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type ChatExchange, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatResult, type ChatStage, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelConfig, type ModelProvider, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectVideoSettings, type RunParams, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

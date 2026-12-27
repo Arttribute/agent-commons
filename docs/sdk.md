@@ -50,7 +50,7 @@ const { data: agent } = await client.agents.create({
   name: 'Research Bot',
   instructions: 'You are a research assistant. Be concise.',
   modelProvider: 'openai',
-  modelId: 'gpt-4o',
+  modelId: 'gpt-5.5',
   temperature: 0.3,
 });
 
@@ -780,7 +780,7 @@ async function main() {
       2. Summarize in 5 clear bullet points
       3. Include sources`,
     modelProvider: 'anthropic',
-    modelId: 'claude-sonnet-4-6',
+    modelId: 'claude-sonnet-5-6',
     temperature: 0.2,
   });
 

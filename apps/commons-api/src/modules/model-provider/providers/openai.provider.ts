@@ -59,7 +59,8 @@ export function buildOpenAIModel(config: ModelConfig): ChatOpenAI {
       )
     : undefined;
   if (isGpt6 && (reasoningEffort === 'none' || reasoningEffort === 'minimal')) {
-    reasoningEffort = 'low';
+    // Terra and Luna can answer without thinking. Sol and Astra start at low.
+    reasoningEffort = /-(terra|luna)$/.test(config.modelId) ? 'none' : 'low';
   } else if (isOSeries && reasoningEffort) {
     if (reasoningEffort === 'none' || reasoningEffort === 'minimal') reasoningEffort = 'low';
     if (reasoningEffort === 'xhigh') reasoningEffort = 'high';

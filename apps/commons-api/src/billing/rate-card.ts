@@ -1,8 +1,9 @@
-import { MODEL_REGISTRY } from '~/modules/model-provider/model-registry';
+import { offeredModels } from '~/modules/model-provider/model-registry';
 import {
   MEDIA_MODEL_REGISTRY,
   isMediaModelPriceConfigured,
 } from '~/media/media-model.registry';
+import { TRANSCRIPTION_USD_PER_MINUTE } from '~/audio/audio-models';
 import type { ComputeProfile } from './plan-catalog';
 
 /**
@@ -40,6 +41,10 @@ export const transferCostPerGb = 0.09;
 
 const cents = (value: number) => Math.round(value * 1e6) / 1e6;
 
+/** What a caller is shown for one job, before any volume discount. */
+export const listPrice = (costUsd: number) =>
+  Number((costUsd * (1 + marginTiers[0].margin)).toPrecision(4));
+
 /** The published card, built from the rates that are actually charged. */
 export function publishedRates() {
   const base = 1 + marginTiers[0].margin;
@@ -53,7 +58,7 @@ export function publishedRates() {
       fromUsd: tier.fromUsd,
       discount: Math.round((1 - (1 + tier.margin) / base) * 1000) / 1000,
     })),
-    models: MODEL_REGISTRY.filter(
+    models: offeredModels().filter(
       (model) => model.inputPricePer1kTokens > 0 || model.outputPricePer1kTokens > 0,
     ).map((model) => ({
       provider: model.provider,
@@ -66,7 +71,9 @@ export function publishedRates() {
       outputPerMillion: cents(model.outputPricePer1kTokens * 1000 * base),
     })),
     media: MEDIA_MODEL_REGISTRY.filter(
-      (model) => isMediaModelPriceConfigured(model) && model.pricing.usd > 0,
+      (model) =>
+        isMediaModelPriceConfigured(model) &&
+        model.pricing.usd > 0,
     ).map((model) => ({
       provider: model.provider,
       modelId: model.modelId,
@@ -74,12 +81,13 @@ export function publishedRates() {
       kind: model.kind,
       unit: model.pricing.unit,
       price: cents(model.pricing.usd * base),
-      note: model.pricing.note,
+      // Some notes quote the provider's own tariff, which is not our price.
+      note: model.pricing.note.includes('$') ? '' : model.pricing.note,
     })),
     voice: {
       liveCallPerMinute: cents(positive('REALTIME_USD_PER_MINUTE', 0.05) * base),
       transcriptionPerMinute: cents(
-        positive('OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE', 0.003) * base,
+        TRANSCRIPTION_USD_PER_MINUTE * base,
       ),
     },
     decisionsPerMillionTokens: cents(

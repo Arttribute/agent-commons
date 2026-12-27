@@ -6,6 +6,8 @@ import {
   requireProject,
   RuntimeController,
 } from './runtime.controller';
+import { PassThrough } from 'node:stream';
+import * as reading from './read-aloud';
 const principal = {
   principalId: 'owner',
   projectId: 'p',
@@ -87,9 +89,9 @@ describe('project runtime', () => {
       settleCapability: jest.fn(),
       releaseCapability: jest.fn(),
     };
-    const fetchMock = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('audio'));
+    const reader = jest
+      .spyOn(reading, 'readAsSpoken')
+      .mockResolvedValue(new PassThrough().end(Buffer.alloc(4800)) as PassThrough);
     try {
       const svc = new RuntimeController(usage as any);
       const req = {
@@ -103,13 +105,7 @@ describe('project runtime', () => {
         res,
       );
       expect(file.options.type).toBe('audio/pcm');
-      const sent = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-      expect(sent).toMatchObject({
-        input: text,
-        voice: 'marin',
-        instructions: 'Warm.',
-        response_format: 'pcm',
-      });
+      expect(reader.mock.calls[0][0]).toMatchObject({ text, voice: 'marin', style: 'Warm.' });
       expect(usage.settleCapability.mock.calls[0][0].actualCostUsd).toBeCloseTo(
         fastSpeechCost(text.length),
         10,
@@ -117,7 +113,7 @@ describe('project runtime', () => {
       expect(JSON.stringify(usage.settleCapability.mock.calls)).not.toContain(
         text,
       );
-      expect(fastSpeechCost(600)).toBeLessThan(0.015);
+      expect(fastSpeechCost(600)).toBeLessThan(0.02);
       for (const body of [
         { text, voice: 'premium-marin', style: 'Warm.' },
         { text, voice: 'fast-marin', format: 'exe' },
@@ -127,7 +123,7 @@ describe('project runtime', () => {
         svc.speak(req, { text, voice: 'fast-nobody' }, res),
       ).rejects.toThrow('unavailable for this project');
     } finally {
-      fetchMock.mockRestore();
+      reader.mockRestore();
       if (before === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = before;
     }

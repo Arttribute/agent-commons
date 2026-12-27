@@ -1,3 +1,4 @@
+import { envPath, keepOutOfGit, KEY_NAME, writeEnv } from '../env-file.js';
 import { open } from 'node:fs/promises';
 import { Command } from 'commander';
 import { loadConfig, makeClient } from '../config.js';
@@ -66,7 +67,7 @@ export function apiKeysCommand(): Command {
         section(`${project.name} · API keys (${result.data.length})`);
         table(
           result.data.map((key) => ({
-            ID: key.id.slice(0, 10) + '…',
+            ID: key.id,
             Name: key.name,
             Prefix: key.keyPrefix,
             Status: key.status,
@@ -139,6 +140,33 @@ export function apiKeysCommand(): Command {
         await makeClient().developer.revokeApiKey(keyId);
         spinner.stop();
         console.log(`${sym.ok} Developer API key revoked.`);
+      } catch (error) {
+        spinner.stop();
+        printError(error);
+        process.exit(1);
+      }
+    });
+
+  command
+    .command('rotate <keyId>')
+    .description('Replace a key and keep the old one working for a while')
+    .option('--keep-hours <hours>', 'How long the old key still works, up to 168', '24')
+    .option('--env-file <file>', 'Save the new key here and do not print it')
+    .option('--json', 'Output as JSON')
+    .action(async (keyId: string, opts) => {
+      const hours = Number(opts.keepHours);
+      const spinner = spin('Replacing the key…');
+      try {
+        if (!Number.isFinite(hours) || hours < 0 || hours > 168) throw new Error('--keep-hours must be between 0 and 168.');
+        const path = opts.envFile ? envPath(process.cwd(), opts.envFile) : undefined;
+        if (path && keepOutOfGit(process.cwd(), path) === 'tracked') throw new Error(`${opts.envFile} is committed to git, so a key in it would be shared.`);
+        const { data: { key, ...rest } } = await makeClient().developer.rotateApiKey(keyId, hours);
+        if (path) writeEnv(path, { [KEY_NAME]: key });
+        spinner.stop();
+        if (opts.json) return jsonOut(path ? { ...rest, savedTo: opts.envFile, variable: KEY_NAME } : { ...rest, key });
+        console.log(`\n${sym.ok} ${c.success('New key ready')}${hours ? ` The old one works for ${hours} more hour${hours === 1 ? '' : 's'}.` : ' The old one has stopped working.'}`);
+        if (path) console.log(`  Saved to ${opts.envFile} as ${KEY_NAME}.\n`);
+        else console.log(`\n  ${c.warn('Copy this key now. It will not be shown again.')}\n\n  ${c.bold(key)}\n`);
       } catch (error) {
         spinner.stop();
         printError(error);

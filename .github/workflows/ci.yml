@@ -125,6 +125,9 @@ jobs:
       - name: Test packages
         run: pnpm --filter './packages/*' run test --passWithNoTests
 
+      - name: Test documentation links and navigation
+        run: node --test apps/commons-docs/scripts/docs.test.mjs
+
       - name: Test Common Courses certificate delivery and course policies
         run: pnpm --filter commons-courses test
 
@@ -186,6 +189,13 @@ jobs:
       - name: Test identity sign-in journeys
         run: pnpm --filter commons-identity run test:e2e
 
+      # Workspaces, roles, invitations, keys and request logs, with the
+      # permission of every role checked against a real database.
+      - name: Test teams, roles, keys and request logs
+        env:
+          PLATFORM_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
+        run: pnpm --filter commons-identity run test:platform
+
       # /login must keep identity's messages ("check your email", errors) when
       # it restarts sign-in, and sign people in after they verify their email.
       - name: Test login flow
@@ -245,7 +255,7 @@ jobs:
         env:
           APP_CAPACITY_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
           NODE_OPTIONS: --experimental-vm-modules
-        run: pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/capacity/capacity.integration.spec.ts src/capacity/app-usage.controller.spec.ts src/partner/storage.spec.ts
+        run: pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/capacity/capacity.integration.spec.ts src/capacity/app-usage.controller.spec.ts src/partner/storage.spec.ts src/partner/chat.spec.ts src/partner/media.spec.ts src/catalog/catalog.spec.ts
 
       - name: Test migrated computer approval proposals in PostgreSQL
         env:

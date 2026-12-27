@@ -14,6 +14,8 @@ import { getLinks } from 'fumadocs-ui/layouts/shared';
  */
 const LINKS = getLinks(
   [
+    { text: 'Developer console', url: 'https://www.agentcommons.io/developers', external: true },
+    { text: 'Models', url: 'https://www.agentcommons.io/models', external: true },
     { text: 'Web app', url: 'https://www.agentcommons.io', external: true },
     { text: 'Status', url: 'https://api.agentcommons.io/health', external: true },
   ],

@@ -48,6 +48,8 @@ export interface CommonAgent {
   effectiveModelId?: string;
   mediaModels?: import("@agent-commons/desktop-contract").LocalAgent["mediaModels"];
   modelApiKey?: string;
+  /** Whether the agent has its own provider key. The key is never returned. */
+  hasModelApiKey?: boolean;
   modelBaseUrl?: string;
   temperature: number;
   maxTokens: number;

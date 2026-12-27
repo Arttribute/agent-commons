@@ -1,6 +1,6 @@
 ---
-title: Wallets & Payments
-description: Give an agent an on-chain wallet so it can hold USDC and pay for what it uses.
+title: Wallets and payments
+description: Give an agent a wallet so it can hold USDC and pay for what it uses.
 ---
 
 An agent can hold an EOA wallet on **Base Sepolia**. That lets it pay x402
@@ -49,7 +49,7 @@ const balance = await commons.wallets.balance(wallet.walletId);
   <Tab value="API">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/wallets \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{ "agentId": "agent_abc123", "walletType": "eoa", "label": "Primary" }'
 ```

@@ -16,6 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { DEFAULT_TRANSCRIPTION_MODEL } from '~/audio/audio-models';
 import { FilesService } from '~/files';
 import { CanvasService } from './canvas.service';
 import {
@@ -28,10 +29,12 @@ import {
   probeMedia,
   sampleTimes,
   singlePassArgs,
+  timed,
   validateOperations,
   type EncodeTarget,
   type MediaEditOperation,
   type MediaProbe,
+  type TimedWord,
 } from './media-edit';
 
 const execFileAsync = promisify(execFile);
@@ -178,41 +181,45 @@ export class MediaEditService {
   }
 
   private async transcribe(source: string, directory: string, words: boolean) {
-    if (!process.env.OPENAI_API_KEY) return null;
+    if (!process.env.OPENAI_API_KEY && !process.env.ELEVENLABS_API_KEY) return null;
     const audio = path.join(directory, 'speech.mp3');
     await this.run(['-hide_banner', '-loglevel', 'error', '-y', '-i', source, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', audio]);
     const bytes = await readFile(audio);
     if (bytes.length > 25 * 1024 * 1024) {
       return { segments: [], note: 'The recording is too long to transcribe in one pass (over about 70 minutes).' };
     }
+    const speech = new File([new Uint8Array(bytes)], 'speech.mp3', { type: 'audio/mpeg' });
     try {
-      const result: any = await this.openai.audio.transcriptions.create({
-        file: new File([new Uint8Array(bytes)], 'speech.mp3', { type: 'audio/mpeg' }),
-        model: 'whisper-1',
-        response_format: 'verbose_json',
-        timestamp_granularities: words ? ['segment', 'word'] : ['segment'],
-      } as any);
-      return {
-        language: result.language,
-        segments: (result.segments ?? []).slice(0, 2000).map((segment: any) => ({
-          startMs: Math.round(segment.start * 1000),
-          endMs: Math.round(segment.end * 1000),
-          text: String(segment.text ?? '').trim(),
-        })),
-        ...(words
-          ? {
-              words: (result.words ?? []).slice(0, 20_000).map((word: any) => ({
-                startMs: Math.round(word.start * 1000),
-                endMs: Math.round(word.end * 1000),
-                word: word.word,
-              })),
-            }
-          : {}),
-      };
+      if (process.env.ELEVENLABS_API_KEY) {
+        const timedSpeech = await this.timedTranscript(speech, words).catch((error) => {
+          this.logger.warn(`Timed transcript failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
+        if (timedSpeech) return timedSpeech;
+      }
+      if (!process.env.OPENAI_API_KEY) return { segments: [], note: 'The speech could not be transcribed.' };
+      const { text } = await this.openai.audio.transcriptions.create({ file: speech, model: DEFAULT_TRANSCRIPTION_MODEL });
+      return { segments: [], text, note: 'Timings are not available here.' };
     } catch (error) {
       this.logger.warn(`Transcription failed: ${error instanceof Error ? error.message : String(error)}`);
       return { segments: [], note: 'The speech could not be transcribed.' };
     }
+  }
+
+  private async timedTranscript(speech: File, words: boolean) {
+    const form = new FormData();
+    form.append('model_id', 'scribe_v3');
+    form.append('timestamps_granularity', 'word');
+    form.append('tag_audio_events', 'false');
+    form.append('file', speech);
+    const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+      method: 'POST',
+      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY! },
+      body: form,
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!response.ok) throw new Error(`the provider answered ${response.status}`);
+    const result = (await response.json()) as { language_code?: string; words?: TimedWord[] };
+    return { language: result.language_code, ...timed(result.words ?? [], words) };
   }
 
   private async describeFrames(source: string, directory: string, durationMs: number, scenes: number[]) {

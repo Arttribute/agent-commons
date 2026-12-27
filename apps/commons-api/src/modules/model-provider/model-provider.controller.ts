@@ -1,42 +1,33 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { modelList } from '~/catalog/catalog';
 import { Public } from '../auth/public.decorator';
-import { MODEL_REGISTRY } from './model-registry';
-import { modelArkApiKey } from '~/utils/modelark';
 
 @Controller('v1/models')
 export class ModelProviderController {
-  private freeHealth?: { until: number; available: boolean };
-
-  private async hostedFreeAvailable() {
-    const base = process.env.HOSTED_FREE_MODEL_BASE_URL;
-    if (!base || !process.env.HOSTED_FREE_MODEL_API_KEY) return false;
-    if (this.freeHealth && Date.now() < this.freeHealth.until) return this.freeHealth.available;
-    let available = false;
-    try {
-      const url = new URL(base);
-      url.pathname = '/health';
-      url.search = '';
-      available = (await fetch(url, { signal: AbortSignal.timeout(2_000) })).ok;
-    } catch { /* The model stays hidden until its service responds. */ }
-    this.freeHealth = { available, until: Date.now() + 30_000 };
-    return available;
-  }
-
-  /** Return all available models grouped by provider */
+  /** Text models, as a flat list and grouped by provider. */
   @Public()
   @Get()
+  @Header('Cache-Control', 'public, max-age=60')
   async list() {
-    const grouped: Record<string, typeof MODEL_REGISTRY> = {};
-    const freeAvailable = await this.hostedFreeAvailable();
-    const byteplusAvailable = Boolean(modelArkApiKey());
-    const available = MODEL_REGISTRY.filter((entry) =>
-      (entry.provider !== 'hosted-free' || freeAvailable) &&
-      (entry.provider !== 'byteplus' || byteplusAvailable),
+    const data = await modelList();
+    const grouped: Record<string, typeof data> = {};
+    for (const entry of data) (grouped[entry.provider] ??= []).push(entry);
+    return { object: 'list', data, grouped };
+  }
+
+  /** One model. Some IDs contain a slash, so the rest of the path is the ID. */
+  @Public()
+  @Get('*id')
+  async one(@Req() req: Request) {
+    const id = decodeURIComponent(req.path.replace(/^\/v1\/models\//, ''));
+    const model = (await modelList()).find(
+      (entry) => entry.id === id || `${entry.provider}/${entry.id}` === id,
     );
-    for (const entry of available) {
-      if (!grouped[entry.provider]) grouped[entry.provider] = [];
-      grouped[entry.provider].push(entry);
-    }
-    return { data: available, grouped };
+    if (!model)
+      throw new NotFoundException({
+        error: { type: 'invalid_request_error', code: 'model_not_found', message: `There is no model called ${id.slice(0, 80)}.` },
+      });
+    return model;
   }
 }

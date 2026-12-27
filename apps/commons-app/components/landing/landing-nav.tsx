@@ -8,6 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 
 const LINKS = [
   { href: "https://docs.agentcommons.io/docs", label: "Docs", external: true },
+  { href: "/models", label: "Models" },
   { href: "/plans", label: "Pricing" },
   {
     href: "https://github.com/Arttribute/agent-commons",
