@@ -30,7 +30,7 @@ export const workOf = (row: LogRow) => row.calls[0] ? serviceName(row.calls[0].s
 
 export function Code({ value }: { value: number }) {
   const tone = value >= 500 ? "bg-red-600" : value >= 400 ? "bg-amber-500" : "bg-emerald-500";
-  return <span className="inline-flex items-center gap-1.5 align-middle text-xs tabular-nums"><span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", tone)} />{value}<span className="sr-only">{value >= 400 ? "failed" : "succeeded"}</span></span>;
+  return <span className="relative inline-flex items-center gap-1.5 align-middle text-xs tabular-nums"><span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", tone)} />{value}<span className="sr-only">{value >= 400 ? "failed" : "succeeded"}</span></span>;
 }
 
 /** A short line for the home page. The full table is on the logs page. */
