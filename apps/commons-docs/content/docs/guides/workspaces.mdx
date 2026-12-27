@@ -58,8 +58,29 @@ npx -y @agent-commons/cli workspaces members --workspace wsp_123
 When you remove someone, the keys they made stop working unless you choose to
 keep them.
 
-To give a project or a whole workspace to someone else, see
-[Hand over a project](/docs/guides/handover).
+## Move a project
+
+You can move a project between any two workspaces where you are an owner or
+admin: from your personal workspace to a team, from one team to another, or back
+to your own. Its API keys stay the same, so the app that uses it keeps running.
+
+On [Projects](https://www.agentcommons.io/developers/projects), select **Move** beside it
+and choose the workspace. You see what goes along, what stays and who pays before
+anything changes.
+
+```bash
+npx -y @agent-commons/cli keys projects move prj_123 --to "Acme" --dry-run
+npx -y @agent-commons/cli keys projects move prj_123 --to "Acme"
+```
+
+- From then on the new workspace pays, so add money there first.
+- To move it to a team you are not in, ask them to invite you as an admin.
+- In a personal workspace only you can use the project. Keys that teammates have
+  keep working there and can reach your own agents, so
+  [replace them](/docs/authentication#keep-keys-safe).
+
+What exactly goes along is in [Hand over a project](/docs/guides/handover#1-move-the-project),
+which also shows how to make someone else the owner.
 
 ## From code
 

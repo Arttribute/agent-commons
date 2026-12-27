@@ -15,7 +15,7 @@ export function NewWorkspace({ open, onOpenChange }: { open: boolean; onOpenChan
   useEffect(() => { if (open) { setName(""); clear(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Drawer open={open} onOpenChange={onOpenChange} title="New team workspace"
-      description="A place to work with other people. It has its own projects, balance and members."
+      description="A place to work with other people. It has its own projects, balance and members." docs="workspaces"
       footer={<>
         <Button variant="ghost" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
         <Button form="new-workspace" type="submit" className="h-9 rounded-lg" disabled={busy || !name.trim()}>{busy && <Loader2 className="animate-spin" />}Create workspace</Button>
@@ -80,7 +80,7 @@ export function ProjectForm({ open, onOpenChange, project, onSaved }: {
         <Field label="Name" htmlFor="project-name">
           <Input id="project-name" autoFocus autoComplete="off" className="h-9 rounded-lg" value={name} maxLength={80} placeholder="Support assistant" onChange={(event) => setName(event.target.value)} />
         </Field>
-        <Field label="Environment" hint="Use separate projects for testing and for real users, so a test can never use up the limits or budget of your live app.">
+        <Field label="Environment" docs="projects" hint="Use separate projects for testing and for real users, so a test can never use up the limits or budget of your live app.">
           <Segmented label="Environment" value={environment} onChange={setEnvironment} options={[...environments]} />
         </Field>
         <Field label="Description" htmlFor="project-description" note="Optional">

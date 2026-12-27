@@ -27,7 +27,7 @@ export function Usage() {
   const choices = view === "traffic" ? ranges : ranges.filter((item) => item.id !== "1h");
   const range = choices.find((item) => item.id === picked)?.id ?? "24h";
   return (
-    <Page title="Usage" tabs={<Tabs<View> label="Usage" value={view} items={[...views]} onChange={setView} />}
+    <Page title="Usage" docs="trends" tabs={<Tabs<View> label="Usage" value={view} items={[...views]} onChange={setView} />}
       actions={project && <>
         <Segmented label="Time range" value={range} onChange={setRange} options={choices} className="hidden md:inline-flex" />
         <Pick label="Time range" value={range} onChange={setRange} options={choices} className="md:hidden" />
@@ -71,8 +71,8 @@ function Traffic({ projectId, range, turn }: { projectId: string; range: Range; 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Requests" value={compact(totals.requests)} note={change(totals.requests, previous.requests, period)} />
         <Stat label="Failed" value={percent(errorRate(totals))} note={failed(totals) ? `${compact(totals.clientErrors)} client, ${compact(totals.serverErrors)} server` : "Nothing failed"}
-          hint="Client errors (4xx) are requests your app needs to change. Server errors (5xx) are ours or a model provider's, and are safe to try again." />
-        <Stat label="Median response" value={totals.requests ? duration(totals.p50) : "–"} note={totals.requests ? `95% within ${duration(totals.p95)}` : ""} hint="Until the response starts. A streamed answer keeps going after that." />
+          docs="errors" hint="Client errors (4xx) are requests your app needs to change. Server errors (5xx) are ours or a model provider's, and are safe to try again." />
+        <Stat label="Median response" value={totals.requests ? duration(totals.p50) : "–"} note={totals.requests ? `95% within ${duration(totals.p95)}` : ""} docs="trends" hint="Until the response starts. A streamed answer keeps going after that." />
         <Stat label="Busiest" value={compact(busiest)} note={by === "minute" ? "requests in a minute" : by === "day" ? "requests in a day" : by === "hour" ? "requests in an hour" : "requests in 6 hours"} hint={`On average ${(totals.requests / minutes).toFixed(totals.requests / minutes < 10 ? 2 : 0)} requests a minute.`} />
       </div>
       <Panel title="Requests" hint={by === "day" ? "Shown by day, in UTC." : "Shown in your local time."} action={
@@ -86,7 +86,7 @@ function Traffic({ projectId, range, turn }: { projectId: string; range: Range; 
         ) : <StackedColumns columns={columns} by={by} series={outcomes} whole format={compact} label="Requests over time" />}
       </Panel>
       {totals.requests > 0 && (
-        <Panel title="Response time" hint="Until the response starts. The 95th percentile shows what your slowest requests feel like.">
+        <Panel title="Response time" docs="trends" hint="Until the response starts. The 95th percentile shows what your slowest requests feel like.">
           <Lines points={series} lines={latencies} by={by} format={duration} label="Response time" />
         </Panel>
       )}

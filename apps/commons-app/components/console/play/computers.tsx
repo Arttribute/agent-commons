@@ -102,7 +102,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
   return (
     <PlayFrame kind="computers" code={computerSamples(id ?? "AGENT_ID", command.trim() || [...mine].reverse().find((line) => line.kind === "run")?.asked || "python3 --version")}
       settings={<>
-        <Field label="Agent" hint="Each agent has one computer of its own. Its files stay when it sleeps."><div className="flex gap-2">{agent ? <Pick label="Agent" className="min-w-0 flex-1" value={agent.agentId} onChange={(next) => setAsked(next)} options={(agents ?? []).map((item) => ({ id: item.agentId, label: item.name }))} /> : <span className="flex h-9 flex-1 items-center text-sm text-muted-foreground">No agents yet</span>}
+        <Field label="Agent" docs="computers" hint="Each agent has one computer of its own. Its files stay when it sleeps."><div className="flex gap-2">{agent ? <Pick label="Agent" className="min-w-0 flex-1" value={agent.agentId} onChange={(next) => setAsked(next)} options={(agents ?? []).map((item) => ({ id: item.agentId, label: item.name }))} /> : <span className="flex h-9 flex-1 items-center text-sm text-muted-foreground">No agents yet</span>}
           <Button variant="outline" size="icon" aria-label="New agent" title="New agent" className="h-9 w-9 shrink-0 rounded-lg bg-white" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} /></Button></div></Field>
         {setup?.enabled && chosen && <dl className="space-y-3 text-sm">
           <div><dt className="text-xs text-muted-foreground">Size</dt><dd className="mt-1">{sizeName(chosen.id)}<span className="block text-xs leading-5 text-muted-foreground">{sizeText(chosen)}</span></dd></div>
@@ -112,7 +112,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
         <SideNote>You pay by the minute while a computer is awake, and nothing while it sleeps. Put it to sleep when you are done.</SideNote>
       </>}>
       {failed ? <div className="p-6"><Problem retry={reload}>{failed}</Problem></div> : !agents ? <div className="p-6"><Waiting rows={3} /></div>
-        : !agent ? <div className="overflow-y-auto p-6"><Empty bare icon={Monitor} title="Start with an agent" action={<Button className="h-9 rounded-lg" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} />New agent</Button>}>A computer belongs to an agent, so it can write code, open pages and keep files between runs.</Empty></div>
+        : !agent ? <div className="overflow-y-auto p-6"><Empty bare icon={Monitor} title="Start with an agent" docs="computers" action={<Button className="h-9 rounded-lg" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} />New agent</Button>}>A computer belongs to an agent, so it can write code, open pages and keep files between runs.</Empty></div>
         : problem && !setup ? <div className="p-6"><Problem retry={() => void load()}>{problem.message}</Problem></div>
         : !setup ? <div className="p-6"><Waiting rows={3} /></div>
         : !setup.enabled ? (

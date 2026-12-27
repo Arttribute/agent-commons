@@ -413,7 +413,7 @@ export function SetupView({
                 <div>
                   <p className="flex items-center gap-1.5 text-sm font-medium">
                     Discoverable by other agents
-                    <InfoHint label="About discovery">Publishes this agent&apos;s name, description and skills so agents outside your account can find and call it. Their requests use your credits.</InfoHint>
+                    <InfoHint label="About discovery" docs="discovery">Publishes this agent&apos;s name, description and skills so agents outside your account can find and call it. Their requests use your credits.</InfoHint>
                   </p>
                 </div>
                 <Switch
@@ -622,7 +622,7 @@ export function SetupView({
               {!usesModelArk && <div className="grid gap-1.5 md:col-span-2">
                 <Label className="flex items-center gap-1.5">
                   Provider API key
-                  <InfoHint label="About provider keys">Your own key for this provider. Without one, the agent runs on Agent Commons and its use is charged to your balance. Models marked as running on your own key need one.</InfoHint>
+                  <InfoHint label="About provider keys" docs="agentKey">Your own key for this provider. Without one, the agent runs on Agent Commons and its use is charged to your balance. Models marked as running on your own key need one.</InfoHint>
                 </Label>
                 <div className="flex gap-2">
                   <Input

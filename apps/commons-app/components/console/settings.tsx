@@ -19,7 +19,7 @@ export function SettingsPage() {
   const views = [{ id: "project", label: "Project" }, { id: "workspace", label: "Workspace" }, ...(can("activity.read") ? [{ id: "activity", label: "Activity" }] : [])];
   const view = views.find((item) => item.id === asked)?.id ?? "project";
   return (
-    <Page title="Settings" width="max-w-3xl" tabs={<Tabs label="Settings" value={view} items={views} onChange={setView} />}>
+    <Page title="Settings" docs="workspaces" width="max-w-3xl" tabs={<Tabs label="Settings" value={view} items={views} onChange={setView} />}>
       {view === "project" ? <Gate>{project && <ProjectSettings key={project.id} project={project} />}</Gate>
         : <Gate need="workspace">{workspace && (view === "activity" ? <Activity key={workspace.id} workspace={workspace} /> : <WorkspaceSettings key={workspace.id} workspace={workspace} />)}</Gate>}
     </Page>

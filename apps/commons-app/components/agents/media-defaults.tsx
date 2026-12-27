@@ -99,7 +99,7 @@ export function MediaDefaultsFields({ value, onChange, disabled, local }: {
     <section aria-labelledby="media-defaults" className="grid gap-3 border-t border-border pt-5">
       <h3 id="media-defaults" className="flex items-center gap-1.5 text-sm font-medium">
         Voice and media
-        <InfoHint label="About voice and media">The agent uses these when it speaks or makes pictures, video, speech and music. Ask for a different model in chat at any time.</InfoHint>
+        <InfoHint label="About voice and media" docs="agentVoice">The agent uses these when it speaks or makes pictures, video, speech and music. Ask for a different model in chat at any time.</InfoHint>
       </h3>
       <div className="grid gap-3 sm:grid-cols-2">
         {!local && (

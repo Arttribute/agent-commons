@@ -4,9 +4,9 @@ import { Github, MonitorDown } from "lucide-react";
 import { FeatureCarousel } from "@/components/landing/feature-carousel";
 import { HeroComposer } from "@/components/landing/hero-composer";
 import { LandingSidebar } from "@/components/landing/landing-sidebar";
+import { DOCS_URL } from "@/lib/docs";
 
 const GITHUB_URL = "https://github.com/Arttribute/agent-commons";
-const DOCS_URL = "https://docs.agentcommons.io/docs";
 
 /**
  * The signed-out front door. It is the studio shell, same sidebar and same

@@ -17,7 +17,7 @@ export function Home() {
   const { project } = useConsole();
   const [range, setRange] = useState<Range>("7d");
   return (
-    <Page title="Home" actions={project && <Segmented label="Time range" value={range} onChange={setRange} options={ranges.filter((item) => item.id !== "1h" && item.id !== "90d")} />}>
+    <Page title="Home" docs="quickstart" actions={project && <Segmented label="Time range" value={range} onChange={setRange} options={ranges.filter((item) => item.id !== "1h" && item.id !== "90d")} />}>
       <Gate>{project && <Overview key={project.id} project={project} range={range} />}</Gate>
     </Page>
   );
@@ -58,8 +58,8 @@ function Overview({ project, range }: { project: Project; range: Range }) {
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Requests" value={compact(totals.requests)} note={change(totals.requests, previous.requests, period)} />
-        <Stat label="Failed" value={percent(errorRate(totals))} note={totals.requests ? `${compact(failed(totals))} of ${compact(totals.requests)}` : "No requests yet"} hint="Requests that ended with a 4xx or 5xx status." />
-        <Stat label="Median response" value={totals.requests ? duration(totals.p50) : "–"} note={totals.requests ? `95% within ${duration(totals.p95)}` : ""} hint="Until the response starts. Long answers keep streaming after that." />
+        <Stat label="Failed" value={percent(errorRate(totals))} note={totals.requests ? `${compact(failed(totals))} of ${compact(totals.requests)}` : "No requests yet"} docs="errors" hint="Requests that ended with a 4xx or 5xx status." />
+        <Stat label="Median response" value={totals.requests ? duration(totals.p50) : "–"} note={totals.requests ? `95% within ${duration(totals.p95)}` : ""} docs="trends" hint="Until the response starts. Long answers keep streaming after that." />
         <Stat label="Spent this month" value={!spent.data ? "–" : credits ? `${compact(spent.data.totals.credits)}` : money(spent.data.totals.priceUsd)}
           note={credits ? "plan credits" : balance.data?.active ? `${money(balance.data.balanceUsd)} left in balance` : ""} />
       </div>

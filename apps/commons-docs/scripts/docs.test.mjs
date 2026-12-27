@@ -39,6 +39,17 @@ test('links between pages lead somewhere', () => {
   assert.deepEqual(broken, []);
 });
 
+test('the website links to pages and headings that exist', () => {
+  const list = readFileSync(join(root, '../../../commons-app/lib/docs.ts'), 'utf-8');
+  const links = [...list.matchAll(/^ {2}(\w+): "(\/[^"#]*)(?:#([^"]*))?",$/gm)];
+  assert.ok(links.length > 40, 'the list of links could not be read');
+  const broken = links.filter(([, , path, hash]) => {
+    const page = pages.get(`/docs${path}`);
+    return !page || (hash && !anchors(page.text).has(hash));
+  });
+  assert.deepEqual(broken.map(([line]) => line.trim()), []);
+});
+
 test('examples name the key the way our tools save it', () => {
   for (const { file, text } of pages.values())
     assert.doesNotMatch(text, /(?<!AGENT_)COMMONS_API_KEY/, relative(root, file));

@@ -38,7 +38,7 @@ export function AppCredits() {
   const { project } = useConsole();
   return project
     ? <Credits key={project.id} projectId={project.id} />
-    : <Page title="App credits"><Gate>{null}</Gate></Page>;
+    : <Page title="App credits" docs="appCredits"><Gate>{null}</Gate></Page>;
 }
 
 function Credits({ projectId }: { projectId: string }) {
@@ -52,7 +52,7 @@ function Credits({ projectId }: { projectId: string }) {
   const waiting = !plan && !error && (loading || !ready);
 
   return (
-    <Page title="App credits" hint="Credits you give the people who use this app. You decide what they are called, what they buy and when they refill. What you pay Agent Commons does not change."
+    <Page title="App credits" docs="appCredits" hint="Credits you give the people who use this app. You decide what they are called, what they buy and when they refill. What you pay Agent Commons does not change."
       actions={manage && plan && <Button className="h-9 rounded-lg" onClick={() => setEditing(true)}>Change credits</Button>}>
       <Gate>
         {error ? <Problem retry={reload}>{error}</Problem> : waiting ? <Waiting /> : plan ? (
@@ -61,7 +61,7 @@ function Credits({ projectId }: { projectId: string }) {
             <People base={base} plan={plan} manage={manage} />
           </>
         ) : (
-          <Empty icon={Coins} title="Give people their own credits"
+          <Empty icon={Coins} title="Give people their own credits" docs="appCredits"
             action={manage && <Button className="h-9 rounded-lg" onClick={() => setEditing(true)}>Set up credits</Button>}>
             Decide what everyone starts with, how it refills and what each thing costs. When someone runs out, their calls stop until they have more. Nothing changes for your app until you set this up.
           </Empty>
@@ -157,7 +157,7 @@ function PersonDrawer({ base, id, plan, manage, onClose, onChanged }: {
   const url = `/api/developers/people?${base}&person=${encodeURIComponent(id)}`;
   const { data, error, reload } = useLoad<AppPersonDetail>(url);
   return (
-    <Drawer open onOpenChange={(next) => !next && onClose()} title="Person" description="Known to Agent Commons only by the ID your app sends.">
+    <Drawer open onOpenChange={(next) => !next && onClose()} title="Person" description="Known to Agent Commons only by the ID your app sends." docs="appCreditsUse">
       <Id value={id} className="-mt-1 mb-4" />
       {error ? <Problem retry={reload}>{error}</Problem> : !data ? <Waiting rows={2} /> : (
         <div className="space-y-6">
@@ -280,7 +280,7 @@ function PlanForm({ base, plan, onClose, onSaved }: { base: string; plan: AppCre
   }
 
   return (
-    <Drawer open wide onOpenChange={(next) => !next && !busy && onClose()} title={plan ? "Change credits" : "Set up credits"}
+    <Drawer open wide onOpenChange={(next) => !next && !busy && onClose()} title={plan ? "Change credits" : "Set up credits"} docs="appCreditsSetup"
       footer={<>
         {problem && <p role="alert" className="mr-auto text-sm text-red-700 dark:text-red-300">{problem}</p>}
         <Button type="button" variant="ghost" className="h-9 rounded-lg" disabled={busy} onClick={onClose}>Cancel</Button>
