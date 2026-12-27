@@ -26,31 +26,37 @@ export default function Home() {
           <header className="flex shrink-0 items-center justify-between gap-4 px-5 pt-5 sm:px-6">
             <Link
               href="/"
-              className="flex items-center md:hidden"
+              className="flex shrink-0 items-center md:hidden"
               aria-label="Agent Commons"
             >
               <CommonsLogo priority className="h-7 w-auto rounded-md object-contain" />
             </Link>
             <div className="hidden md:block" />
 
-            <nav className="flex items-center gap-1 sm:gap-2">
+            <nav className="flex items-center gap-0.5 sm:gap-2">
               <a
                 href={DOCS_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-md px-2.5 py-1.5 text-sm text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
+                className="rounded-md px-2 py-1.5 text-sm text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
               >
                 Docs
               </a>
               <Link
+                href="/models"
+                className="hidden rounded-md px-2 py-1.5 text-sm text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:block sm:px-3 md:hidden lg:block"
+              >
+                Models
+              </Link>
+              <Link
                 href="/plans"
-                className="rounded-md px-2.5 py-1.5 text-sm text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
+                className="rounded-md px-2 py-1.5 text-sm text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
               >
                 Pricing
               </Link>
               <Link
                 href="/download/desktop"
-                className="flex items-center gap-1.5 rounded-md border border-stone-200 bg-white px-2.5 py-1.5 text-sm text-stone-700 shadow-card transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-md border border-stone-200 bg-white px-2 py-1.5 text-sm text-stone-700 shadow-card transition-colors hover:bg-muted hover:text-stone-950 sm:px-3"
               >
                 <MonitorDown className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Download app</span>
@@ -61,13 +67,13 @@ export default function Home() {
                 target="_blank"
                 rel="noreferrer"
                 aria-label="GitHub"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-stone-600 transition-colors hover:bg-muted hover:text-stone-950"
+                className="hidden h-8 w-8 items-center justify-center rounded-md text-stone-600 transition-colors hover:bg-muted hover:text-stone-950 sm:flex"
               >
                 <Github className="h-4 w-4" />
               </a>
               <Link
                 href="/login"
-                className="ml-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-stone-900 transition-colors hover:bg-muted sm:px-3"
+                className="whitespace-nowrap sm:ml-1 rounded-md px-2 py-1.5 text-sm font-medium text-stone-900 transition-colors hover:bg-muted sm:px-3"
               >
                 Log in
               </Link>
