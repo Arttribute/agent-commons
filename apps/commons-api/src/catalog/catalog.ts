@@ -143,7 +143,7 @@ function variantName(key: string) {
   };
   const name = key
     .split(':')
-    .map((part) => names[part] ?? part.replace(/^(\d+)x(\d+)$/, '$1×$2').replace(/^(\d+)k$/, '$1K'))
+    .map((part) => names[part] ?? part.replace(/^(\d+)x(\d+)$/, '$1×$2').replace(/^([\d.]+)k$/, '$1K'))
     .join(', ');
   return name[0]!.toUpperCase() + name.slice(1);
 }
@@ -159,7 +159,7 @@ function mediaModel(model: MediaModelDescriptor, rates: Rates): CatalogModel {
   const variants = mediaPriceOverride(model) ? [] : Object.entries(model.pricing.variants ?? {});
   const prices: Price[] = !scale
     ? []
-    : model.provider === 'openai' && model.kind === 'image'
+    : variants.length && model.kind === 'image' && model.provider !== 'byteplus'
       ? variants.map(([key, value]) => ({ label: variantName(key), usd: usd(value), unit }))
       : model.pricing.unit === 'second' && variants.length
         ? variants.map(([key, value]) => ({ label: variantName(key), usd: usd(value), unit }))

@@ -44,6 +44,12 @@ describe('media model registry', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('charges a Google image by its size', () => {
+    const cost = (modelId: string, imageSize: string) => estimateMediaCost(MEDIA_MODEL_REGISTRY.find((model) => model.modelId === modelId)!, 'A kite', { imageSize });
+    expect(['0.5K', '1K', '2K', '4K'].map((size) => cost('gemini-3.1-flash-image', size))).toEqual([0.045, 0.067, 0.101, 0.151]);
+    expect(['1K', '2K', '4K'].map((size) => cost('gemini-3-pro-image', size))).toEqual([0.134, 0.134, 0.24]);
+  });
+
   it('does not offer the retired Seedance 1.5 Pro model', () => {
     const modelId = 'seedance-1-5-pro-251215';
     const modelKey = `byteplus:video:${modelId}`;

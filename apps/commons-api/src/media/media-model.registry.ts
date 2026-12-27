@@ -79,12 +79,13 @@ const googleModels: MediaModelDescriptor[] = [
   {
     modelKey: 'google:image:gemini-3.1-flash-image', provider: 'google', modelId: 'gemini-3.1-flash-image', displayName: 'Nano Banana 2',
     description: 'High-quality image creation, references, and edits.', kind: 'image', operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs: 14, tier: 'standard', async: false,
-    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.067, '1K image, standard tier', GOOGLE_PRICING), badges: ['SynthID', 'up to 4K'],
+    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.067, 'per image; rate varies by resolution', GOOGLE_PRICING, { variants: { '0.5k': 0.045, '1k': 0.067, '2k': 0.101, '4k': 0.151 } }), badges: ['SynthID', 'up to 4K'],
   },
   {
     modelKey: 'google:image:gemini-3-pro-image', provider: 'google', modelId: 'gemini-3-pro-image', displayName: 'Nano Banana Pro',
     description: 'Precision control, text rendering, and brand consistency.', kind: 'image', operations: ['generate', 'transform'], inputKinds: ['image'], maxInputs: 14, tier: 'frontier', async: false,
-    settings: GOOGLE_IMAGE_SETTINGS, pricing: fixedPrice('image', 0.134, '1K/2K image, standard tier', GOOGLE_PRICING), badges: ['SynthID', 'up to 4K'],
+    settings: GOOGLE_IMAGE_SETTINGS.map((field) => field.key === 'imageSize' ? { ...field, options: options(['1K', '2K', '4K']) } : field),
+    pricing: fixedPrice('image', 0.134, 'per image; rate varies by resolution', GOOGLE_PRICING, { variants: { '1k': 0.134, '2k': 0.134, '4k': 0.24 } }), badges: ['SynthID', 'up to 4K'],
   },
   {
     modelKey: 'google:video:gemini-omni-1.2-flash', provider: 'google', modelId: 'gemini-omni-1.2-flash', displayName: 'Gemini Omni 1.2 Flash',
@@ -271,8 +272,7 @@ export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, s
     }
     const size = String(settings.imageSize ?? settings.resolution ?? '1K').toLowerCase();
     if (model.provider === 'byteplus') return seedreamImagePrice(model, settings, inputKinds.length).totalUsd;
-    const multiplier = model.provider === 'google' ? size === '0.5k' ? 0.67 : size === '2k' ? 1.5 : size === '4k' ? 2.25 : 1 : 1;
-    return unitPrice * multiplier;
+    return override ?? model.pricing.variants?.[size] ?? unitPrice;
   }
   return unitPrice;
 }

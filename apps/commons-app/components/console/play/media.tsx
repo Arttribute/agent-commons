@@ -46,15 +46,23 @@ export async function makeMedia(call: PlayCall, body: Record<string, unknown>, s
 
 /** What one result costs, when the price list says so plainly. */
 export function estimate(model: CatalogModel | undefined, settings: Record<string, unknown>): number | undefined {
-  if (!model?.prices.length) return undefined;
-  const [first] = model.prices;
-  if (first.unit === "second") return first.usd * Number(settings.durationSeconds ?? settings.duration ?? 0) || undefined;
+  const [first] = model?.prices ?? [];
+  if (!model || !first) return undefined;
   if (first.unit === "request") return first.usd;
-  if (first.unit !== "image") return undefined;
-  if (model.prices.length === 1) return first.usd;
-  const quality = String(settings.quality ?? "medium");
-  const size = { "3:2": "1536×1024", "2:3": "1024×1536" }[String(settings.aspectRatio)] ?? "1024×1024";
-  return model.prices.find((price) => price.label.toLowerCase() === `${quality}, ${size}`)?.usd;
+  if (first.unit !== "second" && first.unit !== "image") return undefined;
+  const size = settings.resolution ?? settings.imageSize;
+  // An automatic shape is charged as a wide one.
+  const shape = { "3:2": "1536×1024", "2:3": "1024×1536", auto: "1536×1024" }[String(settings.aspectRatio)] ?? "1024×1024";
+  // The names the price list uses for these settings, most exact first.
+  const names = [
+    `${settings.quality ?? "medium"}, ${shape}`,
+    `${size}, ${settings.nativeAudio === true || settings.nativeAudio === "true" ? "with audio" : "silent"}`,
+    `${size}`, "standard",
+  ].map((name) => name.toLowerCase());
+  const priced = model.prices.filter((price) => price.unit === first.unit && price.label !== "Each reference image");
+  const price = priced.length === 1 ? priced[0] : names.map((name) => priced.find((item) => item.label.toLowerCase() === name)).find(Boolean);
+  if (!price) return undefined;
+  return first.unit === "image" ? price.usd : price.usd * Number(settings.durationSeconds ?? settings.duration ?? 0) || undefined;
 }
 
 const start = (model?: CatalogModel) => Object.fromEntries((model?.settings ?? []).filter((field) => field.default !== undefined).map((field) => [field.key, field.default]));
