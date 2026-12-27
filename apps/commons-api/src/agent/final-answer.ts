@@ -15,3 +15,15 @@ export function answerMessage<T extends object | undefined>(message: T): T {
   );
   return { ...message, data: { ...data, response_metadata } } as T;
 }
+
+/**
+ * OpenAI's raw reply also repeats the request. The tool list alone can be a
+ * hundred times longer than the answer, and a run's state, which is saved after
+ * every step, held one copy for each model call so far.
+ */
+export function dropRequestCopy(message: { response_metadata?: unknown }) {
+  const raw = message.response_metadata as Record<string, unknown> | undefined;
+  if (!raw || typeof raw !== 'object') return;
+  delete raw.tools;
+  delete raw.instructions;
+}

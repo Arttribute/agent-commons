@@ -1,4 +1,5 @@
 import { of, lastValueFrom } from 'rxjs';
+import { LOADED_AGENT } from '../loaded-agent';
 import { RuntimeDispatcherService } from './runtime-dispatcher.service';
 
 describe('RuntimeDispatcherService', () => {
@@ -21,7 +22,10 @@ describe('RuntimeDispatcherService', () => {
       type: 'final',
       source: 'native',
     });
-    expect(native.runAgent).toHaveBeenCalledWith(input);
+    expect(native.runAgent).toHaveBeenCalledWith({
+      ...input,
+      [LOADED_AGENT]: { runtimeType: 'native' },
+    });
     expect(external.runAgent).not.toHaveBeenCalled();
   });
 

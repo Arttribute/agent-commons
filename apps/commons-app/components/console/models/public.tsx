@@ -4,8 +4,24 @@ import Link from "next/link";
 import { LandingNav } from "@/components/landing/landing-nav";
 import { Button } from "@/components/ui/button";
 import type { Catalog } from "@/lib/catalog";
+import { Empty } from "../ui";
 import { ModelCatalog } from "./catalog";
 import { ModelDetail } from "./detail";
+
+/** The list comes from the API. When it cannot answer, the page still exists. */
+export function ModelsUnavailable() {
+  return (
+    <div className="min-h-dvh bg-page">
+      <LandingNav />
+      <main className="mx-auto max-w-7xl px-5 pb-24 pt-10 lg:px-8">
+        <h1 className="mb-8 text-2xl font-medium tracking-tight sm:text-3xl">Models</h1>
+        <Empty title="The model list did not load" action={<Button asChild variant="outline" className="h-9 rounded-lg"><a href="">Try again</a></Button>}>
+          This is usually brief. Your keys and running apps are not affected.
+        </Empty>
+      </main>
+    </div>
+  );
+}
 
 /** The catalog for people who have not signed in. "Try it" takes them through sign-in to the playground. */
 export function PublicModels({ catalog, id }: { catalog: Catalog; id?: string }) {

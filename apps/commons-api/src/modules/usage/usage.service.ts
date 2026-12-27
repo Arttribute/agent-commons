@@ -46,6 +46,8 @@ export class UsageService {
     provider: string;
     modelId: string;
     isByok: boolean;
+    /** Size of the first model call, so its cost can be held straight away. */
+    expectedCall?: { promptCharacters: number; maxOutputTokens?: number };
   }) {
     if (process.env.CREDIT_DEBITS_ENABLED === 'false' && input.provider !== 'hosted-free') return null;
     const entitlements = await this.checkModel(input);
@@ -66,6 +68,10 @@ export class UsageService {
     return this.credits.reserve({
       principalId: input.principalId,
       amount: Number(process.env.AGENT_RUN_RESERVATION_CREDITS || 1),
+      preferredAmount:
+        input.expectedCall && !input.isByok
+          ? this.credits.creditsForUsd(this.worstCase({ ...input, ...input.expectedCall }))
+          : undefined,
       purpose: 'agent_run',
       idempotencyKey: `agent-run:${input.traceId}`,
       agentId: input.agentId,
@@ -125,7 +131,8 @@ export class UsageService {
   worstCase(input: {
     provider: string;
     modelId: string;
-    prompts: string[];
+    prompts?: string[];
+    promptCharacters?: number;
     maxOutputTokens?: number;
   }) {
     const model = getModelInfo(input.provider as any, input.modelId);
@@ -135,10 +142,12 @@ export class UsageService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    const promptCharacters = input.prompts.reduce(
-      (sum, prompt) => sum + String(prompt).length,
-      0,
-    );
+    const promptCharacters =
+      input.promptCharacters ??
+      (input.prompts ?? []).reduce(
+        (sum, prompt) => sum + String(prompt).length,
+        0,
+      );
     const inputTokens = Math.max(1, Math.ceil(promptCharacters / 4));
     const outputTokens = Math.max(
       1,
@@ -161,12 +170,15 @@ export class UsageService {
     prompts: string[];
     maxOutputTokens?: number;
     isByok: boolean;
+    /** Credits the reservation already holds and has not spent. */
+    held?: number;
   }) {
     if (input.reservationId?.startsWith('hosted-free:')) {
       return this.reserveHostedFreeTokens(input.reservationId.slice('hosted-free:'.length), input.prompts, input.maxOutputTokens);
     }
     if (!input.reservationId || input.isByok) return null;
     const required = Math.max(1, this.credits.creditsForUsd(this.worstCase(input)));
+    if (input.held && input.held >= required) return null;
     return this.credits.ensureReservationCapacity(
       input.reservationId,
       required,

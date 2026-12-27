@@ -3,6 +3,7 @@ import { buildOpenAIModel } from './openai.provider';
 
 jest.mock('@langchain/openai', () => ({
   ChatOpenAI: jest.fn().mockImplementation(() => ({})),
+  ChatOpenAIResponses: class {},
 }));
 
 describe('OpenAI reasoning tool transport', () => {

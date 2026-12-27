@@ -139,22 +139,45 @@ describe('host-managed team conversation memory', () => {
   it('keeps another member\'s agent-wide private memories out of hosted session context', async () => {
     const service = Object.create(AgentService.prototype) as any;
     const buildMemoryBlock = jest.fn().mockResolvedValue('Another member private note');
-    Object.assign(service, {
-      getAgent: jest.fn().mockResolvedValue({ agentId: 'business-agent' }),
-      getChildSessions: jest.fn().mockResolvedValue([]),
-      memoryService: { buildMemoryBlock },
-      taskExecution: { listSessionTasks: jest.fn().mockResolvedValue([]) },
-      computerService: { buildComputerPrompt: jest.fn().mockResolvedValue('') },
-      skillService: { buildPromptIndex: jest.fn().mockResolvedValue('') },
-      uiPlugins: { buildAgentPromptBlock: jest.fn().mockResolvedValue('') },
-      optionalPromptContext: (_label: string, promise: Promise<unknown>) => promise,
-      buildSystemPrompt: jest.fn((_agent, _session, _children, memory) => memory),
-    });
-    const hosted = await service.createAgentSession('business-agent', 'member-session', 'Question', false);
+    Object.assign(service, { memoryService: { buildMemoryBlock } });
+    expect(await service.loadMemoryBlock('business-agent', 'Question', true)).toBe('');
     expect(buildMemoryBlock).not.toHaveBeenCalled();
-    expect(hosted.messages[0].content).not.toContain('Another member private note');
-    await service.createAgentSession('personal-agent', 'personal-session', 'Question');
+    expect(await service.loadMemoryBlock('personal-agent', 'Question', false)).toBe('Another member private note');
     expect(buildMemoryBlock).toHaveBeenCalledWith('personal-agent', 'Question');
+  });
+});
+
+describe('saved state for the prompt', () => {
+  const setup = () => {
+    const service = Object.create(AgentService.prototype) as any;
+    const mocks = {
+      children: jest.fn().mockResolvedValue([{ childSessionId: 'child' }]),
+      tasks: jest.fn().mockResolvedValue([{ taskId: 'task' }]),
+      skills: jest.fn().mockResolvedValue('skills'),
+    };
+    Object.assign(service, {
+      logger: { warn: jest.fn() },
+      getChildSessions: mocks.children,
+      taskExecution: { listSessionTasks: mocks.tasks },
+      computerService: { buildComputerPrompt: jest.fn().mockResolvedValue('computer') },
+      skillService: { buildPromptIndex: mocks.skills },
+      uiPlugins: { buildAgentPromptBlock: jest.fn().mockRejectedValue(new Error('down')) },
+    });
+    return { service, mocks };
+  };
+
+  it('reads child sessions and tasks of a resumed chat, and survives a failed lookup', async () => {
+    const { service } = setup();
+    expect(await service.loadPromptContext('agent', 'chat', 'Question', false)).toEqual([
+      [{ childSessionId: 'child' }], [{ taskId: 'task' }], 'computer', 'skills', '',
+    ]);
+  });
+
+  it('skips lookups that cannot find anything for a chat this run just created', async () => {
+    const { service, mocks } = setup();
+    expect(await service.loadPromptContext('agent', 'chat', 'Question', true)).toEqual([[], [], 'computer', 'skills', '']);
+    expect(mocks.children).not.toHaveBeenCalled();
+    expect(mocks.tasks).not.toHaveBeenCalled();
   });
 });
 
@@ -176,15 +199,15 @@ describe('system prompt caching', () => {
     const service = Object.create(AgentService.prototype) as any;
     const agent = { agentId: 'agent-1', name: 'Scout', instructions: 'Be brief.' };
     jest.useFakeTimers().setSystemTime(new Date('2026-11-23T10:00:00Z'));
-    const first = service.buildSystemPrompt(agent, 'session-a', '', 'Memory A', [], '', '');
+    const first = service.buildSystemPrompt(agent, 'session-a', '\n\nEXISTING CHILD SESSIONS: A', [], '', '');
     jest.setSystemTime(new Date('2026-11-23T10:05:00Z'));
-    const second = service.buildSystemPrompt(agent, 'session-b', '', 'Memory B', [], '', '');
+    const second = service.buildSystemPrompt(agent, 'session-b', '', [], '', '');
     jest.useRealTimers();
 
     const context = first.indexOf('## CURRENT CONTEXT');
     expect(context).toBeGreaterThan(first.indexOf('## PLATFORM CAPABILITIES'));
     expect(first.indexOf('Current date/time')).toBeGreaterThan(context);
-    expect(first.indexOf('Memory A')).toBeGreaterThan(context);
+    expect(first.indexOf('EXISTING CHILD SESSIONS: A')).toBeGreaterThan(context);
     expect(second.slice(0, context)).toBe(first.slice(0, context));
   });
 });

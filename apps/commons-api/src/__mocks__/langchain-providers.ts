@@ -12,6 +12,7 @@ class MockChatModel {
 }
 
 export const ChatOpenAI           = MockChatModel;
+export const ChatOpenAIResponses  = MockChatModel;
 export const ChatAnthropic        = MockChatModel;
 export const ChatGoogleGenerativeAI = MockChatModel;
 export const ChatGroq             = MockChatModel;
