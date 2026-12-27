@@ -8,6 +8,7 @@ import type {
   SkillPack,
 } from "@/types/skills";
 import type { Types } from "mongoose";
+import { openAIModel } from "@/lib/openai-model";
 
 type ReviewCourse = {
   _id: Types.ObjectId;
@@ -99,8 +100,11 @@ async function reviewWithAi(input: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: input.model || process.env.SANDBOX_REVIEW_MODEL || "gpt-4o-mini",
-        temperature: 0.2,
+        model: openAIModel(
+          "gpt-6-luna",
+          input.model,
+          process.env.SANDBOX_REVIEW_MODEL,
+        ),
         response_format: { type: "json_object" },
         messages: [
           {

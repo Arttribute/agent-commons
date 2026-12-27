@@ -707,7 +707,7 @@ function createSkillPack(assetUrls) {
             minScore: 74,
             rubric:
               "Score clarity, scope, scheduled-task safety, workflow visibility, memory organization, and whether the computer workspace is treated as a scoped environment.",
-            model: "gpt-4o-mini",
+            model: "gpt-6-luna",
           },
           creditReward: 180,
           completionEventType: "agent_sandbox_completed",

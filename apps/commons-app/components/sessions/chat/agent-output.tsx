@@ -27,6 +27,7 @@ import { collectEntityRefs, EntityCard } from "./entity-cards";
 import { collectVideoEmbeds, VideoEmbedCard } from "./link-embeds";
 import { useRouter } from "next/navigation";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 import { artifactKind, collectArtifactRefs, type ArtifactRef } from "@/lib/artifacts";
 import {
   AlertCircle,
@@ -51,20 +52,28 @@ interface ToolCall {
   timestamp?: string;
 }
 
-function LocalMediaArtifact({ artifact, conversationId, onOpen }: { artifact: ArtifactRef; conversationId: string; onOpen: (artifact: ArtifactRef) => void }) {
-  const [preview, setPreview] = useState<string | null>(null);
+/** A picture, clip or recording the agent made, shown in the chat. */
+function MediaArtifact({ artifact, localConversationId, onOpen }: { artifact: ArtifactRef; localConversationId?: string; onOpen: (artifact: ArtifactRef) => void }) {
+  const [source, setSource] = useState<string | null>(null);
+  const kind = artifactKind(artifact);
   useEffect(() => {
-    if (!conversationId) return;
     let active = true;
-    void window.agentCommonsLocal?.getArtifactPreview(conversationId, artifact.fileId)
-      .then((data) => { if (active) setPreview(data); })
-      .catch(() => undefined);
+    const load = localConversationId !== undefined
+      ? localConversationId
+        ? window.agentCommonsLocal?.getArtifactPreview(localConversationId, artifact.fileId)
+        : undefined
+      : desktopApiFetch(`/api/library/${encodeURIComponent(artifact.fileId)}/preview`, { cache: "no-store" })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((body) => (body?.data ?? body)?.inline?.url ?? null);
+    void load?.then((url) => { if (active) setSource(url); }).catch(() => undefined);
     return () => { active = false; };
-  }, [conversationId, artifact.fileId]);
+  }, [localConversationId, artifact.fileId]);
+  const failed = () => setSource(null);
   return <div className="max-w-[28rem] space-y-2">
-    {preview?.startsWith("data:image/") && <button type="button" onClick={() => onOpen(artifact)} className="block overflow-hidden rounded-xl border border-border bg-muted"><img src={preview} alt={artifact.name || "Generated image"} className="max-h-80 w-full object-contain" /></button>}
-    {preview?.startsWith("data:audio/") && <audio controls preload="metadata" src={preview} className="w-full" aria-label={artifact.name || "Generated audio"} />}
-    <ArtifactCard artifact={artifact} onOpen={onOpen} previewUrl={preview} />
+    {source && kind === "image" && <button type="button" onClick={() => onOpen(artifact)} aria-label={`Open ${artifact.name || "picture"}`} className="block overflow-hidden rounded-xl border border-border bg-muted"><img src={source} alt={artifact.name || "Generated image"} onError={failed} className="max-h-80 w-full object-contain" /></button>}
+    {source && kind === "video" && <video controls playsInline preload="metadata" src={source} onError={failed} className="max-h-80 w-full rounded-xl border border-border bg-muted" aria-label={artifact.name || "Generated video"} />}
+    {source && kind === "audio" && <audio controls preload="metadata" src={source} onError={failed} className="w-full" aria-label={artifact.name || "Generated audio"} />}
+    <ArtifactCard artifact={artifact} onOpen={onOpen} previewUrl={source} />
   </div>;
 }
 
@@ -403,8 +412,8 @@ export default function AgentOutput({
           ))}
           {onOpenArtifact && generatedArtifacts.length > 0 && (
             <div className="not-prose mt-3 grid gap-2">
-              {generatedArtifacts.map((artifact) => mode === "private-local" && ["image", "audio"].includes(artifactKind(artifact)) ? (
-                <LocalMediaArtifact key={artifact.fileId} artifact={artifact} conversationId={metadata?.localConversationId || sessionId || ""} onOpen={onOpenArtifact} />
+              {generatedArtifacts.map((artifact) => ["image", "video", "audio", "music"].includes(artifactKind(artifact)) ? (
+                <MediaArtifact key={artifact.fileId} artifact={artifact} localConversationId={mode === "private-local" ? metadata?.localConversationId || sessionId || "" : undefined} onOpen={onOpenArtifact} />
               ) : <ArtifactCard key={artifact.fileId} artifact={artifact} onOpen={onOpenArtifact} />)}
             </div>
           )}
@@ -439,7 +448,7 @@ function internalPath(href?: string) {
 
 function isArtifactCreationTool(name: string) {
   return (
-    /^(create.*File|generateImage|save.*ToLibrary)$/i.test(name) ||
+    /^(create.*File|generate(Image|Media)|editMedia|save.*ToLibrary)$/i.test(name) ||
     name === "publishCodeProject"
   );
 }

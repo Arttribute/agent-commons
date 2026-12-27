@@ -98,6 +98,18 @@ export async function backendServiceAuthHeaders(
   return {};
 }
 
+/**
+ * Headers for acting as a workspace. Only the app's own service identity may do
+ * that. A person's token would quietly answer with their personal records, so
+ * without the service identity there are no headers at all.
+ */
+export async function accountAuthHeaders(account: string): Promise<Record<string, string>> {
+  const service = await backendServiceAuthHeaders({ allowLegacyKey: false });
+  return service.Authorization
+    ? { ...service, "x-initiator": account, "x-owner-id": account }
+    : {};
+}
+
 /** Clear a rejected client-credential token so the next proxy attempt remints it. */
 export function invalidateBackendServiceAuthCache() {
   serviceTokenCache.clear();

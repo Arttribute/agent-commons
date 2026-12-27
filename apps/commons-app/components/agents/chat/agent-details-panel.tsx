@@ -19,6 +19,8 @@ import {
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { modelFor } from "@/components/agents/model-field";
+import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useAgentSkills } from "@/hooks/use-skills";
 import type { CommonAgent } from "@/types/agent";
 import { cn } from "@/lib/utils";
@@ -88,6 +90,8 @@ export function AgentDetailsPanel({
   const { mode } = useWorkspaceMode();
   const local = mode === "private-local";
   const { skills } = useAgentSkills(agent.agentId);
+  const models = useModelCatalog(mode !== "private-local");
+  const model = modelFor(models, { provider: agent.modelProvider || "openai", modelId: agent.modelId ?? "" });
   const managed = agent.runtimeType === "openclaw" || agent.runtimeType === "hermes";
   const [heartbeat, setHeartbeat] = useState<{ enabled?: boolean; intervalSec?: number } | null>(null);
 
@@ -184,7 +188,7 @@ export function AgentDetailsPanel({
               </span>
             </button>
             <RowGroup>
-              <Row icon={Cpu} label="Model" value={agent.modelId || "Default"} onClick={() => onOpenSection("model")} />
+              <Row icon={Cpu} label="Model" value={model?.displayName ?? (agent.modelId || "Default")} onClick={() => onOpenSection("model")} />
               <Row icon={Wrench} label="Tools" value={toolCount ?? undefined} onClick={() => onOpenSection("tools")} />
               <Row icon={Zap} label="Skills" value={skills.length || undefined} onClick={() => onOpenSection("skills")} />
               <Row icon={Clock} label="Scheduled tasks" onClick={() => onOpenSection("tasks")} />

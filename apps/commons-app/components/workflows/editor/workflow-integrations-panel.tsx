@@ -290,7 +290,7 @@ export function WorkflowIntegrationsPanel({ workflowId }: WorkflowIntegrationsPa
           </div>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10px] text-muted-foreground">Keys are scoped to their owner and rate-limited.</p>
-            <Link href="/settings/api-keys" className="shrink-0 text-[10px] font-medium underline-offset-2 hover:underline">Manage API keys</Link>
+            <Link href="/developers/keys" className="shrink-0 text-[10px] font-medium underline-offset-2 hover:underline">Manage API keys</Link>
           </div>
         </section>
 

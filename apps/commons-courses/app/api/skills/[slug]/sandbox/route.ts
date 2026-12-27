@@ -172,7 +172,7 @@ export async function POST(
     ownerUserId: principal.identityUserId,
     workspaceId: principal.identityWorkspaceId,
     modelProvider: "openai",
-    modelId: process.env.AGENT_LEARNER_SANDBOX_MODEL || "gpt-4o-mini",
+    modelId: process.env.AGENT_LEARNER_SANDBOX_MODEL || "gpt-6-luna",
     metadata: {
       source: "commonlab_skill_sandbox",
       courseSlug: course.slug,

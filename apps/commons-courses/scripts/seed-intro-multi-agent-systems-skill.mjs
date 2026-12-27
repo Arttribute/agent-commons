@@ -687,7 +687,7 @@ function createSkillPack(assetUrls) {
             minScore: 74,
             rubric:
               "Score clarity of the shared goal, role separation, handoff rules, memory use, and whether A2A is treated as communication support rather than a complete coordination strategy.",
-            model: "gpt-4o-mini",
+            model: "gpt-6-luna",
           },
           creditReward: 220,
           completionEventType: "agent_sandbox_completed",

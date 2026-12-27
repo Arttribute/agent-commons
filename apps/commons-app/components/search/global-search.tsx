@@ -11,6 +11,7 @@ import {
   CommandItem,
   CommandSeparator,
 } from "@/components/ui/command";
+import { DialogTitle } from "@/components/ui/dialog";
 import {
   Bot,
   MessageSquare,
@@ -110,6 +111,7 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
+      <DialogTitle className="sr-only">Search Agent Commons</DialogTitle>
       <CommandInput placeholder="Search agents, sessions, tools, tasks, workflows…" />
       <CommandList className="max-h-[60vh]">
         <CommandEmpty>

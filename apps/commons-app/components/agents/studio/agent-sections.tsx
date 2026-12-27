@@ -76,6 +76,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentSkills } from "@/hooks/use-skills";
 import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { ModelField } from "@/components/agents/model-field";
+import { MediaDefaultsFields } from "@/components/agents/media-defaults";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useAgentWallet, useWalletActivity } from "@/hooks/use-wallet";
 import { walletNetwork } from "@/lib/wallet-networks";
@@ -99,19 +101,6 @@ export type SectionKey =
   | "usage"
   | "memory"
   | "wallet";
-
-
-const modelProviders = [
-  "openai",
-  "anthropic",
-  "google",
-  "mistral",
-  "groq",
-  "openrouter",
-  "xai",
-  "custom",
-  "ollama",
-];
 
 const EmbeddedSectionContext = createContext(false);
 
@@ -206,6 +195,9 @@ function formFromAgent(agent: CommonAgent) {
       topP: String((agent as any).topP ?? 1),
       presencePenalty: String((agent as any).presencePenalty ?? 0),
       frequencyPenalty: String((agent as any).frequencyPenalty ?? 0),
+      ttsProvider: agent.ttsProvider ?? "",
+      ttsVoice: agent.ttsVoice ?? "",
+      mediaModels: { ...agent.mediaModels } as Record<string, string>,
   };
 }
 
@@ -238,10 +230,12 @@ export function SetupView({
     runtimeType === "openclaw" || runtimeType === "hermes";
   const initialForm = useMemo(() => formFromAgent(agent), [agent]);
   const [form, setForm] = useState(initialForm);
-  const modelCatalog = useModelCatalog(mode !== "private-local" && runtimeType === "native" && show("model"));
-  const modelArkModels = modelCatalog.filter((model) => model.provider === "byteplus");
+  const modelCatalog = useModelCatalog(mode !== "private-local" && show("model"));
   const usesModelArk = form.modelProvider === "byteplus";
-  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+  // A key belongs to one provider, so it does not carry over to another.
+  const savedKey = Boolean(agent.hasModelApiKey) && form.modelProvider === initialForm.modelProvider;
+  const [forgetKey, setForgetKey] = useState(false);
+  const dirty = forgetKey || JSON.stringify(form) !== JSON.stringify(initialForm);
 
   useEffect(() => {
     if (mode !== "private-local") return;
@@ -250,6 +244,7 @@ export function SetupView({
 
   useEffect(() => {
     setForm(initialForm);
+    setForgetKey(false);
   }, [initialForm]);
 
   const save = async () => {
@@ -268,6 +263,7 @@ export function SetupView({
           persona: form.persona,
           instructions: form.instructions,
           model: form.modelId,
+          mediaModels: form.mediaModels,
         });
         const updated = state.agents.find((candidate) => candidate.id === agent.agentId);
         if (!updated) throw new Error("Local agent not found after saving.");
@@ -279,11 +275,12 @@ export function SetupView({
       const modelChanged =
         form.modelProvider !== ((agent as any).modelProvider || "openai") ||
         form.modelId !== ((agent as any).modelId || "") ||
+        forgetKey ||
         Boolean(form.modelApiKey.trim());
       const { modelApiKey, ...formValues } = form;
       const payload = {
         ...formValues,
-        ...(modelApiKey.trim() ? { modelApiKey: modelApiKey.trim() } : {}),
+        ...(modelApiKey.trim() ? { modelApiKey: modelApiKey.trim() } : forgetKey ? { modelApiKey: null } : {}),
         conversationStarters: form.conversationStarters
           .map((starter) => ({
             label: starter.label.trim() || starter.prompt.trim(),
@@ -296,6 +293,8 @@ export function SetupView({
         topP: Number(form.topP),
         presencePenalty: Number(form.presencePenalty),
         frequencyPenalty: Number(form.frequencyPenalty),
+        ttsProvider: form.ttsProvider || null,
+        ttsVoice: form.ttsVoice || null,
       };
       const res = await fetch(`/api/agents/${agent.agentId}`, {
         method: "PUT",
@@ -606,87 +605,45 @@ export function SetupView({
               </select>
               <p className="text-xs text-muted-foreground">Download more models in General settings. Changes to this agent apply to its next run.</p>
             </div> : <div className="grid gap-3 md:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label>Provider</Label>
-                <Select
-                  value={form.modelProvider}
+              <div className="min-w-0 md:col-span-2">
+                <ModelField
+                  models={modelCatalog}
+                  value={{ provider: form.modelProvider, modelId: form.modelId }}
                   disabled={!isOwner}
-                  onValueChange={(value) => setForm((f) => ({
+                  managed={isManagedRuntime}
+                  onChange={({ provider, modelId }) => setForm((f) => ({
                     ...f,
-                    modelProvider: value,
-                    modelId: value === "byteplus"
-                      ? modelArkModels[0]?.modelId ?? ""
-                      : f.modelProvider === "byteplus" ? "" : f.modelId,
-                    ...(value === "byteplus" ? { modelApiKey: "", modelBaseUrl: "" } : {}),
+                    modelProvider: provider,
+                    modelId,
+                    ...(provider !== f.modelProvider ? { modelApiKey: "", modelBaseUrl: "" } : {}),
                   }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {modelProviders
-                      .filter(
-                        (provider) =>
-                          !isManagedRuntime ||
-                          (provider !== "custom" && provider !== "ollama"),
-                      )
-                      .map((provider) => (
-                        <SelectItem key={provider} value={provider}>
-                          {provider}
-                        </SelectItem>
-                      ))}
-                    {(modelArkModels.length > 0 || usesModelArk) && (
-                      <SelectItem value="byteplus">BytePlus ModelArk</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <Label>{usesModelArk ? "Model" : "Model ID"}</Label>
-                {usesModelArk ? (
-                  <Select
-                    value={form.modelId}
-                    disabled={!isOwner}
-                    onValueChange={(modelId) => setForm((f) => ({ ...f, modelId }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select model" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {form.modelId && !modelArkModels.some((model) => model.modelId === form.modelId) && (
-                        <SelectItem value={form.modelId} disabled>{form.modelId}</SelectItem>
-                      )}
-                      {modelArkModels.map((model) => (
-                        <SelectItem key={model.modelId} value={model.modelId}>
-                          {model.displayName || model.modelId}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : <Input
-                  value={form.modelId}
-                  disabled={!isOwner}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, modelId: e.target.value }))
-                  }
-                />}
+                />
               </div>
               {!usesModelArk && <div className="grid gap-1.5 md:col-span-2">
                 <Label className="flex items-center gap-1.5">
                   Provider API key
-                  <InfoHint label="About provider keys">Optional. Without a key the agent uses Agent Commons credentials when they exist for this provider.</InfoHint>
+                  <InfoHint label="About provider keys">Your own key for this provider. Without one, the agent runs on Agent Commons and its use is charged to your balance. Models marked as running on your own key need one.</InfoHint>
                 </Label>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  value={form.modelApiKey}
-                  disabled={!isOwner}
-                  placeholder="Optional. Leave blank to keep the current key"
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, modelApiKey: e.target.value }))
-                  }
-                />
-
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    aria-label="Provider API key"
+                    className="rounded-lg"
+                    value={form.modelApiKey}
+                    disabled={!isOwner}
+                    placeholder={savedKey && !forgetKey ? "A key is saved. Type a new one to replace it" : "Optional"}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, modelApiKey: e.target.value }))
+                    }
+                  />
+                  {savedKey && isOwner && (
+                    <Button type="button" variant="outline" className="h-10 shrink-0 rounded-lg" onClick={() => { setForgetKey((forget) => !forget); setForm((f) => ({ ...f, modelApiKey: "" })); }}>
+                      {forgetKey ? "Keep key" : "Remove"}
+                    </Button>
+                  )}
+                </div>
+                {forgetKey && <p className="text-xs text-muted-foreground">The saved key is removed when you save.</p>}
               </div>}
               {!isManagedRuntime && (
                 <button
@@ -699,7 +656,7 @@ export function SetupView({
                   Advanced settings
                 </button>
               )}
-              {!isManagedRuntime && showAdvanced && !usesModelArk && (
+              {!isManagedRuntime && !usesModelArk && (showAdvanced || form.modelProvider === "custom") && (
                 <div className="grid gap-1.5 md:col-span-2">
                   <Label>Base URL</Label>
                   <Input
@@ -740,6 +697,16 @@ export function SetupView({
                 </>
               )}
             </div>}
+            {show("model") && (
+              <div className="mt-6">
+                <MediaDefaultsFields
+                  local={mode === "private-local"}
+                  disabled={!isOwner}
+                  value={{ ttsProvider: form.ttsProvider, ttsVoice: form.ttsVoice, mediaModels: form.mediaModels }}
+                  onChange={(value) => setForm((f) => ({ ...f, ...value }))}
+                />
+              </div>
+            )}
           </FormPanel>
           {!isManagedRuntime && part === "all" && (
             <AgentAutonomy agentId={agent.agentId} isOwner={isOwner} />
