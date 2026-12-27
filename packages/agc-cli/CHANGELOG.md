@@ -1,5 +1,16 @@
 # @agent-commons/cli
 
+## 0.8.0
+
+### Minor Changes
+
+- 78df2ef: Set up a project in one step with `agc init`, let coding assistants do it with `agc mcp serve`, and add `agc models`, `agc requests`, `agc workspaces` and `agc keys rotate`.
+
+### Patch Changes
+
+- Updated dependencies [78df2ef]
+  - @agent-commons/sdk@0.22.0
+
 ## 0.7.12
 
 ### Patch Changes

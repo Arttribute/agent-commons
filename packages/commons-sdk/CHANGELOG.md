@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.22.0
+
+### Minor Changes
+
+- 78df2ef: Manage workspaces, teammates, projects and API keys, read request logs and usage, list the model catalogue, and call models directly with `chat.complete`.
+
 ## 0.21.0
 
 ### Minor Changes
