@@ -79,6 +79,8 @@ export function buildAnthropicModel(config: ModelConfig): ChatAnthropic {
       extra.outputConfig = { effort: 'low' };
     } else if (effort) {
       extra.thinking = { type: 'adaptive' };
+      // Thinking only runs with the default sampling.
+      omitSampling = true;
       // xhigh only exists on Opus 4.7+/Sonnet 5/Fable — clamp to high on 4.6.
       extra.outputConfig = {
         effort:
