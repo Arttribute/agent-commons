@@ -135,6 +135,15 @@ export class SessionService {
     return { session: created, created: true };
   }
 
+  /** The chat itself, without its child sessions. */
+  public async getSessionRow(id: string) {
+    return (
+      (await this.db.query.session.findFirst({
+        where: (t) => eq(t.sessionId, id),
+      })) ?? null
+    );
+  }
+
   public async getSession(props: { id: string }) {
     const session = await this.db.query.session.findFirst({
       where: (t) => eq(t.sessionId, props.id),

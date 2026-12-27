@@ -1,0 +1,66 @@
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index f7f58d1..dcecefb 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -49,6 +49,8 @@ const errorFields = {
+   82  : 'routine'            // R
+ }
+ 
++const isPlain = x => x === null || ['string', 'number', 'boolean', 'bigint'].includes(typeof x)
++
+ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose = noop } = {}) {
+   const {
+     ssl,
+@@ -167,6 +169,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       build(q)
+       return write(toBuffer(q))
+         && !q.describeFirst
++        && !q.oneTrip
+         && !q.cursorFn
+         && sent.length < max_pipeline
+         && (!q.options.onexecute || q.options.onexecute(connection))
+@@ -230,7 +233,10 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // Plain values need no server types first, so an unnamed query goes out in one
++    // trip. It still holds its connection until it ends, as a described query does.
++    q.oneTrip = !q.onlyDescribe && !q.prepare && parameters.length > 0 && parameters.every(isPlain)
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.oneTrip)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+diff --git a/src/connection.js b/src/connection.js
+index 97cc97e..7425eee 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -49,6 +49,8 @@ const errorFields = {
+   82  : 'routine'            // R
+ }
+ 
++const isPlain = x => x === null || ['string', 'number', 'boolean', 'bigint'].includes(typeof x)
++
+ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose = noop } = {}) {
+   const {
+     ssl,
+@@ -167,6 +169,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       build(q)
+       return write(toBuffer(q))
+         && !q.describeFirst
++        && !q.oneTrip
+         && !q.cursorFn
+         && sent.length < max_pipeline
+         && (!q.options.onexecute || q.options.onexecute(connection))
+@@ -230,7 +233,10 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // Plain values need no server types first, so an unnamed query goes out in one
++    // trip. It still holds its connection until it ends, as a described query does.
++    q.oneTrip = !q.onlyDescribe && !q.prepare && parameters.length > 0 && parameters.every(isPlain)
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.oneTrip)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
