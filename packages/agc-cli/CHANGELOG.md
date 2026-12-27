@@ -1,5 +1,13 @@
 # @agent-commons/cli
 
+## 0.8.1
+
+### Patch Changes
+
+- ad823fc: `agc library` lists your files again. Lists print whole IDs, so you can paste them into the next command.
+- Updated dependencies [ad823fc]
+  - @agent-commons/sdk@0.23.0
+
 ## 0.8.0
 
 ### Minor Changes
