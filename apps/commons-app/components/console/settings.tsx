@@ -8,6 +8,8 @@ import { Panel, Problem, useLoad } from "@/components/developers/kit";
 import { useConsole, useParam, type Project, type Workspace } from "./context";
 import { Samples } from "./code";
 import { roleName } from "./roles";
+import { HandOver } from "./hand-over";
+import { MoveProject } from "./move-project";
 import { Confirm, Environment, Field, Gate, Id, Page, Tabs, Waiting, day, platform, useAction, when } from "./ui";
 import { ProjectForm } from "./workspace-forms";
 
@@ -30,7 +32,9 @@ function ProjectSettings({ project }: { project: Project }) {
   const { can, reload, choose, workspace } = useConsole();
   const [editing, setEditing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [moving, setMoving] = useParam("move");
   const manage = can("projects.manage");
+  const movable = Boolean(workspace?.permissions.includes("projects.manage"));
   return (
     <>
       <Panel title="Project" action={manage && <Button variant="outline" size="sm" className="h-8 rounded-lg bg-white" onClick={() => setEditing(true)}><Pencil strokeWidth={1.75} />Edit</Button>} className="pb-3">
@@ -42,11 +46,18 @@ function ProjectSettings({ project }: { project: Project }) {
           <div><dt>Created</dt><dd>{day(project.createdAt)}</dd></div>
         </Rows>
       </Panel>
+      {movable && (
+        <Panel title={workspace?.kind === "personal" ? "Share or hand over" : "Move to another workspace"}><div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-sm leading-6 text-muted-foreground">{workspace?.kind === "personal"
+          ? "Move this project to a team workspace to work on it with others, or to make someone else its owner. Its keys stay the same and its app keeps running."
+          : "Its keys, files, limits and history go along, and its app keeps running."}</p>
+          <Button variant="outline" className="h-9 rounded-lg bg-white" onClick={() => setMoving("1")}>Move project</Button></div></Panel>
+      )}
       {manage && <Export projectId={project.id} />}
       {manage && (
         <Panel title="Archive this project"><div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-sm leading-6 text-muted-foreground">Its keys stop working at once. Files, logs and usage are kept, and you can restore the project later.</p>
           <Button variant="outline" className="h-9 rounded-lg bg-white text-red-700 hover:text-red-700 dark:text-red-400" onClick={() => setClosing(true)}>Archive project</Button></div></Panel>
       )}
+      {movable && <MoveProject project={project} open={moving === "1"} onOpenChange={(open) => setMoving(open ? "1" : null)} />}
       <ProjectForm open={editing} onOpenChange={setEditing} project={project} />
       <Confirm open={closing} onOpenChange={setClosing} title={`Archive ${project.name}?`} action="Archive project"
         onConfirm={async () => { await platform("PATCH", `projects/${project.id}`, { status: "archived" }); await reload(); choose({ workspace: workspace!.id }, "/developers/projects"); }}>
@@ -105,6 +116,8 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
   const [name, setName] = useState(workspace.name);
   const [saved, setSaved] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [handing, setHanding] = useParam("handover");
+  const owner = workspace.role === "owner" && workspace.kind !== "personal";
   return (
     <>
       <Panel title="Workspace">
@@ -124,6 +137,11 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
           <div><dt>Created</dt><dd>{day(workspace.createdAt)}</dd></div>
         </Rows>
       </Panel>
+      {owner && (
+        <Panel title="Hand over"><div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-sm leading-6 text-muted-foreground">Make someone else the owner of this workspace, with its projects, keys, team and billing. You choose what you can still do afterwards.</p>
+          <Button variant="outline" className="h-9 rounded-lg bg-white" onClick={() => setHanding("1")}>Hand over</Button></div></Panel>
+      )}
+      {owner && <HandOver workspace={workspace} open={handing === "1"} onOpenChange={(open) => setHanding(open ? "1" : null)} />}
       {can("workspace.close") && workspace.kind !== "personal" && (
         <Panel title="Close this workspace"><div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-sm leading-6 text-muted-foreground">Every key stops working, projects are archived and everyone loses access. This cannot be undone here.</p>
           <Button variant="outline" className="h-9 rounded-lg bg-white text-red-700 hover:text-red-700 dark:text-red-400" onClick={() => setClosing(true)}>Close workspace</Button></div></Panel>
@@ -149,6 +167,9 @@ const said: Record<string, (event: Event) => string> = {
   "member.left": () => "left the workspace",
   "project.created": (event) => `created the project ${event.target}`,
   "project.updated": (event) => `edited the project ${event.target}`,
+  "project.moved_in": (event) => `moved the project ${event.target} here from ${event.detail.from}`,
+  "project.moved_out": (event) => `moved the project ${event.target} to ${event.detail.to}`,
+  "workspace.handed_over": (event) => `made ${event.target} the owner`,
   "project.archived": (event) => `archived the project ${event.target}`,
   "project.restored": (event) => `restored the project ${event.target}`,
   "key.created": (event) => `created the key ${event.target}`,

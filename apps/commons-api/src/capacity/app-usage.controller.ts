@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
@@ -162,5 +163,15 @@ export class DeveloperController {
   @Put('balance/auto')
   async auto(@Req() req: Request, @Body() body: AutoTopup) {
     return { data: await this.billing.setAuto(this.owner(req), body) };
+  }
+
+  @Delete('balance/card')
+  async removeCard(@Req() req: Request) {
+    return { data: await this.billing.removeCard(this.owner(req)) };
+  }
+
+  @Put('balance/contact')
+  async contact(@Req() req: Request, @Body() body: { email?: unknown }) {
+    return { data: await this.billing.setContact(this.owner(req), body?.email) };
   }
 }

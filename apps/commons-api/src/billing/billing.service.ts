@@ -297,6 +297,39 @@ export class BillingService {
     };
   }
 
+  /** Where receipts go. Nobody has been asked for one before the first payment. */
+  async contact(principalId: string): Promise<string | null> {
+    const row = await this.db.query.billingCustomer.findFirst({
+      columns: { email: true },
+      where: eq(schema.billingCustomer.principalId, principalId),
+    });
+    return row?.email ?? null;
+  }
+
+  async setContact(principalId: string, email: string) {
+    const row = await this.db.query.billingCustomer.findFirst({
+      where: eq(schema.billingCustomer.principalId, principalId),
+    });
+    // The first payment sets it to whoever pays.
+    if (!row) return;
+    await this.stripe.stripe.customers.update(row.stripeCustomerId, { email });
+    await this.db
+      .update(schema.billingCustomer)
+      .set({ email })
+      .where(eq(schema.billingCustomer.principalId, principalId));
+  }
+
+  /** Detaches a card, unless a subscription is still paid with it. */
+  async forgetCard(principalId: string, paymentMethodId: string) {
+    const { defaultPaymentMethodId, paymentMethods } =
+      await this.listPaymentMethods(principalId);
+    if (
+      paymentMethodId !== defaultPaymentMethodId &&
+      paymentMethods.some((card) => card.id === paymentMethodId)
+    )
+      await this.stripe.stripe.paymentMethods.detach(paymentMethodId);
+  }
+
   /** Current plan + entitlements for a principal. */
   async getSubscription(principalId: string) {
     const plan = await this.entitlements.getPlan(principalId);

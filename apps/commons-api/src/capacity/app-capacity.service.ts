@@ -120,7 +120,8 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
     this.capacities.delete(app.projectId + '\n' + app.principalId);
   }
 
-  private async read(app: App): Promise<Capacity> {
+  /** As it is now, without remembering it for the calls that follow. */
+  async read(app: App): Promise<Capacity> {
     const [plan, rows] = await Promise.all([
       this.entitlements.getPlan(app.principalId),
       this.db.execute(sql`
@@ -129,11 +130,19 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
         from app_capacity where project_id = ${app.projectId}
         union all
         select 1, answers_at_once, requests_per_minute, user_answers_at_once, user_requests_per_minute, monthly_budget
-        from app_control where project_id = ${app.projectId} and principal_id = ${app.principalId}`),
+        from app_control where project_id = ${app.projectId} and principal_id = ${app.principalId}
+        union all
+        select 2, (kept->>'answersAtOnce')::int, (kept->>'requestsPerMinute')::int,
+          (kept->>'userAnswersAtOnce')::int, (kept->>'userRequestsPerMinute')::int, null
+        from app_owner where project_id = ${app.projectId} and principal_id = ${app.principalId}
+          and exists (select 1 from developer_account where principal_id = ${app.principalId} and active)`),
     ]);
     const granted = Array.from(rows).find((row) => Number(row.own) === 0);
     const chosen = Array.from(rows).find((row) => Number(row.own) === 1);
+    const kept = Array.from(rows).find((row) => Number(row.own) === 2);
     const allowed = { ...planLimits[plan.key] };
+    for (const name of limitNames)
+      allowed[name] = Math.max(allowed[name], Number(kept?.[name] ?? 0));
     for (const name of limitNames)
       if (granted?.[name]) allowed[name] = Number(granted[name]);
     // The account's own agent allowance is a floor, never a loss.

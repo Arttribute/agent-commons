@@ -402,9 +402,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     string,
     { agent: ReturnType<AgentService['getAgent']>; until: number }
   >();
-  private recentAgent(input: { agentId: string }) {
+  private recentAgent(input: { agentId: string; fresh?: boolean }) {
     const known = this.recentAgents.get(input.agentId);
-    if (known && known.until > Date.now()) return known.agent;
+    if (!input.fresh && known && known.until > Date.now()) return known.agent;
     if (this.recentAgents.size > 1_000) this.recentAgents.clear();
     const agent = this.getAgent(input);
     this.recentAgents.set(input.agentId, { agent, until: Date.now() + 5_000 });
@@ -1193,7 +1193,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             );
           }
           if (billingOwnerId) {
-            const authorize = () => this.usageService.authorizeAgentRun({
+            const authorize = () => this.appMeter.authorizeRun({
               principalId: billingOwnerId,
               applicationModelAccess: props[APPLICATION_MODEL_ACCESS],
               workspaceId: agent.workspaceId,

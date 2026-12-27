@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Problem, useLoad } from "@/components/developers/kit";
 import { cn } from "@/lib/utils";
 import { useConsole, useParam, type Workspace } from "./context";
+import { HandOver } from "./hand-over";
 import { Pick } from "./pick";
 import { RolesDrawer, roleName, roles, type Role } from "./roles";
 import { Confirm, CopyButton, Drawer, Empty, Field, Gate, Page, Status, Table, Tag, Waiting, ago, day, platform, useAction } from "./ui";
@@ -48,6 +49,7 @@ function Members({ workspace }: { workspace: Workspace }) {
   const [sent, setSent] = useState<Sent[] | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [keep, setKeep] = useState(false);
+  const [heir, setHeir] = useState<Member | null>(null);
   const { busy, problem, run } = useAction();
   const manage = can("members.manage");
   const owner = workspace.role === "owner";
@@ -78,7 +80,7 @@ function Members({ workspace }: { workspace: Workspace }) {
                 <td className="tabular-nums text-muted-foreground">{member.keys || "–"}</td>
                 <td className="whitespace-nowrap text-muted-foreground">{day(member.joinedAt)}</td>
                 <td className="w-12 text-right">{(member.you ? !(member.role === "owner" && owners === 1) : mayChange(member)) && (
-                  <RowMenu label={`Actions for ${member.name ?? member.email}`}><DropdownMenuItem className="text-red-700 focus:text-red-700 dark:text-red-400" onSelect={() => { setKeep(false); setRemoving(member); }}>{member.you ? "Leave workspace" : "Remove from workspace"}</DropdownMenuItem></RowMenu>
+                  <RowMenu label={`Actions for ${member.name ?? member.email}`}>{owner && !member.you && <DropdownMenuItem onSelect={() => setHeir(member)}>Hand over to them</DropdownMenuItem>}<DropdownMenuItem className="text-red-700 focus:text-red-700 dark:text-red-400" onSelect={() => { setKeep(member.you); setRemoving(member); }}>{member.you ? "Leave workspace" : "Remove from workspace"}</DropdownMenuItem></RowMenu>
                 )}</td>
               </tr>
             ))}
@@ -109,6 +111,7 @@ function Members({ workspace }: { workspace: Workspace }) {
         ))}</ul>
       </Drawer>
       <RolesDrawer open={roleHelp} onOpenChange={setRoleHelp} />
+      {owner && <HandOver workspace={workspace} open={Boolean(heir)} to={heir?.userId} onOpenChange={(open) => { if (!open) setHeir(null); }} onDone={() => void people.reload()} />}
       <Confirm open={Boolean(removing)} onOpenChange={(open) => { if (!open) setRemoving(null); }} action={removing?.you ? "Leave" : "Remove"}
         title={removing?.you ? `Leave ${workspace.name}?` : `Remove ${removing?.name ?? removing?.email ?? "this person"}?`}
         onConfirm={async () => {
@@ -117,9 +120,9 @@ function Members({ workspace }: { workspace: Workspace }) {
           else await people.reload();
         }}>
         <p>{removing?.you ? "You lose access at once. Someone has to invite you again to come back." : "They lose access at once. Projects and agents they made stay in the workspace."}</p>
-        {Boolean(removing?.keys) && !removing?.you && (
+        {Boolean(removing?.keys) && (
           <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-foreground"><Checkbox className="mt-1" checked={keep} onCheckedChange={(on) => setKeep(on === true)} />
-            <span>Keep their {removing!.keys === 1 ? "API key" : `${removing!.keys} API keys`} working<span className="block text-xs leading-5 text-muted-foreground">Only if a live app uses {removing!.keys === 1 ? "it" : "them"}. Replace {removing!.keys === 1 ? "it" : "them"} soon, because they may have a copy.</span></span></label>
+            <span>Keep {removing!.you ? "your" : "their"} {removing!.keys === 1 ? "API key" : `${removing!.keys} API keys`} working<span className="block text-xs leading-5 text-muted-foreground">{removing!.you ? `Live apps may use ${removing!.keys === 1 ? "it" : "them"}. The team can replace ${removing!.keys === 1 ? "it" : "them"} without a break.` : `Only if a live app uses ${removing!.keys === 1 ? "it" : "them"}. Replace ${removing!.keys === 1 ? "it" : "them"} soon, because they may have a copy.`}</span></span></label>
         )}
       </Confirm>
     </Page>
@@ -168,7 +171,7 @@ function InvitePeople({ open, onOpenChange, onSent, workspace, showRoles }: {
           <Input id="invite-emails" autoFocus autoComplete="off" inputMode="email" className="h-9 rounded-lg" value={emails} placeholder="name@company.com" onChange={(event) => setEmails(event.target.value)} />
         </Field>
         <fieldset><legend className="mb-2 flex w-full items-center justify-between text-sm">Role<button type="button" className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={showRoles}>Compare roles</button></legend>
-          <div className="space-y-2">{roles.filter((item) => item.id !== "owner").map((item) => (
+          <div className="space-y-2">{(workspace.role === "owner" ? [...roles.slice(1), roles[0]] : roles.slice(1)).map((item) => (
             <label key={item.id} className={cn("flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", role === item.id ? "border-foreground bg-accent/60" : "border-border hover:bg-accent/40")}>
               <input type="radio" name="role" className="mt-1 accent-stone-900 dark:accent-stone-200" checked={role === item.id} onChange={() => setRole(item.id)} />
               <span className="text-sm">{item.label}<span className="block text-xs leading-5 text-muted-foreground">{item.text}</span></span></label>

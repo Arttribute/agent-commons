@@ -26,6 +26,21 @@ export async function POST(request: NextRequest) {
   });
 }
 
+/** Who gets the receipts. */
+export async function PATCH(request: NextRequest) {
+  const { access, refused } = await forWorkspace(workspaceOf(request), "billing.manage");
+  if (!access) return refused;
+  const { email } = await request.json().catch(() => ({}));
+  return proxyBackend("/v1/developer/balance/contact", { method: "PUT", body: { email }, account: access.principalId });
+}
+
+/** Forgets the saved card. Automatic top-ups stop with it. */
+export async function DELETE(request: NextRequest) {
+  const { access, refused } = await forWorkspace(workspaceOf(request), "billing.manage");
+  if (!access) return refused;
+  return proxyBackend("/v1/developer/balance/card", { method: "DELETE", account: access.principalId });
+}
+
 /** Automatic top-ups. */
 export async function PUT(request: NextRequest) {
   const { access, refused } = await forWorkspace(workspaceOf(request), "billing.manage");

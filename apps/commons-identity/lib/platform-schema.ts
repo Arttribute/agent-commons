@@ -16,7 +16,7 @@ create table if not exists commons_workspace_invite (
   id text primary key,
   workspace_id text not null references commons_workspace(id) on delete cascade,
   email text not null,
-  role text not null check (role in ('admin', 'member', 'billing', 'viewer')),
+  role text not null check (role in ('owner', 'admin', 'member', 'billing', 'viewer')),
   token_hash text not null unique,
   status text not null default 'pending'
     check (status in ('pending', 'accepted', 'revoked')),
@@ -44,6 +44,12 @@ create table if not exists commons_audit_event (
 );
 create index if not exists commons_audit_event_workspace_idx
   on commons_audit_event(workspace_id, id);
+
+-- An owner may invite the person who takes over from them.
+alter table commons_workspace_invite
+  drop constraint if exists commons_workspace_invite_role_check,
+  add constraint commons_workspace_invite_role_check
+    check (role in ('owner', 'admin', 'member', 'billing', 'viewer'));
 
 alter table commons_api_usage_event add column if not exists api_key_id text;
 alter table commons_api_usage_event add column if not exists error_type text;

@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Problem, reason } from "@/components/developers/kit";
 import type { ModelKind } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
-import { useParam } from "../context";
+import { useConsole, useParam } from "../context";
 import { agentSamples } from "../models/samples";
 import { Pick } from "../pick";
 import { Drawer, Empty, Field, Id, Waiting, duration } from "../ui";
@@ -30,7 +30,8 @@ export function useAgents(call: PlayCall) {
       .catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : reason(null, "The agents could not be loaded.")); });
     return () => { current = false; };
   }, [call, round]);
-  return { agents, error, reload: () => setRound((now) => now + 1), add: (agent: Agent) => setAgents((now) => [agent, ...(now ?? [])]) };
+  const put = (agent: Agent) => setAgents((now) => (now?.some((item) => item.agentId === agent.agentId) ? now.map((item) => (item.agentId === agent.agentId ? { ...item, ...agent } : item)) : [agent, ...(now ?? [])]));
+  return { agents, error, reload: () => setRound((now) => now + 1), put };
 }
 
 type Step = { id: string; name: string; status: "running" | "done" | "failed"; input?: unknown; result?: unknown; ms?: number };
@@ -42,9 +43,11 @@ const show = (value: unknown) => (typeof value === "string" ? value : JSON.strin
 
 export function AgentsPlay({ project, catalog }: PlayProps) {
   const call = usePlayCall(project.id);
-  const { agents, error: failed, reload, add } = useAgents(call);
+  const { workspace } = useConsole();
+  const { agents, error: failed, reload, put } = useAgents(call);
   const [asked, setAsked] = useParam("agent");
-  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<"new" | "edit" | null>(null);
+  const setCreating = (open: boolean) => setForm(open ? "new" : null);
   const [talks, setTalks] = useKept<Record<string, Talk>>(`agents:${project.id}`, {});
   const [draft, setDraft] = useKept(`agents-draft:${project.id}`, "");
   const abort = useRef<AbortController | null>(null);
@@ -102,7 +105,9 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
         {agent && <dl className="space-y-3 text-sm"><div><dt className="text-xs text-muted-foreground">ID</dt><dd className="mt-1"><Id value={agent.agentId} /></dd></div>
           <div><dt className="text-xs text-muted-foreground">Model</dt><dd className="mt-1">{catalog.models.find((model) => model.id === agent.modelId)?.name ?? agent.modelId ?? "Default"}</dd></div>
           {agent.instructions && <div><dt className="text-xs text-muted-foreground">Instructions</dt><dd className="mt-1 line-clamp-6 whitespace-pre-wrap leading-6">{agent.instructions}</dd></div>}</dl>}
-        {agent && <a href={`/studio/agents/${agent.agentId}`} className="inline-block text-sm underline underline-offset-4">Edit its tools, skills and memory</a>}
+        {agent && <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><Button variant="outline" className="h-9 rounded-lg bg-white" onClick={() => setForm("edit")}>Edit agent</Button>
+          {/* Studio is for a person's own agents. A team's are edited here. */}
+          {workspace?.kind === "personal" && <a href={`/studio/agents/${agent.agentId}`} className="text-sm underline underline-offset-4">Tools, skills and memory</a>}</div>}
         <SideNote>An agent keeps its instructions, tools and memory between calls, so your app only sends the message. Send the same session ID to carry on a conversation.</SideNote>
       </>}>
       <div {...follow} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8" aria-live="polite">
@@ -128,7 +133,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
           {live ? <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Square className="h-3 w-3 fill-current" /></button>
             : <button type="submit" aria-label="Send" disabled={!draft.trim()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-30"><ArrowUp className="h-4 w-4" strokeWidth={2} /></button>}
         </form></div>}
-      <NewAgent open={creating} onOpenChange={setCreating} call={call} catalog={catalog} onMade={(made) => { add(made); setAsked(made.agentId); }} />
+      <AgentForm open={form !== null} agent={form === "edit" ? agent : undefined} onOpenChange={(open) => { if (!open) setForm(null); }} call={call} catalog={catalog} onSaved={(saved) => { put(saved); setAsked(saved.agentId); }} />
     </PlayFrame>
   );
 }
@@ -152,30 +157,38 @@ const starters = [
   { label: "Support", name: "Support", text: "You answer customer questions for our product. Be warm and brief. When you cannot solve something, say that a person will follow up." },
 ];
 
-export function NewAgent({ open, onOpenChange, call, catalog, onMade }: { open: boolean; onOpenChange: (open: boolean) => void; call: PlayCall; catalog: PlayProps["catalog"]; onMade: (agent: Agent) => void }) {
+/** Makes an agent, or changes one. */
+export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; agent?: Agent; call: PlayCall; catalog: PlayProps["catalog"]; onSaved: (agent: Agent) => void }) {
   const kinds = useMemo<ModelKind[]>(() => ["text"], []);
   const [name, setName] = useState("");
-  const [instructions, setInstructions] = useState(starters[0].text);
-  const [model, setModel] = useState(startModel(catalog, kinds)?.id ?? "");
+  const [instructions, setInstructions] = useState("");
+  const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<PlayError | null>(null);
-  const create = async () => {
+  useEffect(() => {
+    if (!open) return;
+    setName(agent?.name ?? ""); setInstructions(agent ? agent.instructions ?? "" : starters[0].text);
+    setModel((agent ? agent.modelId : startModel(catalog, kinds)?.id) ?? ""); setError(null);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
     setBusy(true); setError(null);
     try {
       const picked = catalog.models.find((item) => item.id === model);
-      const response = await call("agents", { method: "POST", body: JSON.stringify({ name: name.trim(), instructions: instructions.trim(), modelProvider: picked?.host ?? picked?.maker ?? "openai", modelId: model }) });
-      onMade((await response.json()).data);
-      onOpenChange(false); setName("");
+      // An agent on a model that is not listed here keeps it until another is picked.
+      const uses = agent && agent.modelId === model ? {} : { modelProvider: picked?.host ?? picked?.maker ?? "openai", modelId: model };
+      const response = await call(agent ? `agents/${agent.agentId}` : "agents", { method: agent ? "PUT" : "POST", body: JSON.stringify({ name: name.trim(), instructions: instructions.trim(), ...uses }) });
+      onSaved((await response.json()).data);
+      onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof PlayError ? cause : new PlayError("The agent could not be created. Try again.", 0, null, null));
+      setError(cause instanceof PlayError ? cause : new PlayError(`The agent could not be ${agent ? "saved" : "created"}. Try again.`, 0, null, null));
     } finally { setBusy(false); }
   };
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title="New agent" description="It belongs to this workspace, and any project in it can run it." footer={<Button className="h-9 rounded-lg" disabled={!name.trim() || !instructions.trim() || busy} onClick={() => void create()}>{busy ? "Creating" : "Create agent"}</Button>}>
+    <Drawer open={open} onOpenChange={onOpenChange} title={agent ? "Edit agent" : "New agent"} description={agent ? "Every project that runs it gets the change at once." : "It belongs to this workspace, and any project in it can run it."} footer={<Button className="h-9 rounded-lg" disabled={!name.trim() || !instructions.trim() || busy} onClick={() => void save()}>{agent ? (busy ? "Saving" : "Save") : busy ? "Creating" : "Create agent"}</Button>}>
       <div className="space-y-5">
-        <Field label="Start from"><div className="flex flex-wrap gap-2">{starters.map((item) => <button key={item.label} type="button" onClick={() => { setInstructions(item.text); if (!name.trim() || starters.some((other) => other.name === name)) setName(item.name); }} className={cn("rounded-lg border px-3 py-1.5 text-sm transition-colors", instructions === item.text ? "border-foreground" : "border-border text-muted-foreground hover:bg-accent")}>{item.label}</button>)}</div></Field>
+        {!agent && <Field label="Start from"><div className="flex flex-wrap gap-2">{starters.map((item) => <button key={item.label} type="button" onClick={() => { setInstructions(item.text); if (!name.trim() || starters.some((other) => other.name === name)) setName(item.name); }} className={cn("rounded-lg border px-3 py-1.5 text-sm transition-colors", instructions === item.text ? "border-foreground" : "border-border text-muted-foreground hover:bg-accent")}>{item.label}</button>)}</div></Field>}
         <Field label="Name" htmlFor="agent-name"><Input id="agent-name" autoFocus className="h-9 rounded-lg" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="Instructions" htmlFor="agent-text"><Textarea id="agent-text" rows={7} className="rounded-lg text-sm" value={instructions} onChange={(event) => setInstructions(event.target.value)} /></Field>
+        <Field label="Instructions" htmlFor="agent-text"><Textarea id="agent-text" rows={agent ? 14 : 7} className="rounded-lg text-sm" value={instructions} onChange={(event) => setInstructions(event.target.value)} /></Field>
         <Field label="Model"><ModelPicker catalog={catalog} kinds={kinds} value={model} className="w-full" onChange={(next) => setModel(next.id)} /></Field>
         {error && <ErrorNote error={error} />}
       </div>

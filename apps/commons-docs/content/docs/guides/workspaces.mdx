@@ -38,7 +38,8 @@ Calls from every environment are real and cost the same.
 | Set limits and budgets | ✓ | ✓ | | | |
 | Invite people, change roles, see activity | ✓ | ✓ | | | |
 | See and manage billing | ✓ | ✓ | | ✓ | |
-| Close the workspace | ✓ | | | | |
+| Move projects to another workspace | ✓ | ✓ | | | |
+| Name other owners, hand over or close the workspace | ✓ | | | | |
 
 People can always edit the projects and keys they made themselves. A key's
 secret is shown only to the person who creates it.
@@ -56,6 +57,9 @@ npx -y @agent-commons/cli workspaces members --workspace wsp_123
 
 When you remove someone, the keys they made stop working unless you choose to
 keep them.
+
+To give a project or a whole workspace to someone else, see
+[Hand over a project](/docs/guides/handover).
 
 ## From code
 

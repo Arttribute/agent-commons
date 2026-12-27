@@ -1,9 +1,10 @@
 "use client";
 
 import { ConsoleLink } from "@/components/console/context";
+import { Confirm, Drawer, Field, useAction } from "@/components/console/ui";
 import { kindOf, priceLine } from "@/components/console/models/kinds";
 import { Pick } from "@/components/console/pick";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CreditCard, Download, Loader2, Plus, Search } from "lucide-react";
 import type { AppUsageReport, AppUsageTotals, AutoTopup, BillingCatalog, DeveloperBalance } from "@agent-commons/sdk";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
   const spend = useLoad<Spend>(`/api/developers/spend?${new URLSearchParams({ from, workspaceId })}`);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState<"card" | "receipts" | null>(null);
 
   if (!balance.data) return balance.error ? <Problem retry={balance.reload}>{balance.error}</Problem> : <Loading rows={2} />;
   const { data } = balance;
@@ -72,12 +74,17 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
               <Line name="Adds">{money(data.autoTopup.amountUsd)}</Line>
               <Line name="When below">{money(data.autoTopup.belowUsd)}</Line>
               <Line name="Used this month">{money(data.autoTopup.usedThisMonthUsd)} of {money(data.autoTopup.monthlyUsd)}</Line>
-              {data.card && <Line name="Card"><span className="capitalize">{data.card.brand ?? "Card"}</span> ending {data.card.last4}</Line>}
             </dl>
           ) : (
             <p className="text-sm leading-6 text-muted-foreground">{data.card
               ? "Off. Your card is saved, so you can switch it on at any time."
               : "Off. Switch it on when you add money, and set the most it may charge in a month."}</p>
+          )}
+          {(data.card || data.receiptsTo) && (
+            <dl className="mt-4 space-y-1 border-t border-border pt-3 text-sm">
+              {data.card && <Line name="Card"><span className="capitalize">{data.card.brand ?? "Card"}</span> ending {data.card.last4}{!readOnly && <Small onClick={() => setAsking("card")} label="Remove card">Remove</Small>}</Line>}
+              {data.receiptsTo && <Line name="Receipts"><span className="break-all">{data.receiptsTo}</span>{!readOnly && <Small onClick={() => setAsking("receipts")} label="Change who gets receipts">Change</Small>}</Line>}
+            </dl>
           )}
         </Panel>
       </div>
@@ -114,6 +121,11 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
 
       <AddMoney account={account} open={adding} onOpenChange={setAdding} balance={data} />
       <AutoSettings account={account} key={String(editing)} open={editing} onOpenChange={setEditing} balance={data} onSaved={balance.setData} />
+      <Confirm open={asking === "card"} onOpenChange={(open) => { if (!open) setAsking(null); }} title={`Remove the card ending ${data.card?.last4 ?? ""}?`} action="Remove card"
+        onConfirm={async () => balance.setData(await send(`/api/developers/balance?${account}`, "DELETE"))}>
+        {data.autoTopup.enabled ? "Automatic top-ups stop. " : ""}It can no longer be charged for this workspace. Your balance stays as it is, and you can add a card again when you add money.
+      </Confirm>
+      <Receipts account={account} open={asking === "receipts"} onOpenChange={(open) => { if (!open) setAsking(null); }} email={data.receiptsTo ?? ""} onSaved={balance.setData} />
     </>
   );
 }
@@ -124,6 +136,26 @@ const Note = ({ children }: { children: React.ReactNode }) => (
 const Line = ({ name, children }: { name: string; children: React.ReactNode }) => (
   <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{name}</dt><dd className="text-right tabular-nums">{children}</dd></div>
 );
+
+const Small = ({ children, label, onClick }: { children: React.ReactNode; label: string; onClick: () => void }) => (
+  <button type="button" aria-label={label} onClick={onClick} className="ml-2.5 rounded text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{children}</button>
+);
+
+function Receipts({ account, open, onOpenChange, email, onSaved }: { account: string; open: boolean; onOpenChange: (open: boolean) => void; email: string; onSaved: (next: DeveloperBalance) => void }) {
+  const { busy, problem, run, clear } = useAction();
+  const [value, setValue] = useState(email);
+  useEffect(() => { if (open) { setValue(email); clear(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} title="Receipts" description="Stripe sends a receipt for each payment."
+      footer={<><Button variant="ghost" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
+        <Button form="receipts" type="submit" className="h-9 rounded-lg" disabled={busy || !value.trim()}>{busy && <Loader2 className="animate-spin" />}Save</Button></>}>
+      <form id="receipts" onSubmit={(event) => { event.preventDefault(); void run(async () => { onSaved(await send(`/api/developers/balance?${account}`, "PATCH", { email: value.trim() })); onOpenChange(false); }); }}>
+        <Field label="Send them to" htmlFor="receipts-email"><Input id="receipts-email" type="email" autoFocus autoComplete="email" className="h-9 rounded-lg" value={value} onChange={(event) => setValue(event.target.value)} /></Field>
+        {problem && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">{problem}</p>}
+      </form>
+    </Drawer>
+  );
+}
 
 function Statement({ account }: { account: string }) {
   const months = useMemo(() => Array.from({ length: 12 }, (_, i) => {

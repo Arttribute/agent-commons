@@ -1319,6 +1319,8 @@ export type DeveloperBalance = {
   monthUsd: number;
   autoTopup: AutoTopup & { usedThisMonthUsd: number; stopped: string | null };
   card: { id: string; brand?: string; last4?: string } | null;
+  /** Who gets the receipts. Null before the first payment. */
+  receiptsTo?: string | null;
   limits: { minUsd: number; maxUsd: number };
   charges: {
     id: string;

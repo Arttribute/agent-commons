@@ -18,7 +18,7 @@ export type {
   ChatCompletion, ChatCompletionChunk, ChatContentPart, ChatFinish, ChatFunction, CompletionMessage, ChatRequest, ChatTokens, ChatToolCall,
 } from "./completions";
 export type {
-  ProjectAccess, ProjectStats, ReceivedInvite, RequestLog, RequestLogFilters, SentInvite, StatsRange,
+  AppAllowance, ProjectAccess, ProjectMove, ProjectStats, ReceivedInvite, RequestLog, RequestLogFilters, SentInvite, StatsRange,
   Workspace, WorkspaceActivity, WorkspaceInvite, WorkspaceMember, WorkspaceRole,
 } from "./platform";
 export {

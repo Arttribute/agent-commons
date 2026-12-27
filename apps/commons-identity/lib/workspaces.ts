@@ -11,7 +11,7 @@ export type Database = {
 /** An expected refusal, with the status and message the caller should see. */
 export class PlatformError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 410 | 429,
+    readonly status: 400 | 403 | 404 | 409 | 410 | 429 | 503,
     readonly code: string,
     message: string,
   ) {
@@ -281,9 +281,12 @@ export async function listMembers(database: Database, workspaceId: string, userI
   };
 }
 
-function inviteRole(value: unknown): Exclude<Role, "owner"> {
-  if (value === "admin" || value === "member" || value === "billing" || value === "viewer") return value;
-  throw new PlatformError(400, "invalid_role", "Role must be admin, member, billing or viewer.");
+function inviteRole(value: unknown, inviter: Role): Role {
+  if (!ROLES.includes(value as Role))
+    throw new PlatformError(400, "invalid_role", "Role must be owner, admin, member, billing or viewer.");
+  if (value === "owner" && inviter !== "owner")
+    throw forbidden("Only an owner can invite another owner.");
+  return value as Role;
 }
 
 export async function createInvite(
@@ -300,7 +303,7 @@ export async function createInvite(
   const email = normalizeEmail(typeof input.email === "string" ? input.email : null);
   if (!email || email.length > 254 || !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email))
     throw new PlatformError(400, "invalid_email", "Enter a valid email address.");
-  const role = inviteRole(input.role ?? "member");
+  const role = inviteRole(input.role ?? "member", workspace.role);
   const counts = await database.query(
     `select
        (select count(*)::int from commons_workspace_membership m join "user" u on u.id = m.user_id
@@ -383,7 +386,7 @@ const OPEN_INVITE = `
   select i.id, i.workspace_id as "workspaceId", i.email, i.role, i.status,
          i.expires_at as "expiresAt", i.expires_at <= now() as expired,
          w.name as workspace, w.closed_at is not null as closed,
-         coalesce(o.display_name, u.name) as "invitedBy"
+         coalesce(o.display_name, u.name) as "invitedBy", i.invited_by_user_id as "invitedById"
     from commons_workspace_invite i
     join commons_workspace w on w.id = i.workspace_id
     join "user" u on u.id = i.invited_by_user_id
@@ -434,6 +437,15 @@ export async function acceptInvite(
   const invite = await openInvite(database, by);
   if (normalizeEmail(user.email) !== invite.email)
     throw new PlatformError(403, "wrong_account", `This invitation is for ${invite.email}. Sign in with that address to accept it.`);
+  if (invite.role === "owner") {
+    const sender = await database.query(
+      `select 1 from commons_workspace_membership
+        where workspace_id = $1 and user_id = $2 and role = 'owner' and status = 'active'`,
+      [invite.workspaceId, invite.invitedById],
+    );
+    if (!sender.rows[0])
+      throw new PlatformError(410, "invite_expired", "The person who invited you no longer owns this workspace. Ask a current owner for a new invitation.");
+  }
   // A link that arrived by email proves the address. The in-app list does not.
   if (!by.token && !user.emailVerified) throw forbidden("Verify your email address first.");
   const claimed = await database.query(
@@ -504,6 +516,48 @@ export async function changeRole(
       workspaceId, userId, action: "member.role_changed", target: member.email,
       detail: { from: member.role, to: role },
     });
+}
+
+/**
+ * Makes someone else the owner and changes the caller's own role in the same
+ * statement, so the workspace always has an owner and never two by accident.
+ */
+export async function handOver(
+  database: Database,
+  workspaceId: string,
+  userId: string,
+  input: { userId?: unknown; role?: unknown },
+) {
+  const workspace = await workspaceFor(database, workspaceId, userId);
+  if (workspace.kind === "personal")
+    throw new PlatformError(409, "personal_workspace", "Your personal workspace is always yours. Move the project to a team workspace first.");
+  if (workspace.role !== "owner") throw forbidden("Only an owner can hand over the workspace.");
+  const next = (input.role ?? "admin") as Role;
+  if (!ROLES.includes(next) || next === "owner")
+    throw new PlatformError(400, "invalid_role", "Your own role afterwards can be admin, member, billing or viewer.");
+  if (typeof input.userId !== "string" || input.userId === userId)
+    throw new PlatformError(400, "invalid_person", "Choose the person who takes over.");
+  const member = await memberOf(database, workspaceId, input.userId);
+  const changed = await database.query(
+    `with owners as (
+       select user_id from commons_workspace_membership
+        where workspace_id = $1 and role = 'owner' and status = 'active' for update
+     )
+     update commons_workspace_membership
+        set role = case when user_id = $2 then 'owner' else $4 end, updated_at = now()
+      where workspace_id = $1 and user_id in ($2, $3) and status = 'active'
+        and exists (select 1 from owners where user_id = $3)
+        and (select count(*) from commons_workspace_membership
+              where workspace_id = $1 and user_id = $2 and status = 'active') = 1
+      returning user_id`,
+    [workspaceId, input.userId, userId, next],
+  );
+  if (changed.rows.length !== 2)
+    throw new PlatformError(409, "try_again", "The team has just changed. Reload the page and try again.");
+  await audit(database, {
+    workspaceId, userId, action: "workspace.handed_over", target: member.email,
+    detail: { role: next },
+  });
 }
 
 /** Used for removing someone and for leaving. */

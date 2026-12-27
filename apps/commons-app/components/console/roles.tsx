@@ -26,6 +26,8 @@ const table: [what: string, who: Role[]][] = [
   ["See the activity record", ["owner", "admin"]],
   ["See and add to the balance", ["owner", "admin", "billing"]],
   ["Rename the workspace", ["owner", "admin"]],
+  ["Move projects to another workspace", ["owner", "admin"]],
+  ["Name other owners, or hand it over", ["owner"]],
   ["Close the workspace", ["owner"]],
 ];
 

@@ -9,6 +9,7 @@ import {
 import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { UNITS_PER_USD } from '~/billing/rate-card';
+import { ownerList, ownersOf } from '~/capacity/app-owner.service';
 import { balanceOf } from '~/credit/project-billing';
 import { DatabaseService } from '~/modules/database';
 import { requireProject, type ProjectRequest } from './runtime.controller';
@@ -35,23 +36,25 @@ export class StatementController {
   ) {
     const p = requireProject(req, 'billing:read');
     const [start, end] = period(month);
-    const balance = balanceOf(p.principalId);
+    // Dollars and plan credits are kept in separate accounts of one owner. An
+    // app that moved here shows what it spent before as well.
+    const dollars = sql`starts_with(principal_id, ${balanceOf('')})`;
     res.setHeader('Cache-Control', 'private, no-store');
     const entries = await this.db.execute(sql`
     select to_char(created_at at time zone 'UTC','YYYY-MM-DD') as day,
       event_type as service, coalesce(metadata->>'modelId',metadata->>'model') as model,
       agent_id as "agentId",
       sum(case when metadata->>'calls' ~ '^[0-9]{1,9}$' then (metadata->>'calls')::bigint else 1 end)::float8 as entries,
-      -coalesce(sum(amount) filter (where principal_id=${p.principalId}),0)::float8 as credits,
-      -coalesce(sum(amount) filter (where principal_id=${balance}),0)::float8 / ${UNITS_PER_USD} as "priceUsd",
+      -coalesce(sum(amount) filter (where not ${dollars}),0)::float8 as credits,
+      -coalesce(sum(amount) filter (where ${dollars}),0)::float8 / ${UNITS_PER_USD} as "priceUsd",
       sum(case when metadata->>'inputTokens' ~ '^[0-9]{1,12}$' then (metadata->>'inputTokens')::bigint else 0 end) as "inputTokens",
       sum(case when metadata->>'outputTokens' ~ '^[0-9]{1,12}$' then (metadata->>'outputTokens')::bigint else 0 end) as "outputTokens",
       sum(case when metadata->>'durationMs' ~ '^[0-9]{1,12}$' then (metadata->>'durationMs')::bigint else 0 end) as "durationMs",
       sum(case when metadata->>'units' ~ '^[0-9]{1,12}$' then (metadata->>'units')::bigint else 0 end) as units
     from credit_ledger_entry
-    where principal_id in (${p.principalId}, ${balance}) and created_at>=${start}::timestamptz and created_at<${end}::timestamptz
+    where (principal_id = ${ownersOf(p)} or principal_id in (
+        select ${balanceOf('')} || id from unnest(${ownerList(p)}) id)) and created_at>=${start}::timestamptz and created_at<${end}::timestamptz
       and metadata->'commonsBilling'->>'projectId'=${p.projectId}
-      and metadata->'commonsBilling'->>'workspaceId'=${p.workspaceId!}
       and voided_at is null and direction='debit'
     group by 1,2,3,4 order by 1,2,3,4`);
     const rows = Array.from(entries, (item) => ({

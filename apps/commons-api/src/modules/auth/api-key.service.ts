@@ -11,6 +11,8 @@ export interface ApiKeyPrincipal {
   principalType: PrincipalType;
   workspaceId?: string | null;
   projectId?: string | null;
+  /** The workspace a moved project's private files are kept under. */
+  filesWorkspaceId?: string;
   scopes?: string[];
   /** Opaque ID an app sent for the person it is serving. */
   endUser?: string;

@@ -132,7 +132,7 @@ try {
   // Invitations.
   ok(await call("ada", "POST", "/workspaces/wsp_ada/invites", { email: "ben@example.com" }), 409);
   ok(await call("ada", "POST", `/workspaces/${ws}/invites`, { email: "nope" }), 400);
-  ok(await call("ada", "POST", `/workspaces/${ws}/invites`, { email: "ben@example.com", role: "owner" }), 400);
+  ok(await call("ada", "POST", `/workspaces/${ws}/invites`, { email: "ben@example.com", role: "king" }), 400);
   const token = (link: string) => new URL(link).searchParams.get("token")!;
   const invite = async (who: string, role: string, by = "ada") => {
     const made = await call(by, "POST", `/workspaces/${ws}/invites`, { email: `${who}@example.com`, role });
@@ -328,13 +328,111 @@ try {
   assert.equal((await introspect(cyKey.key)).active, false);
   ok(await call(owner, "GET", `/workspaces/${ws}`), 403);
 
+  // Handing a live app to someone else, with the API's side played by a stand-in.
+  const { createServer } = await import("node:http");
+  const { createHmac } = await import("node:crypto");
+  const asked: any[] = [];
+  let answer = 200;
+  const api = createServer((req, res) => {
+    let text = "";
+    req.on("data", (part) => (text += part)).on("end", () => {
+      const from = (name: string) => String(req.headers[`x-commons-${name}`] ?? "");
+      const signed = createHmac("sha256", "internal-test-secret").update([
+        from("timestamp"), "POST", req.url, from("request-id"), from("actor-id"), from("actor-type"),
+        from("workspace-id"), from("project-id"), from("scopes"),
+      ].join("\n")).digest("base64url");
+      assert.equal(from("signature"), signed);
+      const body = JSON.parse(text);
+      asked.push({ path: req.url, ...body });
+      res.writeHead(answer, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: req.url!.endsWith("preview") ? { agents: [], pays: { active: true } } : { agents: body.agentIds } }));
+    });
+  });
+  await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
+  try {
+    const olive = (await call("ada", "POST", "/workspaces", { name: "Olive" })).data.id as string;
+    const move = (who: string, body: unknown) => call(who, "POST", "/projects/prj_old/move", body);
+    delete process.env.AGENT_COMMONS_API_URL;
+    delete process.env.SIGNUP_CREDITS_API_URL;
+    ok(await move("ada", { workspaceId: olive }), 503);
+    process.env.AGENT_COMMONS_API_URL = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+    ok(await move("ben", { workspaceId: olive }), 403);
+    ok(await move("ada", {}), 400);
+    ok(await move("ada", { workspaceId: "wsp_ada" }), 409);
+    ok(await move("ada", { workspaceId: "wsp_ben" }), 403);
+    ok(await move("ada", { workspaceId: olive, agentIds: "all" }), 400);
+    ok(await call("ben", "GET", `/projects/prj_old/move?workspaceId=${olive}`), 403);
+    const preview = await call("ada", "GET", `/projects/prj_old/move?workspaceId=${olive}`);
+    ok(preview);
+    assert.equal(preview.data.keys, 1);
+    assert.equal(preview.data.leaving, 0);
+    assert.equal(preview.data.pays.active, true);
+    // If the API cannot move its side, nothing changes here either.
+    answer = 500;
+    ok(await move("ada", { workspaceId: olive }), 503);
+    assert.equal((await introspect(oldKey)).workspaceId, "wsp_ada");
+    answer = 200;
+    const session = (await call("ada", "POST", "/projects/prj_old/playground-key")).data;
+    const moved = await move("ada", { workspaceId: olive, agentIds: ["agent_1"] });
+    ok(moved);
+    assert.equal(moved.data.principalId, olive);
+    assert.deepEqual(moved.data.agents, ["agent_1"]);
+    assert.deepEqual(asked.at(-1), {
+      path: "/v1/app-owner/move", projectId: "prj_old", agentIds: ["agent_1"],
+      from: { principalId: "usr_ada", workspaceId: "wsp_ada" }, to: { principalId: olive, workspaceId: olive },
+    });
+    // The same key answers for its new owner at once.
+    const after = await introspect(oldKey);
+    assert.equal(after.actorId, olive);
+    assert.equal(after.workspaceId, olive);
+    assert.deepEqual(after.scopes, before.scopes);
+    assert.equal((await introspect(session.key)).active, false);
+    ok(await move("ada", { workspaceId: olive }), 409);
+    ok(await move("ada", { workspaceId: "wsp_ada" }), 409);
+
+    // The next owner is invited as one, and only by an owner.
+    const asOwner = (by: string, who: string) =>
+      call(by, "POST", `/workspaces/${olive}/invites`, { email: `${who}@example.com`, role: "owner" });
+    ok(await call("ada", "POST", `/workspaces/${olive}/handover`, { userId: "usr_ben" }), 404);
+    const forDee = await asOwner("ada", "dee");
+    ok(forDee, 201);
+    const admin2 = await call("ada", "POST", `/workspaces/${olive}/invites`, { email: "ben@example.com", role: "admin" });
+    ok(await call("ben", "POST", "/invites/accept", { token: token(admin2.data.link) }));
+    ok(await asOwner("ben", "cy"), 403);
+    ok(await call("ben", "POST", `/workspaces/${olive}/handover`, { userId: "usr_ada" }), 403);
+    ok(await call("ada", "POST", `/workspaces/${olive}/handover`, { userId: "usr_ben", role: "owner" }), 400);
+    ok(await call("ada", "POST", `/workspaces/${olive}/handover`, { userId: "usr_ada" }), 400);
+    ok(await call("ada", "POST", "/workspaces/wsp_ada/handover", { userId: "usr_ben" }), 409);
+    const handed = await call("ada", "POST", `/workspaces/${olive}/handover`, { userId: "usr_ben", role: "viewer" });
+    ok(handed);
+    assert.equal(handed.data.role, "viewer");
+    const people = (await call("ben", "GET", `/workspaces/${olive}/members`)).data.members;
+    assert.deepEqual(Object.fromEntries(people.map((p: any) => [p.userId, p.role])), { usr_ada: "viewer", usr_ben: "owner" });
+    // An invitation to own it ends with the ownership of whoever sent it.
+    ok(await call("dee", "POST", "/invites/accept", { token: token(forDee.data.link) }), 410);
+    assert.equal((await call("ben", "GET", "/projects/prj_old/api-keys")).data
+      .find((key: any) => key.id === "key_old").creatorLeft, false);
+    // The app never noticed, not even when the person who built it leaves.
+    ok(await call("ada", "DELETE", `/workspaces/${olive}/members/usr_ada?keepKeys=true`), 204);
+    assert.equal((await introspect(oldKey)).actorId, olive);
+    ok(await call("ada", "GET", "/projects/prj_old/access"), 403);
+    const left = async () => (await call("ben", "GET", "/projects/prj_old/api-keys")).data
+      .find((key: any) => key.id === "key_old").creatorLeft;
+    assert.equal(await left(), true);
+    ok(await call("ben", "POST", "/api-keys/key_old/rotate", { graceHours: 24 }), 201);
+    assert((await introspect(oldKey)).active);
+    const said = (await call("ben", "GET", `/workspaces/${olive}/activity`)).data.events.map((entry: any) => entry.action);
+    for (const action of ["project.moved_in", "workspace.handed_over", "member.left", "key.rotated"]) assert(said.includes(action), action);
+  } finally {
+    api.close();
+  }
+
   // A malformed body is the caller's mistake, not ours.
   const broken = await app.request("http://identity.test/api/platform/workspaces", {
     method: "POST", headers: { authorization: "Bearer token-ada" }, body: "{",
   });
   assert.equal(broken.status, 400);
   assert.equal((await app.request("http://identity.test/platform")).headers.get("location"), "https://app.test/developers");
-  assert.equal((await introspect(oldKey)).actorId, "usr_ada");
   log("Workspaces, roles, invitations, keys, logs and stats passed.");
 } finally {
   await database.end();

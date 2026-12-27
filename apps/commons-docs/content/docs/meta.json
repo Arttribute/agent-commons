@@ -35,6 +35,7 @@
     "guides/arcade",
     "---Run your app---",
     "guides/workspaces",
+    "guides/handover",
     "guides/observability",
     "guides/scaling",
     "errors",

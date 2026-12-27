@@ -1,4 +1,4 @@
-import { meteredProject } from '~/credit/project-billing';
+import { isTeam, meteredProject } from '~/credit/project-billing';
 import {
   Injectable,
   Logger,
@@ -180,7 +180,7 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
     // An app's computer is paid from its owner's developer balance, once they
     // have one, at the published hourly price.
     const app = meteredProject(inst);
-    const balancePayer = app.commonsBilling
+    const balancePayer = app.commonsBilling || isTeam(ownerId)
       ? await this.developer?.payer(ownerId)
       : undefined;
     const principalId = balancePayer?.account ?? ownerId;

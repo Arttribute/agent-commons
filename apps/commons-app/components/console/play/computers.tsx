@@ -12,7 +12,7 @@ import { useParam } from "../context";
 import { computerSamples } from "../models/samples";
 import { Pick } from "../pick";
 import { Empty, Field, Id, Status, Waiting, duration, type Tone } from "../ui";
-import { NewAgent, useAgents } from "./agents";
+import { AgentForm, useAgents } from "./agents";
 import { PlayError, useKept, usePlayCall, useRun } from "./call";
 import { ErrorNote, PlayFrame, SideNote, useFollow } from "./parts";
 import type { PlayProps } from "./playground";
@@ -32,7 +32,7 @@ const sizeText = (size: Computer) => `${size.vcpu} vCPU, ${size.memoryGb} GB mem
 
 export function ComputersPlay({ project, catalog }: PlayProps) {
   const call = usePlayCall(project.id);
-  const { agents, error: failed, reload, add } = useAgents(call);
+  const { agents, error: failed, reload, put } = useAgents(call);
   const [asked, setAsked] = useParam("agent");
   const [creating, setCreating] = useState(false);
   const [machine, setMachine] = useState<Machine | undefined>(undefined);
@@ -156,7 +156,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
             )}
           </>
         )}
-      <NewAgent open={creating} onOpenChange={setCreating} call={call} catalog={catalog} onMade={(made) => { add(made); setAsked(made.agentId); }} />
+      <AgentForm open={creating} onOpenChange={setCreating} call={call} catalog={catalog} onSaved={(made) => { put(made); setAsked(made.agentId); }} />
     </PlayFrame>
   );
 }

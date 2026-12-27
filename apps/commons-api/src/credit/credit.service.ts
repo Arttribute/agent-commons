@@ -287,7 +287,7 @@ export class CreditService {
           throw new HttpException(
             {
               code: 'concurrency_limit',
-              message: `Your plan allows ${input.maxActive} concurrent agent run(s).`,
+              message: `You can have ${input.maxActive} agent run${input.maxActive === 1 ? '' : 's'} at once. Wait for one to finish.`,
               limit: input.maxActive,
             },
             HttpStatus.TOO_MANY_REQUESTS,

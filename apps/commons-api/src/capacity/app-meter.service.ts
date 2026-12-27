@@ -121,6 +121,33 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * A whole agent run. It can take minutes and use many tools, so its money is
+   * held by itself and UsageService keeps its record. The app's monthly budget
+   * and its limit on answers at once apply to it as well.
+   */
+  async authorizeRun(input: Parameters<UsageService['authorizeAgentRun']>[0]) {
+    const app = this.app(input.principalId);
+    if (!app || input.provider === 'hosted-free')
+      return this.usage.authorizeAgentRun(input);
+    const payer: Payer = (await this.developer.payer(app.principalId)) ?? {
+      account: app.principalId,
+    };
+    await this.checkBudget(app, this.book(app, payer));
+    const { limits } = await this.capacity.capacity(app);
+    try {
+      return await this.usage.authorizeAgentRun({
+        ...input,
+        atOnce: limits.answersAtOnce,
+      });
+    } catch (error) {
+      const code = error instanceof HttpException && (error.getResponse() as { code?: string }).code;
+      if (code === 'insufficient_credits' || code === 'insufficient_balance')
+        this.capacity.countRefusal(app, 'insufficient_credits');
+      throw error;
+    }
+  }
+
   async authorizeModelCall(
     input: Parameters<UsageService['authorizeModelCall']>[0],
   ) {
