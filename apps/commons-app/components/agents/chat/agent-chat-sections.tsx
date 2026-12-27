@@ -9,6 +9,7 @@ import { AgentArtifactsView } from "@/components/artifacts/agent-artifacts-view"
 import { AgentComputerSurface } from "@/components/computers/agent-computer-surface";
 import { AgentMemoryView } from "@/components/memory/agent-memory-view";
 import { TaskManagementView } from "@/components/tasks/task-management-view";
+import type { DocsTopic } from "@/lib/docs";
 import { InfoHint } from "@/components/ui/info-hint";
 import type { CommonAgent } from "@/types/agent";
 import {
@@ -37,19 +38,19 @@ export type ChatSection =
   | "artifacts"
   | "computer";
 
-export const CHAT_SECTIONS: Record<ChatSection, { title: string; hint?: string; fill?: boolean }> = {
-  profile: { title: "Profile", hint: "Name, picture, description, and whether other agents can discover this one." },
-  instructions: { title: "Instructions", hint: "Persona, greeting, conversation starters and the system prompt." },
-  model: { title: "Model", hint: "The model this agent thinks with, and your own provider key if you have one." },
-  heartbeat: { title: "Heartbeat", hint: "Let the agent check in on its own at a set interval." },
-  tools: { title: "Tools", hint: "What this agent can use: platform tools, connected apps and your own tools." },
-  skills: { title: "Skills", hint: "Reusable know-how the agent loads when a task calls for it." },
+export const CHAT_SECTIONS: Record<ChatSection, { title: string; hint?: string; docs?: DocsTopic; fill?: boolean }> = {
+  profile: { docs: "agents", title: "Profile", hint: "Name, picture, description, and whether other agents can discover this one." },
+  instructions: { docs: "agentInstructions", title: "Instructions", hint: "Persona, greeting, conversation starters and the system prompt." },
+  model: { docs: "agentModels", title: "Model", hint: "The model this agent thinks with, and your own provider key if you have one." },
+  heartbeat: { docs: "heartbeat", title: "Heartbeat", hint: "Let the agent check in on its own at a set interval." },
+  tools: { docs: "agentTools", title: "Tools", hint: "What this agent can use: platform tools, connected apps and your own tools." },
+  skills: { docs: "skills", title: "Skills", hint: "Reusable know-how the agent loads when a task calls for it." },
   tasks: { title: "Scheduled tasks", fill: true },
-  memory: { title: "Memory", hint: "Facts the agent keeps between chats. Review, add or remove them." },
-  observability: { title: "Activity", hint: "Runs, tool calls, errors and timing for this agent." },
+  memory: { docs: "memory", title: "Memory", hint: "Facts the agent keeps between chats. Review, add or remove them." },
+  observability: { docs: "agentActivity", title: "Activity", hint: "Runs, tool calls, errors and timing for this agent." },
   usage: { title: "Usage" },
   wallet: { title: "Wallet" },
-  runtime: { title: "Runtime", hint: "The engine that runs this agent and its lifecycle." },
+  runtime: { docs: "runtimes", title: "Runtime", hint: "The engine that runs this agent and its lifecycle." },
   artifacts: { title: "Files", fill: true },
   computer: { title: "Computer", fill: true },
 };
@@ -164,7 +165,7 @@ export function AgentSectionScreen({
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 truncate text-sm font-medium">
             {meta.title}
-            {meta.hint && <InfoHint label={`About ${meta.title}`}>{meta.hint}</InfoHint>}
+            {meta.hint && <InfoHint label={`About ${meta.title}`} docs={meta.docs}>{meta.hint}</InfoHint>}
           </p>
           <p className="truncate text-xs text-muted-foreground">{agent.name}</p>
         </div>

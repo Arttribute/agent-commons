@@ -73,7 +73,7 @@ export function SettingField({ field, value, onChange }: { field: Setting; value
   if (field.type === "boolean")
     return <div className="flex items-center justify-between gap-3"><label htmlFor={id} className="text-sm">{field.label}</label><Switch id={id} checked={value === true || value === "true"} onCheckedChange={onChange} /></div>;
   return (
-    <Field label={field.label} hint={field.help} htmlFor={id}>
+    <Field label={field.label} hint={field.help} docs="mediaRequest" htmlFor={id}>
       {field.options ? <Pick id={id} label={field.label} className="w-full" value={String(value ?? "")} onChange={onChange} options={field.options.map((option) => ({ id: option.value, label: tidy(option.label) }))} />
         : <Input id={id} className="h-9 rounded-lg bg-white" type={field.type === "number" ? "number" : "text"} min={field.min} max={field.max} step={field.step} value={String(value ?? "")} onChange={(event) => onChange(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />}
     </Field>

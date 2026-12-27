@@ -186,7 +186,7 @@ export function platformApi(send: Send) {
     /** What moving the project to another workspace would do. Changes nothing. */
     previewMove: (projectId: string, workspaceId: string) =>
       send<{ data: ProjectMove }>("GET", `${project(projectId)}/move${search({ workspaceId })}`),
-    /** Moves a live project to a team workspace. Its keys, files, limits and history go along, and its app keeps running.
+    /** Moves a live project to another workspace where you are an owner or admin. Its keys, files, limits and history go along, and its app keeps running.
      * Leave out `agentIds` to take every agent that no other project of yours runs. */
     moveProject: (projectId: string, params: { workspaceId: string; agentIds?: string[] }) =>
       send<{ data: ProjectAccess & { agents: string[] } }>("POST", `${project(projectId)}/move`, params),

@@ -8,10 +8,12 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { DocsButton, DocsLink } from "@/components/ui/docs-link";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PageTitle } from "@/components/layout/page-header";
 import { Problem, reason } from "@/components/developers/kit";
+import type { DocsTopic } from "@/lib/docs";
 import { cn } from "@/lib/utils";
 import { ConsoleLink, useConsole } from "./context";
 
@@ -19,17 +21,19 @@ import { ConsoleLink, useConsole } from "./context";
 
 /**
  * Every console page: a title, its actions, and one area that scrolls.
- * `fill` hands the scrolling to the page, for logs and playgrounds.
+ * `fill` hands the scrolling to the page, for logs and playgrounds. `docs` puts
+ * a link to the page's guide beside its actions.
  */
-export function Page({ title, hint, actions, tabs, fill, width = "max-w-6xl", children }: {
-  title: string; hint?: React.ReactNode; actions?: React.ReactNode; tabs?: React.ReactNode;
+export function Page({ title, hint, docs, actions, tabs, fill, width = "max-w-6xl", children }: {
+  title: string; hint?: React.ReactNode; docs?: DocsTopic; actions?: React.ReactNode; tabs?: React.ReactNode;
   fill?: boolean; width?: string; children: React.ReactNode;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 px-4 pt-4 sm:px-8 sm:pt-5">
-        <div className={cn("mx-auto flex min-h-9 w-full flex-wrap items-center justify-between gap-x-4 gap-y-2", !fill && width)}>
-          <div className="flex min-w-0 items-center gap-2"><PageTitle title={title} />{hint && <InfoHint>{hint}</InfoHint>}</div>
+        <div className={cn("mx-auto flex min-h-9 w-full flex-wrap items-center gap-2", !fill && width)}>
+          <div className="flex min-w-0 flex-auto items-center gap-2"><PageTitle title={title} />{hint && <InfoHint docs={docs}>{hint}</InfoHint>}</div>
+          {docs && <DocsButton to={docs} about={title} />}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
         {tabs && <div className={cn("mx-auto mt-3 w-full border-b border-border", !fill && width)}>{tabs}</div>}
@@ -99,14 +103,14 @@ export function Waiting({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function Empty({ title, children, action, icon: Icon, bare }: {
-  title: string; children?: React.ReactNode; action?: React.ReactNode; icon?: LucideIcon; bare?: boolean;
+export function Empty({ title, children, action, icon: Icon, bare, docs }: {
+  title: string; children?: React.ReactNode; action?: React.ReactNode; icon?: LucideIcon; bare?: boolean; docs?: DocsTopic;
 }) {
   return (
     <div className={cn("flex flex-col items-center px-6 py-14 text-center", !bare && "rounded-xl border border-dashed border-border bg-white")}>
       {Icon && <Icon className="mb-3 h-5 w-5 text-muted-foreground" strokeWidth={1.75} />}
       <h2 className="text-sm font-medium">{title}</h2>
-      {children && <div className="mt-1.5 max-w-md text-sm leading-6 text-muted-foreground">{children}</div>}
+      {children && <div className="mt-1.5 max-w-md text-sm leading-6 text-muted-foreground">{children}{docs && <> <DocsLink to={docs} /></>}</div>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
@@ -183,13 +187,13 @@ export function Id({ value, className }: { value: string; className?: string }) 
 
 // ── Forms and dialogs ────────────────────────────────────────────────────────
 
-export function Field({ label, hint, note, htmlFor, children }: {
-  label: string; hint?: React.ReactNode; note?: React.ReactNode; htmlFor?: string; children: React.ReactNode;
+export function Field({ label, hint, docs, note, htmlFor, children }: {
+  label: string; hint?: React.ReactNode; docs?: DocsTopic; note?: React.ReactNode; htmlFor?: string; children: React.ReactNode;
 }) {
   return (
     <div>
       <div className="mb-1.5 flex items-center gap-1.5 text-sm">
-        {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}{hint && <InfoHint>{hint}</InfoHint>}
+        {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}{hint && <InfoHint docs={docs}>{hint}</InfoHint>}
       </div>
       {children}
       {note && <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{note}</p>}
@@ -197,8 +201,8 @@ export function Field({ label, hint, note, htmlFor, children }: {
   );
 }
 
-export function Drawer({ open, onOpenChange, title, description, children, footer, wide }: {
-  open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string;
+export function Drawer({ open, onOpenChange, title, description, docs, children, footer, wide }: {
+  open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; docs?: DocsTopic;
   children: React.ReactNode; footer?: React.ReactNode; wide?: boolean;
 }) {
   return (
@@ -206,7 +210,10 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
       <SheetContent className={cn("flex w-full flex-col gap-0 p-0 duration-200 data-[state=closed]:duration-150 data-[state=open]:duration-200", wide ? "sm:max-w-xl" : "sm:max-w-md")}>
         <div className="shrink-0 px-5 pb-3 pr-12 pt-5">
           <SheetTitle className="text-base font-medium">{title}</SheetTitle>
-          <SheetDescription className={description ? "mt-1 text-sm text-muted-foreground" : "sr-only"}>{description ?? title}</SheetDescription>
+          <div className="mt-1 text-sm text-muted-foreground">
+            <SheetDescription className={description ? "mr-2 inline" : "sr-only"}>{description ?? title}</SheetDescription>
+            {docs && <DocsLink to={docs} className="font-normal" />}
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-2">{children}</div>
         {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}

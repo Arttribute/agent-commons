@@ -10,6 +10,7 @@ import { CLIENT_IP_HEADER, resolveClientIp, withClientIp } from "../lib/client-i
 import { pool } from "../lib/db.js";
 import { createCommonsId } from "../lib/ids.js";
 import { PLATFORM_SCHEMA } from "../lib/platform-schema.js";
+import { renewGrant } from "../lib/refresh-grant.js";
 import { SIGNUP_CREDITS_START_AT, signupCreditDelivery } from "../lib/signup-credits.js";
 import { authErrorMessage, authErrorMessages, deviceErrorMessage, deviceErrorMessages } from "./auth-errors.js";
 import { clientName, escapeHtml, page, safeReturnPath, scopeList } from "./ui.js";
@@ -258,6 +259,8 @@ app.get("/health", (c) =>
 
 app.get("/api/auth/native/sign-in/google", handleNativeGoogleSignIn);
 app.post("/api/auth/native/sign-in/email", handleNativeEmailSignIn);
+app.post("/api/auth/oauth2/token", (c) =>
+  renewGrant(database, c.req.raw, (request) => authService.handler(withClientIp(request))));
 app.on(["GET", "POST"], "/api/auth/*", (c) => authService.handler(withClientIp(c.req.raw)));
 app.on(["GET", "POST"], "/.well-known/*", (c) => authService.handler(withClientIp(c.req.raw)));
 app.route("/api/platform", createPlatformRouter(authService, database));

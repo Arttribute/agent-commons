@@ -113,7 +113,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
       <div {...follow} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8" aria-live="polite">
         <div className="mx-auto max-w-3xl space-y-6">
           {failed ? <Problem retry={reload}>{failed}</Problem> : !agents ? <Waiting rows={3} />
-            : !agent ? <Empty bare icon={Bot} title="Create your first agent" action={<Button className="h-9 rounded-lg" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} />New agent</Button>}>An agent has instructions, tools and a memory of its own. Your app sends it messages and gets answers back.</Empty>
+            : !agent ? <Empty bare icon={Bot} title="Create your first agent" docs="agents" action={<Button className="h-9 rounded-lg" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} />New agent</Button>}>An agent has instructions, tools and a memory of its own. Your app sends it messages and gets answers back.</Empty>
             : !talk.turns.length && <Starters title={`Run ${agent.name}`} text="Watch it think, use its tools and answer." items={["What can you help me with?", "Find three recent articles about solar power in Kenya and sum them up.", "Write a short plan for launching a newsletter, then turn it into a checklist."]} onPick={(idea) => { setDraft(idea); box.current?.focus(); }} />}
           {talk.turns.map((turn) => turn.role === "user" ? <p key={turn.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-indigo-100 px-4 py-2.5 text-sm leading-6 text-stone-900 dark:bg-indigo-950/60 dark:text-stone-100">{turn.text}</p> : (
             <div key={turn.id} className="space-y-3">
@@ -188,7 +188,7 @@ export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }:
       <div className="space-y-5">
         {!agent && <Field label="Start from"><div className="flex flex-wrap gap-2">{starters.map((item) => <button key={item.label} type="button" onClick={() => { setInstructions(item.text); if (!name.trim() || starters.some((other) => other.name === name)) setName(item.name); }} className={cn("rounded-lg border px-3 py-1.5 text-sm transition-colors", instructions === item.text ? "border-foreground" : "border-border text-muted-foreground hover:bg-accent")}>{item.label}</button>)}</div></Field>}
         <Field label="Name" htmlFor="agent-name"><Input id="agent-name" autoFocus className="h-9 rounded-lg" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="Instructions" htmlFor="agent-text"><Textarea id="agent-text" rows={agent ? 14 : 7} className="rounded-lg text-sm" value={instructions} onChange={(event) => setInstructions(event.target.value)} /></Field>
+        <Field label="Instructions" htmlFor="agent-text" docs="agentInstructions" hint="Who the agent is, what it should do and what it should leave alone. It reads this before every message."><Textarea id="agent-text" rows={agent ? 14 : 7} className="rounded-lg text-sm" value={instructions} onChange={(event) => setInstructions(event.target.value)} /></Field>
         <Field label="Model"><ModelPicker catalog={catalog} kinds={kinds} value={model} className="w-full" onChange={(next) => setModel(next.id)} /></Field>
         {error && <ErrorNote error={error} />}
       </div>

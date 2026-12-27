@@ -28,6 +28,10 @@ const AUTH_SESSION_VERSION = (
   process.env.COMMONS_AUTH_SESSION_VERSION ?? "v2"
 ).replace(/[^a-zA-Z0-9_-]/g, "-");
 
+const DAY = 24 * 60 * 60;
+/** How long a sign-in lasts after it was last used, on the web, in the CLI and on desktop. */
+export const SIGNED_IN_FOR = 30 * DAY;
+
 type QueryableDatabase = {
   query: (
     text: string,
@@ -307,6 +311,9 @@ export function commonsAuthOptions(database: unknown) {
         requireLocalEmailVerified: false,
       },
     },
+    // The CLI and the desktop app sign in with this session directly, so it has
+    // to last as long as a website's does. Using it once a day extends it.
+    session: { expiresIn: SIGNED_IN_FOR, updateAge: DAY },
     advanced: {
       cookiePrefix: `commons-identity-${AUTH_SESSION_VERSION}`,
       // Rate limits key on this address. src/index.ts sets it on every
@@ -487,6 +494,10 @@ export function commonsAuthOptions(database: unknown) {
         ],
         validAudiences: ["commons-platform"],
         accessTokenExpiresIn: 15 * 60,
+        refreshTokenExpiresIn: SIGNED_IN_FOR,
+        // A website renews for all its visitors from a few addresses. The
+        // default, 20 a minute, is meant for a single person's.
+        rateLimit: { token: { window: 60, max: 600 } },
         m2mAccessTokenExpiresIn: 10 * 60,
         silenceWarnings: {
           oauthAuthServerConfig: true,

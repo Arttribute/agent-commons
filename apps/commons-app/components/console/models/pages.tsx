@@ -12,7 +12,7 @@ const Missing = () => <Problem retry={() => window.location.reload()}>The model 
 export function ConsoleModels({ catalog }: { catalog: Catalog | null }) {
   const { href } = useConsole();
   return (
-    <Page title="Models" hint="One key reaches every model here. Prices are what you pay, in US dollars.">
+    <Page title="Models" docs="models" hint="One key reaches every model here. Prices are what you pay, in US dollars.">
       {catalog ? <ModelCatalog catalog={catalog} link={(path) => href(`/developers/models${path}`)} /> : <Missing />}
     </Page>
   );

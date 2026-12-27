@@ -57,7 +57,7 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <Panel>
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">Developer balance
-            <InfoHint>Pays for everything {team ? "this team's projects" : "your projects"} use, at the prices listed here.{!team && " It is separate from your plan credits, which stay for you and your own agents."}</InfoHint></p>
+            <InfoHint docs="whoPays">Pays for everything {team ? "this team's projects" : "your projects"} use, at the prices listed here.{!team && " It is separate from your plan credits, which stay for you and your own agents."}</InfoHint></p>
           <p className="mt-2 text-5xl font-medium tracking-tight">{money(data.balanceUsd)}</p>
           <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
             {data.active
@@ -67,7 +67,7 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
           </p>
           <Button className="mt-5 h-9 rounded-lg" disabled={readOnly} onClick={() => setAdding(true)}><Plus strokeWidth={1.75} />Add money</Button>
         </Panel>
-        <Panel title="Automatic top-up" hint="Adds money when your balance runs low, so your projects never stop. It is off until you switch it on."
+        <Panel title="Automatic top-up" docs="topup" hint="Adds money when your balance runs low, so your projects never stop. It is off until you switch it on."
           action={data.card && !readOnly ? <Button variant="ghost" size="sm" className="h-8 rounded-lg" onClick={() => setEditing(true)}>Change</Button> : undefined}>
           {data.autoTopup.enabled ? (
             <dl className="space-y-2.5 text-sm">

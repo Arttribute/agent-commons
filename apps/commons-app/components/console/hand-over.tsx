@@ -52,7 +52,7 @@ export function HandOver({ workspace, open, onOpenChange, to, onDone }: {
   });
 
   return (
-    <Drawer open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }} title="Hand over" description={workspace.name}
+    <Drawer open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }} title="Hand over" description={workspace.name} docs="handOver"
       footer={<><Button variant="ghost" className="h-9 rounded-lg" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
         <Button className="h-9 rounded-lg" disabled={busy || !next || !balance.data} onClick={() => void hand()}>{busy && <Loader2 className="animate-spin" />}Hand over</Button></>}>
       {!people.data ? (people.error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{people.error}</p> : <Waiting rows={2} />) : !others.length ? (

@@ -33,7 +33,7 @@ const table: [what: string, who: Role[]][] = [
 
 export function RolesDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Drawer wide open={open} onOpenChange={onOpenChange} title="What each role can do" description="People can always edit the projects and keys they made themselves.">
+    <Drawer wide open={open} onOpenChange={onOpenChange} title="What each role can do" description="People can always edit the projects and keys they made themselves." docs="roles">
       <div className="-mx-5 overflow-x-auto px-5"><table className="w-full min-w-[30rem] text-left text-sm">
         <thead className="text-xs text-muted-foreground"><tr><th scope="col" className="pb-2 font-normal"><span className="sr-only">Permission</span></th>{roles.map((role) => <th key={role.id} scope="col" className="w-16 pb-2 text-center font-normal">{role.label}</th>)}</tr></thead>
         <tbody>{table.map(([what, who]) => (

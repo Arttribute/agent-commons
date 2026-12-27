@@ -6,16 +6,22 @@ import { BookOpen, FolderClosed } from "lucide-react";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DialogTitle } from "@/components/ui/dialog";
 import type { CatalogModel } from "@/lib/catalog";
+import { docsUrl, type DocsTopic } from "@/lib/docs";
 import { MakerIcon } from "./models/maker";
 import { navigation } from "./nav";
 import { playgrounds } from "./play/kinds";
 import { useConsole } from "./context";
 
-const docs = [
-  { label: "Quickstart", href: "https://docs.agentcommons.io/docs/quickstart" },
-  { label: "API reference", href: "https://docs.agentcommons.io/docs/api" },
-  { label: "TypeScript SDK", href: "https://docs.agentcommons.io/docs/sdk" },
-  { label: "Command line", href: "https://docs.agentcommons.io/docs/cli" },
+const guides: { label: string; to: DocsTopic }[] = [
+  { label: "Quickstart", to: "quickstart" },
+  { label: "API reference", to: "api" },
+  { label: "TypeScript SDK", to: "sdk" },
+  { label: "Command line", to: "cli" },
+  { label: "Coding agents", to: "assistants" },
+  { label: "What limits mean", to: "limits" },
+  { label: "What errors mean", to: "errors" },
+  { label: "Move a project", to: "move" },
+  { label: "Hand over a project", to: "handover" },
 ];
 
 /** One box that goes anywhere: pages, playgrounds, models, projects and docs. */
@@ -71,8 +77,8 @@ export function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (
           </CommandGroup>
         )}
         <CommandGroup heading="Docs">
-          {docs.map((item) => (
-            <CommandItem key={item.href} value={`docs ${item.label}`} onSelect={() => { onOpenChange(false); window.open(item.href, "_blank", "noopener"); }}><BookOpen className="mr-2.5" strokeWidth={1.75} />{item.label}</CommandItem>
+          {guides.map((item) => (
+            <CommandItem key={item.to} value={`docs ${item.label}`} onSelect={() => { onOpenChange(false); window.open(docsUrl(item.to), "_blank", "noopener"); }}><BookOpen className="mr-2.5" strokeWidth={1.75} />{item.label}</CommandItem>
           ))}
         </CommandGroup>
       </CommandList>

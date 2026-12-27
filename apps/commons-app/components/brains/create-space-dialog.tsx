@@ -193,7 +193,7 @@ export function CreateSpaceDialog({
           <label className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-1.5 text-sm">
               Share with my agents
-              <InfoHint>Current and future agents can read and edit this space, and search it automatically when a request needs it. You can change access per agent later.</InfoHint>
+              <InfoHint docs="agentAccess">Current and future agents can read and edit this space, and search it automatically when a request needs it. You can change access per agent later.</InfoHint>
             </span>
             <Switch checked={allAgents} onCheckedChange={setAllAgents} />
           </label>

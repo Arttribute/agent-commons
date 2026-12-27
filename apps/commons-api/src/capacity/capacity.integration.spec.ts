@@ -255,6 +255,71 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       expect((await one.capacity.capacity(who)).limits.answersAtOnce).toBe(5);
     });
 
+    it('grow with what the owner has paid in, up to what there are servers for', async () => {
+      const who = app();
+      const now = async () => {
+        one.capacity.forget(who);
+        return one.reports.limits(who);
+      };
+      const pay = (usd: number, status = 'paid') =>
+        client`insert into developer_charge (principal_id, kind, amount_usd, status) values (${who.principalId}, 'manual', ${usd}, ${status})`;
+      // Paying in the past means nothing until a balance pays for the app.
+      await pay(40);
+      expect(await now()).toMatchObject({ allowed: { answersAtOnce: 20 }, burst: { answersAtOnce: 20 }, grows: null });
+      await client`insert into developer_account (principal_id, active) values (${who.principalId}, true)`;
+      expect(await now()).toMatchObject({
+        limits: { answersAtOnce: 60, requestsPerMinute: 2_400, userAnswersAtOnce: 4 },
+        burst: { answersAtOnce: 120, requestsPerMinute: 4_800 },
+        grows: { paidUsd: 40, next: { paidUsd: 100, answersAtOnce: 150, requestsPerMinute: 6_000 } },
+      });
+      await pay(60);
+      await pay(5_000, 'failed');
+      expect(await now()).toMatchObject({ limits: { answersAtOnce: 150 }, grows: { paidUsd: 100, next: { answersAtOnce: 500 } } });
+      await pay(9_900);
+      expect(await now()).toMatchObject({ limits: { answersAtOnce: 500 }, grows: { next: null } });
+      process.env.APP_MOST_ANSWERS = '1000';
+      expect(await now()).toMatchObject({ limits: { answersAtOnce: 1_000, requestsPerMinute: 40_000 }, grows: { next: null } });
+      delete process.env.APP_MOST_ANSWERS;
+      // What an owner chose holds, however much room there is.
+      const chosen = await one.reports.control(who, { answersAtOnce: 5 });
+      expect(chosen).toMatchObject({ limits: { answersAtOnce: 5 }, burst: { answersAtOnce: 5, requestsPerMinute: 40_000 } });
+    });
+
+    it('stretch while there is room and stop there when an instance is busy', async () => {
+      const who = app();
+      await allow(who, 3, 50);
+      const { capacity } = instance();
+      const start = () => Promise.allSettled(Array.from({ length: 6 }, () => capacity.place(who)));
+      const count = (results: PromiseSettledResult<unknown>[]) =>
+        results.filter((item) => item.status === 'fulfilled').length;
+      const leave = (results: PromiseSettledResult<() => void>[]) => {
+        for (const item of results) if (item.status === 'fulfilled') item.value();
+      };
+      process.env.APP_QUEUE_MS = '50';
+      const plain = await start();
+      expect(count(plain)).toBe(3);
+      leave(plain);
+      await client`insert into developer_account (principal_id, active) values (${who.principalId}, true)`;
+      capacity.forget(who);
+      const paying = await start();
+      expect(count(paying)).toBe(6);
+      leave(paying);
+      (capacity as any).load = 0.9;
+      const busy = await start();
+      expect(count(busy)).toBe(3);
+      expect((busy.find((item) => item.status === 'rejected') as any).reason.getResponse()).toMatchObject({ code: 'app_busy' });
+      const admitted = await Promise.allSettled(Array.from({ length: 80 }, () => capacity.admit(who)));
+      expect(count(admitted)).toBe(50);
+      // Room again: the rest of the minute opens up to twice the limit.
+      (capacity as any).load = 0.1;
+      const more = await Promise.allSettled(Array.from({ length: 80 }, () => capacity.admit(who)));
+      // A block that was turned away still counted, so it can be a few short.
+      expect(count(more)).toBeGreaterThan(45);
+      expect(count(more)).toBeLessThanOrEqual(50);
+      leave(busy);
+      delete process.env.APP_QUEUE_MS;
+    });
+
     it('admits exactly the requests a minute allows across instances', async () => {
       const who = app();
       await allow(who, 10, 500);
@@ -348,7 +413,7 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       await allow(who, 2);
       const held = [await one.capacity.place(who), await one.capacity.place(who)];
       await one.capacity.tick();
-      two.capacity['book'](who, (await two.capacity.capacity(who)).limits);
+      two.capacity['book'](who, (await two.capacity.capacity(who)).limits, 2);
       await two.capacity.tick();
       await expect(two.capacity.place(who)).rejects.toMatchObject({ status: 429 });
       // Instance one dies without giving its places back.

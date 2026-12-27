@@ -307,7 +307,7 @@ export default function CreateAgentPage() {
             <div className="grid gap-1.5">
               <Label htmlFor="own-model-key" className="flex items-center gap-1.5">
                 {providerName(form.modelProvider)} API key
-                <InfoHint label="About your key">Kept encrypted and used only by this agent. You can add or change it later in the agent&apos;s model settings.</InfoHint>
+                <InfoHint label="About your key" docs="agentKey">Kept encrypted and used only by this agent. You can add or change it later in the agent&apos;s model settings.</InfoHint>
               </Label>
               <Input
                 id="own-model-key"

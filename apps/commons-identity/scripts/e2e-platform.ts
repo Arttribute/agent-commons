@@ -388,7 +388,18 @@ try {
     assert.deepEqual(after.scopes, before.scopes);
     assert.equal((await introspect(session.key)).active, false);
     ok(await move("ada", { workspaceId: olive }), 409);
-    ok(await move("ada", { workspaceId: "wsp_ada" }), 409);
+
+    // Back to her own workspace, where she owns it herself, and to the team again.
+    const back = await move("ada", { workspaceId: "wsp_ada", agentIds: [] });
+    ok(back);
+    assert.equal(back.data.principalId, "usr_ada");
+    assert.deepEqual(asked.at(-1)!.to, { principalId: "usr_ada", workspaceId: "wsp_ada" });
+    const home = await introspect(oldKey);
+    assert.equal(home.actorId, "usr_ada");
+    assert.equal(home.workspaceId, "wsp_ada");
+    assert.deepEqual(home.scopes, before.scopes);
+    ok(await move("ada", { workspaceId: olive, agentIds: [] }));
+    assert.equal((await introspect(oldKey)).actorId, olive);
 
     // The next owner is invited as one, and only by an owner.
     const asOwner = (by: string, who: string) =>

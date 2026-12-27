@@ -23,7 +23,7 @@ export type NewKey = ApiKey & { key: string };
 
 export function Keys() {
   const { project } = useConsole();
-  return project ? <List key={project.id} project={project} /> : <Page title="API keys"><Gate>{null}</Gate></Page>;
+  return project ? <List key={project.id} project={project} /> : <Page title="API keys" docs="keys"><Gate>{null}</Gate></Page>;
 }
 
 function List({ project }: { project: Project }) {
@@ -62,7 +62,7 @@ function List({ project }: { project: Project }) {
   };
   const head = ["Name", "Key", "Can use", "Last used", "Status", "Created by", { label: "Actions", hide: true }];
   return (
-    <Page title="API keys" hint="A key lets your server use this project. Keep it out of browsers, apps and public code." actions={live.length > 0 && create}>
+    <Page title="API keys" docs="keys" hint="A key lets your server use this project. Keep it out of browsers, apps and public code." actions={live.length > 0 && create}>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Keys for <span className="font-medium text-foreground">{project.name}</span><Environment value={project.environment} /></p>
       {keys.error && <Problem retry={keys.reload}>{keys.error}</Problem>}
       {orphans.length > 0 && can("keys.create") && (
@@ -115,7 +115,7 @@ export function CreateKey({ project, open, onOpenChange, onMade }: { project: Pr
   useEffect(() => { if (open) { setName(""); setPreset("app"); setScopes(presets[0].scopes); setDays(""); clear(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (id: string, on: boolean) => setScopes(on ? [...scopes, id] : scopes.filter((scope) => scope !== id));
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title="Create API key" description={`For ${project.name}`}
+    <Drawer open={open} onOpenChange={onOpenChange} title="Create API key" description={`For ${project.name}`} docs="keyAccess"
       footer={<><Button variant="ghost" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
         <Button form="create-key" type="submit" className="h-9 rounded-lg" disabled={busy || !name.trim() || !scopes.length}>{busy && <Loader2 className="animate-spin" />}Create key</Button></>}>
       <form id="create-key" className="space-y-6" onSubmit={(event) => {

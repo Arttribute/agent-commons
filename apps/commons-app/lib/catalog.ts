@@ -30,4 +30,3 @@ export async function getCatalog(): Promise<Catalog | null> {
 }
 
 export const API_URL = "https://api.agentcommons.io";
-export const DOCS_URL = "https://docs.agentcommons.io/docs";

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
+import type { DocsTopic } from "@/lib/docs";
 import { cn } from "@/lib/utils";
 
 export function money(value: number) {
@@ -83,14 +84,14 @@ export async function send(url: string, method: "POST" | "PUT" | "PATCH" | "DELE
   return answer.data;
 }
 
-export function Panel({ title, hint, action, children, className }: {
-  title?: string; hint?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string;
+export function Panel({ title, hint, docs, action, children, className }: {
+  title?: string; hint?: React.ReactNode; docs?: DocsTopic; action?: React.ReactNode; children: React.ReactNode; className?: string;
 }) {
   return (
     <section className={cn("rounded-xl border border-border bg-white p-5 shadow-card", className)}>
       {(title || action) && (
         <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-1.5 text-sm font-medium">{title}{hint && <InfoHint>{hint}</InfoHint>}</h2>
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">{title}{hint && <InfoHint docs={docs}>{hint}</InfoHint>}</h2>
           {action}
         </div>
       )}
@@ -99,10 +100,10 @@ export function Panel({ title, hint, action, children, className }: {
   );
 }
 
-export function Stat({ label, value, note, hint }: { label: string; value: string; note?: string; hint?: React.ReactNode }) {
+export function Stat({ label, value, note, hint, docs }: { label: string; value: string; note?: string; hint?: React.ReactNode; docs?: DocsTopic }) {
   return (
     <div className="min-w-0 rounded-xl border border-border bg-white p-4 shadow-card">
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">{label}{hint && <InfoHint>{hint}</InfoHint>}</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">{label}{hint && <InfoHint docs={docs}>{hint}</InfoHint>}</p>
       <p className="mt-1.5 truncate text-2xl font-medium tracking-tight">{value}</p>
       <p className="mt-1 min-h-4 truncate text-xs text-muted-foreground">{note}</p>
     </div>

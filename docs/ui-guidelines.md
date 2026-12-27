@@ -14,7 +14,7 @@ The short version: one job per view, one primary action, and nothing on screen t
 
 **Put forms behind an action.** Creating something opens a drawer or its own page from a button. A form that sits on a list page competes with the list.
 
-**Explain in place, not in paragraphs.** If a control needs explaining, attach an info tip to its label. Long instructional copy on a working screen becomes noise after the first visit.
+**Explain in place, not in paragraphs.** If a control needs explaining, attach an info tip to its label. Long instructional copy on a working screen becomes noise after the first visit. When a guide says more, give the page, tip, field or drawer a `docs` topic from `apps/commons-app/lib/docs.ts`: pages show a Docs link beside their actions, and tips end with "Learn more". Link to the exact section. The docs tests fail when a linked page or heading no longer exists.
 
 **Scroll sections, not pages.** A workspace should fit the viewport. If something is longer than its space, that one pane scrolls. Chrome such as headers, tabs, navigators and action bars stays put.
 

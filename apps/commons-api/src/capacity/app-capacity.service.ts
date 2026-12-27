@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import {
   HttpStatus,
   Injectable,
@@ -12,20 +12,27 @@ import type { Response } from 'express';
 import { EntitlementsService } from '~/billing/entitlements.service';
 import { DatabaseService } from '~/modules/database/database.service';
 import {
+  growth,
   limitNames,
   planLimits,
   refused,
   setting,
   type App,
   type AppLimits,
+  type GrowthStep,
 } from './app-limits';
 
+type Burst = Pick<AppLimits, 'answersAtOnce' | 'requestsPerMinute'>;
 type Capacity = {
   plan: string;
   /** What the app may use at most. */
   allowed: AppLimits;
   /** What applies now, after the owner's own lower settings. */
   limits: AppLimits;
+  /** How far it may go for a while when this instance has room. */
+  burst: Burst;
+  /** Set while a balance pays, because then the limits grow by themselves. */
+  grows: { paidUsd: number; next: GrowthStep | null } | null;
   /** Dollars from a developer balance, or plan credits. Null means none. */
   monthlyBudget: number | null;
 };
@@ -33,13 +40,15 @@ type Window = {
   minute: number;
   left: number;
   taken: number;
-  full: boolean;
+  /** The highest limit that was already used up in this minute. */
+  full: number;
   pending?: Promise<void>;
 };
 type Waiter = { user?: string; most: number; enter: () => void };
 type Book = {
   app: App;
   limits: AppLimits;
+  burst: number;
   active: number;
   /** Answers in progress on the other instances, as last reported. */
   others: number;
@@ -65,7 +74,8 @@ const refusalNames = new Set([
  * Shares Agent Commons between apps. An app gets its own allowance instead of
  * its owner's personal one, each person using it gets a slice of that, short
  * bursts wait for a moment, and an instance that is falling behind turns app
- * calls away early so everything else keeps working.
+ * calls away early so everything else keeps working. While an instance has room,
+ * an app that pays from a balance may use more than its limit.
  *
  * Instances agree through Postgres without a write per request: request counts
  * are taken in blocks and answers in progress are reported every two seconds.
@@ -84,6 +94,9 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
   private readonly refusals = new Map<string, { app: App; reason: string; n: number }>();
   private readonly lag = monitorEventLoopDelay({ resolution: 20 });
   private late = 0;
+  /** How busy this instance was in the last two seconds, from 0 to 1. */
+  private load = 0;
+  private spent = performance.eventLoopUtilization();
   private open = 0;
   private timer?: NodeJS.Timeout;
   private ticks = 0;
@@ -127,21 +140,28 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
       this.entitlements.getPlan(app.principalId),
       this.db.execute(sql`
         select 0 as own, answers_at_once as "answersAtOnce", requests_per_minute as "requestsPerMinute",
-          user_answers_at_once as "userAnswersAtOnce", user_requests_per_minute as "userRequestsPerMinute", null::float8 as "monthlyBudget"
+          user_answers_at_once as "userAnswersAtOnce", user_requests_per_minute as "userRequestsPerMinute", null::float8 as "monthlyBudget", null::float8 as "paidUsd"
         from app_capacity where project_id = ${app.projectId}
         union all
-        select 1, answers_at_once, requests_per_minute, user_answers_at_once, user_requests_per_minute, monthly_budget
+        select 1, answers_at_once, requests_per_minute, user_answers_at_once, user_requests_per_minute, monthly_budget, null
         from app_control where project_id = ${app.projectId} and principal_id = ${app.principalId}
         union all
         select 2, (kept->>'answersAtOnce')::int, (kept->>'requestsPerMinute')::int,
-          (kept->>'userAnswersAtOnce')::int, (kept->>'userRequestsPerMinute')::int, null
+          (kept->>'userAnswersAtOnce')::int, (kept->>'userRequestsPerMinute')::int, null, null
         from app_owner where project_id = ${app.projectId} and principal_id = ${app.principalId}
-          and exists (select 1 from developer_account where principal_id = ${app.principalId} and active)`),
+          and exists (select 1 from developer_account where principal_id = ${app.principalId} and active)
+        union all
+        select 3, null, null, null, null, null, (select coalesce(sum(amount_usd), 0)::float8 from developer_charge
+          where principal_id = ${app.principalId} and status = 'paid')
+        from developer_account where principal_id = ${app.principalId} and active`),
     ]);
     const granted = Array.from(rows).find((row) => Number(row.own) === 0);
     const chosen = Array.from(rows).find((row) => Number(row.own) === 1);
     const kept = Array.from(rows).find((row) => Number(row.own) === 2);
-    const allowed = { ...planLimits[plan.key] };
+    // Only there while a balance pays.
+    const paid = Array.from(rows).find((row) => Number(row.own) === 3);
+    const grown = paid && growth(planLimits[plan.key], Number(paid.paidUsd));
+    const allowed = { ...(grown?.now ?? planLimits[plan.key]) };
     for (const name of limitNames)
       allowed[name] = Math.max(allowed[name], Number(kept?.[name] ?? 0));
     for (const name of limitNames)
@@ -155,10 +175,20 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
     for (const name of limitNames)
       if (chosen?.[name])
         limits[name] = Math.min(limits[name], Number(chosen[name]));
+    // A limit the owner chose is one they want kept.
+    const most = (name: keyof Burst) =>
+      paid && !chosen?.[name]
+        ? Math.round(limits[name] * Math.max(1, setting('APP_BURST', 2)))
+        : limits[name];
     return {
       plan: plan.key,
       allowed,
       limits,
+      burst: {
+        answersAtOnce: most('answersAtOnce'),
+        requestsPerMinute: most('requestsPerMinute'),
+      },
+      grows: grown ? { paidUsd: Number(paid.paidUsd), next: grown.next } : null,
       monthlyBudget:
         chosen?.monthlyBudget == null ? null : Number(chosen.monthlyBudget),
     };
@@ -177,7 +207,7 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
         {},
         HttpStatus.SERVICE_UNAVAILABLE,
       );
-    const { limits } = await this.capacity(app);
+    const { limits, burst } = await this.capacity(app);
     // The person first. Someone hammering an app must not use up its allowance.
     if (
       app.endUser &&
@@ -196,7 +226,7 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
       );
     const allowed = await this.take(
       `app:${app.projectId}`,
-      limits.requestsPerMinute,
+      this.room() ? burst.requestsPerMinute : limits.requestsPerMinute,
       50,
     );
     res?.setHeader?.('X-RateLimit-Limit', limits.requestsPerMinute);
@@ -226,14 +256,14 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
       const minute = Math.floor(Date.now() / minuteMs);
       let window = this.windows.get(key);
       if (!window || window.minute !== minute) {
-        window = { minute, left: 0, taken: 0, full: false };
+        window = { minute, left: 0, taken: 0, full: 0 };
         this.windows.set(key, window);
       }
       if (window.left > 0) {
         window.left -= 1;
         return true;
       }
-      if (window.full) return false;
+      if (window.full >= limit) return false;
       const current = window;
       current.pending ??= this.block(
         key,
@@ -244,7 +274,7 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
         .then((granted) => {
           current.left += granted;
           current.taken += granted;
-          current.full = granted === 0;
+          if (!granted) current.full = Math.max(current.full, limit);
         })
         .finally(() => (current.pending = undefined));
       await current.pending;
@@ -276,8 +306,8 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
    * then gives up. Call the returned function when the answer ends.
    */
   async place(app: App): Promise<() => void> {
-    const { limits } = await this.capacity(app);
-    const book = this.book(app, limits);
+    const { limits, burst } = await this.capacity(app);
+    const book = this.book(app, limits, burst.answersAtOnce);
     const { endUser: user } = app;
     const most = limits.userAnswersAtOnce;
     const enter = () => {
@@ -306,7 +336,7 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
           () => {
             book.queue = book.queue.filter((item) => item !== waiter);
             const person = Boolean(user) && !this.fits(book, user, most) &&
-              book.active + book.others < book.limits.answersAtOnce;
+              book.active + book.others < this.most(book);
             reject(this.full(app, limits, person));
           },
           setting('APP_QUEUE_MS', 5_000),
@@ -347,12 +377,13 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
         );
   }
 
-  private book(app: App, limits: AppLimits) {
+  private book(app: App, limits: AppLimits, burst: number) {
     let book = this.books.get(app.projectId);
     if (!book) {
       book = {
         app,
         limits,
+        burst,
         active: 0,
         others: 0,
         users: new Map(),
@@ -363,13 +394,19 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
       this.books.set(app.projectId, book);
     }
     book.limits = limits;
+    book.burst = burst;
     book.seen = Date.now();
     return book;
   }
 
+  /** Answers this app may have in progress right now. */
+  private most(book: Book) {
+    return this.room() ? book.burst : book.limits.answersAtOnce;
+  }
+
   private fits(book: Book, user: string | undefined, most: number) {
     return (
-      book.active + book.others < book.limits.answersAtOnce &&
+      book.active + book.others < this.most(book) &&
       (!user || (book.users.get(user) ?? 0) < most)
     );
   }
@@ -377,7 +414,7 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
   private drain(book: Book) {
     // Someone with too many answers waits without holding up the others.
     for (const waiter of [...book.queue]) {
-      if (book.active + book.others >= book.limits.answersAtOnce) return;
+      if (book.active + book.others >= this.most(book)) return;
       if (!this.fits(book, waiter.user, waiter.most)) continue;
       book.queue = book.queue.filter((item) => item !== waiter);
       waiter.enter();
@@ -385,6 +422,18 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ── Overload ──────────────────────────────────────────────────────────────
+
+  /**
+   * Whether apps may go past their limits here. It ends well before calls are
+   * turned away, so extra use never costs another app its share.
+   */
+  private room() {
+    return (
+      this.late === 0 &&
+      this.load < setting('APP_BURST_LOAD_PERCENT', 60) / 100 &&
+      this.open < setting('APP_MAX_OPEN_REQUESTS', 500) / 2
+    );
+  }
 
   private overloaded() {
     return this.late >= 2 || this.open >= setting('APP_MAX_OPEN_REQUESTS', 500);
@@ -425,6 +474,9 @@ export class AppCapacityService implements OnModuleInit, OnModuleDestroy {
   async tick() {
     const lag = this.lag.percentile(90) / 1e6;
     this.lag.reset();
+    const spent = performance.eventLoopUtilization();
+    this.load = performance.eventLoopUtilization(spent, this.spent).utilization;
+    this.spent = spent;
     this.late = lag > setting('APP_MAX_LAG_MS', 500) ? this.late + 1 : 0;
     if (this.late === 2)
       this.logger.warn(`Turning app calls away: ${Math.round(lag)} ms behind`);

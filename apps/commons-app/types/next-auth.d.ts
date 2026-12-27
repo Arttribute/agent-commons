@@ -5,6 +5,8 @@ declare module "next-auth" {
     authSessionVersion?: string;
     accessToken?: string;
     accessTokenError?: string;
+    /** The session differs from the cookie that was sent, so it has to be saved. */
+    changed?: boolean;
     user: {
       id: string;
       workspaceId?: string;
@@ -32,5 +34,6 @@ declare module "next-auth/jwt" {
     accessTokenError?: string;
     /** Earliest time (ms) to retry a refresh that failed transiently. */
     refreshRetryAt?: number;
+    changed?: boolean;
   }
 }

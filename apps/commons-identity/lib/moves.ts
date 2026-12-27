@@ -56,8 +56,6 @@ async function planMove(database: Database, projectId: string, userId: string, w
     throw forbidden("You need to be an owner or admin of the workspace you move it to.");
   if (target.id === access.workspace.id)
     throw new PlatformError(409, "already_there", "The project is already in this workspace.");
-  if (target.kind === "personal")
-    throw new PlatformError(409, "personal_workspace", "Move it to a team workspace, so it can belong to more than one person.");
   if (access.project.status === "suspended")
     throw forbidden("This project is suspended. Contact support.");
   return {
@@ -65,7 +63,8 @@ async function planMove(database: Database, projectId: string, userId: string, w
     move: {
       projectId,
       from: { principalId: access.principalId, workspaceId: access.workspace.id },
-      to: { principalId: target.id, workspaceId: target.id },
+      // A team owns what is in its workspace. In a personal one, the person does.
+      to: { principalId: target.kind === "personal" ? userId : target.id, workspaceId: target.id },
     },
   };
 }
@@ -119,11 +118,11 @@ export async function moveProject(
   try {
     await client.query("begin");
     const taken = await client.query(
-      `update commons_project p set workspace_id = $2, principal_id = $2, updated_at = now(),
+      `update commons_project p set workspace_id = $2, principal_id = $4, updated_at = now(),
               slug = case when exists (select 1 from commons_project o where o.workspace_id = $2 and o.slug = p.slug)
                           then p.slug || '-' || substr(md5(p.id), 1, 6) else p.slug end
         where id = $1 and workspace_id = $3 returning id`,
-      [projectId, target.id, access.workspace.id],
+      [projectId, target.id, access.workspace.id, move.to.principalId],
     );
     if (!taken.rows[0])
       throw new PlatformError(409, "already_moved", "Someone has just moved this project. Reload the page.");

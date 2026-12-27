@@ -14,21 +14,23 @@ import { Drawer, Field, Waiting, bytes, platform, useAction } from "./ui";
 const NEW = "new";
 const many = (count: number, one: string, more = `${one}s`) => `${count.toLocaleString("en-US")} ${count === 1 ? one : more}`;
 
-/** Takes a live project to a team workspace. The app that uses it never stops. */
+/** Takes a live project to another workspace. The app that uses it never stops. */
 export function MoveProject({ project, open, onOpenChange }: { project: Project; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { workspaces, workspace, reload, choose } = useConsole();
-  const targets = workspaces.filter((space) => space.kind !== "personal" && space.id !== project.workspaceId && space.permissions.includes("projects.manage"));
+  const others = workspaces.filter((space) => space.id !== project.workspaceId);
+  const targets = others.filter((space) => space.permissions.includes("projects.manage"));
+  const closed = others.filter((space) => !targets.includes(space));
   const { busy, problem, run, clear, setProblem } = useAction();
   const [to, setTo] = useState(NEW);
   const [name, setName] = useState("");
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
+  const [target, setTarget] = useState<{ id: string; name: string; kind?: string } | null>(null);
   const [plan, setPlan] = useState<ProjectMove | null>(null);
   const [agents, setAgents] = useState<string[]>([]);
   const [anyway, setAnyway] = useState(false);
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setTo(NEW); setName(project.name); setTarget(null); setPlan(null); setAnyway(false); setDone(false); clear();
+    setTo(targets.find((space) => space.kind !== "personal")?.id ?? NEW); setName(project.name); setTarget(null); setPlan(null); setAnyway(false); setDone(false); clear();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const look = useCallback((id: string) => platform<ProjectMove>("GET", `projects/${project.id}/move?workspaceId=${encodeURIComponent(id)}`), [project.id]);
@@ -63,14 +65,15 @@ export function MoveProject({ project, open, onOpenChange }: { project: Project;
     setDone(true);
     await reload();
   });
+  const chosen = targets.find((space) => space.id === to);
   const close = () => { onOpenChange(false); if (done) choose({ project: project.id }, "/developers/settings"); };
 
   return (
     <Drawer open={open} onOpenChange={(value) => { if (!value && !busy) close(); }} title={done ? "Project moved" : "Move project"}
-      description={done ? undefined : project.name}
+      description={done ? undefined : project.name} docs={done ? undefined : "move"}
       footer={done ? <>
         <Button variant="ghost" className="h-9 rounded-lg" onClick={close}>Done</Button>
-        <Button className="h-9 rounded-lg" onClick={() => { onOpenChange(false); choose({ workspace: target!.id }, "/developers/team?invite=1"); }}>Invite people</Button>
+        {target?.kind !== "personal" && <Button className="h-9 rounded-lg" onClick={() => { onOpenChange(false); choose({ workspace: target!.id }, "/developers/team?invite=1"); }}>Invite people</Button>}
       </> : target ? <>
         <Button variant="ghost" className="h-9 rounded-lg" disabled={busy} onClick={() => { setTarget(null); setPlan(null); setProblem(null); }}>Back</Button>
         <Button className="h-9 rounded-lg" disabled={busy || !plan || (!pays && !anyway)} onClick={() => void move()}>{busy && <Loader2 className="animate-spin" />}Move project</Button>
@@ -81,17 +84,19 @@ export function MoveProject({ project, open, onOpenChange }: { project: Project;
       {done ? (
         <div className="space-y-3 text-sm leading-6">
           <p><span className="font-medium">{project.name}</span> now belongs to <span className="font-medium">{target?.name}</span>. Its keys are the same, and its app is still running.</p>
-          <p className="text-muted-foreground">To hand it to someone, invite them as an owner. When they are ready, open Settings, then Workspace, and choose Hand over.</p>
+          {target?.kind !== "personal" && <p className="text-muted-foreground">To hand it to someone, invite them as an owner. When they are ready, open Settings, then Workspace, and choose Hand over.</p>}
         </div>
       ) : target ? (plan ? <Plan plan={plan} pays={pays} agents={agents} setAgents={setAgents} anyway={anyway} setAnyway={setAnyway} /> : <Waiting rows={3} />) : (
         <form id="move-to" className="space-y-5" onSubmit={(event) => { event.preventDefault(); void next(); }}>
           <p className="text-sm leading-6 text-muted-foreground">
             {workspace?.kind === "personal" ? "In a personal workspace, only you can use and pay for a project. In a team workspace it can have several people, its own balance and a new owner." : "Its new workspace pays for it and decides who can use it."}
           </p>
-          <Field label="Move to" htmlFor="move-workspace">
-            <Pick id="move-workspace" label="Move to" value={to} onChange={setTo} className="w-full" options={[{ id: NEW, label: "A new team workspace" }, ...targets.map((space) => ({ id: space.id, label: space.name }))]} />
+          <Field label="Move to" htmlFor="move-workspace" docs="move" hint="Any workspace where you are an owner or admin. To move it to someone else's team, ask them to invite you as an admin first.">
+            <Pick id="move-workspace" label="Move to" value={to} onChange={setTo} className="w-full" options={[...targets.map((space) => ({ id: space.id, label: space.kind === "personal" ? `${space.name} (personal)` : space.name })), { id: NEW, label: "A new team workspace" }]} />
           </Field>
-          {to !== NEW && Boolean(targets.find((space) => space.id === to)?.projects) && <p className="text-xs leading-5 text-muted-foreground">It already holds other projects. To hand over only this one, give it a workspace of its own.</p>}
+          {closed.length > 0 && <p className="text-xs leading-5 text-muted-foreground">Not listed: {closed.map((space) => space.name).join(", ")}. You need to be an owner or admin there.</p>}
+          {chosen?.kind === "personal" && <p className="text-xs leading-5 text-muted-foreground">Everyone else loses access to the project, and you pay for it. Its keys keep working and can reach your own agents, so replace any key that someone else has.</p>}
+          {chosen && chosen.kind !== "personal" && Boolean(chosen.projects) && <p className="text-xs leading-5 text-muted-foreground">It already holds other projects. To hand over only this one, give it a workspace of its own.</p>}
           {to === NEW && <Field label="Workspace name" htmlFor="move-name" note="The company or team that will own it.">
             <Input id="move-name" autoComplete="off" className="h-9 rounded-lg" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} /></Field>}
         </form>

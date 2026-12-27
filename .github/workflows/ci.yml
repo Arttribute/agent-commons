@@ -217,8 +217,10 @@ jobs:
       - name: Test calendar results and overlap layout
         run: node --experimental-strip-types --test apps/commons-app/components/calendar/calendar.test.mjs
 
-      - name: Test session token refresh backoff
-        run: node --experimental-strip-types --test apps/commons-app/lib/token-refresh.test.mjs
+      # The middleware and the route behind it once renewed the same session one
+      # after the other, which signed people out every fifteen minutes.
+      - name: Test session renewal and the session cookie
+        run: node --experimental-strip-types --test apps/commons-app/lib/token-refresh.test.mjs apps/commons-app/lib/session-cookie.test.mjs
 
       - name: Test appearance preferences and attributable sharing
         run: node --experimental-strip-types --test apps/commons-app/lib/appearance.test.mjs apps/commons-app/lib/referrals.test.mjs

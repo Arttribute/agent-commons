@@ -29,9 +29,9 @@ export function Playground({ kind, catalog }: { kind: PlayId; catalog: Catalog |
   const View = views[kind];
   if (project && catalog && can("playground.run")) return <View key={project.id} project={project} catalog={catalog} />;
   return (
-    <Page title="Playground" tabs={<Tabs<PlayId> label="Playgrounds" value={kind} items={playgrounds.map(({ id, label, icon }) => ({ id, label, icon, href: `/developers/play/${id}` }))} />}>
+    <Page title="Playground" docs={playgrounds.find((item) => item.id === kind)?.docs} tabs={<Tabs<PlayId> label="Playgrounds" value={kind} items={playgrounds.map(({ id, label, icon }) => ({ id, label, icon, href: `/developers/play/${id}` }))} />}>
       <Gate>{!catalog ? <Problem retry={() => window.location.reload()}>The model catalog is not available right now.</Problem>
-        : <Empty title="Your role cannot use the playground">Running things costs money, so owners, admins and members can. Ask an admin of this workspace to change your role.</Empty>}</Gate>
+        : <Empty title="Your role cannot use the playground" docs="roles">Running things costs money, so owners, admins and members can. Ask an admin of this workspace to change your role.</Empty>}</Gate>
     </Page>
   );
 }

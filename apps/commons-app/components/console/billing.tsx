@@ -12,7 +12,7 @@ export function Billing() {
   const [topup] = useParam("topup");
   const shown = view === "prices" ? "prices" : "balance";
   return (
-    <Page title="Billing" hint={`Prepaid and pay as you go. One balance pays for every project in ${workspace?.name ?? "this workspace"}.`}
+    <Page title="Billing" docs="billing" hint={`Prepaid and pay as you go. One balance pays for every project in ${workspace?.name ?? "this workspace"}.`}
       tabs={<Tabs label="Billing" value={shown} items={[...views]} onChange={setView} />}>
       <Gate need="workspace">
         {shown === "prices" ? <Prices /> : workspace && (can("billing.read")

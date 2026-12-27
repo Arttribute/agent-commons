@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented } from "@/components/developers/kit";
 import type { CatalogModel } from "@/lib/catalog";
+import type { DocsTopic } from "@/lib/docs";
 import { cn } from "@/lib/utils";
 import { useParam } from "../context";
 import { chatSamples, type ChatBody } from "../models/samples";
@@ -177,15 +178,15 @@ export function ChatPlay({ project, catalog }: PlayProps) {
         }}><Plus strokeWidth={1.75} />Compare</Button>}
       </>}
       settings={<>
-        <Field label="Instructions" htmlFor="chat-system" hint="Sent first, as the system message. Say who the model is and how it should answer."><Textarea id="chat-system" rows={4} className="rounded-lg bg-white text-sm" value={options.system} placeholder="You are a helpful assistant." onChange={(event) => set({ system: event.target.value })} /></Field>
-        {thinks && <Field label="Thinking" htmlFor="chat-effort" hint="How long a reasoning model may think before it answers. More takes longer and costs more."><Pick id="chat-effort" label="Thinking" value={options.effort} onChange={(effort) => set({ effort })} className="w-full" options={[{ id: "", label: "Model's default" }, { id: "none", label: "None" }, { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }]} /></Field>}
+        <Field label="Instructions" htmlFor="chat-system" docs="chatSettings" hint="Sent first, as the system message. Say who the model is and how it should answer."><Textarea id="chat-system" rows={4} className="rounded-lg bg-white text-sm" value={options.system} placeholder="You are a helpful assistant." onChange={(event) => set({ system: event.target.value })} /></Field>
+        {thinks && <Field label="Thinking" htmlFor="chat-effort" docs="chatSettings" hint="How long a reasoning model may think before it answers. More takes longer and costs more."><Pick id="chat-effort" label="Thinking" value={options.effort} onChange={(effort) => set({ effort })} className="w-full" options={[{ id: "", label: "Model's default" }, { id: "none", label: "None" }, { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }]} /></Field>}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Longest answer" htmlFor="chat-most" hint="In tokens. A token is about four characters."><Input id="chat-most" inputMode="numeric" className="h-9 rounded-lg bg-white" value={options.most} placeholder="No limit" onChange={(event) => set({ most: event.target.value.replace(/\D/g, "").slice(0, 5) })} /></Field>
-          <Field label="Temperature" htmlFor="chat-heat" hint="From 0, steady, to 2, varied. Reasoning models choose this themselves."><Input id="chat-heat" inputMode="decimal" className="h-9 rounded-lg bg-white" value={options.temperature} placeholder="Default" disabled={chosen.every((model) => model.features.includes("reasoning"))} onChange={(event) => { if (/^[0-2]?(\.\d{0,2})?$/.test(event.target.value)) set({ temperature: event.target.value }); }} /></Field>
+          <Field label="Longest answer" htmlFor="chat-most" docs="chatSettings" hint="In tokens. A token is about four characters."><Input id="chat-most" inputMode="numeric" className="h-9 rounded-lg bg-white" value={options.most} placeholder="No limit" onChange={(event) => set({ most: event.target.value.replace(/\D/g, "").slice(0, 5) })} /></Field>
+          <Field label="Temperature" htmlFor="chat-heat" docs="chatSettings" hint="From 0, steady, to 2, varied. Reasoning models choose this themselves."><Input id="chat-heat" inputMode="decimal" className="h-9 rounded-lg bg-white" value={options.temperature} placeholder="Default" disabled={chosen.every((model) => model.features.includes("reasoning"))} onChange={(event) => { if (/^[0-2]?(\.\d{0,2})?$/.test(event.target.value)) set({ temperature: event.target.value }); }} /></Field>
         </div>
         <Field label="Answer format"><Segmented label="Answer format" value={options.format} onChange={(format) => set({ format, ...(format === "json_schema" && !options.schema ? { schema: invoice } : {}) })} options={[{ id: "text", label: "Text" }, { id: "json_object", label: "JSON" }, { id: "json_schema", label: "Schema" }]} className="flex w-full [&>button]:flex-1" /></Field>
         {options.format === "json_schema" && <JsonField id="chat-schema" label="Schema" value={options.schema} problem={schema.problem} onChange={(value) => set({ schema: value })} />}
-        <JsonField id="chat-tools" label="Tools" hint="Functions the model may ask your code to run. It answers with the arguments, and you send back the result." value={options.tools} problem={tools.problem ?? (tools.value && !Array.isArray(tools.value) ? "Tools are a list." : undefined)} onChange={(value) => set({ tools: value })}
+        <JsonField id="chat-tools" label="Tools" docs="chatFunctions" hint="Functions the model may ask your code to run. It answers with the arguments, and you send back the result." value={options.tools} problem={tools.problem ?? (tools.value && !Array.isArray(tools.value) ? "Tools are a list." : undefined)} onChange={(value) => set({ tools: value })}
           action={!options.tools && <button type="button" className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => set({ tools: weather })}>Add an example</button>} />
       </>}>
       <div className={cn("flex min-h-0 flex-1", panes.length > 1 && "overflow-x-auto overscroll-x-contain")}>
@@ -232,9 +233,9 @@ function upToQuestion(turns: Turn[]) {
   return turns.slice(0, last + 1);
 }
 
-function JsonField({ id, label, hint, value, problem, onChange, action }: { id: string; label: string; hint?: string; value: string; problem?: string; onChange: (value: string) => void; action?: React.ReactNode }) {
+function JsonField({ id, label, hint, docs, value, problem, onChange, action }: { id: string; label: string; hint?: string; docs?: DocsTopic; value: string; problem?: string; onChange: (value: string) => void; action?: React.ReactNode }) {
   return (
-    <div><div className="flex items-end justify-between"><Field label={label} hint={hint} htmlFor={id}>{null}</Field>{action && <span className="mb-1.5">{action}</span>}</div>
+    <div><div className="flex items-end justify-between"><Field label={label} hint={hint} docs={docs} htmlFor={id}>{null}</Field>{action && <span className="mb-1.5">{action}</span>}</div>
       <Textarea id={id} rows={value ? 8 : 2} spellCheck={false} aria-invalid={Boolean(problem)} className="rounded-lg bg-white font-mono text-xs leading-5" value={value} placeholder="JSON" onChange={(event) => onChange(event.target.value)} />
       {problem && <p className="mt-1.5 text-xs text-red-700 dark:text-red-300">{problem}</p>}</div>
   );

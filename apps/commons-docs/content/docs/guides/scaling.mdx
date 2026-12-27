@@ -43,12 +43,65 @@ Your plan sets the most your app can do at the same time.
 | Pro | 150 | 6,000 |
 | Scale | 500 | 20,000 |
 
-One person can have 4 answers at once and 120 requests a minute. You can set
-lower limits for your app under [Limits](https://www.agentcommons.io/developers/limits). Need more than
-Scale? Contact us before a launch.
+One person can have 4 answers at once and 120 requests a minute.
 
-A short burst is fine. A call that finds no free place waits up to five seconds
-for one.
+You get all of this without setting anything. Under
+[Limits](https://www.agentcommons.io/developers/limits) you can choose less, and see how much is
+in use right now.
+
+### Limits that grow
+
+An app that [pays from a balance](#pay-as-you-go) does not need a bigger plan.
+Its limits rise by themselves with everything you have paid in, and never fall
+while your balance pays:
+
+| Paid in so far | Answers at once | Requests a minute |
+|---|---|---|
+| Any amount | 60 | 2,400 |
+| $100 | 150 | 6,000 |
+| $500 | 500 | 20,000 |
+
+If your plan allows more, you keep that. The console shows your next step.
+
+**Rushes.** While our servers have room, an app that pays from a balance may go
+up to twice its limits, for as long as it needs. When they get busy it returns
+to its own limits, so every app keeps its share. A lower limit that you chose is
+never passed, and neither is your monthly budget.
+
+**Launches.** Expecting more than 500 answers at once? Contact us well before, so
+we can make room.
+
+### What each limit means
+
+| Limit | What it counts |
+|---|---|
+| Answers at once | Model answers and agent runs in progress at the same moment. People who are reading or typing do not count |
+| Requests a minute | Every call of any kind: an answer, a check, a picture, a file. One question can take several |
+| Answers at once for one person | The same, for one [ID that you send](#tell-people-apart). It stops one person from using your app's whole share |
+| Requests a minute for one person | The same, for one ID. It stops a script that pretends to be a person |
+| Monthly budget | What this app may spend in a month. Without one, your balance or your plan credits are the only limit |
+
+A short burst is fine. A new answer that finds no free place waits up to five
+seconds for one.
+
+### How many people is that
+
+Fewer people are waiting for an answer than are using your app. Divide 60 by the
+seconds one answer takes, then multiply by your answers at once:
+
+| Plan | Answers a minute, at 5 seconds each | People chatting at the same time, one question every 2 minutes |
+|---|---|---|
+| Free | 240 | 480 |
+| Builder | 720 | 1,440 |
+| Pro | 1,800 | 3,600 |
+| Scale | 6,000 | 12,000 |
+
+Requests a minute can stop you first. An app that checks each question and each
+answer makes three calls for one question, so 600 requests a minute are enough
+for 200 questions.
+
+If you get close, shorter answers and a faster model help most, because each
+answer frees its place sooner.
 
 ### When a call is turned away
 

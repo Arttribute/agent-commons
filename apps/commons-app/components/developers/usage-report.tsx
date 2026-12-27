@@ -52,10 +52,10 @@ export function Spending({ report }: { report: AppReport }) {
           note={dollars && totals.credits > 0 ? `and ${compact(totals.credits)} plan credits` : dollars ? "from your balance" : "from your plan"} />
         <Stat label="Calls" value={compact(totals.calls)} note="answers, speech, pictures and more" />
         <Stat label="Busiest day" value={`${compact(busiest)} ${busiest === 1 ? "person" : "people"}`}
-          hint={<>Counted from the ID your app sends for each person. Send it with <code>commons.forUser(id)</code>.</>} />
+          docs="people" hint={<>Counted from the ID your app sends for each person. Send it with <code>commons.forUser(id)</code>.</>} />
         <Stat label="Turned away" value={compact(refused)}
           note={report.refused[0] ? refusalName(report.refused[0].reason) : "nothing was refused"}
-          hint="Calls refused by a limit, a budget or an empty balance. They cost nothing. The SDK waits and tries again for the short ones." />
+          docs="refused" hint="Calls refused by a limit, a budget or an empty balance. They cost nothing. The SDK waits and tries again for the short ones." />
       </div>
       <Panel
         title={measure === "spend" ? "Spending" : "Calls"}
@@ -166,7 +166,7 @@ export function People({ report }: { report: AppReport }) {
     );
   return (
     <>
-      <Panel title="People each day" hint="Different people your app identified, by UTC day.">
+      <Panel title="People each day" docs="people" hint="Different people your app identified, by UTC day.">
         <StackedColumns columns={columns} by="day" format={compact} label="People each day" />
       </Panel>
       <Panel title="Most active" hint="The 25 people who used the most in this time." className="pb-2">
