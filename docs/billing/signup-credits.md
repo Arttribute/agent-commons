@@ -1,9 +1,12 @@
 # Signup welcome credits
 
 Commons Identity signups from 17 November 2026 at 00:00 Africa/Nairobi
-(`2026-11-16T21:00:00Z`) receive 100,000 welcome credits when their account
+(`2026-11-16T21:00:00Z`) receive 5,000 welcome credits when their account
 is created, including email/password and Google signups. This does not change
 their subscription plan or referral rewards.
+
+The amount was 100,000 until 27 December 2026. Accounts that already received
+it keep it.
 
 Automatic welcome funding does not count as earlier product use for referral
 eligibility. Other credit activity before the attested first app activation
@@ -21,7 +24,7 @@ who registered before this policy was deployed. Sign-in and account linking do
 not create new rewards.
 
 The API serializes each principal's ledger writes and uses a stable signup
-idempotency key. The existing welcome grant counts toward the 100,000 total;
+idempotency key. The existing welcome grant counts toward the 5,000 total;
 unrelated gifts, purchases and spending are preserved. Retrying never refills
 spent credits. Users registered before the cutoff keep their current policy.
 
