@@ -27,6 +27,7 @@ export const scopeGroups: { title: string; scopes: { id: string; label: string }
     { id: "usage:read", label: "See usage" },
     { id: "activity:read", label: "See activity" },
     { id: "billing:read", label: "See spending" },
+    { id: "people:credits", label: "See and change people's credits in your app" },
   ] },
   { title: "Courses and games", scopes: [
     { id: "distribution:read", label: "Show licensed courses and games" },

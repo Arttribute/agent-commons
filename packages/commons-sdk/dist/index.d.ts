@@ -1158,9 +1158,79 @@ type AppUsageReport = {
             calls: number;
             credits: number;
             priceUsd: number;
+            personCredits?: number;
             days: number;
         }[];
     };
+};
+/** What an app can put its own price on. */
+type AppCreditKind = "answer" | "image" | "video" | "music" | "speech" | "transcription" | "live" | "search" | "decisions";
+/** The credits an app gives its own people. */
+type AppCreditPlan = {
+    /** Calls stop for someone with nothing left while this is on. */
+    active: boolean;
+    /** What your app calls them: credits, stars, coins. */
+    name: string;
+    /** Credits for one call of a kind. For `live`, for each minute. */
+    prices: Partial<Record<AppCreditKind, number>>;
+    /** Credits for each dollar of use, for everything without its own price. */
+    perDollar: number;
+    /** Given once, the first time your app names someone. */
+    start: number;
+    /** Given again every day, week or month. `carry` is how much unused refill is kept. */
+    refill: {
+        amount: number;
+        every: "day" | "week" | "month";
+        carry?: number;
+    } | null;
+    /** Where a day starts, such as Africa/Nairobi. */
+    timezone: string;
+};
+type AppPerson = {
+    id: string;
+    balance: number;
+    /** Left of the current refill. Used first. */
+    refill: number;
+    /** Given or bought. Never expires. */
+    kept: number;
+    used: number;
+    refillAt: string | null;
+    since: string;
+    seenAt: string;
+};
+type AppPersonDetail = AppPerson & {
+    /** The name of your credits. */
+    unit: string;
+    history: {
+        at: string;
+        kind: "start" | "refill" | "expired" | "given" | "taken";
+        amount: number;
+        balance: number;
+        note: string | null;
+        key: string | null;
+    }[];
+    days: {
+        day: string;
+        calls: number;
+        used: number;
+    }[];
+};
+type AppPeople = {
+    plan: AppCreditPlan | null;
+    people: AppPerson[];
+    next: string | null;
+};
+type AppCreditChange = {
+    /** A minus takes credits back. A balance never goes below zero. */
+    amount: number;
+    note?: string;
+    /** Your own reference, such as a payment ID. The same key never counts twice. */
+    key?: string;
+};
+type AppCreditResult = AppPerson & {
+    unit: string;
+    changed: number;
+    repeated: boolean;
 };
 type AppReport = AppUsageReport & {
     projectId: string;
@@ -3617,6 +3687,14 @@ declare class CommonsClient {
         }) => Promise<{
             data: AppCapacity;
         }>;
+        /** The credits an app gives its own people. Null until you set them up. */
+        credits: (projectId: string) => Promise<{
+            data: AppCreditPlan | null;
+        }>;
+        /** Anything left out goes back to its default. */
+        setCredits: (projectId: string, plan: Partial<AppCreditPlan>) => Promise<{
+            data: AppCreditPlan;
+        }>;
         statement: (options?: {
             month?: string;
             projectId?: string;
@@ -3713,15 +3791,7 @@ declare class CommonsClient {
         }>;
         updateProject: (projectId: string, changes: {
             name?: string;
-            description
-            /**
-             * The same client, acting for one person who uses your app. Each person gets
-             * a fair share of your app's limits and shows up in your usage.
-             */
-            ? /**
-             * The same client, acting for one person who uses your app. Each person gets
-             * a fair share of your app's limits and shows up in your usage.
-             */: string | null;
+            description?: string | null;
             environment?: DeveloperProject["environment"];
             status?: "active" | "archived";
         }) => Promise<{
@@ -4451,6 +4521,27 @@ declare class CommonsClient {
             data: CreditLedgerEntry;
         }>;
     };
+    /**
+     * The people who use your app and the credits you give them. For a project
+     * key with people:credits, on your server.
+     */
+    get people(): {
+        list: (options?: {
+            search?: string;
+            after?: string;
+        }) => Promise<{
+            data: AppPeople;
+        }>;
+        get: (id: string) => Promise<{
+            data: AppPersonDetail;
+        }>;
+        /** Give credits, or take them back with a minus. */
+        give: (id: string, change: AppCreditChange) => Promise<{
+            data: AppCreditResult;
+        }>;
+        /** Forget someone who closed their account. */
+        remove: (id: string) => Promise<void>;
+    };
     get billing(): {
         project: (month?: string) => Promise<{
             data: {
@@ -4679,4 +4770,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentCardSkill, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppAllowance, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectMove, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type SharedLibraryItem, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentCardSkill, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppAllowance, type AppCapacity, type AppCreditChange, type AppCreditKind, type AppCreditPlan, type AppCreditResult, type AppLimits, type AppPeople, type AppPerson, type AppPersonDetail, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectMove, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type SharedLibraryItem, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

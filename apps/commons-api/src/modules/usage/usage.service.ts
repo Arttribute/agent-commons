@@ -5,6 +5,7 @@ import { and, desc, eq, gte, lte, sql, sum } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit';
+import { PeopleCredits } from '~/credit/people-credits.service';
 import { isBalance, paysByUse, sameOwner } from '~/credit/project-billing';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { EntitlementsService } from '~/billing/entitlements.service';
@@ -25,6 +26,7 @@ export class UsageService {
     private credits: CreditService,
     private entitlements: EntitlementsService,
     @Optional() private developer?: DeveloperBillingService,
+    @Optional() private people?: PeopleCredits,
   ) {}
 
   /**
@@ -115,6 +117,7 @@ export class UsageService {
       }
       return this.startHostedFreeRun(input.principalId, input.traceId);
     }
+    await this.people?.check('answers');
     const hold = await this.from(balance, () => this.credits.reserve({
       principalId: balance?.account ?? input.principalId,
       amount: Number(process.env.AGENT_RUN_RESERVATION_CREDITS || 1),
@@ -340,6 +343,7 @@ export class UsageService {
       input.capability,
       input.estimatedCostUsd,
     );
+    await this.people?.check(input.capability);
     const amount = balance
       ? this.developer!.units(input.estimatedCostUsd, balance.margin)
       : credits;

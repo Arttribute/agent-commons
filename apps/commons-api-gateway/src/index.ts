@@ -703,7 +703,7 @@ const ROUTE_SCOPES = {
   compute: ["compute:read", "compute:write"],
   runtime: ["runtime:chat", "runtime:decisions", "runtime:speech", "runtime:transcribe", "runtime:realtime", "runtime:media"],
   storage: ["storage:read", "storage:write", "storage:delete"],
-  usage: ["usage:read", "billing:read"],
+  usage: ["usage:read", "billing:read", "people:credits"],
 };
 
 function requiredScope(method: string, path: string) {
@@ -749,6 +749,8 @@ export function partnerScope(method: string, path: string) {
   const call = /^\/v1\/realtime\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(\/messages)?$/.exec(path);
   if (call && (call[1] ? method === "POST" : method === "GET" || method === "DELETE")) return "runtime:realtime";
   if (method === "GET" && (path === "/v1/project-billing" || path === "/v1/project-usage")) return "billing:read";
+  const person = /^\/v1\/project-people(?:\/[A-Za-z0-9_-]{1,64}(\/credits)?)?$/.exec(path);
+  if (person && (method === "GET" ? !person[1] : person[1] ? method === "POST" : method === "DELETE" && path !== "/v1/project-people")) return "people:credits";
   if (method === "GET" && path === "/v1/storage/objects") return "storage:read";
   if (/^\/v1\/storage\/objects\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(path)) {
     if (method === "GET") return "storage:read";

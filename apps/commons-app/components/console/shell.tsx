@@ -68,7 +68,7 @@ function Side({ find, onPicked }: { find: () => void; onPicked?: () => void }) {
           <Search className="h-4 w-4" strokeWidth={1.75} />Search<kbd className="ml-auto hidden rounded border border-border px-1 font-sans text-[11px] md:inline">⌘K</kbd>
         </button>
       </div>
-      <nav aria-label="Developer console" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-1">
+      <nav aria-label="Developer console" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-1 [@media(max-height:860px)]:space-y-2 [@media(max-height:860px)]:pb-1">
         {navigation.map((group, i) => {
           const items = group.items.filter((item) => !item.needs || !workspace || can(item.needs));
           if (!items.length) return null;

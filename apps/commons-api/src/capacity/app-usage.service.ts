@@ -72,7 +72,7 @@ export class AppUsageService {
           select day::text as day, count(*)::int as people from app_user_daily where ${days} group by 1 order by 1`),
         this.rows(sql`
           select end_user as id, sum(calls)::float8 as calls, sum(credits)::float8 as credits,
-            sum(price_usd)::float8 as "priceUsd", count(*)::int as days
+            sum(price_usd)::float8 as "priceUsd", sum(person_credits)::float8 as "personCredits", count(*)::int as days
           from app_user_daily where ${days} group by 1 order by sum(price_usd) desc, sum(calls) desc limit 25`),
         owner.projectId
           ? []
@@ -119,7 +119,7 @@ export class AppUsageService {
       select request_id as "requestId", service, provider, model, agent_id as "agentId",
         end_user as "endUser", input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
         cached_tokens::float8 as "cachedTokens", units::float8 as units, duration_ms::float8 as "durationMs",
-        credits, price_usd as "priceUsd", at
+        credits, price_usd as "priceUsd", person_credits as "personCredits", at
       from app_usage where project_id = ${app.projectId} and principal_id = ${ownersOf(app)}
         and request_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by at`);
   }

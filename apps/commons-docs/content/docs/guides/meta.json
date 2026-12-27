@@ -21,6 +21,7 @@
     "provenance",
     "wallets",
     "billing",
-    "scaling"
+    "scaling",
+    "app-credits"
   ]
 }
