@@ -46,7 +46,9 @@ export class A2aService {
     const agent = await this.db.query.agent.findFirst({
       where: (a) => eq(a.agentId, agentId),
     });
-    if (!agent) throw new NotFoundException(`Agent ${agentId} not found`);
+    // One answer for both, so nobody can tell that a private agent exists.
+    if (!agent?.a2aEnabled)
+      throw new NotFoundException(`Agent ${agentId} has no public card`);
 
     const skills: A2ASkill[] = ((agent as any).a2aSkills ?? []).map(
       (s: any) => ({
@@ -61,7 +63,7 @@ export class A2aService {
 
     return {
       name: agent.name,
-      description: agent.instructions ?? undefined,
+      description: agent.description?.trim() || undefined,
       url: `${baseUrl}/v1/a2a/${agentId}`,
       version: '1.0.0',
       capabilities: {
@@ -73,6 +75,52 @@ export class A2aService {
       defaultOutputModes: ['text/plain', 'application/json'],
       skills,
     };
+  }
+
+  /**
+   * An agent takes work from its own account, and from anyone once its owner
+   * has made it discoverable.
+   */
+  async assertCallable(
+    agentId: string,
+    caller: { id?: string; type?: string; workspaceId?: string | null },
+  ): Promise<void> {
+    const columns = {
+      a2aEnabled: true,
+      ownerUserId: true,
+      owner: true,
+      workspaceId: true,
+    } as const;
+    const find = (id: string) =>
+      this.db.query.agent.findFirst({
+        where: (a) => eq(a.agentId, id),
+        columns,
+      });
+    const agent = await find(agentId);
+    if (agent?.a2aEnabled) return;
+    const same = (a?: string | null, b?: string | null) =>
+      Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+    if (agent && caller.id) {
+      if (same(caller.id, agentId)) return;
+      const from =
+        caller.type === 'agent'
+          ? await find(caller.id)
+          : {
+              ownerUserId: caller.id,
+              owner: caller.id,
+              workspaceId: caller.workspaceId,
+            };
+      if (
+        from &&
+        (same(from.ownerUserId, agent.ownerUserId) ||
+          same(from.owner, agent.owner) ||
+          same(from.workspaceId, agent.workspaceId))
+      )
+        return;
+    }
+    throw Object.assign(new NotFoundException(`Agent ${agentId} not found`), {
+      code: RPC_ERRORS.INVALID_PARAMS.code,
+    });
   }
 
   // ── tasks/send ─────────────────────────────────────────────────────────────
@@ -353,6 +401,17 @@ export class A2aService {
   }
 
   // ── tasks/get ──────────────────────────────────────────────────────────────
+
+  /** A task is only reachable through the agent it was sent to. */
+  async assertTaskOf(agentId: string, taskId: string): Promise<void> {
+    const row = await this.db.query.a2aTask.findFirst({
+      where: (t: any) => eq(t.taskId, taskId),
+    } as any);
+    if (!row || (row as any).agentId !== agentId)
+      throw Object.assign(new NotFoundException(`A2A task ${taskId} not found`), {
+        code: RPC_ERRORS.TASK_NOT_FOUND.code,
+      });
+  }
 
   async getTask(taskId: string): Promise<A2ATask> {
     const row = await this.db.query.a2aTask.findFirst({

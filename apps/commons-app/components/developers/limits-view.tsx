@@ -15,7 +15,7 @@ const fields: { id: keyof AppLimits; label: string; hint: string }[] = [
   { id: "userRequestsPerMinute", label: "Requests a minute for one person", hint: "Applies when your app sends an ID for each person." },
 ];
 
-export function LimitsView({ projectId }: { projectId: string }) {
+export function LimitsView({ projectId, readOnly = false }: { projectId: string; readOnly?: boolean }) {
   const url = `/api/developers/app?projectId=${encodeURIComponent(projectId)}`;
   // Kept fresh so the "right now" meters move while a launch is going on.
   const report = useLoad<AppReport>(url, 10_000);
@@ -30,7 +30,7 @@ export function LimitsView({ projectId }: { projectId: string }) {
           <Meter label="Requests this minute" value={capacity.now.requestsThisMinute} of={capacity.limits.requestsPerMinute} />
         </div>
       </Panel>
-      <LimitsForm projectId={projectId} capacity={capacity}
+      <LimitsForm projectId={projectId} capacity={capacity} readOnly={readOnly}
         dollars={totals.priceUsd > 0} onSaved={(next) => report.setData({ ...report.data!, capacity: next })} />
     </>
   );
@@ -51,8 +51,8 @@ function Meter({ label, value, of, note }: { label: string; value: number; of: n
   );
 }
 
-function LimitsForm({ projectId, capacity, dollars, onSaved }: {
-  projectId: string; capacity: AppCapacity; dollars: boolean; onSaved: (next: AppCapacity) => void;
+function LimitsForm({ projectId, capacity, dollars, readOnly, onSaved }: {
+  readOnly: boolean; projectId: string; capacity: AppCapacity; dollars: boolean; onSaved: (next: AppCapacity) => void;
 }) {
   const [values, setValues] = useState(() => Object.fromEntries(fields.map(({ id }) =>
     [id, capacity.limits[id] === capacity.allowed[id] ? "" : String(capacity.limits[id])])) as Record<keyof AppLimits, string>);
@@ -92,17 +92,19 @@ function LimitsForm({ projectId, capacity, dollars, onSaved }: {
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
           {fields.map(({ id, label, hint }) => (
             <Field key={id} id={id} label={label} hint={hint} note={`Up to ${capacity.allowed[id].toLocaleString("en-US")}`}>
-              <Input id={id} inputMode="numeric" className="h-9 rounded-lg" value={values[id]} placeholder={capacity.allowed[id].toLocaleString("en-US")}
+              <Input id={id} disabled={readOnly} inputMode="numeric" className="h-9 rounded-lg" value={values[id]} placeholder={capacity.allowed[id].toLocaleString("en-US")}
                 onChange={(event) => setValues({ ...values, [id]: event.target.value })} />
             </Field>
           ))}
           <Field id="budget" label={dollars ? "Monthly budget in dollars" : "Monthly budget"} note="Leave empty for no budget"
             hint="When this app reaches it, new calls are refused until the first of next month (UTC). It counts dollars when your balance pays, and plan credits before that.">
-            <Input id="budget" inputMode="decimal" className="h-9 rounded-lg" value={budget} placeholder="No budget" onChange={(event) => setBudget(event.target.value)} />
+            <Input id="budget" disabled={readOnly} inputMode="decimal" className="h-9 rounded-lg" value={budget} placeholder="No budget" onChange={(event) => setBudget(event.target.value)} />
           </Field>
         </div>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button type="submit" size="sm" className="rounded-lg" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Save limits</Button>
+          {readOnly
+            ? <p className="text-sm text-muted-foreground">Owners and admins can change these.</p>
+            : <Button type="submit" size="sm" className="rounded-lg" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Save limits</Button>}
           <p role="status" className={`text-sm ${said?.ok ? "text-muted-foreground" : "text-red-700 dark:text-red-300"}`}>{said?.text}</p>
         </div>
       </Panel>

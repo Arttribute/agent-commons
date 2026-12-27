@@ -34,7 +34,7 @@ export const COMMONS_STUDIO_ROUTES = {
   wallets: '/wallets',
   logs: '/logs',
   billing: '/settings/billing',
-  apiKeys: '/settings/api-keys',
+  apiKeys: '/developers/keys',
 } as const;
 
 export function resourceStudioUrl(
@@ -110,7 +110,7 @@ A workflow is a user-owned DAG. A graph of generic input/transform/output nodes 
 - Apps: /studio/customize/apps — Projects: /projects — detail: /projects/{projectId} — Knowledge: /knowledge
 - Spaces: /spaces — detail: /spaces/{spaceId} — Library: /library
 - Usage: /usage — Wallets: /wallets — Logs: /logs
-- Billing: /settings/billing — API keys: /settings/api-keys
+- Billing: /settings/billing — Developer console, with projects, models, playgrounds, logs, limits and team: /developers — API keys: /developers/keys
 The chat already shows a card for every agent, task, tool, skill, workflow, app, or note you create or change, so do not paste its link after doing so; name it in a sentence instead. Use these exact internal links in Markdown only when pointing somewhere else. Direct app-connection setup to /studio/customize/tools; /oauth/connect is an internal authorization flow, not the user's management destination. Never invent /dashboard, /agents/{id}, or other legacy routes.
 `;
 

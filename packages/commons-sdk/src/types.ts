@@ -61,6 +61,8 @@ export interface Agent {
   agentId: string;
   name: string;
   owner?: string;
+  /** What people and other agents read about this agent. */
+  description?: string | null;
   instructions?: string;
   persona?: string;
   greeting?: string;
@@ -68,6 +70,12 @@ export interface Agent {
   avatar?: string;
   modelProvider: ModelProvider;
   modelId: string;
+  /** Whether the agent has its own provider key. The key itself is never returned. */
+  hasModelApiKey?: boolean;
+  /** Whether agents outside your account can find and call this one. */
+  a2aEnabled?: boolean;
+  /** What the agent card says it can do. */
+  a2aSkills?: AgentCardSkill[] | null;
   temperature?: number;
   maxTokens?: number;
   topP?: number;
@@ -390,8 +398,20 @@ export interface AgentComputerEvent {
   createdAt: string;
 }
 
+export interface AgentCardSkill {
+  id: string;
+  name: string;
+  description?: string;
+  tags?: string[];
+}
+
 export interface CreateAgentParams {
   name: string;
+  /** What people and other agents read about this agent. */
+  description?: string | null;
+  /** Let agents outside your account find and call this one. */
+  a2aEnabled?: boolean;
+  a2aSkills?: AgentCardSkill[] | null;
   instructions?: string;
   persona?: string;
   greeting?: string;
@@ -402,7 +422,8 @@ export interface CreateAgentParams {
   metadata?: Record<string, unknown>;
   modelProvider?: ModelProvider;
   modelId?: string;
-  modelApiKey?: string;
+  /** Your own key for the provider. Send null in an update to remove it. */
+  modelApiKey?: string | null;
   modelBaseUrl?: string;
   temperature?: number;
   maxTokens?: number;
@@ -448,6 +469,20 @@ export interface Session {
 }
 
 // ─── Run / Stream ─────────────────────────────────────────────────────────────
+
+/** The whole answer of a run. */
+export interface RunAnswer {
+  /** What the agent said. */
+  content: string;
+  /** Send it with the next message to continue the conversation. */
+  sessionId: string;
+  title?: string;
+  traceId?: string;
+  durationMs?: number;
+  usage?: { inputTokens: number; outputTokens: number; cachedTokens: number; totalTokens: number; costUsd: number };
+  metadata?: { toolCalls?: any[]; agentCalls?: any[]; model?: { provider: string; modelId: string }; [key: string]: any };
+  [key: string]: any;
+}
 
 export interface RunParams {
   agentId: string;
@@ -1934,8 +1969,14 @@ export interface UploadFileInput {
 export interface LibraryItem extends FileArtifact {
   itemId?: string;
   description?: string | null;
+  /** image, document, code, app, audio, video and so on. */
+  kind?: string;
+  sizeBytes?: number | null;
   isFavorite?: boolean;
   source?: string;
+  visibility?: string;
+  /** Short-lived image to show in a list. */
+  previewUrl?: string | null;
   grants?: LibraryGrant[];
   shareLinks?: LibraryShareLink[];
 }
@@ -1951,10 +1992,21 @@ export interface LibraryGrant {
 
 export interface LibraryShareLink {
   shareId: string;
+  /** Not returned: open `url` instead. */
   token?: string;
+  /** The page to share. It is only returned when the link is made. */
   url?: string;
   expiresAt?: string | null;
   [key: string]: unknown;
+}
+
+/** What a share link shows to the person who opens it. */
+export interface SharedLibraryItem {
+  data: LibraryItem;
+  disclosure?: { artifact: boolean; provenance: boolean; events: boolean };
+  download?: { url?: string; [key: string]: unknown } | null;
+  provenance?: Record<string, unknown> | null;
+  unavailable?: { artifact?: string; provenance?: string };
 }
 
 export interface Space {
@@ -2189,6 +2241,56 @@ export interface CreatedApiKey extends ApiKey {
   key: string;
 }
 
+// ─── Model catalogue ────────────────────────────────────────────────────────
+
+export type ModelKind =
+  | "text" | "image" | "video" | "speech" | "music" | "transcription" | "live" | "decisions";
+export type ModelSetting = {
+  key: string;
+  label: string;
+  type: string;
+  default?: unknown;
+  options?: { label: string; value: string }[];
+  min?: number;
+  max?: number;
+  step?: number;
+  help?: string;
+};
+export type CatalogModel = {
+  /** Send this as `model`. */
+  id: string;
+  name: string;
+  kind: ModelKind;
+  maker: string;
+  makerName: string;
+  /** Where it runs, when that is not its maker. */
+  host?: string;
+  description: string;
+  tier: "frontier" | "standard" | "fast" | "free" | "local";
+  /** `own_key` models run on an agent that holds your key for that provider. */
+  access: "ready" | "own_key" | "self_hosted" | "unavailable";
+  recommended?: boolean;
+  contextWindow?: number;
+  inputs: string[];
+  outputs: string[];
+  features: string[];
+  /** In US dollars, for each `unit`. */
+  prices: { label: string; usd: number; unit: string }[];
+  settings?: ModelSetting[];
+  /** The most pictures a request may refer to. */
+  maxInputs?: number;
+  voices?: string[];
+  endpoint: { method: "POST"; path: string; scope: string };
+};
+export type ModelCatalog = {
+  currency: "usd";
+  defaultModel: string;
+  makers: { id: string; name: string }[];
+  models: CatalogModel[];
+  computers: { id: string; vcpu: number; memoryGb: number; storageGb: number; gpu?: string; usdPerHour: number }[];
+  storage: { perGbMonth: number; freeGb: number; transferPerGb: number };
+};
+
 // ─── Developer projects and project API keys ────────────────────────────────
 
 export type DeveloperProjectEnvironment =
@@ -2201,9 +2303,16 @@ export interface DeveloperProject {
   workspaceId: string;
   name: string;
   slug: string;
+  description?: string | null;
   environment: DeveloperProjectEnvironment;
   status: string;
   createdAt: string;
+  /** Your role in the project's workspace. Present in lists. */
+  role?: string;
+  workspaceName?: string;
+  workspaceKind?: "personal" | "team";
+  /** You created it. */
+  mine?: boolean;
 }
 
 export interface DeveloperApiKey {

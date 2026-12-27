@@ -27,6 +27,28 @@ npx @agent-commons/cli --help
 
 The executable is `agc`. Node.js 18 or newer is required.
 
+## Set up a project
+
+```bash
+agc init
+```
+
+It signs you in, picks or creates a project, saves a key to your env file as
+`AGENT_COMMONS_API_KEY` and makes a test call. The key is never printed, and it
+is safe to run again. Use `--access app|models|agents|read` to choose what the
+key may do, and `--yes --json` in scripts.
+
+## Work with an AI assistant
+
+```bash
+claude mcp add agent-commons -- npx -y @agent-commons/cli mcp serve
+```
+
+`agc mcp serve` is an MCP server on standard input and output. It works with any
+MCP client. An assistant can read the docs, list models and prices, set up a
+project and read its requests. You approve the sign-in in your browser, and the
+assistant never sees the key.
+
 ## Sign in
 
 ```bash
@@ -129,6 +151,26 @@ agc logs list --agent agt_...
 
 Most list and detail commands support `--json` for scripts and pipelines.
 
+## Models, requests and people
+
+```bash
+# Every model with its price
+agc models
+agc models --kind image
+
+# What your app is doing
+agc requests --status error --since 60
+agc requests --follow
+agc requests stats --range 7d
+
+# Workspaces and the people in them
+agc workspaces invite ana@example.com --role member --workspace wsp_...
+agc workspaces members --workspace wsp_...
+```
+
+`agc requests` uses the project of the current folder unless you pass
+`--project`.
+
 ## Developer projects and API keys
 
 Developer keys are project-scoped `csk_*` credentials. Projects isolate
@@ -151,8 +193,9 @@ agc keys create \
   --scopes agents:read,agents:run \
   --expires 2027-01-01T00:00:00Z
 
-# Inspect and revoke
+# Inspect, replace and revoke
 agc keys list --project prj_...
+agc keys rotate key_...
 agc keys revoke key_...
 ```
 

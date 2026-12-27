@@ -26,48 +26,54 @@ export interface ModelRegistryEntry {
   longContextInputMultiplier?: number;
   longContextOutputMultiplier?: number;
   tier: 'frontier' | 'standard' | 'fast' | 'local' | 'free';
+  /** Still answers for agents that name it. New work is offered its successor. */
+  previous?: boolean;
 }
 
 export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   // ── Anthropic ──────────────────────────────────────────────────────────────
   {
-    provider: 'anthropic',
-    modelId: 'claude-opus-4-6',
-    displayName: 'Claude Opus 4.6',
-    contextWindow: 1000000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: true,
-    inputPricePer1kTokens: 0.005,
-    cachedInputPricePer1kTokens: 0.0005,
-    outputPricePer1kTokens: 0.025,
+    provider: 'anthropic', modelId: 'claude-fable-5-2', displayName: 'Claude Fable 5.2',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.008, cachedInputPricePer1kTokens: 0.0002, outputPricePer1kTokens: 0.04,
     tier: 'frontier',
   },
   {
-    provider: 'anthropic',
-    modelId: 'claude-sonnet-4-6',
-    displayName: 'Claude Sonnet 4.6',
-    contextWindow: 1000000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: true,
-    inputPricePer1kTokens: 0.003,
-    cachedInputPricePer1kTokens: 0.0003,
-    outputPricePer1kTokens: 0.015,
+    provider: 'anthropic', modelId: 'claude-opus-5-6', displayName: 'Claude Opus 5.6',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.004, cachedInputPricePer1kTokens: 0.0002, outputPricePer1kTokens: 0.02,
+    tier: 'frontier',
+  },
+  {
+    provider: 'anthropic', modelId: 'claude-sonnet-5-6', displayName: 'Claude Sonnet 5.6',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.002, cachedInputPricePer1kTokens: 0.0001, outputPricePer1kTokens: 0.01,
     tier: 'standard',
   },
   {
-    provider: 'anthropic',
-    modelId: 'claude-haiku-4-5-20251001',
-    displayName: 'Claude Haiku 4.5',
-    contextWindow: 200000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: true,
-    inputPricePer1kTokens: 0.001,
-    cachedInputPricePer1kTokens: 0.0001,
-    outputPricePer1kTokens: 0.005,
+    provider: 'anthropic', modelId: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.0001, cachedInputPricePer1kTokens: 0.00001, outputPricePer1kTokens: 0.0005,
+    longContextThreshold: 100000, longContextInputMultiplier: 5, longContextOutputMultiplier: 5,
     tier: 'fast',
+  },
+  {
+    provider: 'anthropic', modelId: 'claude-opus-4-6', displayName: 'Claude Opus 4.6',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.005, cachedInputPricePer1kTokens: 0.0005, outputPricePer1kTokens: 0.025,
+    tier: 'frontier', previous: true,
+  },
+  {
+    provider: 'anthropic', modelId: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.003, cachedInputPricePer1kTokens: 0.0003, outputPricePer1kTokens: 0.015,
+    tier: 'standard', previous: true,
+  },
+  {
+    provider: 'anthropic', modelId: 'claude-haiku-4-5-20251001', displayName: 'Claude Haiku 4.5',
+    contextWindow: 200000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.001, cachedInputPricePer1kTokens: 0.0001, outputPricePer1kTokens: 0.005,
+    tier: 'fast', previous: true,
   },
   // ── OpenAI ─────────────────────────────────────────────────────────────────
   {
@@ -90,6 +96,20 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     inputPricePer1kTokens: 0.002, cachedInputPricePer1kTokens: 0.0001, outputPricePer1kTokens: 0.01,
     longContextThreshold: 272000, longContextInputMultiplier: 2, longContextOutputMultiplier: 1.5,
     tier: 'frontier',
+  },
+  {
+    provider: 'openai', modelId: 'gpt-6.1-terra', displayName: 'GPT-6.1 Terra',
+    contextWindow: 1050000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.001, cachedInputPricePer1kTokens: 0.00005, outputPricePer1kTokens: 0.005,
+    longContextThreshold: 272000, longContextInputMultiplier: 2, longContextOutputMultiplier: 1.5,
+    tier: 'standard',
+  },
+  {
+    provider: 'openai', modelId: 'gpt-6-luna', displayName: 'GPT-6 Luna',
+    contextWindow: 1050000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.0001, cachedInputPricePer1kTokens: 0.00001, outputPricePer1kTokens: 0.0005,
+    longContextThreshold: 272000, longContextInputMultiplier: 2, longContextOutputMultiplier: 1.5,
+    tier: 'fast',
   },
   {
     provider: 'openai', modelId: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol',
@@ -143,32 +163,6 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     outputPricePer1kTokens: 0.0045,
     tier: 'standard',
   },
-  {
-    provider: 'openai',
-    modelId: 'gpt-4o',
-    displayName: 'GPT-4o',
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: true,
-    inputPricePer1kTokens: 0.0025,
-    cachedInputPricePer1kTokens: 0.00125,
-    outputPricePer1kTokens: 0.01,
-    tier: 'frontier',
-  },
-  {
-    provider: 'openai',
-    modelId: 'gpt-4o-mini',
-    displayName: 'GPT-4o Mini',
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: true,
-    inputPricePer1kTokens: 0.00015,
-    cachedInputPricePer1kTokens: 0.000075,
-    outputPricePer1kTokens: 0.0006,
-    tier: 'fast',
-  },
   // ── Google ─────────────────────────────────────────────────────────────────
   {
     provider: 'google',
@@ -199,43 +193,31 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   },
   {
     provider: 'google',
-    modelId: 'gemini-2.5-pro',
-    displayName: 'Gemini 2.5 Pro',
+    modelId: 'gemini-3.8-flash',
+    displayName: 'Gemini 3.8 Flash',
     contextWindow: 1000000,
     supportsTools: true,
     supportsStreaming: true,
     supportsVision: true,
-    inputPricePer1kTokens: 0.00125,
-    outputPricePer1kTokens: 0.01,
-    longContextThreshold: 200000,
-    longContextInputMultiplier: 2,
-    longContextOutputMultiplier: 1.5,
+    // The rates from 1 January 2027. Google charges half of them until then.
+    inputPricePer1kTokens: 0.0015,
+    cachedInputPricePer1kTokens: 0.00015,
+    outputPricePer1kTokens: 0.0075,
     tier: 'frontier',
   },
   // ── Mistral ────────────────────────────────────────────────────────────────
+  // Mistral's own name for its current Large model, which is Large 4.
   {
-    provider: 'mistral',
-    modelId: 'mistral-large-latest',
-    displayName: 'Mistral Large',
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: false,
-    inputPricePer1kTokens: 0.002,
-    outputPricePer1kTokens: 0.006,
+    provider: 'mistral', modelId: 'mistral-large-latest', displayName: 'Mistral Large 4',
+    contextWindow: 1000000, supportsTools: true, supportsStreaming: true, supportsVision: true,
+    inputPricePer1kTokens: 0.0007, cachedInputPricePer1kTokens: 0.00007, outputPricePer1kTokens: 0.0021,
     tier: 'standard',
   },
   // ── Groq ───────────────────────────────────────────────────────────────────
   {
-    provider: 'groq',
-    modelId: 'llama-3.3-70b-versatile',
-    displayName: 'Llama 3.3 70B (Groq)',
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsStreaming: true,
-    supportsVision: false,
-    inputPricePer1kTokens: 0.00059,
-    outputPricePer1kTokens: 0.00079,
+    provider: 'groq', modelId: 'openai/gpt-oss-120b', displayName: 'GPT-OSS 120B (Groq)',
+    contextWindow: 131072, supportsTools: true, supportsStreaming: true, supportsVision: false,
+    inputPricePer1kTokens: 0.00033, cachedInputPricePer1kTokens: 0.00017, outputPricePer1kTokens: 0.00071,
     tier: 'fast',
   },
   // ── BytePlus ModelArk ────────────────────────────────────────────────────
@@ -305,12 +287,55 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
   },
 ];
 
+/**
+ * Models a provider has switched off or will within weeks, and the one it
+ * sends their callers to.
+ */
+const REPLACED: Record<string, string> = {
+  'google/gemini-2.0-flash': 'gemini-3.6-flash',
+  'google/gemini-2.5-flash': 'gemini-3.6-flash',
+  'google/gemini-2.5-pro': 'gemini-3.8-flash',
+  // GPT-4o and 4.1 stop on 14 January 2027.
+  'openai/gpt-4o': 'gpt-6-luna',
+  'openai/gpt-4o-mini': 'gpt-6-luna',
+  'openai/gpt-4.1': 'gpt-6-luna',
+  'openai/gpt-4.1-mini': 'gpt-6-luna',
+  'openai/gpt-4.1-nano': 'gpt-6-luna',
+  'openai/gpt-5-nano': 'gpt-6-luna',
+  'openai/gpt-3.5-turbo': 'gpt-6.1-terra',
+  'openai/gpt-5-mini': 'gpt-6.1-terra',
+  'openai/o4-mini': 'gpt-6.1-terra',
+  'openai/gpt-4': 'gpt-6.2-sol',
+  'openai/gpt-4-turbo': 'gpt-6.2-sol',
+  'openai/gpt-5': 'gpt-6.2-sol',
+  'openai/o1': 'gpt-6.2-sol',
+  'openai/o3': 'gpt-6.2-sol',
+  'openai/o3-mini': 'gpt-6.2-sol',
+  'groq/llama-3.1-8b-instant': 'openai/gpt-oss-120b',
+  'groq/llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+  'groq/mixtral-8x7b-32768': 'openai/gpt-oss-120b',
+};
+
+/** Agents and apps that still name a switched-off model keep working. */
+export const currentModelId = (provider: string, modelId: string) =>
+  REPLACED[`${provider}/${modelId}`] ?? modelId;
+
+/** The stopped models this one answers for. */
+export const replacedBy = (provider: string, modelId: string) =>
+  Object.keys(REPLACED)
+    .filter((name) => name.startsWith(`${provider}/`) && REPLACED[name] === modelId)
+    .map((name) => name.slice(provider.length + 1));
+
+/** What new agents and apps can choose from. */
+export const offeredModels = () => MODEL_REGISTRY.filter((model) => !model.previous);
+
 export function getModelInfo(
   provider: ModelProviderName,
   modelId: string,
 ): ModelRegistryEntry | undefined {
+  const current = currentModelId(provider, modelId);
   return MODEL_REGISTRY.find(
-    (m) => m.provider === provider && m.modelId === modelId,
+    (m) => m.provider === provider && m.modelId === current,
   );
 }
 

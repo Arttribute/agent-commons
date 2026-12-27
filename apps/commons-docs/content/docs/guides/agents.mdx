@@ -1,6 +1,6 @@
 ---
-title: Building Agents
-description: Every knob on an agent — model, instructions, tools, heartbeat, and runtime.
+title: Agents
+description: Give an assistant instructions, tools and memory, then run it from your app.
 ---
 
 An agent is instructions plus a model plus a toolbelt. Everything else —
@@ -14,8 +14,8 @@ memory, a wallet, a computer, connected accounts — is opt-in.
 agc agents create \
   --name "Support Agent" \
   --instructions "You are a customer support agent. Be polite and solution-focused." \
-  --provider anthropic \
-  --model claude-sonnet-4-6
+  --provider openai \
+  --model gpt-5.4-mini
 ```
   </Tab>
   <Tab value="SDK">
@@ -23,8 +23,8 @@ agc agents create \
 const { data: agent } = await commons.agents.create({
   name: 'Support Agent',
   instructions: 'You are a customer support agent. Be polite and solution-focused.',
-  modelProvider: 'anthropic',
-  modelId: 'claude-sonnet-4-6',
+  modelProvider: 'openai',
+  modelId: 'gpt-5.4-mini',
   temperature: 0.3,
 });
 ```
@@ -32,13 +32,13 @@ const { data: agent } = await commons.agents.create({
   <Tab value="API">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/agents \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Support Agent",
     "instructions": "You are a customer support agent. Be polite and solution-focused.",
-    "modelProvider": "anthropic",
-    "modelId": "claude-sonnet-4-6"
+    "modelProvider": "openai",
+    "modelId": "gpt-5.4-mini"
   }'
 ```
   </Tab>
@@ -71,26 +71,11 @@ shape the first impression in chat without polluting the system prompt.
 
 ## Models
 
-`GET /v1/models` — or `agc models ls` — returns the live registry.
+<ModelTable kind="text" />
 
-| Provider | Model | Tier | Context |
-|---|---|---|---|
-| `anthropic` | `claude-opus-4-6` | frontier | 1M |
-| `anthropic` | `claude-sonnet-4-6` | standard | 1M |
-| `anthropic` | `claude-haiku-4-5-20251001` | fast | 200K |
-| `openai` | `gpt-5.5` | frontier | 1M |
-| `openai` | `gpt-5.4` | frontier | 1M |
-| `openai` | `gpt-5.4-mini` | standard | 400K |
-| `openai` | `gpt-4o` | frontier | 128K |
-| `openai` | `gpt-4o-mini` | fast | 128K |
-| `google` | `gemini-2.5-pro` | frontier | 1M |
-| `google` | `gemini-2.0-flash` | fast | 1M |
-| `mistral` | `mistral-large-latest` | standard | 128K |
-| `groq` | `llama-3.3-70b-versatile` | fast | 128K |
-| `ollama` | `llama3.2`, `qwen2.5` | local | 128K |
-
-`openrouter`, `xai`, and `custom` are also accepted as providers. Your plan
-determines which tiers you can reach — see [Billing](/docs/guides/billing).
+Set `modelId` to an ID from this table and `modelProvider` to its company:
+`openai`, `google` or `byteplus`. `GET /v1/models` lists the `provider` of each
+model. [Compare them all](https://www.agentcommons.io/models).
 
 ### Parameters
 
@@ -102,16 +87,22 @@ determines which tiers you can reach — see [Billing](/docs/guides/billing).
 
 ### Bring your own key
 
+Claude, Mistral and Llama models, and any other from the providers below, run on
+your own key: `anthropic`, `mistral`, `groq`, `openrouter`, `xai` or `custom`.
+
 ```typescript
 await commons.agents.update(agentId, {
   modelProvider: 'anthropic',
-  modelId: 'claude-opus-4-6',
+  modelId: 'claude-opus-5-6',
   modelApiKey: process.env.ANTHROPIC_API_KEY,
 });
 ```
 
 The key is encrypted at rest and used only for that agent's calls, so its
-token spend lands on your provider bill rather than your credits.
+token spend lands on your provider bill rather than your credits. It is never
+returned: `hasModelApiKey` says whether an agent has one. Send
+`modelApiKey: null` to remove it. Changing `modelProvider` removes it too,
+unless you send a new one.
 
 ### Self-hosted and OpenAI-compatible endpoints
 
@@ -189,7 +180,7 @@ what to do when it wakes will burn a run saying so.
 
 ```bash
 curl -X POST https://api.agentcommons.io/v1/agents/agent_abc123/trigger \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -d '{ "event": "invoice.created", "payload": { "id": "inv_1" } }'
 ```
 
@@ -275,7 +266,7 @@ request will not bill twice.
 
 ```bash
 curl https://api.agentcommons.io/v1/agents/tts/voices \
-  -H "Authorization: Bearer $COMMONS_API_KEY"
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY"
 ```
 
 Configure a voice on the agent to have chat responses read aloud, and use

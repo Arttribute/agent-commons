@@ -28,7 +28,7 @@ export function walletCommand(): Command {
         section(`Wallets for agent ${agentId.slice(0, 8)}… (${list.length})`);
         table(
           list.map((w: any) => ({
-            ID:       w.id.slice(0, 8) + '…',
+            ID:       w.id,
             Type:     w.walletType,
             Address:  w.address,
             Chain:    chainName(w.chainId),

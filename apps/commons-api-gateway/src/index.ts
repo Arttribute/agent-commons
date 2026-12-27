@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { authenticate, callerKey, signedPrincipalHeaders } from "./auth.js";
-import { flushUsage, recordUsage } from "./usage.js";
+import { describeError, flushUsage, recordUsage } from "./usage.js";
 
 type Variables = {
   principal: Awaited<ReturnType<typeof authenticate>>;
@@ -100,9 +100,23 @@ export function createGatewayApp() {
     c.json({
       name: "Commons API",
       version: "v1",
-      documentation: "https://docs.agentcommons.io/api",
+      documentation: "https://docs.agentcommons.io/docs/api",
     }),
   );
+  // Tells OAuth clients and agents where to get a credential for this API.
+  app.get("/.well-known/oauth-protected-resource", (c) => {
+    const issuer = process.env.COMMONS_IDENTITY_ISSUER;
+    c.header("cache-control", "public, max-age=3600");
+    c.header("access-control-allow-origin", "*");
+    return c.json({
+      resource: publicApiUrl(),
+      resource_name: "Agent Commons API",
+      authorization_servers: issuer ? [issuer] : [],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [...new Set(Object.values(ROUTE_SCOPES).flat())],
+      resource_documentation: "https://docs.agentcommons.io/docs/authentication",
+    });
+  });
   app.get("/health", (c) =>
     c.json({ status: "ok", service: "commons-api-gateway" }),
   );
@@ -136,12 +150,16 @@ export function createGatewayApp() {
     const headers =
       isPluginFrame ||
       targetPath === "/v1/files/upload-direct" ||
+      isAgentCardPath(targetPath) ||
       /^\/v1\/project-pages\/[^/]+(?:\/chat)?$/.test(targetPath)
         ? publicAssetRequestHeaders(c.req.raw.headers)
         : new Headers(c.req.raw.headers);
     headers.delete("host");
     headers.delete("content-length");
     headers.delete("authorization");
+    // A card tells other agents where to send work, so it needs this address.
+    if (isAgentCardPath(targetPath))
+      headers.set("x-forwarded-host", new URL(publicApiUrl()).host);
 
     const response = await fetch(url, {
       method: c.req.method,
@@ -216,6 +234,26 @@ export function createGatewayApp() {
       c.req.path,
     ),
   );
+  // What we offer and what it costs. Published prices, with no user context.
+  for (const path of ["/v1/models", "/v1/models/:model{.+}", "/v1/catalog"])
+    app.get(path, (c) =>
+      publicProxy(
+        c,
+        "agent-commons",
+        process.env.AGENT_COMMONS_INTERNAL_URL,
+        c.req.path,
+      ),
+    );
+  // How agents on other platforms find an agent its owner made discoverable.
+  for (const path of ["/.well-known/agent.json", "/v1/a2a/:agentId/.well-known"])
+    app.get(path, (c) =>
+      publicProxy(
+        c,
+        "agent-commons",
+        process.env.AGENT_COMMONS_INTERNAL_URL,
+        c.req.path,
+      ),
+    );
   // Stripe posts webhooks with no Commons credential (it authenticates via the
   // stripe-signature header, verified downstream). Pass it through publicly,
   // preserving the raw body for signature verification.
@@ -306,6 +344,10 @@ export function createGatewayApp() {
       return c.json({error: {type: "service_unavailable", message: "Identity temporarily unavailable", requestId: c.get("requestId")}}, 503);
     }
     if (!principal) {
+      c.header(
+        "www-authenticate",
+        `Bearer resource_metadata="${publicApiUrl()}/.well-known/oauth-protected-resource"`,
+      );
       return c.json(
         {
           error: {
@@ -317,6 +359,24 @@ export function createGatewayApp() {
         401,
       );
     }
+    // Client correlation IDs can repeat across retries or tenants. Each
+    // project request must receive its own usage record.
+    if (principal.credentialType === "project_api_key") {
+      const id = "req_" + randomUUID();
+      c.set("requestId", id);
+      c.header("x-request-id", id);
+    }
+    // An app's owner sees the requests we turned away beside the rest.
+    const started = Date.now();
+    const refuse = (statusCode: 403 | 429, error: { type: string; code?: string; message: string }) => {
+      recordUsage({
+        requestId: c.get("requestId"), principal, service: "gateway",
+        method: c.req.method, path: c.req.path, statusCode,
+        durationMs: Date.now() - started, responseBytes: null,
+        errorType: error.code ?? error.type, errorMessage: error.message,
+      });
+      return c.json({ error: { ...error, requestId: c.get("requestId") } }, statusCode);
+    };
     const minute = Math.floor(Date.now() / 60_000);
     if (counterMinute !== minute) {
       counters.clear();
@@ -334,43 +394,24 @@ export function createGatewayApp() {
         : Number(process.env.RATE_LIMIT_PER_MINUTE ?? 600);
     if (count > most) {
       c.header("retry-after", String(Math.max(1, 60 - Math.floor((Date.now() / 1000) % 60))));
-      return c.json(
-        {
-          error: {
-            type: "rate_limit_error",
-            code: "gateway_rate_limit",
-            message: "Rate limit exceeded",
-            requestId: c.get("requestId"),
-          },
-        },
-        429,
-      );
-    }
-    // Client correlation IDs can repeat across retries or tenants. Each
-    // project request must receive its own usage record.
-    if (principal.credentialType === "project_api_key") {
-      const id = "req_" + randomUUID();
-      c.set("requestId", id);
-      c.header("x-request-id", id);
+      return refuse(429, {
+        type: "rate_limit_error",
+        code: "gateway_rate_limit",
+        message: "Rate limit exceeded",
+      });
     }
     c.set("principal", principal);
     const restricted = principal.credentialType === "project_api_key" &&
       principal.scopes.some(scope => /^(runtime|distribution|storage|billing):/.test(scope));
     if ((c.req.path.startsWith("/v1/storage/") || c.req.path === "/v1/project-billing" || c.req.path === "/v1/project-usage") && !restricted)
-      return c.json({ error: { type: "permission_error", message: "Use a scoped project credential" } }, 403);
+      return refuse(403, { type: "permission_error", message: "Use a scoped project credential" });
     const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path);
     const granted = new Set(principal.scopes);
     if ((restricted && !required && c.req.path !== "/v1/identity") || (required && !granted.has(required))) {
-      return c.json(
-        {
-          error: {
-            type: "permission_error",
-            message: required ? `Credential requires scope: ${required}` : "Route unavailable for this credential",
-            requestId: c.get("requestId"),
-          },
-        },
-        403,
-      );
+      return refuse(403, {
+        type: "permission_error",
+        message: required ? `Credential requires scope: ${required}` : "Route unavailable for this credential",
+      });
     }
     await next();
   });
@@ -464,20 +505,36 @@ export function createGatewayApp() {
     }
     outputHeaders.set("x-request-id", c.get("requestId"));
     outputHeaders.set("x-commons-service", service);
-    recordUsage({
-      requestId: c.get("requestId"),
-      principal: c.get("principal"),
-      service,
-      method: c.req.method,
-      path: incoming.pathname.replace(/^\/v1\/runtime\/media\/[a-f0-9-]{36}$/, "/v1/runtime/media/:id").replace(/^\/v1\/storage\/objects\/[a-f0-9-]{36}$/, "/v1/storage/objects/:id"),
-      statusCode: response.status,
-      durationMs: Date.now() - start,
-      responseBytes: Number(response.headers.get("content-length")) || null,
-    });
-    return new Response(response.body, {
-      status: response.status,
-      headers: outputHeaders,
-    });
+    const firstByteMs = Date.now() - start;
+    const record = (bytes: number | null, error: { errorType?: string; errorMessage?: string } = {}) =>
+      recordUsage({
+        requestId: c.get("requestId"),
+        principal: c.get("principal"),
+        service,
+        method: c.req.method,
+        path: incoming.pathname.replace(/^\/v1\/runtime\/media\/[a-f0-9-]{36}$/, "/v1/runtime/media/:id").replace(/^\/v1\/storage\/objects\/[a-f0-9-]{36}$/, "/v1/storage/objects/:id"),
+        statusCode: response.status,
+        durationMs: Date.now() - start,
+        firstByteMs,
+        responseBytes: bytes,
+        ...error,
+      });
+    const init = { status: response.status, headers: outputHeaders };
+    const length = Number(response.headers.get("content-length")) || null;
+    const json = response.headers.get("content-type")?.includes("json");
+    if (response.status >= 400 && json && (length ?? 0) < 65_536) {
+      const text = await response.text();
+      record(Buffer.byteLength(text), describeError(text));
+      outputHeaders.delete("content-length");
+      outputHeaders.delete("content-encoding");
+      return new Response(text, init);
+    }
+    if (!response.body) {
+      record(length);
+      return new Response(null, init);
+    }
+    // Recorded once the answer has been sent, so a stream shows its real length.
+    return new Response(measured(response.body, record), init);
   }
 
   app.all("/v1/compute/*", (c) => {
@@ -548,6 +605,17 @@ function isPluginFramePath(path: string) {
   );
 }
 
+function publicApiUrl() {
+  return process.env.COMMONS_API_PUBLIC_URL ?? "https://api.agentcommons.io";
+}
+
+function isAgentCardPath(path: string) {
+  return (
+    path === "/.well-known/agent.json" ||
+    /^\/v1\/a2a\/[^/]+\/\.well-known$/.test(path)
+  );
+}
+
 /**
  * Public preview and relay responses never need a Commons identity. Strip all
  * ambient browser credentials and gateway delegation headers before the
@@ -581,7 +649,65 @@ export function publicAssetRequestHeaders(input: HeadersInit) {
   return headers;
 }
 
+/** Passes a body through unchanged and reports its size when it ends. */
+export function measured(body: ReadableStream<Uint8Array>, done: (bytes: number) => void) {
+  const reader = body.getReader();
+  let bytes = 0;
+  let reported = false;
+  const report = () => {
+    if (reported) return;
+    reported = true;
+    done(bytes);
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          report();
+          controller.close();
+          return;
+        }
+        bytes += next.value.byteLength;
+        controller.enqueue(next.value);
+      } catch (error) {
+        report();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      report();
+      await reader.cancel(reason);
+    },
+  });
+}
+
+/**
+ * Agents and their computers, for a project key that also uses the runtime.
+ * This stays a closed list: anything missing here is refused.
+ */
+const AGENT_ROUTES: [method: string, path: RegExp, scope: string][] = [
+  ["GET", /^\/v1\/agents$/, "agents:read"],
+  ["POST", /^\/v1\/agents$/, "agents:create"],
+  ["GET", /^\/v1\/agents\/[\w:.-]{1,128}$/, "agents:read"],
+  ["PUT", /^\/v1\/agents\/[\w:.-]{1,128}$/, "agents:write"],
+  ["GET", /^\/v1\/agents\/[\w:.-]{1,128}\/computer(?:\/(?:config|events|files\/read))?$/, "compute:read"],
+  ["PUT", /^\/v1\/agents\/[\w:.-]{1,128}\/computer\/config$/, "compute:write"],
+  ["POST", /^\/v1\/agents\/[\w:.-]{1,128}\/computer\/(?:wake|sleep|restart|commands|exec|files\/write|browser\/open)$/, "compute:write"],
+];
+const AGENT_NAMES_IN_USE = /^\/v1\/agents\/(?:run|runs|sessions|tools|tts|cli-tool-result|preferred-connections)(?:\/|$)/;
+
+/** What a developer can ask for, listed for OAuth discovery. */
+const ROUTE_SCOPES = {
+  agents: ["agents:create", "agents:read", "agents:write", "agents:run", "activity:read"],
+  compute: ["compute:read", "compute:write"],
+  runtime: ["runtime:chat", "runtime:decisions", "runtime:speech", "runtime:transcribe", "runtime:realtime", "runtime:media"],
+  storage: ["storage:read", "storage:write", "storage:delete"],
+  usage: ["usage:read", "billing:read"],
+};
+
 function requiredScope(method: string, path: string) {
+  if (path === "/v1/chat/completions") return "runtime:chat";
   if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
   if (path.startsWith("/v1/runtime/media")) return "runtime:media";
   if (path.startsWith("/v1/runtime/speech")) return "runtime:speech";
@@ -612,6 +738,11 @@ function requiredScope(method: string, path: string) {
 // credentials retain their current route policy. Never interpret an unclassified
 // endpoint as a grant to a restricted project.
 export function partnerScope(method: string, path: string) {
+  if (method === "POST" && path === "/v1/chat/completions") return "runtime:chat";
+  if (!AGENT_NAMES_IN_USE.test(path)) {
+    const route = AGENT_ROUTES.find(([verb, pattern]) => verb === method && pattern.test(path));
+    if (route) return route[2];
+  }
   if (method === "POST" && path === "/v1/runtime/media") return "runtime:media";
   if (method === "GET" && /^\/v1\/runtime\/media\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(path)) return "runtime:media";
   if (method === "POST" && path === "/v1/realtime/calls") return "runtime:realtime";

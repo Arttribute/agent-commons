@@ -33,7 +33,7 @@ export function sessionsCommand(): Command {
         section(`Sessions (${sessions.length})${agentId ? ` — agent ${agentId.slice(0, 8)}…` : ' — all agents'}`);
         table(
           sessions.map((s: any) => ({
-            ID:      s.sessionId.slice(0, 8) + '…',
+            ID:      s.sessionId,
             Agent:   s.agentId ? s.agentId.slice(0, 8) + '…' : '',
             Title:   s.title ?? c.dim('(untitled)'),
             Created: relativeTime(s.createdAt),
@@ -82,7 +82,7 @@ export function sessionsCommand(): Command {
     .description('Create a new session')
     .option('--agent <agentId>', 'Agent ID')
     .option('--title <title>', 'Session title')
-    .option('--model <id>', 'Model ID (e.g. gpt-5.4-mini, claude-sonnet-4-6)')
+    .option('--model <id>', 'Model ID (e.g. gpt-5.4-mini, claude-sonnet-5-6)')
     .option('--provider <provider>', 'Model provider')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {

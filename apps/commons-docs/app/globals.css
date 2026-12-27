@@ -207,9 +207,8 @@ kbd {
 .prose th {
   font-family: var(--font-space-grotesk), sans-serif;
   font-weight: 600;
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 0.82rem;
+  text-align: left;
   color: hsl(var(--fd-muted-foreground));
   white-space: nowrap;
 }
@@ -275,12 +274,10 @@ body::before {
   );
 }
 
-/* Section headings in the sidebar read as small caps labels, not as links. */
+/* Section headings in the sidebar read as quiet labels, not as links. */
 #nd-sidebar p[class*="text-sm"][class*="font-medium"],
 #nd-sidebar .fd-sidebar-separator {
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
   color: hsl(var(--fd-muted-foreground));
 }
 
@@ -363,4 +360,31 @@ a[data-card="true"]:hover {
 #nd-tocnav a[data-active="true"] {
   color: hsl(var(--fd-foreground));
   font-weight: 500;
+}
+
+/* ── Rhythm ────────────────────────────────────────────────────────────────
+   Title, standfirst and page actions belong together, and content starts right
+   after them. */
+#nd-page article {
+  gap: 0;
+}
+#nd-page article > p:first-of-type {
+  margin-top: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+#nd-page article .prose > :first-child {
+  margin-top: 0;
+}
+.prose .relative > table,
+.prose div > table {
+  margin: 0;
+}
+
+.prose a[data-card="true"] h3 {
+  margin-top: 0;
+}
+
+/* The figure around a code block already draws the frame. */
+.prose figure.shiki pre {
+  border: 0;
 }

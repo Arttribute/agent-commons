@@ -1,0 +1,80 @@
+---
+title: Workspaces and roles
+description: Work with a team, keep apps apart and decide who can do what.
+---
+
+A **workspace** holds people, projects and one balance. A **project** is one
+app, with its own keys, logs, limits and files.
+
+Everyone has a personal workspace. Create a team workspace from the switcher at
+the top left of the [console](https://www.agentcommons.io/developers) when you
+want to work with others.
+
+## Projects
+
+Use one project for each app, and separate projects for development and
+production. Their keys, files, agents' spending and limits never mix, and a
+mistake in one cannot use up the other's budget.
+
+```bash
+npx -y @agent-commons/cli init --name "Support bot" --environment production
+```
+
+| Environment | Key starts with |
+|---|---|
+| `development`, `staging` | `csk_test_` |
+| `production` | `csk_live_` |
+
+Calls from every environment are real and cost the same.
+
+## Roles
+
+| | Owner | Admin | Member | Billing | Viewer |
+|---|---|---|---|---|---|
+| See projects and usage | ✓ | ✓ | ✓ | ✓ | ✓ |
+| See logs and keys | ✓ | ✓ | ✓ | | ✓ |
+| Create projects and keys, use playgrounds | ✓ | ✓ | ✓ | | |
+| Change anyone's projects and keys | ✓ | ✓ | | | |
+| Set limits and budgets | ✓ | ✓ | | | |
+| Invite people, change roles, see activity | ✓ | ✓ | | | |
+| See and manage billing | ✓ | ✓ | | ✓ | |
+| Close the workspace | ✓ | | | | |
+
+People can always edit the projects and keys they made themselves. A key's
+secret is shown only to the person who creates it.
+
+## Invite people
+
+Open [Team](https://www.agentcommons.io/developers/team), select **Invite** and
+choose a role. The invite is good for seven days and works only for the email
+address you sent it to.
+
+```bash
+npx -y @agent-commons/cli workspaces invite ana@example.com --role member --workspace wsp_123
+npx -y @agent-commons/cli workspaces members --workspace wsp_123
+```
+
+When you remove someone, the keys they made stop working unless you choose to
+keep them.
+
+## From code
+
+These calls act for a person, so they take the token from `agc login` and not a
+project key:
+
+```typescript
+const commons = new CommonsClient({ identityToken });
+
+const { data: workspaces } = await commons.developer.listWorkspaces();
+const { data: project } = await commons.developer.createProject({
+  workspaceId: workspaces[0].id,
+  name: "Support bot",
+  environment: "production",
+});
+await commons.developer.invite(workspaces[0].id, { email: "ana@example.com", role: "member" });
+```
+
+## Who pays
+
+Every project in a workspace pays from that workspace's balance. See
+[Billing](/docs/guides/billing).

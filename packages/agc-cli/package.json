@@ -1,6 +1,6 @@
 {
   "name": "@agent-commons/cli",
-  "version": "0.7.12",
+  "version": "0.8.1",
   "description": "Official Agent Commons CLI for building, running, and managing AI agents from the terminal",
   "license": "MIT",
   "keywords": [
@@ -34,6 +34,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
+    "test": "tsup --config tsup.test.ts --silent && node --test .test/*.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

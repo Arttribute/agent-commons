@@ -24,6 +24,9 @@ import { memoryCommand } from "./commands/memory.js";
 import { usageCommand } from "./commands/usage.js";
 import { billingCommand, creditsCommand } from "./commands/billing.js";
 import { logsCommand } from "./commands/logs.js";
+import { initCommand } from "./commands/init.js";
+import { requestsCommand } from "./commands/requests.js";
+import { workspacesCommand } from "./commands/workspaces.js";
 import { computerCommand } from "./commands/computer.js";
 import { storageCommand } from "./commands/storage.js";
 import { libraryCommand } from "./commands/library.js";
@@ -72,6 +75,8 @@ async function interactiveMenu(): Promise<void> {
   );
 
   type MenuAction =
+    | "init"
+    | "requests"
     | "chat"
     | "run"
     | "computer"
@@ -92,6 +97,8 @@ async function interactiveMenu(): Promise<void> {
 
   const action = await select<MenuAction>("What would you like to do?", [
     { label: "Chat with an agent", value: "chat", hint: "agc chat" },
+    { label: "Set up this folder for the API", value: "init", hint: "agc init" },
+    { label: "See your app's requests", value: "requests", hint: "agc requests" },
     { label: "Run an agent (one-shot)", value: "run", hint: "agc run" },
     {
       label: "Manage an agent cloud computer",
@@ -135,6 +142,8 @@ async function interactiveMenu(): Promise<void> {
   }
 
   const commandMap: Record<MenuAction, string[]> = {
+    init: ["init"],
+    requests: ["requests"],
     chat: ["chat", "--agent", agentId!],
     run: [], // handled above
     computer: ["computer", "status", "--agent", agentId!],
@@ -270,10 +279,11 @@ program
     "after",
     `
 Examples:
-  $ agc login
+  $ agc init                          Set up this folder: sign in, project, key, test call
+  $ agc requests --status error       See what failed
   $ agc agents list
   $ agc run --agent <id> "Summarize this week"
-  $ agc keys create --name "CI" --scopes agents:read,agents:run
+  $ agc mcp serve                     Give a coding agent these tools
 
 Docs: https://docs.agentcommons.io/docs/cli
 `,
@@ -284,10 +294,17 @@ Docs: https://docs.agentcommons.io/docs/cli
   });
 
 program.hook("preAction", async (_thisCommand, actionCommand) => {
-  if ((actionCommand.parent?.name() === "billing" && actionCommand.name()==="project") || actionCommand.parent?.name() === "storage" || actionCommand.name() === "login" || actionCommand.name() === "logout")
+  const [name, parent] = [actionCommand.name(), actionCommand.parent?.name()];
+  // These sign in on their own terms, use another key or need no account.
+  if (["login", "logout", "init"].includes(name) || ["storage", "models"].includes(parent ?? "") || (parent === "billing" && name === "project") || (parent === "mcp" && name === "serve"))
     return;
   await ensureAccessToken();
 });
+
+// Set up a project, then see what it does
+program.addCommand(initCommand());
+program.addCommand(requestsCommand());
+program.addCommand(workspacesCommand());
 
 // Auth & config
 program.addCommand(loginCommand());

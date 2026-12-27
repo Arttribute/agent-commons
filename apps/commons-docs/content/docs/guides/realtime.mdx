@@ -5,16 +5,18 @@ description: Add a natural voice conversation to your app, with interruptions, l
 
 A live call lets a person talk with an agent and interrupt it at any point. Sound goes straight between the browser and the voice model. Your server opens the call, so your key never reaches the page.
 
+[Try a call in the playground](https://www.agentcommons.io/developers/play/live).
+
 You write one server route and one browser call. Commons handles the connection, echo, interruptions, captions, checks, limits and billing.
 
 ## Open the call on your server
 
-Create a project key with the `runtime:realtime` scope in the [developer console](https://www.agentcommons.io/developers). Check who is asking before you start a call, because each call spends project credits.
+Create a project key with the `runtime:realtime` scope under [Keys](https://www.agentcommons.io/developers/keys). Check who is asking before you start a call, because each call spends project credits.
 
 ```ts
 import { CommonsClient } from '@agent-commons/sdk';
 
-const commons = new CommonsClient({ apiKey: process.env.COMMONS_API_KEY });
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
 
 export async function POST(request: Request) {
   const user = await requireUser(request);
@@ -144,6 +146,8 @@ The agent says goodbye shortly before the limit.
 `commons.realtime.get(id)` returns the status, length and transcript. Commons erases the transcript one hour after the call ends, so save what you need before then. `commons.realtime.end(id)` ends a call from your server.
 
 ## Cost
+
+<ModelTable kind="live" />
 
 A call reserves credits for its longest length and charges for the seconds used, with a minimum of 15. Checks add a small amount for the words they read. See [Billing](/docs/guides/billing).
 

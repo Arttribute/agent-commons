@@ -581,7 +581,19 @@ export async function sendIdentityEmail(input: {
       html:
         input.template === "commonlab"
           ? commonLabHtml
-          : `<h1>${input.heading}</h1><p>${input.body}</p><p><a href="${input.url}">${input.action ?? "Continue"}</a></p>`,
+          : `
+    <div style="margin:0;padding:32px 16px;background:#fcfcfb;color:#1c1917;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background:#fff;border:1px solid #e7e5e4;border-radius:16px">
+          <tr><td style="padding:28px 28px 30px">
+            <div style="margin-bottom:22px;font-size:14px;font-weight:600">Agent Commons</div>
+            <h1 style="margin:0 0 10px;font-size:22px;font-weight:600;line-height:1.25">${input.heading}</h1>
+            <p style="margin:0 0 22px;color:#57534e;font-size:15px;line-height:1.6">${input.body}</p>
+            <a href="${input.url}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:#1c1917;color:#fff;text-decoration:none;font-size:14px;font-weight:500">${input.action ?? "Continue"}</a>
+          </td></tr>
+        </table>
+      </td></tr></table>
+    </div>`,
     }),
   });
   if (!response.ok) {

@@ -1,8 +1,8 @@
 # `@agent-commons/sdk`
 
-The official TypeScript SDK for Agent Commons. Build and run agents, stream
-responses, manage tools and workflows, work with persistent agent computers,
-and access the wider Agent Commons platform through one typed client.
+The official TypeScript SDK for Agent Commons. Call language, image, video,
+voice and music models, build and run agents, hold live calls, store files and
+manage your projects through one typed client.
 
 - TypeScript-first with bundled declarations
 - ESM and CommonJS builds
@@ -22,9 +22,13 @@ pnpm add @agent-commons/sdk
 
 ## Get a developer API key
 
-Create a project-scoped key in the [Agent Commons Developer console](https://www.agentcommons.io/developers).
-Choose the project, scopes, and expiration, then copy the `csk_*` key
-when it is shown.
+```bash
+npx -y @agent-commons/cli init
+```
+
+This signs you in, picks a project and saves a key to your env file as
+`AGENT_COMMONS_API_KEY`. You can also create a key in the
+[developer console](https://www.agentcommons.io/developers/keys).
 
 Keep keys on the server. Do not embed them in browser bundles, mobile apps, or
 source control.
@@ -38,6 +42,46 @@ const commons = new CommonsClient({
   apiKey: process.env.AGENT_COMMONS_API_KEY,
 });
 
+const answer = await commons.chat.complete({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Say hello" }],
+});
+
+console.log(answer.choices[0].message.content);
+```
+
+`baseUrl` defaults to `https://api.agentcommons.io`.
+
+## Images, video, voice and files
+
+```ts
+import { randomUUID } from "node:crypto";
+
+const id = randomUUID();
+await commons.runtime.createMedia({
+  id,
+  model: "gpt-image-2.6-flare",
+  prompt: "A small red kite, flat sticker style",
+  maxCostUsd: 0.2,
+});
+
+let job = (await commons.runtime.mediaStatus(id)).data;
+while (!["ready", "failed"].includes(job.status)) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  job = (await commons.runtime.mediaStatus(id)).data;
+}
+const picture = await commons.storage.download(id);
+```
+
+`commons.runtime.speech` reads text aloud, `commons.audio.transcribe` turns a
+recording into text, `commons.realtime` holds live calls, and
+`commons.models.catalog()` lists every model with its price.
+
+## Create and run an agent
+
+Agents need a key made with `init --access agents`.
+
+```ts
 const { data: agent } = await commons.agents.create({
   name: "Research assistant",
   instructions: "Research carefully and cite your sources.",
@@ -52,8 +96,6 @@ const result = await commons.run.once({
 
 console.log(result);
 ```
-
-`baseUrl` defaults to `https://api.agentcommons.io`.
 
 ## Stream a run
 
@@ -81,6 +123,9 @@ The client groups methods by platform resource:
 
 | Namespace | Capabilities |
 | --- | --- |
+| `chat`, `models` | Chat completions and the model catalog |
+| `runtime`, `audio`, `realtime` | Media jobs, speech, checks, transcription, live calls |
+| `storage` | Private files for your app |
 | `agents` | Agents, runtimes, autonomy, tools, knowledge, computers |
 | `sessions` | Create, list, inspect, rename, and delete sessions |
 | `tasks` | Tasks, scheduling, execution, cancellation, streaming |
@@ -94,6 +139,7 @@ The client groups methods by platform resource:
 | `wallets`, `credits`, `billing` | Wallets, x402, credits, plans, invoices |
 | `activity`, `logs`, `usage` | Activity, observability, tokens, and cost |
 | `a2a` | Agent-to-Agent cards, tasks, cancellation, and streaming |
+| `platform` | Workspaces, members, invites, projects, request logs and stats |
 | `developer` | Developer projects and project-scoped API keys |
 
 Every namespace is available from the same client:

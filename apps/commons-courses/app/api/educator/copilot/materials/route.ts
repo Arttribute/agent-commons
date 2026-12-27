@@ -25,6 +25,7 @@ import Course from "@/models/Course";
 import EducatorProfile from "@/models/EducatorProfile";
 import User from "@/models/User";
 import type { SkillPack } from "@/types/skills";
+import { openAIModel } from "@/lib/openai-model";
 
 type CopilotMode = "course" | "workbook" | "skill_path";
 
@@ -715,8 +716,7 @@ async function draftWithOpenAI(input: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.EDUCATOR_COPILOT_MODEL || "gpt-4o-mini",
-        temperature: 0.25,
+        model: openAIModel("gpt-6.1-terra", process.env.EDUCATOR_COPILOT_MODEL),
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: copilotSystemPrompt() },

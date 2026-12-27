@@ -2,8 +2,24 @@ import { Command } from 'commander';
 import { loadConfig, makeClient } from '../config.js';
 import { c, sym, table, detail, section, relativeTime, spin, printError, jsonOut } from '../ui.js';
 
+declare const __CLI_VERSION__: string;
+
 export function mcpCommand(): Command {
-  const cmd = new Command('mcp').description('Manage MCP (Model Context Protocol) servers');
+  const cmd = new Command('mcp').description('Serve Agent Commons to a coding agent, or manage the MCP servers your agents use');
+
+  // ── serve ───────────────────────────────────────────────────────────────────
+  cmd
+    .command('serve')
+    .description('Run the Agent Commons MCP server for Claude Code, Codex, Cursor and others')
+    .addHelpText('after', `
+Add it to your coding agent once:
+  $ claude mcp add agent-commons -- npx -y @agent-commons/cli mcp serve
+  $ codex mcp add agent-commons -- npx -y @agent-commons/cli mcp serve
+`)
+    .action(async () => {
+      const { serve } = await import('../mcp-server.js');
+      await serve(__CLI_VERSION__);
+    });
 
   // ── list ────────────────────────────────────────────────────────────────────
   cmd
@@ -34,7 +50,7 @@ export function mcpCommand(): Command {
         }
         table(
           servers.map((s: any) => ({
-            ID:      (s.serverId ?? '').slice(0, 8) + '…',
+            ID:      (s.serverId ?? ''),
             Name:    s.name ?? '',
             Type:    s.connectionType ?? '',
             Tools:   String(s.toolCount ?? 0),

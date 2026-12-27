@@ -1,4 +1,4 @@
-import { restrictedPartner } from './partner-turn';
+import { isolatedPartner } from './partner-turn';
 import { APPLICATION_MODEL_ACCESS, verifyApplicationModelAccess, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import {
   BadRequestException,
@@ -78,6 +78,12 @@ interface RunBody {
   provenance?: ProvenanceRunOptions;
 }
 
+/** An agent as its owner sees it: whether it has its own key, never the key. */
+const shown = <T extends { wallet?: unknown; modelApiKey?: string | null }>(agent: T) => ({
+  ...omit(agent, ['wallet', 'modelApiKey']),
+  hasModelApiKey: Boolean(agent.modelApiKey),
+});
+
 @Controller({ version: '1', path: 'agents' })
 export class AgentController {
   constructor(
@@ -125,7 +131,7 @@ export class AgentController {
         .catch(() => undefined);
       agent = await this.agent.getAgent({ agentId: agent.agentId });
     }
-    return { data: omit(agent, ['wallet', 'modelApiKey']) };
+    return { data: shown(agent) };
   }
 
   @Post('run')
@@ -134,7 +140,7 @@ export class AgentController {
     @Headers('x-initiator') initiatorHeader: string,
     @Req() req: any,
   ) {
-    if (restrictedPartner(req.principal)) {
+    if (isolatedPartner(req.principal)) {
       return this.agent.runPartnerTurn(req.principal, body);
     }
     const principal = req.principal as
@@ -361,7 +367,7 @@ export class AgentController {
     if (!agent) {
       throw new BadRequestException('Agent not found');
     }
-    return { data: omit(agent, ['wallet', 'modelApiKey']) };
+    return { data: shown(agent) };
   }
 
   @Get()
@@ -397,7 +403,7 @@ export class AgentController {
     if (!updated) {
       throw new BadRequestException('Unable to update agent');
     }
-    return { data: omit(updated, ['wallet', 'modelApiKey']) };
+    return { data: shown(updated) };
   }
 
   /**
@@ -486,7 +492,7 @@ export class AgentController {
     if (!updated) {
       throw new BadRequestException('Unable to update agent profile image');
     }
-    return { data: omit(updated, ['wallet', 'modelApiKey']) };
+    return { data: shown(updated) };
   }
 
   //get agent session full chat by sessionId

@@ -1,6 +1,6 @@
 ---
 title: Workflows
-description: Chain tools, models, and approvals into a graph with defined inputs and outputs.
+description: Chain tools, models and approvals into steps with defined inputs and outputs.
 ---
 
 A workflow is a graph of steps with data flowing along the edges. Use one when
@@ -77,7 +77,7 @@ agc workflow executions <workflowId> --limit 10
   <Tab value="API">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/workflows/<workflowId>/execute \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{ "inputData": { "url": "https://example.com" } }'
 ```

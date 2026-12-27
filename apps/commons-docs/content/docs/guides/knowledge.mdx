@@ -1,6 +1,6 @@
 ---
-title: Knowledge & Library
-description: Shared documents agents read and write, and the file store behind every artifact.
+title: Knowledge
+description: Documents that people and agents read, write and search together.
 ---
 
 Two stores, two jobs.
@@ -176,11 +176,11 @@ const { data: link } = await commons.library.createShareLink(
   itemId,
   new Date(Date.now() + 7 * 864e5).toISOString(),
 );
-// anyone with link.token can GET /v1/shared/artifacts/:token
+console.log(link.url);       // open this, or send it to someone
 ```
 
-Share links need no credential — treat the token as the secret and revoke with
-`revokeShareLink(itemId, shareId)` when you are done.
+Anyone with the link can open it, so treat it as a secret. The full link is only
+returned once. Revoke it with `revokeShareLink(itemId, link.shareId)`.
 
 ### Provenance
 

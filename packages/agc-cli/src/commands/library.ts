@@ -44,9 +44,9 @@ export function libraryCommand(): Command {
         section(`Library (${result.data.length})`);
         table(
           result.data.map((item) => ({
-            ID: String(item.itemId ?? item.fileId).slice(0, 10) + '…',
+            ID: String(item.itemId ?? item.fileId),
             Name: item.name ?? item.originalName ?? '(untitled)',
-            Type: item.mimeType ?? '',
+            Type: item.mimeType ?? item.kind ?? '',
             Size:
               typeof item.size === 'number'
                 ? `${Math.ceil(item.size / 1024)} KB`

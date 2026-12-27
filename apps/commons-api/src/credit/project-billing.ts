@@ -9,7 +9,7 @@ import { Observable, tap } from 'rxjs';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
 type Origin = { projectId: string; workspaceId: string; principalId: string };
-type Request = Origin & { endUser?: string };
+type Request = Origin & { endUser?: string; requestId?: string };
 const origin = new AsyncLocalStorage<Request>();
 
 /** The app this request came from, for metering. */
@@ -43,6 +43,7 @@ function attributionOf(p?: ApiKeyPrincipal): Request | undefined {
     workspaceId: p.workspaceId,
     projectId: p.projectId,
     ...(p.endUser ? { endUser: p.endUser } : {}),
+    ...(p.requestId ? { requestId: p.requestId } : {}),
   };
 }
 
@@ -99,6 +100,10 @@ export function attributed(
       ? (reservation.metadata as { endUser?: string }).endUser
       : origin.getStore()?.endUser;
     if (user) metadata.endUser = user;
+    const request = reservation
+      ? (reservation.metadata as { requestId?: string }).requestId
+      : origin.getStore()?.requestId;
+    if (request) metadata.requestId = request;
   }
   return metadata;
 }

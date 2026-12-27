@@ -8,10 +8,12 @@ import {
   DEFAULT_IDENTITY_CLIENT_ID,
   DEFAULT_IDENTITY_URL,
   ensureAccessToken,
+  keyOwner,
   loadConfig,
   makeClient,
   saveConfig,
 } from '../config.js';
+import { beginSignIn, finishSignIn, waitForSignIn } from '../device-login.js';
 import {
   banner,
   c,
@@ -24,43 +26,6 @@ import {
 } from '../ui.js';
 
 const CONFIG_FILE = join(homedir(), '.agc', 'config.json');
-const CLI_SCOPES = [
-  'openid',
-  'profile',
-  'email',
-  'offline_access',
-  'activity:read',
-  'agents:create',
-  'agents:read',
-  'agents:write',
-  'agents:run',
-  'compute:read',
-  'compute:write',
-  'usage:read',
-].join(' ');
-
-type DeviceCodeResponse = {
-  device_code?: string;
-  user_code?: string;
-  verification_uri?: string;
-  verification_uri_complete?: string;
-  expires_in?: number;
-  interval?: number;
-  error?: string;
-  error_description?: string;
-};
-
-type DeviceTokenResponse = {
-  access_token?: string;
-  expires_in?: number;
-  error?: string;
-  error_description?: string;
-};
-
-async function jsonResponse<T>(response: Response): Promise<T> {
-  return response.json().catch(() => ({})) as Promise<T>;
-}
-
 async function signInWithCommons(options: {
   apiUrl: string;
   identityUrl: string;
@@ -69,33 +34,13 @@ async function signInWithCommons(options: {
 }): Promise<void> {
   step(1, 2, 'Connect your Commons account');
   const starting = spin('Creating a secure sign-in request…');
-  const response = await fetch(`${options.identityUrl}/api/auth/device/code`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_id: options.clientId,
-      scope: CLI_SCOPES,
-    }),
-  });
-  const device = await jsonResponse<DeviceCodeResponse>(response);
-  starting.stop();
-  if (!response.ok || !device.device_code || !device.user_code) {
-    throw new Error(
-      device.error_description ??
-        device.error ??
-        `Could not start Commons sign-in (${response.status}).`,
-    );
-  }
-
-  const verificationUrl =
-    device.verification_uri_complete ??
-    `${device.verification_uri ?? `${options.identityUrl}/device`}?user_code=${encodeURIComponent(device.user_code)}`;
+  const pending = await beginSignIn(options).finally(() => starting.stop());
 
   console.log(`\n  ${c.dim('Open this page to approve the CLI:')}`);
-  console.log(`  ${c.primary(verificationUrl)}`);
-  console.log(`\n  ${c.dim('One-time code')}  ${c.bold(device.user_code)}\n`);
+  console.log(`  ${c.primary(pending.url)}`);
+  console.log(`\n  ${c.dim('One-time code')}  ${c.bold(pending.userCode)}\n`);
   if (options.openBrowser) {
-    openBrowser(verificationUrl);
+    openBrowser(pending.url);
     console.log(`  ${sym.arrow} ${c.dim('Your browser should open automatically.')}`);
   } else {
     console.log(`  ${sym.arrow} ${c.dim('Open the URL in any browser.')}`);
@@ -103,55 +48,8 @@ async function signInWithCommons(options: {
 
   step(2, 2, 'Approve in your browser');
   const waiting = spin('Waiting for approval…');
-  const deadline = Date.now() + (device.expires_in ?? 600) * 1000;
-  let intervalMs = Math.max(device.interval ?? 5, 1) * 1000;
-  let sessionToken: string | undefined;
-
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-    const tokenResponse = await fetch(
-      `${options.identityUrl}/api/auth/device/token`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          device_code: device.device_code,
-          client_id: options.clientId,
-        }),
-      },
-    );
-    const token = await jsonResponse<DeviceTokenResponse>(tokenResponse);
-    if (tokenResponse.ok && token.access_token) {
-      sessionToken = token.access_token;
-      break;
-    }
-    if (token.error === 'slow_down') {
-      intervalMs += 1_000;
-      continue;
-    }
-    if (token.error === 'authorization_pending') continue;
-    waiting.stop();
-    throw new Error(
-      token.error_description ?? token.error ?? 'Commons sign-in failed.',
-    );
-  }
-
-  waiting.stop();
-  if (!sessionToken) {
-    throw new Error('The sign-in request expired before it was approved.');
-  }
-
-  saveConfig({
-    apiUrl: options.apiUrl,
-    identityUrl: options.identityUrl,
-    identityClientId: options.clientId,
-    sessionToken,
-    accessToken: undefined,
-    accessTokenExpiresAt: undefined,
-    apiKey: undefined,
-  });
-  const authenticated = await ensureAccessToken();
+  const sessionToken = await waitForSignIn(pending).finally(() => waiting.stop());
+  const authenticated = await finishSignIn(options, sessionToken);
   const identity =
     authenticated.userEmail ??
     authenticated.userName ??
@@ -178,7 +76,7 @@ async function useApiKey(options: {
       baseUrl: options.apiUrl,
       apiKey: options.apiKey,
     });
-    const principal = await client.auth.me();
+    const principal = await keyOwner(client, options.apiKey);
     const initiator =
       options.initiator ??
       (principal.principalType === 'user'
@@ -302,7 +200,7 @@ export function whoamiCommand(): Command {
         let principal:
           | { principalId: string | null; principalType: string | null }
           | undefined;
-        if (authenticated) principal = await makeClient().auth.me();
+        if (authenticated) principal = await keyOwner(makeClient(), cfg.accessToken ?? cfg.apiKey);
         const output = {
           apiUrl: cfg.apiUrl,
           identityUrl: cfg.identityUrl,

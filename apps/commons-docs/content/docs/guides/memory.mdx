@@ -1,6 +1,6 @@
 ---
 title: Memory
-description: What an agent recalls between sessions — facts, events, and procedures.
+description: What an agent remembers between conversations.
 ---
 
 Sessions end. Memory does not. An agent with memory starts the next
@@ -43,7 +43,7 @@ agc memory create --agent <agentId> \
   <Tab value="API">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/memory \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "agentId": "agent_abc123",

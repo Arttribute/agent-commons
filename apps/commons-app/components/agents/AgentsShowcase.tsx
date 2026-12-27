@@ -33,7 +33,7 @@ interface Agent {
   name: string;
   avatar?: string;
   persona?: string;
-  description?: string;
+  description?: string | null;
 }
 
 /** Position as percentages of the container (0–100). */

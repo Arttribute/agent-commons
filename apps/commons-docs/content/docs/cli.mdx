@@ -1,30 +1,88 @@
 ---
-title: CLI
-description: agc — the Agent Commons command line. Chat, run, schedule, and ship from the terminal.
+title: Command line
+description: Set up projects, read logs, and chat with, run and schedule agents from a terminal.
 ---
 
 ```bash
 npm install -g @agent-commons/cli
 ```
 
-Run `agc` with no arguments for an interactive menu, or use the commands
-below directly. Every list command accepts `--json` for scripting.
+This installs `agc`. To run it without installing, use
+`npx -y @agent-commons/cli` in its place. Run `agc` alone for a menu. Every list
+command takes `--json`.
+
+## Set up a project
+
+```bash
+agc init
+```
+
+It signs you in, picks or creates a project, saves a key to your env file as
+`AGENT_COMMONS_API_KEY` and makes a test call. The key is never printed, and it
+is safe to run again.
+
+| Option | Purpose |
+|---|---|
+| `--project <id>` | Use this project |
+| `--name <name>` | Create a new project |
+| `--workspace <id>` | Workspace for a new project. Defaults to your personal one |
+| `--environment <name>` | `development`, `staging` or `production` |
+| `--access <level>` | What the key may do: `app`, `models`, `agents` or `read` |
+| `--env-file <file>` | Where to save the key. Defaults to `.env.local` or `.env` |
+| `--new-key` | Make a new key even if the saved one works |
+| `--no-test` | Skip the test call |
+| `--no-browser` | Print the sign-in link without opening it |
+| `-y, --yes` | Ask no questions |
+| `--json` | Print the result as JSON |
+
+[Using it with an AI assistant](/docs/ai-agents) covers exit codes and the MCP
+server, `agc mcp serve`.
+
+## See what your app is doing
+
+```bash
+agc requests                              # the latest requests
+agc requests --status error --since 60    # failures in the last hour
+agc requests --follow                     # as they happen
+agc requests stats --range 7d
+```
+
+`--search`, `--path` and `--source api|playground` narrow it down. The project of
+the current folder is used unless you pass `--project`.
+
+## Models
+
+```bash
+agc models                    # every model and its price
+agc models --kind image
+agc models show gpt-image-2.6-flare
+```
+
+## Workspaces and people
+
+```bash
+agc workspaces
+agc workspaces create "Acme"
+agc workspaces invite ana@example.com --role member --workspace wsp_123
+agc workspaces members --workspace wsp_123
+agc workspaces role ana@example.com admin --workspace wsp_123
+agc workspaces remove ana@example.com --workspace wsp_123
+```
 
 ## Signing in
 
 ```bash
-agc login          # OAuth device flow — prints a code, opens your browser
+agc login          # opens your browser and shows a code to compare
 agc whoami         # who am I, and can I reach the API?
 agc logout         # clear stored credentials
 ```
 
 | Option | Purpose |
 |---|---|
-| `--api-key <key>` | Use a project key instead of the browser flow — for CI |
+| `--api-key <key>` | Use a project key instead of the browser, for CI |
 | `--no-browser` | Print the URL rather than opening it |
 | `--api-url <url>` | Point at another Agent Commons deployment |
 | `--identity-url <url>` | Point at another Commons Identity deployment |
-| `--initiator <id>` | Delegated principal, for keys that permit it |
 
 Credentials go to `~/.agc/config.json` with mode `0600`. Access tokens refresh
 automatically before each command.
@@ -112,14 +170,14 @@ agc agents list
 agc agents get <agentId>
 agc agents create --name "Research Bot" \
   --instructions "You research topics and answer with sources." \
-  --provider anthropic --model claude-sonnet-4-6
+  --provider openai --model gpt-5.4-mini
 ```
 
 | `agents create` option | Default |
 |---|---|
 | `--name <name>` | required |
 | `--instructions <text>` | — |
-| `--provider <provider>` | `openai` — `openai`, `anthropic`, `google`, `groq`, `openrouter`, `xai`, `ollama`, `custom` |
+| `--provider <provider>` | `openai`. Also `anthropic`, `google`, `groq`, `openrouter`, `xai`, `ollama`, `custom` |
 | `--model <id>` | `gpt-5.4-mini` |
 | `--model-api-key <key>` | Bring your own provider key |
 | `--model-base-url <url>` | For custom or local OpenAI-compatible endpoints |
@@ -148,7 +206,7 @@ agc agents runtime restart <agentId>
 ```bash
 agc sessions list --agent <agentId>
 agc sessions get <sessionId>
-agc sessions create --agent <agentId> --title "Research" --model claude-sonnet-4-6
+agc sessions create --agent <agentId> --title "Research" --model gpt-5.4-mini
 agc sessions rename <sessionId> "New title"
 agc sessions delete <sessionId>
 ```
@@ -335,10 +393,11 @@ Add `--json` to the first two for the complete machine-readable trajectory.
 ```bash
 agc keys projects list
 agc keys projects create --name "Production"
-agc keys list
+agc keys list --project prj_123
 agc keys create --name "CI" --scopes agents:read,agents:run
-agc keys scopes
+agc keys rotate <keyId> --keep-hours 24 --env-file .env
 agc keys revoke <keyId>
+agc keys scopes
 ```
 
 `agc api-keys` is an alias.
@@ -355,7 +414,6 @@ agc credits ledger --limit 50
 agc billing status
 agc billing upgrade pro
 agc billing topup medium
-agc models ls --provider anthropic
 ```
 
 ## Scripting

@@ -37,7 +37,7 @@ export function memoryCommand(): Command {
         }
         table(
           memories.map((m: any) => ({
-            ID:      m.memoryId?.slice(0, 8) + '…',
+            ID:      m.memoryId,
             Type:    m.memoryType ?? '',
             Content: (m.content ?? '').slice(0, 60),
             Created: relativeTime(m.createdAt),

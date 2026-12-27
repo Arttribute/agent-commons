@@ -1,0 +1,156 @@
+---
+title: Images, video and music
+description: Start a job, wait for it, then download the file from private storage.
+---
+
+All three work the same way. You start a job, ask for its status until it is
+ready, then download the file. The key needs the `runtime:media`,
+`storage:read` and `storage:write` scopes.
+
+Try it in the [image](https://www.agentcommons.io/developers/play/images),
+[video](https://www.agentcommons.io/developers/play/video) and
+[music](https://www.agentcommons.io/developers/play/speech?mode=music) playgrounds.
+
+<Tabs items={['TypeScript', 'Python', 'cURL']}>
+  <Tab value="TypeScript">
+
+```typescript
+import { writeFile } from "node:fs/promises";
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+let { data: job } = await commons.runtime.createMedia({
+  model: "gpt-image-2.6-flare",
+  prompt: "A lighthouse at dawn, painted in soft watercolor",
+  maxCostUsd: 0.5,
+});
+
+while (job.status === "working") {
+  await new Promise((done) => setTimeout(done, 3000));
+  ({ data: job } = await commons.runtime.mediaStatus(job.id));
+}
+if (job.status === "failed") throw new Error(job.error?.message);
+
+const file = await commons.storage.download(job.outputId);
+await writeFile("lighthouse.png", Buffer.from(await file.arrayBuffer()));
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+import os, time, requests
+
+api = requests.Session()
+api.headers["Authorization"] = f"Bearer {os.environ['AGENT_COMMONS_API_KEY']}"
+url = "https://api.agentcommons.io/v1"
+
+job = api.post(f"{url}/runtime/media", json={
+    "model": "gpt-image-2.6-flare",
+    "prompt": "A lighthouse at dawn, painted in soft watercolor",
+    "maxCostUsd": 0.5,
+}).json()["data"]
+
+while job["status"] == "working":
+    time.sleep(3)
+    job = api.get(f"{url}/runtime/media/{job['id']}").json()["data"]
+
+file = api.get(f"{url}/storage/objects/{job['outputId']}")
+open("lighthouse.png", "wb").write(file.content)
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/runtime/media \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2.6-flare",
+    "prompt": "A lighthouse at dawn, painted in soft watercolor",
+    "maxCostUsd": 0.5
+  }'
+
+# Ask again with the id you get back until status is "ready"
+curl https://api.agentcommons.io/v1/runtime/media/JOB_ID \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY"
+
+# Then fetch the file by its outputId
+curl https://api.agentcommons.io/v1/storage/objects/OUTPUT_ID \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" -o lighthouse.png
+```
+
+  </Tab>
+</Tabs>
+
+An image takes up to a minute, music about half a minute, and video from one to
+several minutes.
+
+## Image models
+
+<ModelTable kind="image" />
+
+## Video models
+
+<ModelTable kind="video" />
+
+## Music models
+
+<ModelTable kind="music" />
+
+## The request
+
+| Field | Meaning |
+|---|---|
+| `model` | An ID from the tables above |
+| `prompt` | What to make, up to 6,000 characters |
+| `maxCostUsd` | The job is refused before it starts if it could cost more. Up to 20 |
+| `settings` | Size, quality, length and so on. Each model lists its own in the [catalogue](/docs/models#read-the-list-from-code) |
+| `input` or `inputs` | The ID of a stored image to start from, or up to 8 of them |
+| `mask` | A stored PNG. Its transparent area is repainted. OpenAI image models only |
+| `id` | Your own UUID for the job. Sending the same one again returns the first job, so a retry never pays twice |
+
+```typescript
+await commons.runtime.createMedia({
+  model: "gemini-omni-1.2-flash",
+  prompt: "Waves roll past a lighthouse at dawn, slow aerial shot",
+  settings: { aspectRatio: "16:9", durationSeconds: 4 },
+  maxCostUsd: 2,
+});
+```
+
+## Edit an image
+
+Upload the image, then pass its ID.
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
+
+const photo = randomUUID();
+await commons.storage.upload(photo, await openAsBlob("photo.png", { type: "image/png" }));
+
+const { data: job } = await commons.runtime.createMedia({
+  model: "gpt-image-2.6-flare",
+  prompt: "Make the sky a warm sunset. Keep everything else the same.",
+  input: photo,
+  maxCostUsd: 0.5,
+});
+```
+
+Several images go in `inputs`, in the order your prompt mentions them.
+
+## The job
+
+| Field | Meaning |
+|---|---|
+| `status` | `working`, `ready` or `failed` |
+| `outputId` | The file in your project's [storage](/docs/guides/storage) once it is ready |
+| `progress` | How far along it probably is, based on how long this kind of job usually takes |
+| `estimatedCostUsd`, `actualCostUsd` | The most it could cost, and what it did cost |
+| `error` | Why it failed. `declined` means the model refused the prompt or image |
+
+A failed job costs nothing. The file is private to your project until you
+delete it, so serve it to people through your own server.

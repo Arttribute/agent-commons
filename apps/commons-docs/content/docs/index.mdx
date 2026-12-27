@@ -1,101 +1,53 @@
 ---
 title: Introduction
-description: Agent Commons is an open platform for building, running, and connecting AI agents.
+description: One API key for models, agents, agent computers, live voice and file storage.
 ---
 
-Agent Commons gives an agent everything it needs to do real work: a model, a
-toolbelt, memory, a place to keep files, a computer it can log into, a schedule,
-a wallet, and a record of where every answer came from.
+Agent Commons gives your app language models, images, video, voice, live calls,
+agents that remember and use tools, a computer for each agent, and private file
+storage. You pay for what you use and see every request in one place.
 
-You can drive all of it from the web app, the `agc` CLI, the TypeScript SDK, or
-plain HTTP.
-
-<Callout>
-  New here? The [Quickstart](/docs/quickstart) has an agent answering you in
-  about five minutes.
-</Callout>
-
-## Pick an interface
+```bash
+curl https://api.agentcommons.io/v1/chat/completions \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "gpt-5.4-mini", "messages": [{"role": "user", "content": "Say hello"}]}'
+```
 
 <Cards>
-  <Card title="Web app" href="/docs/ui" description="Studio, chat, workflows, and knowledge in the browser" />
-  <Card title="CLI" href="/docs/cli" description="agc — chat, run, schedule, and ship from the terminal" />
-  <Card title="TypeScript SDK" href="/docs/sdk" description="npm i @agent-commons/sdk" />
-  <Card title="REST API" href="/docs/api" description="Any language, one bearer token" />
+  <Card title="Quickstart" href="/docs/quickstart" description="Get a key and make a call in about two minutes" />
+  <Card title="Set up with an AI assistant" href="/docs/ai-agents" description="Let Claude Code, Cursor or Codex do the setup" />
 </Cards>
 
-## What an agent can do
+## What you can build with
 
-| Capability | Where it lives |
+| You want to | Use | Try it |
+|---|---|---|
+| Write, reason, read images, call functions | [Chat](/docs/models/chat) | [Playground](https://www.agentcommons.io/developers/play/chat) |
+| Make or edit images, video and music | [Images, video and music](/docs/models/media) | [Playground](https://www.agentcommons.io/developers/play/images) |
+| Read text aloud or transcribe a recording | [Speech and transcription](/docs/models/voice) | [Playground](https://www.agentcommons.io/developers/play/speech) |
+| Talk with people in real time | [Live voice](/docs/guides/realtime) | [Playground](https://www.agentcommons.io/developers/play/live) |
+| Moderate and route text | [Checks](/docs/models/checks) | [Playground](https://www.agentcommons.io/developers/play/checks) |
+| Keep instructions, tools and memory between calls | [Agents](/docs/guides/agents) | [Playground](https://www.agentcommons.io/developers/play/agents) |
+| Run code and use a browser | [Agent computers](/docs/guides/computers) | [Playground](https://www.agentcommons.io/developers/play/computers) |
+| Keep private files | [File storage](/docs/guides/storage) | [Playground](https://www.agentcommons.io/developers/play/storage) |
+
+Compare every model and its price in the
+[model catalogue](https://www.agentcommons.io/models).
+
+## Run it well
+
+- [Workspaces and roles](/docs/guides/workspaces): work with a team and decide who can do what.
+- [Logs and usage](/docs/guides/observability): follow every request, error and dollar.
+- [Apps with many users](/docs/guides/scaling): limits, fair sharing and paying as you go.
+- [Errors](/docs/errors): what each one means and what to do.
+
+## Ways to call it
+
+| | Good for |
 |---|---|
-| Chat with streamed tokens, tools, and attachments | [Agents](/docs/guides/agents) |
-| Call your APIs, MCP servers, and built-in platform tools | [Tools & MCP](/docs/guides/tools-mcp) |
-| Follow reusable, publishable playbooks | [Skills](/docs/guides/skills) |
-| Read and write shared documents and files | [Knowledge & library](/docs/guides/knowledge) |
-| Remember facts across sessions | [Memory](/docs/guides/memory) |
-| Run multi-step graphs with approvals | [Workflows](/docs/guides/workflows) |
-| Wake on a cron schedule or a heartbeat | [Tasks & scheduling](/docs/guides/tasks) |
-| Get a persistent Linux box with a browser | [Computers](/docs/guides/computers) |
-| Act as you in Google, GitHub, and Slack | [Connections](/docs/guides/connections) |
-| Delegate to other agents over an open protocol | [A2A](/docs/guides/a2a) |
-| Show its sources and export a signed bundle | [Provenance](/docs/guides/provenance) |
-| Hold USDC and pay for what it uses | [Wallets](/docs/guides/wallets) |
-
-## Thirty seconds of code
-
-```typescript
-import { CommonsClient } from '@agent-commons/sdk';
-
-const commons = new CommonsClient({ apiKey: process.env.COMMONS_API_KEY });
-
-const { data: agent } = await commons.agents.create({
-  name: 'Research Bot',
-  instructions: 'You research topics and answer with sources.',
-  modelProvider: 'anthropic',
-  modelId: 'claude-sonnet-4-6',
-});
-
-for await (const event of commons.agents.stream({
-  agentId: agent.agentId,
-  messages: [{ role: 'user', content: 'What changed in EU AI rules this month?' }],
-})) {
-  if (event.type === 'token') process.stdout.write(event.content ?? '');
-}
-```
-
-## How the pieces fit
-
-```
-                        You  ·  agc CLI  ·  SDK  ·  REST
-                                     │
-                        ┌────────────┴────────────┐
-                        │   api.agentcommons.io   │  bearer token, scopes,
-                        │        (gateway)        │  rate limits
-                        └────────────┬────────────┘
-                                     │
-   ┌──────────────┬──────────────────┼──────────────────┬──────────────┐
-   │              │                  │                  │              │
-[Session]     [Task]            [Workflow]           [A2A]        [Space]
-   │              │                  │                  │              │
-   └──────────────┴────────┬─────────┴──────────────────┴──────────────┘
-                           ▼
-                        [Agent]  ── model · instructions · skills
-                           │
-        ┌──────────┬───────┼────────┬───────────┬──────────┐
-        ▼          ▼       ▼        ▼           ▼          ▼
-    [Tools]    [Memory] [Library] [Knowledge] [Computer] [Wallet]
-     static                                                 │
-     custom  ── every call is recorded ──► [Provenance] ────┘
-     MCP
-```
-
-## Where things run
-
-| Surface | URL |
-|---|---|
-| Web app | [www.agentcommons.io](https://www.agentcommons.io) |
-| API | `https://api.agentcommons.io` |
-| Identity & API keys | [auth.agentcommons.io/platform](https://auth.agentcommons.io/platform) |
-| Source | [github.com/Arttribute/agent-commons](https://github.com/Arttribute/agent-commons) |
-
-**Stack:** Next.js 15 · NestJS 11 · LangGraph · PostgreSQL · Base Sepolia
+| [HTTP API](/docs/api) | Any language. There is an [OpenAPI description](https://docs.agentcommons.io/openapi.json) |
+| [TypeScript SDK](/docs/sdk) | Node and browsers, with types, retries and streaming |
+| OpenAI client libraries | [Chat](/docs/models/chat) in any language, with a new base URL |
+| [Command line](/docs/cli) | Setup, scripts and working with agents from a terminal |
+| [Web app](/docs/ui) | Agents, workflows and knowledge without code |

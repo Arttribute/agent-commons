@@ -47,6 +47,9 @@ export function gatewayPrincipal(
     workspaceId: header('x-commons-workspace-id') || null,
     projectId: header('x-commons-project-id') || null,
     scopes: header('x-commons-scopes').split(' ').filter(Boolean),
+    ...(header('x-commons-request-id')
+      ? { requestId: header('x-commons-request-id') }
+      : {}),
     authMethod: 'gateway',
   };
 }

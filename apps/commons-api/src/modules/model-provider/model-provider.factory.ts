@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_ID, getModelInfo, MODEL_REGISTRY } from './model-registry';
+import { currentModelId, DEFAULT_MODEL_ID, getModelInfo, MODEL_REGISTRY } from './model-registry';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { ModelConfig, ModelProviderName } from './model-provider.interface';
@@ -29,6 +29,7 @@ export class ModelProviderFactory {
       ...DEFAULT_MODEL_CONFIG,
       ...config,
     };
+    resolved.modelId = currentModelId(resolved.provider, resolved.modelId);
 
     this.logger.debug(
       `Building model: ${resolved.provider}/${resolved.modelId}`,
@@ -82,7 +83,7 @@ export class ModelProviderFactory {
       return this.platformConfig({ ...DEFAULT_MODEL_CONFIG, ...agentConfig });
     }
 
-    // Support legacy format: { name: 'gpt-4o' }
+    // Support legacy format: { name: 'gpt-5.5' }
     const provider =
       sessionModel.provider ??
       this.inferProviderFromModelName(sessionModel.name) ??
@@ -123,7 +124,7 @@ export class ModelProviderFactory {
     const model = MODEL_REGISTRY.find(
       (entry) =>
         entry.provider === provider &&
-        entry.modelId === modelId &&
+        entry.modelId === currentModelId(String(provider), String(modelId)) &&
         entry.tier !== 'local',
     );
     if (!model)
@@ -146,8 +147,7 @@ export class ModelProviderFactory {
     if (!name) return undefined;
     if (
       name.startsWith('gpt-') ||
-      name.startsWith('o1') ||
-      name.startsWith('o3')
+      /^o[134](-|$)/.test(name)
     )
       return 'openai';
     if (name.startsWith('grok-')) return 'xai';

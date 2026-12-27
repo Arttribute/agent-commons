@@ -194,19 +194,19 @@ describe('saved media preferences win over model-chosen defaults', () => {
   const setup = () => {
     const service = Object.create(CommonToolService.prototype) as any;
     service.capabilityOwner = jest.fn().mockResolvedValue({ principalId: 'owner' });
-    service.agent = { getAgent: jest.fn().mockResolvedValue({ ttsProvider: 'openai', ttsVoice: 'verse', mediaModels: { audioModel: 'openai:audio:gpt-4o-mini-tts' } }) };
+    service.agent = { getAgent: jest.fn().mockResolvedValue({ ttsProvider: 'openai', ttsVoice: 'verse', mediaModels: { audioModel: 'openai:audio:gpt-realtime-2.1-mini' } }) };
     service.media = { generateAndWait: jest.fn().mockResolvedValue({ status: 'completed' }) };
     return service;
   };
   it('uses the saved audio model and voice even when the model proposes another', async () => {
     const service = setup();
-    await service.generateMedia({ agentId: 'agent', kind: 'audio', modelKey: 'google:audio:gemini-3.1-flash-tts-preview', prompt: 'Hello', settings: { voice: 'Kore' } }, { agentId: 'agent' });
-    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'openai:audio:gpt-4o-mini-tts', settings: { voice: 'verse' } }), expect.anything());
+    await service.generateMedia({ agentId: 'agent', kind: 'audio', modelKey: 'google:audio:gemini-3.8-flash-tts', prompt: 'Hello', settings: { voice: 'Kore' } }, { agentId: 'agent' });
+    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'openai:audio:gpt-realtime-2.1-mini', settings: { voice: 'verse' } }), expect.anything());
   });
   it('allows an explicit per-request override without persisting it', async () => {
     const service = setup();
-    await service.generateMedia({ agentId: 'agent', kind: 'audio', modelKey: 'google:audio:gemini-3.1-flash-tts-preview', overrideAgentDefault: true, prompt: 'Hello', settings: { voice: 'Kore' } }, { agentId: 'agent' });
-    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'google:audio:gemini-3.1-flash-tts-preview', settings: { voice: 'Kore' } }), expect.anything());
+    await service.generateMedia({ agentId: 'agent', kind: 'audio', modelKey: 'google:audio:gemini-3.8-flash-tts', overrideAgentDefault: true, prompt: 'Hello', settings: { voice: 'Kore' } }, { agentId: 'agent' });
+    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'google:audio:gemini-3.8-flash-tts', settings: { voice: 'Kore' } }), expect.anything());
   });
 });
 
@@ -258,12 +258,18 @@ describe('generated images stay in the authenticated chat', () => {
   });
   it('preserves an explicitly configured environment model and requested quality, count and ratio', async () => {
     const service = setup();
-    process.env.OPENAI_IMAGE_MODEL = 'gpt-image-2';
+    process.env.OPENAI_IMAGE_MODEL = 'gpt-image-2.6-sunburst';
     const result = await service.generateImage({ prompt: 'Offline background', agentId: 'agent', n: 2, size: '1024x1536', quality: 'high' }, { agentId: 'agent', sessionId: 'actual' });
     expect(service.media.generateAndWait).toHaveBeenCalledTimes(2);
-    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'openai:image:gpt-image-2', settings: { quality: 'high', aspectRatio: '2:3' } }), expect.anything());
+    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'openai:image:gpt-image-2.6-sunburst', settings: { quality: 'high', aspectRatio: '2:3' } }), expect.anything());
     expect(result).toHaveLength(2);
-    expect(result.every((image: { model: string }) => image.model === 'openai:image:gpt-image-2')).toBe(true);
+    expect(result.every((image: { model: string }) => image.model === 'openai:image:gpt-image-2.6-sunburst')).toBe(true);
+  });
+  it('uses the successor when the environment names a stopped model', async () => {
+    const service = setup();
+    process.env.OPENAI_IMAGE_MODEL = 'gpt-image-2';
+    await service.generateImage({ prompt: 'Offline background', agentId: 'agent' }, { agentId: 'agent', sessionId: 'actual' });
+    expect(service.media.generateAndWait).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'openai:image:gpt-image-2.6-flare' }), expect.anything());
   });
   it('uses the platform image default for the generic media tool only when no preference is supplied', async () => {
     const service = setup();

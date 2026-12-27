@@ -1,3 +1,5 @@
+import { CatalogController } from '~/catalog/catalog.controller';
+import { ChatController } from './chat.controller';
 import { PartnerMediaController } from './media.controller';
 import { StatementController } from './statement.controller';
 import { StorageController } from './storage.controller';
@@ -9,6 +11,8 @@ import { DistributionController } from './distribution.controller';
 @Module({
   imports: [UsageModule, DatabaseModule],
   controllers: [
+    CatalogController,
+    ChatController,
     RuntimeController,
     PartnerMediaController,
     DistributionController,

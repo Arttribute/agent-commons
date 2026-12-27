@@ -1,5 +1,17 @@
 # @agent-commons/sdk
 
+## 0.23.0
+
+### Minor Changes
+
+- ad823fc: Library calls now return their result under `data`, as their types always said. `list`, `get`, `update`, `grant`, `createShareLink` and `resolveShare` work with the current API. Agents can carry a `description`, and `a2aEnabled` and `a2aSkills` set what their agent card shows.
+
+## 0.22.0
+
+### Minor Changes
+
+- 78df2ef: Manage workspaces, teammates, projects and API keys, read request logs and usage, list the model catalogue, and call models directly with `chat.complete`.
+
 ## 0.21.0
 
 ### Minor Changes

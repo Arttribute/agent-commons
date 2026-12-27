@@ -10,11 +10,23 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { CommonsClient } from '@agent-commons/sdk';
 
+/** A sign-in someone has yet to approve in their browser. */
+export interface PendingSignIn {
+  identityUrl: string;
+  clientId: string;
+  deviceCode: string;
+  userCode: string;
+  url: string;
+  expiresAt: number;
+  intervalMs: number;
+}
+
 export interface AgcConfig {
   apiUrl: string;
   identityUrl?: string;
   identityClientId?: string;
   sessionToken?: string;
+  pendingSignIn?: PendingSignIn;
   accessToken?: string;
   accessTokenExpiresAt?: number;
   userId?: string;
@@ -90,6 +102,7 @@ export function saveConfig(updates: Partial<AgcConfig>): void {
 export function clearConfig(): void {
   saveConfig({
     sessionToken: undefined,
+    pendingSignIn: undefined,
     accessToken: undefined,
     accessTokenExpiresAt: undefined,
     userId: undefined,
@@ -111,6 +124,13 @@ export function makeClient(overrides?: Partial<AgcConfig>): CommonsClient {
     apiKey: cfg.accessToken ?? cfg.apiKey,
     initiator: cfg.userId ?? cfg.initiator,
   });
+}
+
+/** Whose key this is. Project keys and older personal keys are read from different places. */
+export async function keyOwner(client: CommonsClient, key = ''): Promise<{ principalId: string | null; principalType: string | null }> {
+  if (!key.startsWith('csk_')) return client.auth.me();
+  const { actorId, actorType } = await client.request<{ actorId: string; actorType: string }>('GET', '/v1/identity');
+  return { principalId: actorId, principalType: actorType };
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> {

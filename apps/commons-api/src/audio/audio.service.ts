@@ -8,7 +8,7 @@ import OpenAI from 'openai';
 import { toFile } from 'openai/uploads';
 import { UsageService } from '~/modules/usage';
 import { speakerTurns } from './speaker-turns';
-import { TRANSCRIPTION_MODELS } from './audio-models';
+import { TRANSCRIPTION_MODELS, TRANSCRIPTION_USD_PER_MINUTE, transcriptionModel } from './audio-models';
 
 /**
  * Speech-to-text for chat voice input. Accepts a finished recording
@@ -18,8 +18,7 @@ import { TRANSCRIPTION_MODELS } from './audio-models';
 export class AudioService {
   private readonly logger = new Logger(AudioService.name);
   private readonly openai?: OpenAI;
-  private readonly model =
-    process.env.AUDIO_TRANSCRIBE_MODEL || 'gpt-4o-mini-transcribe';
+  private readonly model = transcriptionModel(process.env.AUDIO_TRANSCRIBE_MODEL);
 
   constructor(private readonly usage: UsageService) {
     if (process.env.OPENAI_API_KEY) {
@@ -50,16 +49,12 @@ export class AudioService {
       throw new BadRequestException('No audio received');
     }
 
-    const model = billing.model || this.model;
-    if (!TRANSCRIPTION_MODELS.includes(model)) throw new BadRequestException('Choose a supported transcription model.');
+    if (billing.model && !TRANSCRIPTION_MODELS.includes(billing.model)) throw new BadRequestException('Choose a supported transcription model.');
+    const model = billing.model ? transcriptionModel(billing.model) : this.model;
     const mime = file.mimetype || 'audio/webm';
     const name = file.originalname || defaultFileName(mime);
     const durationMinutes = Math.max(1_000, billing.durationMs) / 60_000;
-    const costUsd =
-      durationMinutes *
-      Number(model === this.model && process.env.OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE
-        ? process.env.OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE
-        : model === 'gpt-transcribe' ? 0.0045 : model === 'gpt-4o-mini-transcribe' ? 0.003 : 0.006);
+    const costUsd = durationMinutes * TRANSCRIPTION_USD_PER_MINUTE;
     const reservation = await this.usage.authorizeCapability({
       principalId: billing.principalId,
       capability: 'transcription',
@@ -72,7 +67,7 @@ export class AudioService {
       const result = await this.openai.audio.transcriptions.create({
         file: upload as any,
         model: model as any,
-      } as any, model === 'gpt-transcribe' ? { maxRetries: 0, timeout: 12000 } : undefined);
+      } as any, { maxRetries: 0, timeout: patience(file.buffer.length, billing.durationMs) });
       if (!(result as any)?.text?.trim()) throw Error('Empty transcription');
       await this.usage.settleCapability({
         reservationId: reservation?.reservationId,
@@ -94,6 +89,11 @@ export class AudioService {
       );
     }
   }
+}
+
+/** A spoken turn should fail fast. A long recording needs longer to read. */
+export function patience(bytes: number, durationMs: number) {
+  return Math.min(280_000, Math.max(12_000, bytes > 2_000_000 ? bytes / 25 : 0, durationMs / 2));
 }
 
 function defaultFileName(mime: string) {

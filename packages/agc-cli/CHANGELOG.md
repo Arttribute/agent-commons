@@ -1,5 +1,24 @@
 # @agent-commons/cli
 
+## 0.8.1
+
+### Patch Changes
+
+- ad823fc: `agc library` lists your files again. Lists print whole IDs, so you can paste them into the next command.
+- Updated dependencies [ad823fc]
+  - @agent-commons/sdk@0.23.0
+
+## 0.8.0
+
+### Minor Changes
+
+- 78df2ef: Set up a project in one step with `agc init`, let coding assistants do it with `agc mcp serve`, and add `agc models`, `agc requests`, `agc workspaces` and `agc keys rotate`.
+
+### Patch Changes
+
+- Updated dependencies [78df2ef]
+  - @agent-commons/sdk@0.22.0
+
 ## 0.7.12
 
 ### Patch Changes

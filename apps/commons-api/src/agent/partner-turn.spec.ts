@@ -1,5 +1,5 @@
 import { lastValueFrom, take, toArray } from 'rxjs';
-import { partnerStream, partnerTurn, restrictedPartner } from './partner-turn';
+import { isolatedPartner, partnerStream, partnerTurn, restrictedPartner } from './partner-turn';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 
 const principal: ApiKeyPrincipal = {
@@ -65,6 +65,14 @@ describe('isolated partner turns', () => {
     expect(
       restrictedPartner({ ...principal, authMethod: 'identity_token' }),
     ).toBe(false);
+  });
+  it('runs whole agents for a key that may also read them', () => {
+    expect(isolatedPartner(principal)).toBe(true);
+    const full = { ...principal, scopes: ['runtime:chat', 'agents:run', 'agents:read'] };
+    expect(isolatedPartner(full)).toBe(false);
+    // It is still held to the routes of a runtime key.
+    expect(restrictedPartner(full)).toBe(true);
+    expect(isolatedPartner({ ...principal, scopes: ['agents:run'] })).toBe(false);
   });
   it('calls only the saved platform model with two messages and meters the result', async () => {
     const f = fixture();

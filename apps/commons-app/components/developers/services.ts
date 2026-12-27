@@ -22,6 +22,7 @@ const services: Record<string, [GroupId, string]> = {
   transcription: ["voice", "Transcription"],
   image_generation: ["media", "Pictures"],
   video_generation: ["media", "Video"],
+  music_generation: ["media", "Music"],
   media_analysis: ["media", "Looking at media"],
   runtime_decisions: ["decisions", "Checks"],
   decisions: ["decisions", "Checks"],

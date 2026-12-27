@@ -1,4 +1,5 @@
 import { extractSampledVideoFrames, extractVideoThumbnail } from './video-sampling';
+import { transcriptionModel } from '~/audio/audio-models';
 import * as schema from '#/models/schema';
 import {
   BadRequestException,
@@ -2143,8 +2144,7 @@ export class FilesService {
         const transcription = await this.openAI.audio.transcriptions.create({
           file,
           model:
-            process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL ||
-            'gpt-4o-mini-transcribe',
+            transcriptionModel(process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL),
         });
         const text = transcription.text ?? '';
         return {
@@ -2152,8 +2152,7 @@ export class FilesService {
           metadata: {
             mediaKind: kind,
             transcriptionModel:
-              process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL ||
-              'gpt-4o-mini-transcribe',
+              transcriptionModel(process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL),
           },
           artifacts: [],
           status: text ? 'ready' : 'partial',
@@ -2225,8 +2224,7 @@ export class FilesService {
           const transcription = await this.openAI.audio.transcriptions.create({
             file: audioFile,
             model:
-              process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL ||
-              'gpt-4o-mini-transcribe',
+              transcriptionModel(process.env.AGENT_FILE_AUDIO_TRANSCRIPTION_MODEL),
           });
           transcript = transcription.text?.trim() ?? '';
         }

@@ -46,7 +46,7 @@ export async function POST(
       : "A concise, operational course delivery assistant.",
     modelProvider:
       (process.env.AGENT_COMMONS_DEFAULT_MODEL_PROVIDER as "openai") || "openai",
-    modelId: process.env.AGENT_COMMONS_DEFAULT_MODEL_ID || "gpt-4o-mini",
+    modelId: process.env.AGENT_COMMONS_DEFAULT_MODEL_ID || "gpt-6-luna",
     temperature: 0.3,
   });
 

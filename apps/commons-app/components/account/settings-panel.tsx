@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,11 +26,12 @@ import {
   Plug,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ModelField } from "@/components/agents/model-field";
+import { saveModelDefault, savedModelDefault, useModelCatalog, type ModelChoice } from "@/hooks/use-model-catalog";
 import { UserAvatar } from "@/components/account/user-avatar";
 import { useAuth } from "@/context/AuthContext";
 import { UsageSection } from "@/components/account/usage-section";
 import { BillingPanel } from "@/components/billing/billing-panel";
-import { DeveloperApiKeysSection } from "@/components/account/developer-api-keys-section";
 import { WorkspaceGeneralSettings } from "@/components/layout/workspace-general-settings";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 
@@ -48,7 +50,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const SECTION_LABELS: Record<SettingsSection, string> = {
   general: "General",
   profile: "Profile",
-  models: "Model Defaults",
+  models: "Default model",
   storage: "Artifact Storage",
   providers: "Providers",
   billing: "Billing",
@@ -172,158 +174,33 @@ function ProfileSection({ walletAddress, local }: { walletAddress: string; local
   );
 }
 
-// ─── Model Defaults Section ───────────────────────────────────────────────────
-interface ModelInfo {
-  modelId: string;
-  provider: string;
-  displayName?: string;
-  name?: string;
-  contextWindow?: number;
-  costPer1kInputTokens?: number;
-}
-
+// ─── Default model ───────────────────────────────────────────────────
 function ModelDefaultsSection() {
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedProvider, setSelectedProvider] = useState("");
-  const [selectedModel, setSelectedModel] = useState("");
+  const models = useModelCatalog(true);
+  const [choice, setChoice] = useState<ModelChoice>({ provider: "openai", modelId: "" });
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    fetch("/api/models")
-      .then((r) => r.json())
-      .then((d) => {
-        const raw = Array.isArray(d?.data) ? d.data : Array.isArray(d) ? d : [];
-        const list: ModelInfo[] = raw.filter(
-          (model: Partial<ModelInfo>) =>
-            typeof model.modelId === "string" &&
-            model.modelId.length > 0 &&
-            typeof model.provider === "string" &&
-            model.provider.length > 0
-        );
-        setModels(list);
-        const stored = localStorage.getItem("agc:model-defaults");
-        if (stored) {
-          try {
-            const { provider, modelId } = JSON.parse(stored);
-            if (provider) setSelectedProvider(provider);
-            if (modelId) setSelectedModel(modelId);
-          } catch {}
-        } else if (list.length > 0) {
-          const defaultModel = list.find((model) => model.provider === "openai" && model.modelId === "gpt-5.5") ?? list[0];
-          setSelectedProvider(defaultModel.provider);
-          setSelectedModel(defaultModel.modelId);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    const kept = savedModelDefault();
+    if (kept) setChoice(kept);
   }, []);
 
-  const providers = [...new Set(models.map((m) => m.provider))];
-  const filteredModels = models.filter(
-    (m) => !selectedProvider || m.provider === selectedProvider
-  );
-
-  const handleSave = () => {
-    localStorage.setItem(
-      "agc:model-defaults",
-      JSON.stringify({ provider: selectedProvider, modelId: selectedModel })
-    );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  if (loading)
-    return (
-      <div className="flex items-center gap-2 py-8">
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-        <span className="text-sm text-muted-foreground">Loading models…</span>
-      </div>
-    );
-
   return (
-    <div className="space-y-6 max-w-lg">
+    <div className="max-w-lg space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Model Defaults</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Default provider and model used when creating new agents
-        </p>
+        <h2 className="text-base font-medium">Default model</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">New agents start on this model. You can change it for each agent.</p>
       </div>
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Provider</Label>
-          <Select
-            value={selectedProvider}
-            onValueChange={(v) => {
-              setSelectedProvider(v);
-              setSelectedModel("");
-            }}
-          >
-            <SelectTrigger className="h-9">
-              <SelectValue placeholder="Select provider" />
-            </SelectTrigger>
-            <SelectContent>
-              {providers.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p === "byteplus" ? "BytePlus ModelArk" : p}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Model</Label>
-          <Select
-            value={selectedModel}
-            onValueChange={setSelectedModel}
-            disabled={!selectedProvider}
-          >
-            <SelectTrigger className="h-9">
-              <SelectValue placeholder="Select model" />
-            </SelectTrigger>
-            <SelectContent>
-              {filteredModels.map((m) => (
-                <SelectItem key={m.modelId} value={m.modelId}>
-                  <span>{m.displayName ?? m.name ?? m.modelId}</span>
-                  {m.contextWindow && (
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {(m.contextWindow / 1000).toFixed(0)}k ctx
-                    </span>
-                  )}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {selectedModel && (
-          <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
-            {filteredModels
-              .filter((m) => m.modelId === selectedModel)
-              .map((m) => (
-                <div key={m.modelId} className="flex gap-4 flex-wrap">
-                  {m.contextWindow && (
-                    <span>
-                      Context: {m.contextWindow.toLocaleString()} tokens
-                    </span>
-                  )}
-                  {m.costPer1kInputTokens != null && (
-                    <span>Input: ${m.costPer1kInputTokens}/1K tokens</span>
-                  )}
-                </div>
-              ))}
-          </div>
-        )}
-        <Button size="sm" onClick={handleSave} disabled={!selectedModel}>
-          {saved ? (
-            <>
-              <Check className="h-3.5 w-3.5 mr-1.5" />
-              Saved
-            </>
-          ) : (
-            "Save defaults"
-          )}
-        </Button>
-      </div>
+      {models.length === 0
+        ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading models" />
+        : <ModelField models={models} value={choice} onChange={(next) => { setChoice(next); setSaved(false); }} onlyListed />}
+      <Button
+        size="sm"
+        disabled={!choice.modelId || saved}
+        onClick={() => { saveModelDefault(choice); setSaved(true); }}
+      >
+        {saved ? <><Check className="mr-1.5 h-3.5 w-3.5" />Saved</> : "Save"}
+      </Button>
     </div>
   );
 }
@@ -702,12 +579,10 @@ function CapabilityProvidersSection() {
 // ─── Reusable Settings Panel (nav + content) ──────────────────────────────────
 export function SettingsPanel({
   walletAddress,
-  workspaceId,
   initialSection = "profile",
   className,
 }: {
   walletAddress: string;
-  workspaceId?: string;
   initialSection?: SettingsSection;
   className?: string;
 }) {
@@ -757,7 +632,15 @@ export function SettingsPanel({
         {activeSection === "providers" && <CapabilityProvidersSection />}
         {activeSection === "billing" && <BillingPanel />}
         {activeSection === "api-keys" && (
-          <DeveloperApiKeysSection workspaceId={workspaceId} />
+          <div className="max-w-xl">
+            <h2 className="text-base font-medium">API keys</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Keys live in the developer console, next to the projects, logs and limits they belong to.
+            </p>
+            <Button asChild className="mt-4 h-9 rounded-lg">
+              <Link href="/developers/keys">Open API keys</Link>
+            </Button>
+          </div>
         )}
         {activeSection === "usage" && <UsageSection walletAddress={walletAddress} />}
       </div>

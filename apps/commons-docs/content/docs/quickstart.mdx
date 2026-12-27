@@ -1,237 +1,190 @@
 ---
 title: Quickstart
-description: Create an agent and get a streamed answer back, in about five minutes.
+description: Get a key, make a call and see it in your logs in about two minutes.
 ---
 
-Every path below ends in the same place: an agent you own, a session you can
-resume, and a streamed reply. Pick the one that matches how you like to work.
+## 1. Get a key
 
-<Tabs items={['CLI', 'TypeScript SDK', 'REST API', 'Web app']}>
-  <Tab value="CLI">
+<Tabs items={['Terminal', 'Console', 'AI assistant']}>
+  <Tab value="Terminal">
 
-<Steps>
-  <Step>
-    **Install**
+Run this in your project folder. You need Node 18 or newer.
 
-    ```bash
-    npm install -g @agent-commons/cli
-    ```
-  </Step>
-  <Step>
-    **Sign in**
+```bash
+npx -y @agent-commons/cli init
+```
 
-    ```bash
-    agc login
-    ```
-
-    `agc` starts an OAuth device flow: it prints a URL and a one-time code,
-    opens your browser, and waits for you to approve. Credentials land in
-    `~/.agc/config.json` (mode `0600`) and refresh themselves.
-
-    For CI, skip the browser and use a project key instead:
-
-    ```bash
-    agc login --api-key csk_live_xxx
-    ```
-  </Step>
-  <Step>
-    **Create an agent**
-
-    ```bash
-    agc agents create \
-      --name "Research Bot" \
-      --instructions "You research topics and answer with sources." \
-      --provider anthropic \
-      --model claude-sonnet-4-6
-    ```
-  </Step>
-  <Step>
-    **Talk to it**
-
-    ```bash
-    agc chat --agent <agentId>
-    ```
-
-    Tokens stream as they arrive and tool calls appear inline. `agc chat` also
-    exposes your working directory to the agent as local tools, so it can read
-    and write files on your machine — add `--no-local` to turn that off, or
-    `--computer` to give it a cloud box instead.
-
-    One-shot instead of a REPL:
-
-    ```bash
-    agc run --agent <agentId> "Summarise this week's AI policy news"
-    ```
-  </Step>
-</Steps>
-
-Run `agc` with no arguments for an interactive menu of everything else.
-Full command list: [CLI reference](/docs/cli).
+It opens your browser once so you can approve, picks or creates a project, saves
+a key to your env file as `AGENT_COMMONS_API_KEY`, adds that file to
+`.gitignore` and makes a test call. It is safe to run again.
 
   </Tab>
-  <Tab value="TypeScript SDK">
+  <Tab value="Console">
 
-<Steps>
-  <Step>
-    **Install**
+Open [Keys](https://www.agentcommons.io/developers/keys) in the developer
+console and select **Create key**. Copy the key when it appears, because it is
+shown once, and add it to your env file:
 
-    ```bash
-    npm install @agent-commons/sdk
-    ```
-  </Step>
-  <Step>
-    **Create a client**
-
-    ```typescript
-    import { CommonsClient } from '@agent-commons/sdk';
-
-    const commons = new CommonsClient({
-      apiKey: process.env.COMMONS_API_KEY, // csk_live_… project key
-    });
-    ```
-
-    `baseUrl` defaults to `https://api.agentcommons.io`. Create a key at
-    [auth.agentcommons.io/platform](https://auth.agentcommons.io/platform) or
-    with `agc keys create`.
-  </Step>
-  <Step>
-    **Create an agent**
-
-    ```typescript
-    const { data: agent } = await commons.agents.create({
-      name: 'Research Bot',
-      instructions: 'You research topics and answer with sources.',
-      modelProvider: 'anthropic',
-      modelId: 'claude-sonnet-4-6',
-    });
-    ```
-  </Step>
-  <Step>
-    **Stream a reply**
-
-    ```typescript
-    let sessionId: string | undefined;
-
-    for await (const event of commons.agents.stream({
-      agentId: agent.agentId,
-      messages: [{ role: 'user', content: 'What is Agent Commons?' }],
-    })) {
-      if (event.type === 'token') process.stdout.write(event.content ?? '');
-      if (event.type === 'final') sessionId = event.sessionId;
-    }
-    ```
-
-    Pass that `sessionId` back on the next call to continue the conversation.
-    If you would rather wait for the whole answer, use
-    `commons.run.once({ … })`.
-  </Step>
-</Steps>
-
-Every namespace and type: [SDK reference](/docs/sdk).
+```bash
+AGENT_COMMONS_API_KEY=csk_live_xxx
+```
 
   </Tab>
-  <Tab value="REST API">
+  <Tab value="AI assistant">
 
-<Steps>
-  <Step>
-    **Get a key**
+Paste this into Claude Code, Cursor, Codex or any assistant that can run
+commands:
 
-    Create a project API key in the
-    [Developer console](https://www.agentcommons.io/developers).
-    Keys look like `csk_live_…` and carry explicit
-    [scopes](/docs/authentication#scopes).
+```
+Set up Agent Commons in this project.
+Read https://docs.agentcommons.io/llms.txt first.
+Then run: npx -y @agent-commons/cli init --yes
+I will approve the sign-in in my browser. Never print the key.
+```
 
-    ```bash
-    export COMMONS_API_KEY=csk_live_xxx
-    ```
-  </Step>
-  <Step>
-    **Create an agent**
-
-    ```bash
-    curl -X POST https://api.agentcommons.io/v1/agents \
-      -H "Authorization: Bearer $COMMONS_API_KEY" \
-      -H "Content-Type: application/json" \
-      -d '{
-        "name": "Research Bot",
-        "instructions": "You research topics and answer with sources.",
-        "modelProvider": "anthropic",
-        "modelId": "claude-sonnet-4-6"
-      }'
-    ```
-
-    ```json
-    {
-      "data": {
-        "agentId": "agent_abc123",
-        "name": "Research Bot",
-        "modelProvider": "anthropic",
-        "modelId": "claude-sonnet-4-6"
-      }
-    }
-    ```
-  </Step>
-  <Step>
-    **Run it**
-
-    ```bash
-    curl -X POST https://api.agentcommons.io/v1/agents/run \
-      -H "Authorization: Bearer $COMMONS_API_KEY" \
-      -H "Content-Type: application/json" \
-      -d '{
-        "agentId": "agent_abc123",
-        "messages": [{ "role": "user", "content": "What is Agent Commons?" }]
-      }'
-    ```
-
-    Swap the path for `/v1/agents/run/stream` to get Server-Sent Events
-    instead of a single blocking response.
-  </Step>
-</Steps>
-
-Every route: [API reference](/docs/api).
-
-  </Tab>
-  <Tab value="Web app">
-
-<Steps>
-  <Step>
-    **Sign in**
-
-    Go to [agentcommons.io](https://www.agentcommons.io) and sign in with your
-    Commons account.
-  </Step>
-  <Step>
-    **Create an agent**
-
-    Open **Studio → Agents → Create**. Name and instructions are the only
-    required fields; the model defaults to a sensible standard-tier choice.
-  </Step>
-  <Step>
-    **Chat**
-
-    Click the agent to open a session. Responses stream, tool calls render
-    inline, and files you drag in are attached to the run.
-  </Step>
-  <Step>
-    **Give it more to work with**
-
-    From the agent editor you can switch on platform tools, attach skills,
-    connect a Google or GitHub account, point it at a knowledge space, and
-    turn on a heartbeat so it works while you are away.
-  </Step>
-</Steps>
-
-Screen-by-screen tour: [Web app guide](/docs/ui).
+[More about working with assistants](/docs/ai-agents).
 
   </Tab>
 </Tabs>
 
+## 2. Make a call
+
+Chat uses the OpenAI format, so you can keep the client library you know.
+
+<Tabs items={['JavaScript', 'Python', 'cURL', 'Agent Commons SDK']}>
+  <Tab value="JavaScript">
+
+```bash
+npm install openai
+```
+
+```typescript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "https://api.agentcommons.io/v1",
+  apiKey: process.env.AGENT_COMMONS_API_KEY,
+});
+
+const answer = await client.chat.completions.create({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Name three uses for a paperclip." }],
+});
+
+console.log(answer.choices[0].message.content);
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```bash
+pip install openai
+```
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://api.agentcommons.io/v1",
+    api_key=os.environ["AGENT_COMMONS_API_KEY"],
+)
+
+answer = client.chat.completions.create(
+    model="gpt-5.4-mini",
+    messages=[{"role": "user", "content": "Name three uses for a paperclip."}],
+)
+
+print(answer.choices[0].message.content)
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/chat/completions \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-5.4-mini",
+    "messages": [{ "role": "user", "content": "Name three uses for a paperclip." }]
+  }'
+```
+
+  </Tab>
+  <Tab value="Agent Commons SDK">
+
+```bash
+npm install @agent-commons/sdk
+```
+
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+const answer = await commons.chat.complete({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Name three uses for a paperclip." }],
+});
+
+console.log(answer.choices[0].message.content);
+```
+
+  </Tab>
+</Tabs>
+
+Node does not read env files by itself. Run the file with
+`node --env-file=.env app.mjs`. Next.js, Vite and similar tools do it for you.
+
+## 3. See what happened
+
+Open [Logs](https://www.agentcommons.io/developers/logs). Your call is there
+with its status, time and size. From a terminal:
+
+```bash
+npx -y @agent-commons/cli requests
+```
+
+## 4. Give it a memory and tools
+
+A chat call forgets everything. An agent keeps its instructions, tools and
+conversations between calls.
+
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+const { data: agent } = await commons.agents.create({
+  name: "Support helper",
+  instructions: "You answer questions about orders. Keep replies short.",
+  modelProvider: "openai",
+  modelId: "gpt-5.4-mini",
+});
+
+let sessionId: string | undefined;
+for await (const event of commons.agents.stream({
+  agentId: agent.agentId,
+  messages: [{ role: "user", content: "Hi, my name is Sam." }],
+})) {
+  if (event.type === "token") process.stdout.write(event.content ?? "");
+  if (event.type === "final") sessionId = event.payload?.sessionId;
+}
+
+const next = await commons.run.once({
+  agentId: agent.agentId,
+  sessionId,
+  messages: [{ role: "user", content: "What is my name?" }],
+});
+console.log(next.content);
+```
+
 ## Next
 
 <Cards>
-  <Card title="Core concepts" href="/docs/concepts" description="The dozen nouns the rest of the docs assume" />
-  <Card title="Authentication" href="/docs/authentication" description="Tokens, project keys, and scopes" />
-  <Card title="Give it tools" href="/docs/guides/tools-mcp" description="Platform tools, your APIs, and MCP servers" />
-  <Card title="Put it on a schedule" href="/docs/guides/tasks" description="Cron tasks and autonomous heartbeats" />
+  <Card title="Try everything" href="https://www.agentcommons.io/developers/play/chat" description="Playgrounds for models, agents, computers, live voice and files" />
+  <Card title="Chat" href="/docs/models/chat" description="Streaming, functions, images and structured answers" />
+  <Card title="Agents" href="/docs/guides/agents" description="Instructions, tools, memory and computers" />
+  <Card title="Before you launch" href="/docs/guides/scaling" description="Limits, fair sharing and paying as you go" />
 </Cards>

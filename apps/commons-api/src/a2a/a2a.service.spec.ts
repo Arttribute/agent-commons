@@ -18,6 +18,7 @@ function makeDb(agentRow?: any, taskRow?: any) {
     agent: {
       findFirst: jest.fn().mockResolvedValue(agentRow ?? {
         agentId: 'agent-1', name: 'Test Agent', instructions: 'Be helpful.',
+        description: 'Answers questions', a2aEnabled: true, ownerUserId: 'owner-1',
       }),
     },
     a2aTask: {
@@ -79,10 +80,25 @@ describe('A2aService', () => {
         .rejects.toThrow(NotFoundException);
     });
 
+    it('shows the description and never the instructions', async () => {
+      const card = await service.getAgentCard('agent-1', BASE_URL);
+      expect(card.description).toBe('Answers questions');
+      expect(JSON.stringify(card)).not.toContain('Be helpful.');
+    });
+
+    it('publishes no card for a private agent', async () => {
+      db.query.agent.findFirst = jest.fn().mockResolvedValue({
+        agentId: 'agent-1', name: 'Test Agent', a2aEnabled: false,
+      });
+      await expect(service.getAgentCard('agent-1', BASE_URL))
+        .rejects.toThrow('has no public card');
+    });
+
     it('maps a2aSkills from the agent record', async () => {
       db.query.agent.findFirst = jest.fn().mockResolvedValue({
         agentId: 'agent-1',
         name: 'Skilled Agent',
+        a2aEnabled: true,
         instructions: null,
         a2aSkills: [
           { id: 'sk-1', name: 'Web Search', description: 'Searches the web', tags: ['search'] },
@@ -93,6 +109,51 @@ describe('A2aService', () => {
       expect(card.skills).toHaveLength(1);
       expect(card.skills[0].id).toBe('sk-1');
       expect(card.skills[0].tags).toContain('search');
+    });
+  });
+
+  /* ── assertCallable ────────────────────────────────────────────────────── */
+  describe('assertCallable()', () => {
+    const agents: Record<string, any> = {
+      open: { a2aEnabled: true, ownerUserId: 'owner-1' },
+      closed: { a2aEnabled: false, ownerUserId: 'owner-1', workspaceId: 'team-1' },
+      sibling: { a2aEnabled: false, ownerUserId: 'owner-1' },
+      stranger: { a2aEnabled: false, ownerUserId: 'owner-2' },
+    };
+    let calls: string[] = [];
+    beforeEach(() => {
+      db.query.agent.findFirst = jest
+        .fn()
+        .mockImplementation(() => Promise.resolve(agents[calls.shift()!]));
+    });
+    const call = (target: string, caller: any) => {
+      calls = caller.type === 'agent' ? [target, caller.id] : [target];
+      return service.assertCallable(target, caller);
+    };
+
+    it.each([
+      ['anyone, once it is discoverable', 'open', { id: 'owner-2', type: 'user' }],
+      ['its owner', 'closed', { id: 'OWNER-1', type: 'user' }],
+      ['a teammate in its workspace', 'closed', { id: 'owner-3', type: 'user', workspaceId: 'team-1' }],
+      ["another of the owner's agents", 'closed', { id: 'sibling', type: 'agent' }],
+    ])('lets in %s', async (_who, target, caller) => {
+      await expect(call(target, caller)).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['another account', { id: 'owner-2', type: 'user', workspaceId: 'team-2' }],
+      ["another account's agent", { id: 'stranger', type: 'agent' }],
+      ['a caller with no identity', {}],
+    ])('keeps a private agent from %s', async (_who, caller) => {
+      await expect(call('closed', caller)).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('assertTaskOf()', () => {
+    it('only finds a task through its own agent', async () => {
+      db.query.a2aTask.findFirst = jest.fn().mockResolvedValue({ taskId: 't-1', agentId: 'agent-1' });
+      await expect(service.assertTaskOf('agent-1', 't-1')).resolves.toBeUndefined();
+      await expect(service.assertTaskOf('agent-2', 't-1')).rejects.toThrow(NotFoundException);
     });
   });
 

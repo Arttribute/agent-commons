@@ -535,7 +535,7 @@ function createSkillPack(assetUrls) {
             minScore: 72,
             rubric:
               "Score beginner agent work on clarity, persona, goal, boundaries, task-specific instructions, tool-use safety, and whether the learner gave enough detail for the agent to act responsibly. Give concise strengths and actionable improvements.",
-            model: "gpt-4o-mini",
+            model: "gpt-6-luna",
           },
           creditReward: 150,
           completionEventType: "agent_sandbox_completed",

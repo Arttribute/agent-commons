@@ -1,10 +1,13 @@
 import type { LiveCallTicket } from "./realtime";
 import {checkedChat, streamedChat, type CheckedChat, type StreamedChat, type ExpressionChoice} from "./chat";
+import { chatChunks, type ChatCompletion, type ChatCompletionChunk, type ChatRequest } from "./completions";
+import { platformApi } from "./platform";
 import {
   Agent,
   CreateAgentParams,
   GenerateImageParams,
   GeneratedImageAsset,
+  RunAnswer,
   RunParams,
   StreamEvent,
   Workflow,
@@ -25,6 +28,7 @@ import {
   AutoTopup,
   BusyCode,
   DeveloperBalance,
+  ModelCatalog,
   DeveloperStatement,
   AgentCard,
   A2ATask,
@@ -84,6 +88,7 @@ import {
   LibraryItem,
   LibraryGrant,
   LibraryShareLink,
+  SharedLibraryItem,
   KnowledgePermission,
   KnowledgeProviderDefinition,
   KnowledgeProviderId,
@@ -145,7 +150,8 @@ export type ProjectVideoSettings = {
   frames?: "first" | "first_last" | "reference";
 };
 export type ProjectMediaRequest = {
-  id: string;
+  /** Your own ID makes a retry safe: the same ID never runs twice. Left out, we make one. */
+  id?: string;
   prompt: string;
   maxCostUsd: number;
   /** Up to eight private images, in the order the prompt refers to them. Use instead of input. */
@@ -160,6 +166,8 @@ export type ProjectMediaRequest = {
       settings?: ProjectImageSettings;
     }
   | { model: "seedance-flash" | "seedance-fast"; input?: string; settings?: ProjectVideoSettings }
+  /** Any other image, video or music model. Its settings are listed in `client.models.catalog()`. */
+  | { model: string & {}; input?: string; settings?: Record<string, string | number | boolean | undefined> }
 );
 export type ProjectSpeechRequest = {
   text: string;
@@ -185,6 +193,8 @@ export type ProjectMediaJob = {
   sha256?: string;
   mimeType?: string;
   bytes?: number;
+  /** Why it failed. `declined` means the model refused the prompt or an image. */
+  error?: { code: "declined" | "provider_error" | "storage"; message: string };
 };
 
 export type LiveQuestion = {
@@ -350,6 +360,18 @@ export class CommonsClient {
     return res.json() as Promise<T>;
   }
 
+  /** Some routes answer with the value itself and others with `{ data }`. */
+  private async enveloped<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ data: T }> {
+    const result = await this.request<T | { data: T }>(method, path, body);
+    return result && typeof result === "object" && "data" in result
+      ? result
+      : { data: result as T };
+  }
+
   private async errorPayload(res: Response): Promise<unknown> {
     const contentType = res.headers.get("content-type") ?? "";
     if (contentType.includes("json")) {
@@ -417,6 +439,16 @@ export class CommonsClient {
         streamedChat((body, signal) => this.send("/v1/agents/run/stream", {
           method: "POST", headers: this.headers({ Accept: "text/event-stream" }), body: JSON.stringify(body), signal,
         }), params),
+      /** Call a language model directly, without an agent. The shape matches the OpenAI chat API. */
+      complete: (body: ChatRequest, options: CommonsRequestOptions = {}) =>
+        this.request<ChatCompletion>("POST", "/v1/chat/completions", body, options),
+      /** The same call as it is written. Leaving the loop stops the model. */
+      completeStream: async function* (this: CommonsClient, body: ChatRequest, options: CommonsRequestOptions = {}): AsyncGenerator<ChatCompletionChunk> {
+        yield* chatChunks(await this.send("/v1/chat/completions", {
+          method: "POST", headers: this.headers({ Accept: "text/event-stream", ...options.headers }), signal: options.signal,
+          body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
+        }));
+      }.bind(this),
     }
   }
 
@@ -515,6 +547,8 @@ export class CommonsClient {
       /** List all available LLM models from the registry */
       list: (): Promise<{ data: any[]; grouped: Record<string, any[]> }> =>
         this.request("GET", "/v1/models"),
+      /** Every model of every kind, with prices, settings and how to call it. Needs no key. */
+      catalog: (): Promise<{ data: ModelCatalog }> => this.request("GET", "/v1/catalog"),
     };
   }
 
@@ -962,7 +996,7 @@ export class CommonsClient {
 
   get run() {
     return {
-      once: (params: RunParams): Promise<any> =>
+      once: (params: RunParams): Promise<RunAnswer> =>
         this.request("POST", "/v1/agents/run", params),
     };
   }
@@ -1887,6 +1921,8 @@ export class CommonsClient {
   get developer() {
     const app = (id: string) => "/v1/developer/apps/" + encodeURIComponent(id);
     return {
+      ...platformApi((method, path, body) => this.identityRequest(method, path, body)),
+
       scopes: (): Promise<{ data: string[] }> =>
         this.identityRequest("GET", "/api/platform/scopes"),
 
@@ -1899,6 +1935,7 @@ export class CommonsClient {
       createProject: (params: {
         workspaceId: string;
         name: string;
+        description?: string;
         environment?: DeveloperProjectEnvironment;
       }): Promise<{ data: DeveloperProject }> =>
         this.identityRequest("POST", "/api/platform/projects", params),
@@ -2468,14 +2505,17 @@ export class CommonsClient {
           query.set("limit", String(filter.limit));
         if (filter?.offset !== undefined)
           query.set("offset", String(filter.offset));
-        return this.request(
+        return this.enveloped<LibraryItem[]>(
           "GET",
           `/v1/library${query.size ? `?${query}` : ""}`,
-        );
+        ).then((result) => ({ ...result, data: result.data.map(libraryItem) }));
       },
 
       get: (itemId: string): Promise<{ data: LibraryItem }> =>
-        this.request("GET", `/v1/library/${encodeURIComponent(itemId)}`),
+        this.enveloped<LibraryItem>(
+          "GET",
+          `/v1/library/${encodeURIComponent(itemId)}`,
+        ).then((result) => ({ ...result, data: libraryItem(result.data) })),
 
       download: (itemId: string): Promise<Record<string, unknown>> =>
         this.request(
@@ -2497,11 +2537,11 @@ export class CommonsClient {
           isFavorite?: boolean;
         },
       ): Promise<{ data: LibraryItem }> =>
-        this.request(
+        this.enveloped<LibraryItem>(
           "PATCH",
           `/v1/library/${encodeURIComponent(itemId)}`,
           params,
-        ),
+        ).then((result) => ({ ...result, data: libraryItem(result.data) })),
 
       delete: (itemId: string): Promise<{ success?: boolean }> =>
         this.request("DELETE", `/v1/library/${encodeURIComponent(itemId)}`),
@@ -2530,7 +2570,7 @@ export class CommonsClient {
           expiresAt?: string | null;
         },
       ): Promise<{ data: LibraryGrant }> =>
-        this.request(
+        this.enveloped<LibraryGrant>(
           "POST",
           `/v1/library/${encodeURIComponent(itemId)}/grants`,
           params,
@@ -2549,7 +2589,7 @@ export class CommonsClient {
         itemId: string,
         expiresAt?: string | null,
       ): Promise<{ data: LibraryShareLink }> =>
-        this.request(
+        this.enveloped<LibraryShareLink>(
           "POST",
           `/v1/library/${encodeURIComponent(itemId)}/share-links`,
           { expiresAt },
@@ -2564,11 +2604,14 @@ export class CommonsClient {
           `/v1/library/${encodeURIComponent(itemId)}/share-links/${encodeURIComponent(shareId)}`,
         ),
 
-      resolveShare: (token: string): Promise<{ data: LibraryItem }> =>
-        this.request(
+      resolveShare: (token: string): Promise<SharedLibraryItem> =>
+        this.request<SharedLibraryItem & { item?: LibraryItem | null }>(
           "GET",
           `/v1/shared/artifacts/${encodeURIComponent(token)}`,
-        ),
+        ).then(({ item, ...rest }) => ({
+          ...rest,
+          data: libraryItem((item ?? rest.data) as LibraryItem),
+        })),
     };
   }
 
@@ -3144,6 +3187,7 @@ export class CommonsClient {
         file: UploadFileInput,
         options?: {
           durationMs?: number;
+          /** Leave it out for the current model. The earlier names still work and use it too. */
           model?: "gpt-transcribe" | "gpt-4o-mini-transcribe" | "gpt-4o-transcribe" | "whisper-1";
           idempotencyKey?: string;
         },
@@ -3354,6 +3398,16 @@ export class CommonsError extends Error {
   get busy(): boolean {
     return this.code !== undefined && busyCodes.has(this.code);
   }
+}
+
+/** Library items name the file by `itemId` and `sizeBytes`; keep both spellings. */
+function libraryItem(item: LibraryItem): LibraryItem {
+  if (!item) return item;
+  return {
+    ...item,
+    fileId: item.fileId ?? (item.itemId as string),
+    size: item.size ?? item.sizeBytes ?? undefined,
+  };
 }
 
 function query(values: Record<string, string | undefined>) {

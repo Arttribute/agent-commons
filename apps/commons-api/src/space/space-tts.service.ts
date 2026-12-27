@@ -11,12 +11,13 @@ import * as os from 'os';
 import { EventEmitter } from 'events';
 import { DatabaseService } from '~/modules/database/database.service';
 import { eq } from 'drizzle-orm';
-import { OpenAIService } from '~/modules/openai/openai.service';
+import { speechBuffer, speechCost, speechTypes } from '~/audio/speech';
 import * as schema from '#/models/schema';
 import { SessionService } from '~/session/session.service';
 import { UsageService } from '~/modules/usage';
 import { randomUUID } from 'crypto';
 
+/** 'openai' is the saved name for the built-in voices. */
 export type TtsProvider = 'openai' | 'elevenlabs';
 
 export interface SpeakArgs {
@@ -24,7 +25,7 @@ export interface SpeakArgs {
   agentId: string; // who is speaking
   text: string;
   provider?: TtsProvider;
-  voice?: string; // OpenAI voice name OR ElevenLabs voiceId
+  voice?: string; // built-in voice name OR ElevenLabs voiceId
   format?: 'mp3' | 'wav' | 'opus' | 'aac' | 'flac' | 'pcm';
   instructions?: string; // optional style prompt
   operationId?: string;
@@ -44,7 +45,6 @@ export class SpaceTtsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly emitter: EventEmitter,
-    private readonly openai: OpenAIService,
     @Inject(forwardRef(() => SessionService))
     private readonly session: SessionService,
     private readonly usage: UsageService,
@@ -86,13 +86,11 @@ export class SpaceTtsService {
         'The speaking agent has no billable owner.',
       );
     }
-    const costPerThousandCharacters = Number(
-      provider === 'elevenlabs'
-        ? process.env.ELEVENLABS_TTS_COST_USD_PER_1K_CHARACTERS || 0.1
-        : process.env.OPENAI_TTS_COST_USD_PER_1K_CHARACTERS || 0.015,
-    );
     const costUsd =
-      (Math.max(1, text.length) / 1_000) * costPerThousandCharacters;
+      provider === 'elevenlabs'
+        ? (Math.max(1, text.length) / 1_000) *
+          Number(process.env.ELEVENLABS_TTS_COST_USD_PER_1K_CHARACTERS || 0.1)
+        : speechCost(text.length);
     const operationId = args.operationId || randomUUID();
     const reservation = await this.usage.authorizeCapability({
       principalId,
@@ -108,7 +106,7 @@ export class SpaceTtsService {
       const { buffer, mime } =
         provider === 'elevenlabs'
           ? await this.generateWithElevenLabs({ text, voice, format })
-          : await this.generateWithOpenAI({
+          : await this.generateBuiltIn({
               text,
               voice,
               format,
@@ -233,27 +231,24 @@ export class SpaceTtsService {
         process.env.ELEVENLABS_DEFAULT_VOICE_ID || '21m00Tcm4TlvDq8ikWAM' // common demo voice id (Rachel) – replace via env in prod
       );
     }
-    // OpenAI built-in voice
     return process.env.OPENAI_TTS_DEFAULT_VOICE || 'coral';
   }
 
-  private async generateWithOpenAI(args: {
+  private async generateBuiltIn(args: {
     text: string;
     voice: string;
     format: NonNullable<SpeakArgs['format']>;
     instructions?: string;
   }): Promise<{ buffer: Buffer; mime: string }> {
     const { text, voice, format, instructions } = args;
-    const response = await (this.openai as any).audio.speech.create({
-      model: process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts',
+    const buffer = await speechBuffer({
+      text,
       voice,
-      input: text,
-      instructions,
-      response_format: format === 'mp3' ? undefined : format,
+      style: instructions,
+      format,
+      signal: AbortSignal.timeout(60_000),
     });
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const mime = this.mimeForFormat(format, 'openai');
-    return { buffer, mime };
+    return { buffer, mime: speechTypes[format] };
   }
 
   private async generateWithElevenLabs(args: {
@@ -269,7 +264,7 @@ export class SpaceTtsService {
     const got = gotMod.default || (gotMod as any);
 
     // Map generic format to ElevenLabs specific
-    const acceptMime = this.mimeForFormat(format, 'elevenlabs');
+    const acceptMime = this.mimeForFormat(format);
     // For ElevenLabs we can set output_format for more control; keep default via headers for simplicity
     const url = `https://api.elevenlabs.io/v1/text-to-speech/${voice}`;
     const res = await got.post(url, {
@@ -281,7 +276,7 @@ export class SpaceTtsService {
       responseType: 'buffer',
       json: {
         text,
-        model_id: process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2',
+        model_id: process.env.ELEVENLABS_TTS_MODEL || 'eleven_v4_turbo',
         voice_settings: {
           stability: 0.55,
           similarity_boost: 0.7,
@@ -294,27 +289,8 @@ export class SpaceTtsService {
     return { buffer, mime: acceptMime };
   }
 
-  private mimeForFormat(
-    format: NonNullable<SpeakArgs['format']>,
-    provider: TtsProvider,
-  ): string {
-    switch (format) {
-      case 'wav':
-        return 'audio/wav';
-      case 'opus':
-        return provider === 'elevenlabs'
-          ? 'audio/opus'
-          : 'audio/ogg; codecs=opus';
-      case 'aac':
-        return 'audio/aac';
-      case 'flac':
-        return 'audio/flac';
-      case 'pcm':
-        return 'audio/pcm';
-      case 'mp3':
-      default:
-        return 'audio/mpeg';
-    }
+  private mimeForFormat(format: NonNullable<SpeakArgs['format']>) {
+    return format === 'opus' ? 'audio/opus' : speechTypes[format];
   }
 
   private async debugSaveAudio(args: {

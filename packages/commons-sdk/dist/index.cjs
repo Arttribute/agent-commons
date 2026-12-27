@@ -199,6 +199,77 @@ async function* streamedChat(open, { agentId, content, images, maxOutputTokens, 
   }
 }
 
+// src/completions.ts
+async function* chatChunks(response) {
+  if (!response.body) throw new Error("No response body");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let held = "";
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      held += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = held.split(/\r?\n/);
+      held = done ? "" : lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") return;
+        const chunk = JSON.parse(data);
+        if (chunk.error) throw Object.assign(new Error(chunk.error.message ?? "The answer stopped early."), { code: chunk.error.code ?? void 0 });
+        yield chunk;
+      }
+      if (done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => void 0);
+  }
+}
+
+// src/platform.ts
+var id = encodeURIComponent;
+var search = (filters) => {
+  const entries = Object.entries(filters).filter(([, value]) => value !== void 0 && value !== "");
+  return entries.length ? "?" + new URLSearchParams(entries.map(([key, value]) => [key, String(value)])) : "";
+};
+function platformApi(send) {
+  const space = (workspaceId) => `/api/platform/workspaces/${id(workspaceId)}`;
+  const project = (projectId) => `/api/platform/projects/${id(projectId)}`;
+  return {
+    /** Every role with what it may do. */
+    roles: () => send("GET", "/api/platform/roles"),
+    listWorkspaces: () => send("GET", "/api/platform/workspaces"),
+    createWorkspace: (params) => send("POST", "/api/platform/workspaces", params),
+    renameWorkspace: (workspaceId, name) => send("PATCH", space(workspaceId), { name }),
+    /** Stops every key in the workspace at once. Only its owner can do this. */
+    closeWorkspace: (workspaceId) => send("DELETE", space(workspaceId)),
+    /** Who changed what, newest first. */
+    activity: (workspaceId, before) => send("GET", `${space(workspaceId)}/activity${search({ before })}`),
+    listMembers: (workspaceId) => send("GET", `${space(workspaceId)}/members`),
+    setRole: (workspaceId, userId, role) => send("PATCH", `${space(workspaceId)}/members/${id(userId)}`, { role }),
+    /** The keys this person created stop working too, unless `keepKeys` is set. */
+    removeMember: (workspaceId, userId, options = {}) => send("DELETE", `${space(workspaceId)}/members/${id(userId)}${options.keepKeys ? "?keepKeys=true" : ""}`),
+    /** Emails a link that lasts seven days. */
+    invite: (workspaceId, params) => send("POST", `${space(workspaceId)}/invites`, params),
+    resendInvite: (workspaceId, inviteId) => send("POST", `${space(workspaceId)}/invites/${id(inviteId)}/resend`),
+    cancelInvite: (workspaceId, inviteId) => send("DELETE", `${space(workspaceId)}/invites/${id(inviteId)}`),
+    /** Invitations waiting for you. */
+    receivedInvites: () => send("GET", "/api/platform/invites"),
+    acceptInvite: (invite) => send("POST", "/api/platform/invites/accept", invite),
+    getProject: (projectId) => send("GET", `${project(projectId)}/access`),
+    /** Rename, describe, archive or restore a project. An archived project's keys stop working. */
+    updateProject: (projectId, changes) => send("PATCH", project(projectId), changes),
+    renameApiKey: (keyId, name) => send("PATCH", `/api/platform/api-keys/${id(keyId)}`, { name }),
+    /** A new key with the same permissions. The old one keeps working for `graceHours`, 24 unless you say otherwise. */
+    rotateApiKey: (keyId, graceHours = 24) => send("POST", `/api/platform/api-keys/${id(keyId)}/rotate`, { graceHours }),
+    /** Requests, failures and response times. */
+    stats: (projectId, range = "24h") => send("GET", `${project(projectId)}/stats${search({ range })}`),
+    /** Every request the project made, newest first. Message content is never kept. */
+    logs: (projectId, filters = {}) => send("GET", `${project(projectId)}/logs${search(filters)}`),
+    log: (projectId, requestId) => send("GET", `${project(projectId)}/logs/${id(requestId)}`)
+  };
+}
+
 // src/client.ts
 var CommonsClient = class _CommonsClient {
   constructor(config) {
@@ -273,6 +344,11 @@ var CommonsClient = class _CommonsClient {
     }
     return res.json();
   }
+  /** Some routes answer with the value itself and others with `{ data }`. */
+  async enveloped(method, path, body) {
+    const result = await this.request(method, path, body);
+    return result && typeof result === "object" && "data" in result ? result : { data: result };
+  }
   async errorPayload(res) {
     const contentType = res.headers.get("content-type") ?? "";
     if (contentType.includes("json")) {
@@ -328,15 +404,26 @@ var CommonsClient = class _CommonsClient {
         headers: this.headers({ Accept: "text/event-stream" }),
         body: JSON.stringify(body),
         signal
-      }), params)
+      }), params),
+      /** Call a language model directly, without an agent. The shape matches the OpenAI chat API. */
+      complete: (body, options = {}) => this.request("POST", "/v1/chat/completions", body, options),
+      /** The same call as it is written. Leaving the loop stops the model. */
+      completeStream: async function* (body, options = {}) {
+        yield* chatChunks(await this.send("/v1/chat/completions", {
+          method: "POST",
+          headers: this.headers({ Accept: "text/event-stream", ...options.headers }),
+          signal: options.signal,
+          body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } })
+        }));
+      }.bind(this)
     };
   }
   get runtime() {
     return {
       createMedia: (body, options = {}) => this.request("POST", "/v1/runtime/media", body, options),
-      mediaStatus: (id, options = {}) => {
-        if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid media ID");
-        return this.request("GET", "/v1/runtime/media/" + id, void 0, options);
+      mediaStatus: (id2, options = {}) => {
+        if (!/^[0-9a-f-]{36}$/.test(id2)) throw new Error("Invalid media ID");
+        return this.request("GET", "/v1/runtime/media/" + id2, void 0, options);
       },
       decide: (body, options = {}) => this.request("POST", "/v1/runtime/decisions", body, options),
       speech: async (body, signal) => {
@@ -356,26 +443,26 @@ var CommonsClient = class _CommonsClient {
    * browser side is `startLiveCall` in `@agent-commons/sdk/realtime`.
    */
   get realtime() {
-    const path = (id) => {
-      if (!/^[0-9a-f-]{36}$/.test(id)) throw new TypeError("Invalid call ID");
-      return "/v1/realtime/calls/" + id;
+    const path = (id2) => {
+      if (!/^[0-9a-f-]{36}$/.test(id2)) throw new TypeError("Invalid call ID");
+      return "/v1/realtime/calls/" + id2;
     };
     return {
       start: (body, options = {}) => this.request("POST", "/v1/realtime/calls", body, options),
       /** Progress, and the words of a call for up to an hour after it ends. */
-      get: (id, options = {}) => this.request("GET", path(id), void 0, options),
+      get: (id2, options = {}) => this.request("GET", path(id2), void 0, options),
       /** say speaks it, note only informs, instruct changes behaviour. */
-      tell: (id, body, options = {}) => this.request("POST", path(id) + "/messages", body, options),
-      end: (id, options = {}) => this.request("DELETE", path(id), void 0, options)
+      tell: (id2, body, options = {}) => this.request("POST", path(id2) + "/messages", body, options),
+      end: (id2, options = {}) => this.request("DELETE", path(id2), void 0, options)
     };
   }
   /** Private project files. Keep the scoped project key on the server. */
   get storage() {
     const base = "/v1/storage/objects";
-    const path = (id) => {
-      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))
+    const path = (id2) => {
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id2))
         throw new TypeError("Expected a lowercase UUID v4");
-      return base + "/" + id;
+      return base + "/" + id2;
     };
     return {
       /** A very large project comes in pages. Pass `next` back as `after`. */
@@ -385,18 +472,18 @@ var CommonsClient = class _CommonsClient {
         void 0,
         options
       ),
-      upload: (id, file, options = {}) => {
+      upload: (id2, file, options = {}) => {
         const form = new FormData();
         form.set("file", file, "media");
         return this.request(
           "POST",
-          path(id),
+          path(id2),
           form,
           options
         );
       },
-      download: async (id, options = {}) => {
-        const response = await this.send(path(id), {
+      download: async (id2, options = {}) => {
+        const response = await this.send(path(id2), {
           headers: this.headers(options.headers, false),
           signal: options.signal,
           redirect: "error"
@@ -405,21 +492,23 @@ var CommonsClient = class _CommonsClient {
           throw new CommonsError("Private file unavailable", response.status, {});
         return response;
       },
-      remove: (id, options = {}) => this.request("DELETE", path(id), void 0, options)
+      remove: (id2, options = {}) => this.request("DELETE", path(id2), void 0, options)
     };
   }
   get distribution() {
     const path = "/v1/distribution/offers";
     return {
       offers: () => this.request("GET", path),
-      claim: (id, subject) => this.request("POST", path + "/" + encodeURIComponent(id) + "/claim", { subject }),
-      open: (id, subject) => this.request("POST", path + "/" + encodeURIComponent(id) + "/open", { subject })
+      claim: (id2, subject) => this.request("POST", path + "/" + encodeURIComponent(id2) + "/claim", { subject }),
+      open: (id2, subject) => this.request("POST", path + "/" + encodeURIComponent(id2) + "/open", { subject })
     };
   }
   get models() {
     return {
       /** List all available LLM models from the registry */
-      list: () => this.request("GET", "/v1/models")
+      list: () => this.request("GET", "/v1/models"),
+      /** Every model of every kind, with prices, settings and how to call it. Needs no key. */
+      catalog: () => this.request("GET", "/v1/catalog")
     };
   }
   // ── Agents ────────────────────────────────────────────────────────────────
@@ -509,7 +598,7 @@ var CommonsClient = class _CommonsClient {
         params
       ),
       /** Remove a preferred agent connection by its record ID. */
-      removePreferredConnection: (id) => this.request("DELETE", `/v1/agents/preferred-connections/${id}`),
+      removePreferredConnection: (id2) => this.request("DELETE", `/v1/agents/preferred-connections/${id2}`),
       // ── Computers ────────────────────────────────────────────────────────
       getComputerConfig: (agentId) => this.request("GET", `/v1/agents/${agentId}/computer/config`),
       updateComputerConfig: (agentId, params) => this.request("PUT", `/v1/agents/${agentId}/computer/config`, params),
@@ -696,10 +785,10 @@ var CommonsClient = class _CommonsClient {
         `/v1/workflows/${encodeURIComponent(workflowId)}/webhook-token`
       ),
       executeWebhook: (token, payload, query2) => {
-        const search = query2 ? new URLSearchParams(query2).toString() : "";
+        const search2 = query2 ? new URLSearchParams(query2).toString() : "";
         return this.request(
           "POST",
-          `/v1/workflows/webhooks/${encodeURIComponent(token)}${search ? `?${search}` : ""}`,
+          `/v1/workflows/webhooks/${encodeURIComponent(token)}${search2 ? `?${search2}` : ""}`,
           payload
         );
       },
@@ -1075,8 +1164,9 @@ var CommonsClient = class _CommonsClient {
   }
   // ── Developer projects and project API keys ──────────────────────────────
   get developer() {
-    const app = (id) => "/v1/developer/apps/" + encodeURIComponent(id);
+    const app = (id2) => "/v1/developer/apps/" + encodeURIComponent(id2);
     return {
+      ...platformApi((method, path, body) => this.identityRequest(method, path, body)),
       scopes: () => this.identityRequest("GET", "/api/platform/scopes"),
       exportPage: (projectId, cursor) => this.identityRequest(
         "GET",
@@ -1135,7 +1225,7 @@ var CommonsClient = class _CommonsClient {
         return this.request("GET", `/v1/auth/api-keys?${q}`);
       },
       /** Revoke (soft-delete) an API key by its UUID. */
-      revoke: (id) => this.request("DELETE", `/v1/auth/api-keys/${id}`)
+      revoke: (id2) => this.request("DELETE", `/v1/auth/api-keys/${id2}`)
     };
   }
   // ── SSE Streaming internals ───────────────────────────────────────────────
@@ -1425,12 +1515,15 @@ var CommonsClient = class _CommonsClient {
           query2.set("limit", String(filter.limit));
         if (filter?.offset !== void 0)
           query2.set("offset", String(filter.offset));
-        return this.request(
+        return this.enveloped(
           "GET",
           `/v1/library${query2.size ? `?${query2}` : ""}`
-        );
+        ).then((result) => ({ ...result, data: result.data.map(libraryItem) }));
       },
-      get: (itemId) => this.request("GET", `/v1/library/${encodeURIComponent(itemId)}`),
+      get: (itemId) => this.enveloped(
+        "GET",
+        `/v1/library/${encodeURIComponent(itemId)}`
+      ).then((result) => ({ ...result, data: libraryItem(result.data) })),
       download: (itemId) => this.request(
         "GET",
         `/v1/library/${encodeURIComponent(itemId)}/download`
@@ -1439,17 +1532,17 @@ var CommonsClient = class _CommonsClient {
         "GET",
         `/v1/library/${encodeURIComponent(itemId)}/preview`
       ),
-      update: (itemId, params) => this.request(
+      update: (itemId, params) => this.enveloped(
         "PATCH",
         `/v1/library/${encodeURIComponent(itemId)}`,
         params
-      ),
+      ).then((result) => ({ ...result, data: libraryItem(result.data) })),
       delete: (itemId) => this.request("DELETE", `/v1/library/${encodeURIComponent(itemId)}`),
       storagePreference: () => this.request("GET", "/v1/library/preferences/storage"),
       setStoragePreference: (defaultStorageProvider) => this.request("PATCH", "/v1/library/preferences/storage", {
         defaultStorageProvider
       }),
-      grant: (itemId, params) => this.request(
+      grant: (itemId, params) => this.enveloped(
         "POST",
         `/v1/library/${encodeURIComponent(itemId)}/grants`,
         params
@@ -1458,7 +1551,7 @@ var CommonsClient = class _CommonsClient {
         "DELETE",
         `/v1/library/${encodeURIComponent(itemId)}/grants/${encodeURIComponent(grantId)}`
       ),
-      createShareLink: (itemId, expiresAt) => this.request(
+      createShareLink: (itemId, expiresAt) => this.enveloped(
         "POST",
         `/v1/library/${encodeURIComponent(itemId)}/share-links`,
         { expiresAt }
@@ -1470,7 +1563,10 @@ var CommonsClient = class _CommonsClient {
       resolveShare: (token) => this.request(
         "GET",
         `/v1/shared/artifacts/${encodeURIComponent(token)}`
-      )
+      ).then(({ item, ...rest }) => ({
+        ...rest,
+        data: libraryItem(item ?? rest.data)
+      }))
     };
   }
   // ── Knowledge Spaces ────────────────────────────────────────────────────
@@ -1810,6 +1906,14 @@ var CommonsError = class extends Error {
     return this.code !== void 0 && busyCodes.has(this.code);
   }
 };
+function libraryItem(item) {
+  if (!item) return item;
+  return {
+    ...item,
+    fileId: item.fileId ?? item.itemId,
+    size: item.size ?? item.sizeBytes ?? void 0
+  };
+}
 function query(values) {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(values))

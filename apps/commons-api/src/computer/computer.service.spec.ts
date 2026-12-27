@@ -1,5 +1,6 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import { ComputerService } from './computer.service';
+import { chargedTo } from '~/credit/project-billing';
 
 function dbMock() {
   const insertValues = jest.fn().mockResolvedValue(undefined);
@@ -431,6 +432,31 @@ describe('ComputerService', () => {
       { desiredState: 'stopped' },
       'agent_1',
     );
+  });
+
+  describe('an app paying from its balance', () => {
+    const app = { authMethod: 'gateway', principalId: 'usr_1', principalType: 'user', projectId: 'prj_1', workspaceId: 'wsp_1' } as any;
+    const allowed = (profile: string, { availableUsd = 5, running = 0, principal = app } = {}) => {
+      const none = { computerUse: false, allowedProfiles: [], maxConcurrentComputers: 0 };
+      Object.assign(service as any, {
+        entitlements: { getEntitlements: jest.fn().mockResolvedValue(none) },
+        credits: { developerBalance: jest.fn().mockResolvedValue({ availableUsd }), getBalance: jest.fn().mockResolvedValue({ available: 0 }) },
+      });
+      jest.spyOn(service as any, 'countRunningComputersForOwner').mockResolvedValue(running);
+      return chargedTo(principal, () => (service as any).assertComputeEntitlement({ agentId: 'a', ownerUserId: 'usr_1' }, profile));
+    };
+    it('needs no plan for the usual sizes', async () => {
+      await expect(allowed('standard')).resolves.toBeUndefined();
+      await expect(allowed('performance', { running: 2 })).resolves.toBeUndefined();
+    });
+    it.each([
+      ['a GPU', () => allowed('gpu'), 'upgrade_required'],
+      ['an empty balance', () => allowed('standard', { availableUsd: 0 }), 'upgrade_required'],
+      ['a fourth computer', () => allowed('standard', { running: 3 }), 'limit_reached'],
+      ['someone else’s balance', () => allowed('standard', { principal: { ...app, principalId: 'usr_2' } }), 'upgrade_required'],
+    ])('still refuses %s', async (_name, ask, code) => {
+      await expect(ask()).rejects.toMatchObject({ response: { code } });
+    });
   });
 
   it('leaves the funding window intact when attaching to a running computer', async () => {

@@ -58,7 +58,6 @@ export type MediaQuote = {
   estimatedCostUsd: number;
   estimatedCredits: number;
   currency: "credits";
-  pricingPolicy: string;
   modelKey: string;
   provider: string;
   modelId: string;

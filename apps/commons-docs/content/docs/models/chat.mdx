@@ -1,0 +1,189 @@
+---
+title: Chat
+description: Call language models from any OpenAI client, with streaming, functions, images and structured answers.
+---
+
+`POST /v1/chat/completions` speaks the OpenAI chat format. Point any client
+library for that format at `https://api.agentcommons.io/v1` and use your
+project key. The key needs the `runtime:chat` scope.
+
+[Try it in the playground](https://www.agentcommons.io/developers/play/chat).
+
+```typescript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "https://api.agentcommons.io/v1",
+  apiKey: process.env.AGENT_COMMONS_API_KEY,
+});
+
+const answer = await client.chat.completions.create({
+  model: "gpt-5.4-mini",
+  messages: [
+    { role: "system", content: "Answer in one sentence." },
+    { role: "user", content: "Why is the sky blue?" },
+  ],
+});
+
+console.log(answer.choices[0].message.content);
+```
+
+## Models
+
+<ModelTable kind="text" />
+
+## Stream the answer
+
+<Tabs items={['JavaScript', 'Python', 'Agent Commons SDK']}>
+  <Tab value="JavaScript">
+
+```typescript
+const stream = await client.chat.completions.create({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Write a haiku about rain." }],
+  stream: true,
+});
+
+for await (const part of stream)
+  process.stdout.write(part.choices[0]?.delta?.content ?? "");
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+stream = client.chat.completions.create(
+    model="gpt-5.4-mini",
+    messages=[{"role": "user", "content": "Write a haiku about rain."}],
+    stream=True,
+)
+
+for part in stream:
+    if part.choices:
+        print(part.choices[0].delta.content or "", end="")
+```
+
+  </Tab>
+  <Tab value="Agent Commons SDK">
+
+```typescript
+for await (const part of commons.chat.completeStream({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Write a haiku about rain." }],
+}))
+  process.stdout.write(part.choices[0]?.delta?.content ?? "");
+```
+
+  </Tab>
+</Tabs>
+
+Set `stream_options` to `{ include_usage: true }` to get the token counts in
+the last part.
+
+## Call your own functions
+
+Describe a function, run it when the model asks, then send back the result.
+
+```typescript
+const tools = [{
+  type: "function" as const,
+  function: {
+    name: "get_order",
+    description: "Look up an order by its number",
+    parameters: {
+      type: "object",
+      properties: { number: { type: "string" } },
+      required: ["number"],
+    },
+  },
+}];
+const messages: OpenAI.ChatCompletionMessageParam[] = [
+  { role: "user", content: "Where is order 1042?" },
+];
+
+const first = await client.chat.completions.create({ model: "gpt-5.4-mini", messages, tools });
+const reply = first.choices[0].message;
+messages.push(reply);
+
+for (const call of reply.tool_calls ?? []) {
+  if (call.type !== "function") continue;
+  const { number } = JSON.parse(call.function.arguments);
+  const order = { number, status: "Out for delivery" }; // your own lookup
+  messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(order) });
+}
+
+const last = await client.chat.completions.create({ model: "gpt-5.4-mini", messages, tools });
+console.log(last.choices[0].message.content);
+```
+
+To let the model use tools without writing this loop, run an
+[agent](/docs/guides/agents).
+
+## Get structured data
+
+Give a JSON Schema and the answer follows it.
+
+```typescript
+const answer = await client.chat.completions.create({
+  model: "gpt-5.4-mini",
+  messages: [{ role: "user", content: "Lunch with Ana on Friday at noon" }],
+  response_format: {
+    type: "json_schema",
+    json_schema: {
+      name: "event",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { title: { type: "string" }, day: { type: "string" }, time: { type: "string" } },
+        required: ["title", "day", "time"],
+        additionalProperties: false,
+      },
+    },
+  },
+});
+
+const event = JSON.parse(answer.choices[0].message.content!);
+```
+
+## Ask about an image
+
+Send a public `https` address or a base64 data URL. PNG, JPEG, WebP and GIF
+work, up to 8 MB each and 10 for each request.
+
+```typescript
+const answer = await client.chat.completions.create({
+  model: "gpt-5.4-mini",
+  messages: [{
+    role: "user",
+    content: [
+      { type: "text", text: "What is in this picture?" },
+      { type: "image_url", image_url: { url: "https://www.agentcommons.io/logo.jpg" } },
+    ],
+  }],
+});
+```
+
+## Settings
+
+| Setting | Notes |
+|---|---|
+| `max_completion_tokens` | Longest answer, up to 64,000. Defaults to 4,096 |
+| `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high` or `xhigh`. Less is faster and cheaper |
+| `verbosity` | `low`, `medium` or `high` |
+| `temperature`, `top_p` | How varied answers are |
+| `stop` | Up to four strings that end the answer |
+| `tools`, `tool_choice` | Functions the model may call, up to 128 |
+| `response_format` | `text`, `json_object` or `json_schema` |
+
+Reasoning counts toward `max_completion_tokens`. If an answer comes back empty
+with `finish_reason` set to `length`, raise the limit or lower the reasoning
+effort.
+
+Not supported: more than one choice for each request, log probabilities, audio
+input and the Responses API.
+
+## Cost and privacy
+
+You pay for the tokens in each call, including cached input at its lower price.
+A stopped stream costs only what was written. Logs keep the time, status and
+size of a call and never the messages.

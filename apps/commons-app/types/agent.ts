@@ -28,7 +28,7 @@ export interface CommonAgent {
   instructions: string;
   greeting?: string;
   conversationStarters?: Array<string | { label: string; prompt: string }>;
-  description?: string;
+  description?: string | null;
   address: string;
   mode: AgentMode;
   autoInterval?: number;
@@ -48,6 +48,8 @@ export interface CommonAgent {
   effectiveModelId?: string;
   mediaModels?: import("@agent-commons/desktop-contract").LocalAgent["mediaModels"];
   modelApiKey?: string;
+  /** Whether the agent has its own provider key. The key is never returned. */
+  hasModelApiKey?: boolean;
   modelBaseUrl?: string;
   temperature: number;
   maxTokens: number;
