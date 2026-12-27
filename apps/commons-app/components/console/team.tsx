@@ -23,7 +23,7 @@ type People = { members: Member[]; invites: Invite[] };
 
 export function Team() {
   const { workspace } = useConsole();
-  if (!workspace) return <Page title="Team"><Gate need="workspace">{null}</Gate></Page>;
+  if (!workspace) return <Page title="Team" docs="roles"><Gate need="workspace">{null}</Gate></Page>;
   return workspace.kind === "personal" ? <Personal /> : <Members key={workspace.id} workspace={workspace} />;
 }
 
@@ -31,7 +31,7 @@ function Personal() {
   const [open, setOpen] = useState(false);
   const [showing, setShowing] = useState(false);
   return (
-    <Page title="Team">
+    <Page title="Team" docs="roles">
       <Empty icon={Users} title="This is your personal workspace" action={<div className="flex flex-wrap justify-center gap-2"><Button className="h-9 rounded-lg" onClick={() => setOpen(true)}><Plus strokeWidth={1.75} />New team workspace</Button><Button variant="outline" className="h-9 rounded-lg bg-white" onClick={() => setShowing(true)}>See the roles</Button></div>}>
         To work with other people, create a team workspace. It has its own projects, balance, agents and files, and everyone gets a role.
       </Empty>
@@ -63,7 +63,7 @@ function Members({ workspace }: { workspace: Workspace }) {
   const mayChange = (member: Member) => manage && (owner || member.role !== "owner") && !(member.role === "owner" && owners === 1);
 
   return (
-    <Page title="Team" hint="Everyone here shares this workspace's projects. What each person can do follows from their role."
+    <Page title="Team" docs="roles" hint="Everyone here shares this workspace's projects. What each person can do follows from their role."
       actions={<><Button variant="outline" className="h-9 rounded-lg bg-white" onClick={() => setRoleHelp(true)}>Roles</Button>{manage && <Button className="h-9 rounded-lg" onClick={() => setAsked("1")}><Plus strokeWidth={1.75} />Invite people</Button>}</>}>
       {problem && <Problem>{problem}</Problem>}
       {people.error && <Problem retry={people.reload}>{people.error}</Problem>}
@@ -147,7 +147,7 @@ function InvitePeople({ open, onOpenChange, onSent, workspace, showRoles }: {
   useEffect(() => { if (open) { setEmails(""); setRole("member"); clear(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = Array.from(new Set(emails.split(/[\s,;]+/).map((email) => email.trim().toLowerCase()).filter(Boolean)));
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title="Invite people" description={`To ${workspace.name}`}
+    <Drawer open={open} onOpenChange={onOpenChange} title="Invite people" description={`To ${workspace.name}`} docs="invite"
       footer={<><Button variant="ghost" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
         <Button form="invite" type="submit" className="h-9 rounded-lg" disabled={busy || !list.length}>{busy && <Loader2 className="animate-spin" />}{list.length > 1 ? `Send ${list.length} invitations` : "Send invitation"}</Button></>}>
       <form id="invite" className="space-y-6" onSubmit={(event) => {

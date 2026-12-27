@@ -11,7 +11,7 @@ import { ProjectForm } from "./workspace-forms";
 
 export function Projects() {
   const { workspace } = useConsole();
-  return workspace ? <List key={workspace.id} workspace={workspace} /> : <Page title="Projects"><Gate need="workspace">{null}</Gate></Page>;
+  return workspace ? <List key={workspace.id} workspace={workspace} /> : <Page title="Projects" docs="projects"><Gate need="workspace">{null}</Gate></Page>;
 }
 
 function List({ workspace }: { workspace: Workspace }) {
@@ -26,7 +26,7 @@ function List({ workspace }: { workspace: Workspace }) {
   const create = can("projects.create") && <Button className="h-9 rounded-lg" onClick={() => setAsked("1")}><Plus strokeWidth={1.75} />New project</Button>;
   const line = (id: string) => traffic.data?.find((row) => row.projectId === id);
   return (
-    <Page title="Projects" hint="One project for each app and environment. Each has its own keys, limits, files and logs." actions={active.length > 0 && create}>
+    <Page title="Projects" docs="projects" hint="One project for each app and environment. Each has its own keys, limits, files and logs." actions={active.length > 0 && create}>
       {!active.length ? (
         <Empty icon={FolderClosed} title={`No projects in ${workspace.name}`} action={create}>{can("projects.create") ? "Create one for your app. It holds the keys, limits and logs." : "Ask an owner or admin to create one."}</Empty>
       ) : (
@@ -41,7 +41,9 @@ function List({ workspace }: { workspace: Workspace }) {
                 <td className="text-right tabular-nums">{row ? compact(row.requests) : "–"}</td>
                 <td className="text-right tabular-nums text-muted-foreground">{row?.requests ? percent(row.errors / row.requests) : "–"}</td>
                 <td className="whitespace-nowrap text-muted-foreground">{ago(row?.lastAt, "–")}</td>
-                <td className="w-24 text-right"><Button asChild variant="ghost" size="sm" className="h-8 rounded-lg"><ConsoleLink href="/developers/settings" extra={{ project: item.id }} onClick={(event) => event.stopPropagation()}>Settings</ConsoleLink></Button></td>
+                <td className="w-40 whitespace-nowrap text-right">
+                  {workspace.permissions.includes("projects.manage") && <Button asChild variant="ghost" size="sm" className="h-8 rounded-lg"><ConsoleLink href="/developers/settings" extra={{ project: item.id, move: "1" }} aria-label={`Move ${item.name} to another workspace`} onClick={(event) => event.stopPropagation()}>Move</ConsoleLink></Button>}
+                  <Button asChild variant="ghost" size="sm" className="h-8 rounded-lg"><ConsoleLink href="/developers/settings" extra={{ project: item.id }} aria-label={`Settings of ${item.name}`} onClick={(event) => event.stopPropagation()}>Settings</ConsoleLink></Button></td>
               </tr>
             );
           })}

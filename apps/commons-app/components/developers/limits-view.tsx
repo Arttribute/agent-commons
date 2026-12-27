@@ -6,13 +6,14 @@ import type { AppCapacity, AppLimits, AppReport } from "@agent-commons/sdk";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InfoHint } from "@/components/ui/info-hint";
+import type { DocsTopic } from "@/lib/docs";
 import { Loading, Panel, Problem, compact, send, useLoad } from "./kit";
 
 const fields: { id: keyof AppLimits; label: string; hint: string }[] = [
-  { id: "answersAtOnce", label: "Answers at once", hint: "How many answers your app may be writing at the same time. A short burst above this waits for a few seconds before it is turned away." },
-  { id: "requestsPerMinute", label: "Requests a minute", hint: "Every call your app makes, of any kind." },
+  { id: "answersAtOnce", label: "Answers at once", hint: "How many model answers and agent runs your app may have in progress at the same moment. Someone who is reading or typing does not count. In a short burst, a new answer waits up to five seconds for a place." },
+  { id: "requestsPerMinute", label: "Requests a minute", hint: "Every call your app makes to Agent Commons counts as one: an answer, a check, a picture, a file. One question can take more than one call." },
   { id: "userAnswersAtOnce", label: "Answers at once for one person", hint: "Keeps one person, or a script pretending to be one, from using up your app's share." },
-  { id: "userRequestsPerMinute", label: "Requests a minute for one person", hint: "Applies when your app sends an ID for each person." },
+  { id: "userRequestsPerMinute", label: "Requests a minute for one person", hint: "Stops one person from sending calls faster than anyone could need. It applies when your app sends an ID for each person." },
 ];
 
 export function LimitsView({ projectId, readOnly = false }: { projectId: string; readOnly?: boolean }) {
@@ -23,7 +24,7 @@ export function LimitsView({ projectId, readOnly = false }: { projectId: string;
   const { capacity, totals } = report.data;
   return (
     <>
-      <Panel title="Right now" hint="Refreshes every ten seconds.">
+      <Panel title="Right now" docs="limitMeaning" hint="How much of your limits this app is using. Refreshes every ten seconds.">
         <div className="grid gap-6 sm:grid-cols-2">
           <Meter label="Answers being written" value={capacity.now.answers} of={capacity.limits.answersAtOnce}
             note={capacity.now.waiting ? `${compact(capacity.now.waiting)} waiting their turn` : undefined} />
@@ -88,17 +89,18 @@ function LimitsForm({ projectId, capacity, dollars, readOnly, onSaved }: {
 
   return (
     <form onSubmit={save}>
-      <Panel title="Limits" hint="The most your plan allows applies unless you choose less. A lower limit protects you from a bug or an attack.">
+      <Panel title="Limits" docs="limits" hint="Leave a field empty to get the most your plan allows. Enter less to protect yourself from a bug or an attack.">
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
           {fields.map(({ id, label, hint }) => (
-            <Field key={id} id={id} label={label} hint={hint} note={`Up to ${capacity.allowed[id].toLocaleString("en-US")}`}>
-              <Input id={id} disabled={readOnly} inputMode="numeric" className="h-9 rounded-lg" value={values[id]} placeholder={capacity.allowed[id].toLocaleString("en-US")}
+            <Field key={id} id={id} label={label} hint={hint} docs="limitMeaning"
+              note={values[id].trim() ? `Your plan allows up to ${capacity.allowed[id].toLocaleString("en-US")}` : `Now ${capacity.allowed[id].toLocaleString("en-US")}, the most your plan allows`}>
+              <Input id={id} disabled={readOnly} inputMode="numeric" className="h-9 rounded-lg" value={values[id]} placeholder="Not set"
                 onChange={(event) => setValues({ ...values, [id]: event.target.value })} />
             </Field>
           ))}
-          <Field id="budget" label={dollars ? "Monthly budget in dollars" : "Monthly budget"} note="Leave empty for no budget"
+          <Field id="budget" label={dollars ? "Monthly budget in dollars" : "Monthly budget"} note={budget.trim() ? "Leave empty for no budget" : "No budget, so only your balance or plan limits it"} docs="budget"
             hint="When this app reaches it, new calls are refused until the first of next month (UTC). It counts dollars when your balance pays, and plan credits before that.">
-            <Input id="budget" disabled={readOnly} inputMode="decimal" className="h-9 rounded-lg" value={budget} placeholder="No budget" onChange={(event) => setBudget(event.target.value)} />
+            <Input id="budget" disabled={readOnly} inputMode="decimal" className="h-9 rounded-lg" value={budget} placeholder="Not set" onChange={(event) => setBudget(event.target.value)} />
           </Field>
         </div>
         <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -112,10 +114,10 @@ function LimitsForm({ projectId, capacity, dollars, readOnly, onSaved }: {
   );
 }
 
-function Field({ id, label, hint, note, children }: { id: string; label: string; hint: string; note: string; children: React.ReactNode }) {
+function Field({ id, label, hint, docs, note, children }: { id: string; label: string; hint: string; docs: DocsTopic; note: string; children: React.ReactNode }) {
   return (
     <div>
-      <div className="mb-1.5 flex items-center gap-1.5 text-sm"><label htmlFor={id}>{label}</label><InfoHint>{hint}</InfoHint></div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-sm"><label htmlFor={id}>{label}</label><InfoHint docs={docs}>{hint}</InfoHint></div>
       {children}
       <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>
     </div>

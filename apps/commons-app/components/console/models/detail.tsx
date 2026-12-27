@@ -4,7 +4,8 @@ import Link from "next/link";
 import { AudioLines, Check, ChevronLeft, FileText, Image, Play, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, rate } from "@/components/developers/kit";
-import { DOCS_URL, type CatalogModel } from "@/lib/catalog";
+import type { CatalogModel } from "@/lib/catalog";
+import { docsUrl, type DocsTopic } from "@/lib/docs";
 import { Samples } from "../code";
 import { CopyButton, Tag } from "../ui";
 import { accessNote, kindOf, playHref, tiers, unitText } from "./kinds";
@@ -19,9 +20,13 @@ const featureNames: Record<string, { label: string; text: string }> = {
   reasoning: { label: "Reasoning", text: "Think before answering. You choose how much." },
   caching: { label: "Prompt caching", text: "Repeated context costs less, with nothing to set up." },
 };
-const guides: Record<CatalogModel["kind"], string> = {
-  text: "/models/chat", image: "/models/media", video: "/models/media", music: "/models/media",
-  speech: "/models/voice", transcription: "/models/voice", live: "/guides/realtime", decisions: "/models/checks",
+const guides: Record<CatalogModel["kind"], DocsTopic> = {
+  text: "chat", image: "images", video: "video", music: "music",
+  speech: "speech", transcription: "transcription", live: "live", decisions: "checks",
+};
+
+const settingsGuides: Partial<Record<CatalogModel["kind"], DocsTopic>> = {
+  text: "chatSettings", image: "mediaRequest", video: "mediaRequest", music: "mediaRequest", live: "liveOptions",
 };
 
 export function ModelDetail({ model, others, link, play }: {
@@ -42,7 +47,7 @@ export function ModelDetail({ model, others, link, play }: {
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">{model.makerName}{model.host && <span>on {model.host}</span>}<span aria-hidden>·</span>{kind.label}<span aria-hidden>·</span>{tiers[model.tier]}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" className="h-9 rounded-lg bg-white"><a href={DOCS_URL + guides[model.kind]} target="_blank" rel="noreferrer">Read the guide</a></Button>
+          <Button asChild variant="outline" className="h-9 rounded-lg bg-white"><a href={docsUrl(guides[model.kind])} target="_blank" rel="noreferrer">Read the guide</a></Button>
           {ready && <Button asChild className="h-9 rounded-lg"><Link href={play(playHref(model))}><Play strokeWidth={1.75} />Try it</Link></Button>}
         </div>
       </div>
@@ -67,7 +72,7 @@ export function ModelDetail({ model, others, link, play }: {
             </Panel>
           )}
           {model.settings && model.settings.length > 0 && (
-            <Panel title="Settings" hint="Send these in settings. Anything you leave out uses the default." className="pb-2">
+            <Panel title="Settings" docs={settingsGuides[model.kind] ?? guides[model.kind]} hint="Send these in settings. Anything you leave out uses the default." className="pb-2">
               <div className="-mx-5 overflow-x-auto"><table className="w-full min-w-[30rem] text-left text-sm">
                 <thead className="text-xs text-muted-foreground"><tr><th scope="col" className="px-5 pb-2 font-normal">Name</th><th scope="col" className="pb-2 pr-4 font-normal">Values</th><th scope="col" className="px-5 pb-2 font-normal">Default</th></tr></thead>
                 <tbody>{model.settings.map((setting) => (

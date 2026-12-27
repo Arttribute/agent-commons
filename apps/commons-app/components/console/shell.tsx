@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, BookOpen, Bot, Menu, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { DOCS_URL } from "@/lib/catalog";
+import { DOCS_URL } from "@/lib/docs";
 import { openCommonsCopilot } from "@/lib/commons-copilot-events";
 import { cn } from "@/lib/utils";
 import { ConsoleLink, ConsoleProvider, useConsole } from "./context";

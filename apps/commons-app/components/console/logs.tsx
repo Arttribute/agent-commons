@@ -5,7 +5,9 @@ import { Loader2, Pause, Play, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Problem, Segmented, compact, reason, useLoad } from "@/components/developers/kit";
+import { DocsLink } from "@/components/ui/docs-link";
 import { serviceName } from "@/components/developers/services";
+import type { DocsTopic } from "@/lib/docs";
 import { cn } from "@/lib/utils";
 import { ConsoleLink, useConsole, useParam, type Project } from "./context";
 import { Code, costOf, modelOf, shortPath, tokensOf, type LogRow } from "./log-row";
@@ -23,7 +25,7 @@ export function Logs() {
   const { project } = useConsole();
   return project
     ? <Requests key={project.id} project={project} />
-    : <Page title="Logs"><Gate>{null}</Gate></Page>;
+    : <Page title="Logs" docs="logs"><Gate>{null}</Gate></Page>;
 }
 
 function Requests({ project }: { project: Project }) {
@@ -86,7 +88,7 @@ function Requests({ project }: { project: Project }) {
   const filtered = Boolean(status || source || keyId || time || words);
   const selected = rows?.find((row) => row.requestId === open);
   return (
-    <Page title="Logs" fill hint="Every request made with this project's keys, a few seconds after it happens. We keep what was called and what it cost, never the content of a message."
+    <Page title="Logs" docs="logs" fill hint="Every request made with this project's keys, a few seconds after it happens. We keep what was called and what it cost, never the content of a message."
       actions={<>
         <Button variant="outline" className="h-9 rounded-lg bg-white" aria-pressed={live} onClick={() => setLive(!live)}>
           {live ? <Pause strokeWidth={1.75} /> : <Play strokeWidth={1.75} />}{live ? "Pause" : "Follow live"}
@@ -151,24 +153,26 @@ function clock(value: string) {
   return at.toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", ...(today ? {} : { day: "numeric", month: "short" }) });
 }
 
-/** What usually fixes each kind of failure. */
-const help: [test: (row: LogRow) => boolean, text: string, href?: string][] = [
-  [(row) => row.errorType === "person_out_of_credits", "This person has none of your app's credits left. Give them more, or change what they start with and how it refills.", "/developers/credits"],
-  [(row) => row.errorType === "insufficient_credits" || row.statusCode === 402, "The balance could not cover this request. Add money, or raise the project's monthly budget.", "/developers/billing"],
-  [(row) => /budget/.test(row.errorType ?? ""), "The project reached its monthly budget. Raise it on the limits page.", "/developers/limits"],
-  [(row) => row.statusCode === 429, "Too many requests at once. Wait for the time in the Retry-After header, then try again. The SDK does this for you.", "/developers/limits"],
-  [(row) => row.statusCode === 401, "The key was missing, revoked or expired. Check that your app sends it as a Bearer token.", "/developers/keys"],
-  [(row) => row.statusCode === 403, "The key does not have the permission this call needs. Create a key with that permission.", "/developers/keys"],
-  [(row) => row.statusCode === 404, "Nothing exists at this address, or the ID belongs to another project."],
-  [(row) => row.statusCode === 400 || row.statusCode === 422, "The request was not in the shape the endpoint expects. The message above names the part to fix."],
-  [(row) => row.statusCode >= 500, "Something failed on our side or at the model provider. It is safe to try again."],
+/** What usually fixes each kind of failure, where to do it and what explains it. The first match wins. */
+const help: { when: (row: LogRow) => boolean; text: string; href?: string; docs: DocsTopic }[] = [
+  { when: (row) => row.errorType === "person_out_of_credits", text: "This person has none of your app's credits left. Give them more, or change what they start with and how it refills.", href: "/developers/credits", docs: "appCreditsOut" },
+  { when: (row) => /budget/.test(row.errorType ?? ""), text: "The project reached its monthly budget. Raise it on the limits page.", href: "/developers/limits", docs: "budget" },
+  { when: (row) => row.errorType === "insufficient_credits" || row.statusCode === 402, text: "The balance could not cover this request. Add money to carry on.", href: "/developers/billing", docs: "billing" },
+  { when: (row) => row.statusCode === 429, text: "Too many requests at once. Wait for the time in the Retry-After header, then try again. The SDK does this for you.", href: "/developers/limits", docs: "refused" },
+  { when: (row) => row.statusCode === 401, text: "The key was missing, revoked or expired. Check that your app sends it as a Bearer token.", href: "/developers/keys", docs: "keys" },
+  { when: (row) => row.statusCode === 403, text: "The key does not have the permission this call needs. Create a key with that permission.", href: "/developers/keys", docs: "keyAccess" },
+  { when: (row) => row.statusCode === 404, text: "Nothing exists at this address, or the ID belongs to another project.", docs: "errors" },
+  { when: (row) => row.statusCode >= 500, text: "Something failed on our side or at the model provider. It is safe to try again.", docs: "retries" },
+  { when: () => true, text: "The request was not in the shape the endpoint expects. The message above names the part to fix.", docs: "errors" },
 ];
+
+const places: Record<string, string> = { "/developers/credits": "Open app credits", "/developers/limits": "Open limits", "/developers/billing": "Open billing", "/developers/keys": "Open API keys" };
 
 function Detail({ projectId, requestId, known }: { projectId: string; requestId: string; known?: LogRow }) {
   const found = useLoad<LogRow>(known ? null : `/api/developers/logs?projectId=${projectId}&requestId=${encodeURIComponent(requestId)}`);
   const row = known ?? found.data;
   if (!row) return found.error ? <Problem retry={found.reload}>{found.error}</Problem> : <Waiting rows={3} />;
-  const advice = row.statusCode >= 400 ? help.find(([test]) => test(row)) : undefined;
+  const advice = row.statusCode >= 400 ? help.find((item) => item.when(row)) : undefined;
   const first = row.firstByteMs ?? row.durationMs;
   return (
     <div className="space-y-6">
@@ -180,7 +184,10 @@ function Detail({ projectId, requestId, known }: { projectId: string; requestId:
         <div className="rounded-xl border border-border bg-muted/50 p-4 text-sm leading-6">
           <p className="font-medium">{row.errorMessage ?? "This request failed."}</p>
           {row.errorType && <p className="mt-0.5 font-mono text-xs text-muted-foreground">{row.errorType}</p>}
-          {advice && <p className="mt-2 text-muted-foreground">{advice[1]} {advice[2] && <ConsoleLink href={advice[2]} className="font-medium text-foreground underline underline-offset-4">Open</ConsoleLink>}</p>}
+          {advice && <>
+            <p className="mt-2 text-muted-foreground">{advice.text}</p>
+            <p className="mt-2 flex flex-wrap items-center gap-x-4">{advice.href && <ConsoleLink href={advice.href} className="font-medium underline underline-offset-4">{places[advice.href]}</ConsoleLink>}<DocsLink to={advice.docs} /></p>
+          </>}
         </div>
       )}
       <Facts title="Timing">

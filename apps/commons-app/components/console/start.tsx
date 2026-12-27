@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, BookOpen, Bot, Check, Clapperboard, Image, KeyRound, ListChecks, MessageSquareText, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, Bot, Check, Clapperboard, Image, KeyRound, ListChecks, MessageSquareText, Volume2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Segmented, useLoad } from "@/components/developers/kit";
-import { DOCS_URL } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 import { Samples, type Sample } from "./code";
 import { ConsoleLink, useConsole, useParam, type Project } from "./context";
@@ -17,7 +16,7 @@ export function Start() {
   const { project } = useConsole();
   const [by, setBy] = useParam("by", "hand");
   return (
-    <Page title="Get started" width="max-w-3xl" actions={<Button asChild variant="outline" className="h-9 rounded-lg bg-white"><a href={`${DOCS_URL}/quickstart`} target="_blank" rel="noreferrer"><BookOpen strokeWidth={1.75} />Read the guide</a></Button>}>
+    <Page title="Get started" width="max-w-3xl" docs={by === "agent" ? "assistants" : "quickstart"}>
       <Gate>{project && <>
         <Segmented label="How to set up" value={by === "agent" ? "agent" : "hand"} onChange={(next) => setBy(next === "hand" ? null : next)} options={[{ id: "hand", label: "Write the code" }, { id: "agent", label: "Use a coding agent" }]} />
         {by === "agent" ? <WithAgent key={project.id} project={project} /> : <ByHand key={project.id} project={project} />}

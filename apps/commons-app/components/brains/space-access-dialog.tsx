@@ -150,7 +150,7 @@ export function SpaceAccessDialog({
           <div className="flex items-center justify-between gap-4 border-b px-5 py-3">
             <span className="flex items-center gap-1.5 text-sm">
               New agents get access
-              <InfoHint>
+              <InfoHint docs="agentAccess">
                 Agents without their own setting, and agents you create later, can edit this space and search it automatically.
               </InfoHint>
             </span>
@@ -169,7 +169,7 @@ export function SpaceAccessDialog({
             <span>{connected} of {agents.length} agents</span>
             <span className="flex items-center gap-1">
               Automatic
-              <InfoHint>
+              <InfoHint docs="agentAccess">
                 On: the agent searches this space whenever a request may need it. Off: it reads the space only when you or the agent name it.
               </InfoHint>
             </span>

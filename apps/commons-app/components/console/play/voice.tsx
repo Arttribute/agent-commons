@@ -84,7 +84,7 @@ function Make({ project, catalog, mode, choose }: PlayProps & Choose & { mode: "
       settings={<>
         <Field label="Model"><ModelPicker catalog={catalog} kinds={kinds} value={model?.id ?? ""} className="w-full" onChange={(next) => setChosen(next.id)} />{model && <p className="mt-2 text-xs leading-5 text-muted-foreground">{model.description}</p>}</Field>
         {voices && <Field label="Voice" htmlFor="voice"><Pick id="voice" label="Voice" className="w-full" value={voice ?? ""} onChange={(next) => setSettings((now) => ({ ...now, voice: next }))} options={voices.map((id) => ({ id, label: title(id.split("-").slice(1).join(" ") || id) }))} /></Field>}
-        {fast && <Field label="Delivery" htmlFor="style" hint="How to say it, such as calm, whispered or excited."><Input id="style" className="h-9 rounded-lg bg-white" maxLength={400} value={String(settings.style ?? "")} placeholder="Calm and friendly" onChange={(event) => setSettings((now) => ({ ...now, style: event.target.value }))} /></Field>}
+        {fast && <Field label="Delivery" htmlFor="style" docs="speech" hint="How to say it, such as calm, whispered or excited."><Input id="style" className="h-9 rounded-lg bg-white" maxLength={400} value={String(settings.style ?? "")} placeholder="Calm and friendly" onChange={(event) => setSettings((now) => ({ ...now, style: event.target.value }))} /></Field>}
         {!voices && (model?.settings ?? []).map((field) => <SettingField key={field.key} field={field} value={extra[field.key]} onChange={(value) => setSettings((now) => ({ ...now, [field.key]: value }))} />)}
         {!voices && <SideNote>Clips from this model are saved to this project&rsquo;s private storage.</SideNote>}
       </>}>
