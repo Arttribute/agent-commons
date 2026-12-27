@@ -86,7 +86,8 @@ agc logout         # clear stored credentials
 | `--identity-url <url>` | Point at another Commons Identity deployment |
 
 Credentials go to `~/.agc/config.json` with mode `0600`. Access tokens refresh
-automatically before each command.
+automatically before each command. You stay signed in until you have not used the
+CLI for 30 days.
 
 ### Configuration
 

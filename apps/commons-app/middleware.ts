@@ -1,6 +1,26 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { desktopRequestPolicy } from "@/lib/desktop-request-policy";
+import { afterStoring, isSession, saveSession } from "@/lib/session-cookie";
+
+/** Set after sending someone to sign in again, so it is tried once and never loops. */
+const RETRIED = "agc-sign-in-again";
+
+/**
+ * The page or route behind the middleware reads the cookie the browser sent. If
+ * the middleware has just renewed the session, that cookie is out of date and
+ * the route would renew it a second time, so the new one is passed on.
+ */
+function passSession(request: Request, response: Response, changed: boolean) {
+  const headers = saveSession(new Headers(response.headers), changed);
+  const renewed = headers.getSetCookie().filter(isSession);
+  if (renewed.length && headers.get("x-middleware-next") === "1") {
+    const sent = new Headers(request.headers);
+    sent.set("cookie", afterStoring(request.headers.get("cookie"), renewed));
+    NextResponse.next({ request: { headers: sent } }).headers.forEach((value, name) => headers.set(name, value));
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 /**
  * Keep private application surfaces server-protected, and keep the marketing
@@ -8,21 +28,42 @@ import { desktopRequestPolicy } from "@/lib/desktop-request-policy";
  * authorization never depends on a client effect or localStorage value, and a
  * signed-in member never sees a flash of marketing before being routed home.
  */
-const cloudAuthMiddleware = auth((request) => {
-  const signedIn = Boolean(request.auth?.user?.id);
-  const { pathname, search, origin } = request.nextUrl;
+async function cloudAuthMiddleware(request: NextRequest, event: NextFetchEvent) {
+  let changed = true;
+  const response = await auth((request) => {
+    if (request.auth) changed = request.auth.changed !== false;
+    const signedIn = Boolean(request.auth?.user?.id);
+    const { pathname, search, origin } = request.nextUrl;
 
-  if (pathname === "/") {
-    if (!signedIn) return NextResponse.next();
-    return NextResponse.redirect(new URL("/new", origin));
-  }
+    // The sign-in can no longer be renewed. Commons Identity usually still knows
+    // the person, so opening a page signs them in again without asking.
+    if (
+      signedIn && request.auth?.accessTokenError === "RefreshTokenRejected" &&
+      request.headers.get("sec-fetch-dest") === "document" &&
+      !pathname.startsWith("/api/") && !request.cookies.has(RETRIED) &&
+      process.env.COMMONS_DESKTOP_SERVER !== "1"
+    ) {
+      const again = new URL("/api/auth/native/start", origin);
+      again.searchParams.set("direct", "1");
+      again.searchParams.set("callbackUrl", `${pathname}${search}`);
+      const answer = NextResponse.redirect(again);
+      answer.cookies.set(RETRIED, "1", { maxAge: 300, httpOnly: true, sameSite: "lax", path: "/" });
+      return answer;
+    }
 
-  if (signedIn) return NextResponse.next();
+    if (pathname === "/") {
+      if (!signedIn) return NextResponse.next();
+      return NextResponse.redirect(new URL("/new", origin));
+    }
 
-  const login = new URL("/login", origin);
-  login.searchParams.set("callbackUrl", `${pathname}${search}`);
-  return NextResponse.redirect(login);
-});
+    if (signedIn) return NextResponse.next();
+
+    const login = new URL("/login", origin);
+    login.searchParams.set("callbackUrl", `${pathname}${search}`);
+    return NextResponse.redirect(login);
+  })(request, event as never);
+  return response ? passSession(request, response, changed) : response;
+}
 
 export default function middleware(request: NextRequest, event: NextFetchEvent) {
   const policy = desktopRequestPolicy({
@@ -48,7 +89,7 @@ export default function middleware(request: NextRequest, event: NextFetchEvent) 
   if (["/api/referrals", "/api/referrals/email", "/api/referrals/qr"].includes(request.nextUrl.pathname)
     && request.headers.get('authorization')?.startsWith('Bearer ')) return NextResponse.next();
   if (request.method === 'GET' && /^\/api\/project-pages\/[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(request.nextUrl.pathname)) return NextResponse.next();
-  return cloudAuthMiddleware(request, event as never);
+  return cloudAuthMiddleware(request, event);
 }
 
 export const config = {
