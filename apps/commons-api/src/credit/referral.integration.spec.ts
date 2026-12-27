@@ -63,15 +63,15 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect(Number((await client`select lifetime_granted from credit_account where principal_id='usr_existing_customer'`)[0].lifetime_granted)).toBe(500);
   });
 
-  it('grants a total of 100,000 at signup once under concurrent callbacks without refilling spent credits', async () => {
+  it('grants a total of 5,000 at signup once under concurrent callbacks without refilling spent credits', async () => {
     const input = { principalId: 'usr_signup_customer', signedUpAt: '2026-11-17T00:00:00+03:00', createdBy: 'signup_service' };
     const results = await Promise.all(Array.from({ length: 8 }, () => credits.grantSignupCredits(input)));
     expect(new Set(results.map((entry) => entry.entryId)).size).toBe(1);
-    expect((await credits.getBalance(input)).balance).toBe(100_000);
-    expect(Number((await client`select sum(amount) as total from credit_ledger_entry where principal_id=${input.principalId}`)[0].total)).toBe(100_000);
+    expect((await credits.getBalance(input)).balance).toBe(5_000);
+    expect(Number((await client`select sum(amount) as total from credit_ledger_entry where principal_id=${input.principalId}`)[0].total)).toBe(5_000);
     await credits.debit({ principalId: input.principalId, amount: 100, eventType: 'agent_run_usage', sourcePlatform: 'agent_commons', idempotencyKey: 'signup-spend' });
     await credits.grantSignupCredits(input);
-    expect((await credits.getBalance(input)).balance).toBe(99_900);
+    expect((await credits.getBalance(input)).balance).toBe(4_900);
   });
 
   it('sets the database default to GPT-5.5 without changing existing agents before the API rollout', async () => {
@@ -87,13 +87,13 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     await client.unsafe('drop table agent');
   });
 
-  it('includes earlier welcome credits and preserves unrelated gifts when bringing today’s signup to 100,000', async () => {
+  it('includes earlier welcome credits and preserves unrelated gifts when bringing today’s signup to 5,000', async () => {
     const input = { principalId: 'usr_signup_early', signedUpAt: '2026-11-17T00:00:00+03:00', createdBy: 'signup_service' };
     await credits.getBalance(input);
     await credits.grant({ principalId: input.principalId, amount: 2000, eventType: 'admin_grant', sourcePlatform: 'system', idempotencyKey: 'signup-gift' });
     await credits.debit({ principalId: input.principalId, amount: 100, eventType: 'agent_run_usage', sourcePlatform: 'agent_commons', idempotencyKey: 'early-signup-spend' });
     await credits.grantSignupCredits(input);
-    expect((await credits.getBalance(input)).balance).toBe(101_900);
+    expect((await credits.getBalance(input)).balance).toBe(6_900);
   });
 
   it('rejects older or invalid signup dates and non-user principals without creating credit accounts', async () => {
@@ -135,7 +135,7 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     const input = { ...activation(principalId, 'precredited@example.com'), activatedAt: new Date(createdAt.getTime() + 1000).toISOString() };
     const results = await Promise.all(Array.from({ length: 4 }, () => referrals.activate(input)));
     expect(results.filter((result) => result.rewarded)).toHaveLength(1);
-    expect((await credits.getBalance({ principalId })).balance).toBe(100_000);
+    expect((await credits.getBalance({ principalId })).balance).toBe(5_000);
     expect((await referrals.summary('usr_referrer')).earned).toBe(1000);
   });
 
@@ -156,7 +156,7 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     await credits.debit({ principalId, amount: 100, eventType: 'agent_run_usage', sourcePlatform: 'agent_commons', idempotencyKey: 'later-signup-usage' });
     await client`update credit_ledger_entry set created_at=${new Date(createdAt.getTime() + 2000).toISOString()}::timestamptz where idempotency_key='later-signup-usage'`;
     expect((await referrals.activate({ ...activation(principalId, 'delayed-signup@example.com'), activatedAt })).rewarded).toBe(true);
-    expect((await credits.getBalance({ principalId })).balance).toBe(99_900);
+    expect((await credits.getBalance({ principalId })).balance).toBe(4_900);
     expect((await referrals.summary('usr_referrer')).earned).toBe(1000);
   });
 
