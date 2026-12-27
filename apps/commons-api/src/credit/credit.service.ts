@@ -46,7 +46,7 @@ const serviceOf = (event: string) =>
   event === 'agent_run_usage' || event === 'agent_run_platform'
     ? 'answers'
     : event.replace(/^capability_/, '');
-const SIGNUP_CREDIT_GRANT = 100_000;
+const SIGNUP_CREDIT_GRANT = 5_000;
 const SIGNUP_CREDITS_START_AT = Date.parse('2026-11-17T00:00:00+03:00');
 const NEW_USER_CREDIT_GRANT = 1000;
 const signupWelcomeKey = (principalId: string) => `signup-welcome:2026-11-17:${principalId}`;
@@ -191,7 +191,7 @@ export class CreditService {
         eventType: 'new_user_signup',
         sourcePlatform: 'agent_commons',
         idempotencyKey,
-        description: 'Signup welcome credits (100,000 total)',
+        description: `Signup welcome credits (${SIGNUP_CREDIT_GRANT.toLocaleString('en')} total)`,
         metadata: { automatic: true, signedUpAt: new Date(signedUpAt).toISOString() },
         createdBy: input.createdBy,
         createdByType: 'service',
