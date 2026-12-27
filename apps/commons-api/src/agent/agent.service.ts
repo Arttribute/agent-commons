@@ -1,5 +1,5 @@
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
-import { answerMessage } from './final-answer';
+import { answerMessage, dropRequestCopy } from './final-answer';
 import { LOADED_AGENT } from './loaded-agent';
 import { partnerInstructions, partnerStream, partnerTurn } from './partner-turn';
 import { AppMeter } from '~/capacity/app-meter.service';
@@ -2312,6 +2312,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               maxChars: 1, includeImageUrls: true,
             }));
             const reply = await llmWithTools.invoke([...s.messages, ...steering, ...toolImages]);
+            dropRequestCopy(reply);
             if (!reply.tool_calls?.length) {
               const missing = missingComputedArtifacts(liveSteering.request, attachmentContext?.attachments.map(file => file.name) ?? [], executedCalls, Boolean(props.cliContext));
               if (missing.length) {

@@ -1,4 +1,4 @@
-import { answerMessage } from './final-answer';
+import { answerMessage, dropRequestCopy } from './final-answer';
 
 describe('answerMessage', () => {
   it('keeps the answer and drops the provider payload', () => {
@@ -25,5 +25,24 @@ describe('answerMessage', () => {
     expect(answerMessage(undefined)).toBeUndefined();
     const plain = { type: 'ai', data: { content: 'Hi' } };
     expect(answerMessage(plain)).toBe(plain);
+  });
+});
+
+describe('dropRequestCopy', () => {
+  it('keeps the answer and leaves out the repeated request', () => {
+    const message = {
+      response_metadata: {
+        output: [{ type: 'message' }],
+        usage: { input_tokens: 3 },
+        tools: [{ name: 'weather' }],
+        instructions: 'Be kind.',
+      },
+    };
+    dropRequestCopy(message);
+    expect(message.response_metadata).toEqual({
+      output: [{ type: 'message' }],
+      usage: { input_tokens: 3 },
+    });
+    expect(() => dropRequestCopy({})).not.toThrow();
   });
 });
