@@ -263,6 +263,27 @@ await expectStatus(
   app.request("/v1/files/upload-direct"),
   405,
 );
+for (const path of [
+  "/.well-known/agent.json?agentId=one",
+  "/v1/a2a/one/.well-known",
+]) {
+  let sent: { url: string; headers: Headers } | undefined;
+  globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+    sent = { url: String(url), headers: new Headers(init.headers) };
+    return Response.json({ name: "Card" });
+  }) as typeof fetch;
+  await expectStatus(
+    `${path} is public`,
+    app.request(path, { headers: { "x-owner-id": "spoofed" } }),
+    200,
+  );
+  if (sent?.url !== `https://upstream.invalid${path}`)
+    failures.push(`${path}: forwarded to ${sent?.url}`);
+  if (sent?.headers.get("x-forwarded-host") !== "api.agentcommons.io")
+    failures.push(`${path}: the card must carry the public address`);
+  if (sent?.headers.has("x-owner-id"))
+    failures.push(`${path}: a public request must not claim an identity`);
+}
 globalThis.fetch = nativeFetch;
 delete process.env.AGENT_COMMONS_INTERNAL_URL;
 

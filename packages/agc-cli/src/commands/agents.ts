@@ -33,7 +33,7 @@ export function agentsCommand(): Command {
         section(`Agents (${agents.length})`);
         table(
           agents.map((a: any) => ({
-            ID: a.agentId.slice(0, 8) + "…",
+            ID: a.agentId,
             Name:     a.name,
             Runtime: a.runtimeType ?? "native",
             Model:    `${a.modelProvider}/${a.modelId}`,

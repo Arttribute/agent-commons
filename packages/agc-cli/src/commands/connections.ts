@@ -30,7 +30,7 @@ export function connectionsCommand(): Command {
         }
         table(
           connections.map((conn: any) => ({
-            ID:       (conn.connectionId ?? '').slice(0, 8) + '…',
+            ID:       (conn.connectionId ?? ''),
             Provider: conn.providerDisplayName || conn.providerKey || '',
             Account:  conn.providerUserEmail || conn.providerUserName || '',
             Status:   conn.status ?? '',

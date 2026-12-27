@@ -29,7 +29,7 @@ export function taskCommand(): Command {
         section(`Tasks (${tasks.length})`);
         table(
           tasks.map((t: any) => ({
-            ID:      t.taskId.slice(0, 8) + '…',
+            ID:      t.taskId,
             Title:   (t.title ?? t.description ?? '').slice(0, 40),
             Status:  statusBadge(t.status ?? ''),
             Agent:   (t.agentId ?? '').slice(0, 8) + '…',

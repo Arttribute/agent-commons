@@ -109,7 +109,7 @@ export function createGatewayApp() {
     c.header("cache-control", "public, max-age=3600");
     c.header("access-control-allow-origin", "*");
     return c.json({
-      resource: process.env.COMMONS_API_PUBLIC_URL ?? "https://api.agentcommons.io",
+      resource: publicApiUrl(),
       resource_name: "Agent Commons API",
       authorization_servers: issuer ? [issuer] : [],
       bearer_methods_supported: ["header"],
@@ -150,12 +150,16 @@ export function createGatewayApp() {
     const headers =
       isPluginFrame ||
       targetPath === "/v1/files/upload-direct" ||
+      isAgentCardPath(targetPath) ||
       /^\/v1\/project-pages\/[^/]+(?:\/chat)?$/.test(targetPath)
         ? publicAssetRequestHeaders(c.req.raw.headers)
         : new Headers(c.req.raw.headers);
     headers.delete("host");
     headers.delete("content-length");
     headers.delete("authorization");
+    // A card tells other agents where to send work, so it needs this address.
+    if (isAgentCardPath(targetPath))
+      headers.set("x-forwarded-host", new URL(publicApiUrl()).host);
 
     const response = await fetch(url, {
       method: c.req.method,
@@ -232,6 +236,16 @@ export function createGatewayApp() {
   );
   // What we offer and what it costs. Published prices, with no user context.
   for (const path of ["/v1/models", "/v1/models/:model{.+}", "/v1/catalog"])
+    app.get(path, (c) =>
+      publicProxy(
+        c,
+        "agent-commons",
+        process.env.AGENT_COMMONS_INTERNAL_URL,
+        c.req.path,
+      ),
+    );
+  // How agents on other platforms find an agent its owner made discoverable.
+  for (const path of ["/.well-known/agent.json", "/v1/a2a/:agentId/.well-known"])
     app.get(path, (c) =>
       publicProxy(
         c,
@@ -332,7 +346,7 @@ export function createGatewayApp() {
     if (!principal) {
       c.header(
         "www-authenticate",
-        `Bearer resource_metadata="${process.env.COMMONS_API_PUBLIC_URL ?? "https://api.agentcommons.io"}/.well-known/oauth-protected-resource"`,
+        `Bearer resource_metadata="${publicApiUrl()}/.well-known/oauth-protected-resource"`,
       );
       return c.json(
         {
@@ -588,6 +602,17 @@ function isPluginFramePath(path: string) {
     path === "/v1/ui-plugin-host" ||
     path === "/v1/previews" ||
     path.startsWith("/v1/previews/")
+  );
+}
+
+function publicApiUrl() {
+  return process.env.COMMONS_API_PUBLIC_URL ?? "https://api.agentcommons.io";
+}
+
+function isAgentCardPath(path: string) {
+  return (
+    path === "/.well-known/agent.json" ||
+    /^\/v1\/a2a\/[^/]+\/\.well-known$/.test(path)
   );
 }
 

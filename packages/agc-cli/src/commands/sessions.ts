@@ -33,7 +33,7 @@ export function sessionsCommand(): Command {
         section(`Sessions (${sessions.length})${agentId ? ` — agent ${agentId.slice(0, 8)}…` : ' — all agents'}`);
         table(
           sessions.map((s: any) => ({
-            ID:      s.sessionId.slice(0, 8) + '…',
+            ID:      s.sessionId,
             Agent:   s.agentId ? s.agentId.slice(0, 8) + '…' : '',
             Title:   s.title ?? c.dim('(untitled)'),
             Created: relativeTime(s.createdAt),

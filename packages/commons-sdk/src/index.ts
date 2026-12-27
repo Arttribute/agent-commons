@@ -27,6 +27,7 @@ export {
 } from "./workflow-templates";
 export type {
   Agent,
+  AgentCardSkill,
   RunAnswer,
   // Apps: usage, limits and prepaid balance
   AppCapacity,
@@ -194,6 +195,7 @@ export type {
   LibraryItem,
   LibraryGrant,
   LibraryShareLink,
+  SharedLibraryItem,
   KnowledgePermission,
   KnowledgeProviderId,
   KnowledgeProviderDefinition,

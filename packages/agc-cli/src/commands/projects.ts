@@ -52,7 +52,7 @@ export function projectsCommand(): Command {
         section(`Projects (${result.data.length})`);
         table(
           result.data.map((project) => ({
-            ID: project.projectId.slice(0, 10) + '…',
+            ID: project.projectId,
             Name: project.name,
             Files: String(project.files?.length ?? ''),
             Preview: project.previewUrl ?? project.previewSlug ?? '',

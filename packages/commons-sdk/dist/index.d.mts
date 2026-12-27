@@ -36,6 +36,8 @@ interface Agent {
     agentId: string;
     name: string;
     owner?: string;
+    /** What people and other agents read about this agent. */
+    description?: string | null;
     instructions?: string;
     persona?: string;
     greeting?: string;
@@ -45,6 +47,10 @@ interface Agent {
     modelId: string;
     /** Whether the agent has its own provider key. The key itself is never returned. */
     hasModelApiKey?: boolean;
+    /** Whether agents outside your account can find and call this one. */
+    a2aEnabled?: boolean;
+    /** What the agent card says it can do. */
+    a2aSkills?: AgentCardSkill[] | null;
     temperature?: number;
     maxTokens?: number;
     topP?: number;
@@ -308,8 +314,19 @@ interface AgentComputerEvent {
     payload?: Record<string, any> | null;
     createdAt: string;
 }
+interface AgentCardSkill {
+    id: string;
+    name: string;
+    description?: string;
+    tags?: string[];
+}
 interface CreateAgentParams {
     name: string;
+    /** What people and other agents read about this agent. */
+    description?: string | null;
+    /** Let agents outside your account find and call this one. */
+    a2aEnabled?: boolean;
+    a2aSkills?: AgentCardSkill[] | null;
     instructions?: string;
     persona?: string;
     greeting?: string;
@@ -1733,8 +1750,14 @@ interface UploadFileInput {
 interface LibraryItem extends FileArtifact {
     itemId?: string;
     description?: string | null;
+    /** image, document, code, app, audio, video and so on. */
+    kind?: string;
+    sizeBytes?: number | null;
     isFavorite?: boolean;
     source?: string;
+    visibility?: string;
+    /** Short-lived image to show in a list. */
+    previewUrl?: string | null;
     grants?: LibraryGrant[];
     shareLinks?: LibraryShareLink[];
 }
@@ -1748,10 +1771,30 @@ interface LibraryGrant {
 }
 interface LibraryShareLink {
     shareId: string;
+    /** Not returned: open `url` instead. */
     token?: string;
+    /** The page to share. It is only returned when the link is made. */
     url?: string;
     expiresAt?: string | null;
     [key: string]: unknown;
+}
+/** What a share link shows to the person who opens it. */
+interface SharedLibraryItem {
+    data: LibraryItem;
+    disclosure?: {
+        artifact: boolean;
+        provenance: boolean;
+        events: boolean;
+    };
+    download?: {
+        url?: string;
+        [key: string]: unknown;
+    } | null;
+    provenance?: Record<string, unknown> | null;
+    unavailable?: {
+        artifact?: string;
+        provenance?: string;
+    };
 }
 interface Space {
     spaceId: string;
@@ -2529,6 +2572,8 @@ declare class CommonsClient {
      * Most applications should use the typed helpers below.
      */
     request<T>(method: string, path: string, body?: unknown, options?: CommonsRequestOptions): Promise<T>;
+    /** Some routes answer with the value itself and others with `{ data }`. */
+    private enveloped;
     private errorPayload;
     private errorMessage;
     private identityRequest;
@@ -3908,9 +3953,7 @@ declare class CommonsClient {
         revokeShareLink: (itemId: string, shareId: string) => Promise<{
             success?: boolean;
         }>;
-        resolveShare: (token: string) => Promise<{
-            data: LibraryItem;
-        }>;
+        resolveShare: (token: string) => Promise<SharedLibraryItem>;
     };
     get knowledge(): {
         providers: () => Promise<{
@@ -4548,4 +4591,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentCardSkill, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppCapacity, type AppLimits, type AppReport, type AppUsageReport, type AppUsageTotals, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPrompt, type McpResource, type McpServer, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type SharedLibraryItem, type Skill, type SkillAgentAssignment, type SkillIndex, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

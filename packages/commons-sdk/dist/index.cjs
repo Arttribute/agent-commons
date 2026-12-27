@@ -344,6 +344,11 @@ var CommonsClient = class _CommonsClient {
     }
     return res.json();
   }
+  /** Some routes answer with the value itself and others with `{ data }`. */
+  async enveloped(method, path, body) {
+    const result = await this.request(method, path, body);
+    return result && typeof result === "object" && "data" in result ? result : { data: result };
+  }
   async errorPayload(res) {
     const contentType = res.headers.get("content-type") ?? "";
     if (contentType.includes("json")) {
@@ -1510,12 +1515,15 @@ var CommonsClient = class _CommonsClient {
           query2.set("limit", String(filter.limit));
         if (filter?.offset !== void 0)
           query2.set("offset", String(filter.offset));
-        return this.request(
+        return this.enveloped(
           "GET",
           `/v1/library${query2.size ? `?${query2}` : ""}`
-        );
+        ).then((result) => ({ ...result, data: result.data.map(libraryItem) }));
       },
-      get: (itemId) => this.request("GET", `/v1/library/${encodeURIComponent(itemId)}`),
+      get: (itemId) => this.enveloped(
+        "GET",
+        `/v1/library/${encodeURIComponent(itemId)}`
+      ).then((result) => ({ ...result, data: libraryItem(result.data) })),
       download: (itemId) => this.request(
         "GET",
         `/v1/library/${encodeURIComponent(itemId)}/download`
@@ -1524,17 +1532,17 @@ var CommonsClient = class _CommonsClient {
         "GET",
         `/v1/library/${encodeURIComponent(itemId)}/preview`
       ),
-      update: (itemId, params) => this.request(
+      update: (itemId, params) => this.enveloped(
         "PATCH",
         `/v1/library/${encodeURIComponent(itemId)}`,
         params
-      ),
+      ).then((result) => ({ ...result, data: libraryItem(result.data) })),
       delete: (itemId) => this.request("DELETE", `/v1/library/${encodeURIComponent(itemId)}`),
       storagePreference: () => this.request("GET", "/v1/library/preferences/storage"),
       setStoragePreference: (defaultStorageProvider) => this.request("PATCH", "/v1/library/preferences/storage", {
         defaultStorageProvider
       }),
-      grant: (itemId, params) => this.request(
+      grant: (itemId, params) => this.enveloped(
         "POST",
         `/v1/library/${encodeURIComponent(itemId)}/grants`,
         params
@@ -1543,7 +1551,7 @@ var CommonsClient = class _CommonsClient {
         "DELETE",
         `/v1/library/${encodeURIComponent(itemId)}/grants/${encodeURIComponent(grantId)}`
       ),
-      createShareLink: (itemId, expiresAt) => this.request(
+      createShareLink: (itemId, expiresAt) => this.enveloped(
         "POST",
         `/v1/library/${encodeURIComponent(itemId)}/share-links`,
         { expiresAt }
@@ -1555,7 +1563,10 @@ var CommonsClient = class _CommonsClient {
       resolveShare: (token) => this.request(
         "GET",
         `/v1/shared/artifacts/${encodeURIComponent(token)}`
-      )
+      ).then(({ item, ...rest }) => ({
+        ...rest,
+        data: libraryItem(item ?? rest.data)
+      }))
     };
   }
   // ── Knowledge Spaces ────────────────────────────────────────────────────
@@ -1895,6 +1906,14 @@ var CommonsError = class extends Error {
     return this.code !== void 0 && busyCodes.has(this.code);
   }
 };
+function libraryItem(item) {
+  if (!item) return item;
+  return {
+    ...item,
+    fileId: item.fileId ?? item.itemId,
+    size: item.size ?? item.sizeBytes ?? void 0
+  };
+}
 function query(values) {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(values))

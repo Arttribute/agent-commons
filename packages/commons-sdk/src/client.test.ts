@@ -688,6 +688,22 @@ describe("client modular providers and UI plugins", () => {
     });
   });
 
+  it("returns Library answers under data, however the API sends them", async () => {
+    const item = { itemId: "item-1", name: "a.png", sizeBytes: 2048 };
+    const library = (body: unknown) => makeClient(makeFetch(body)).library;
+    const want = { ...item, fileId: "item-1", size: 2048 };
+    expect((await library([item]).list()).data).toEqual([want]);
+    expect((await library({ data: [item] }).list()).data).toEqual([want]);
+    expect((await library(item).get("item-1")).data).toEqual(want);
+    expect((await library(item).update("item-1", {})).data).toEqual(want);
+    expect(
+      (await library({ url: "https://app.test/s/1" }).createShareLink("item-1"))
+        .data.url,
+    ).toBe("https://app.test/s/1");
+    const shared = await library({ item, download: null }).resolveShare("one");
+    expect(shared).toEqual({ data: want, download: null });
+  });
+
   it("filters Library items by agent", async () => {
     const fetch = makeFetch({ data: [] });
     await makeClient(fetch).library.list({ agentId: "agent/one" });

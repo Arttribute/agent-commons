@@ -55,6 +55,8 @@ export const agent = pgTable('agent', {
     .default(sql`uuid_generate_v4()`)
     .primaryKey(),
 
+  // What people and other agents read about this agent. Never the instructions.
+  description: text(),
   instructions: text(),
   persona: text(),
   // Canonical Commons identity fields. `owner` remains during the migration

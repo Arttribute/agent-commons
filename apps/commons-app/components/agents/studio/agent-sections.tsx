@@ -413,7 +413,7 @@ export function SetupView({
                 <div>
                   <p className="flex items-center gap-1.5 text-sm font-medium">
                     Discoverable by other agents
-                    <InfoHint label="About discovery">Publishes this agent&apos;s A2A card so agents outside your account can find and call it.</InfoHint>
+                    <InfoHint label="About discovery">Publishes this agent&apos;s name, description and skills so agents outside your account can find and call it. Their requests use your credits.</InfoHint>
                   </p>
                 </div>
                 <Switch
