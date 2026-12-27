@@ -192,7 +192,7 @@ export class MemoryService {
 
   /**
    * After a session completes, analyse the conversation history and extract
-   * memories worth persisting.  Uses a fast GPT-4o-mini call.
+   * memories worth persisting.  Uses a small, fast model.
    */
   async consolidateSession(
     agentId: string,
@@ -227,8 +227,8 @@ OUTPUT RULES:
     try {
       const llm = this.modelProviderFactory.build({
         provider: 'openai',
-        modelId: 'gpt-4o-mini',
-        temperature: 0.2,
+        modelId: 'gpt-6-luna',
+        reasoningEffort: 'none',
         maxTokens: 1500,
       });
 
@@ -241,7 +241,7 @@ OUTPUT RULES:
         { role: 'user', content: prompt },
       ]);
 
-      const raw = (response.content as string)
+      const raw = response.text
         .replace(/```json\n?/gi, '')
         .replace(/```\n?/gi, '')
         .trim();

@@ -60,7 +60,8 @@ import {
 import { BrainService } from '~/brain';
 import { CanvasService, MediaEditService, MediaService } from '~/media';
 import { ManagedMcpService } from '~/oauth/managed-mcp.service';
-import { DEFAULT_OPENAI_IMAGE_MODEL, MEDIA_MODEL_REGISTRY } from '~/media/media-model.registry';
+import { speechVoice } from '~/audio/speech';
+import { currentMediaModel, DEFAULT_OPENAI_IMAGE_MODEL, MEDIA_MODEL_REGISTRY } from '~/media/media-model.registry';
 import { chatHistoryPage } from '~/session/chat-history-page';
 
 type ToolExecutionMetadata = {
@@ -1887,8 +1888,8 @@ export class CommonToolService {
     // Saved agent preferences take precedence over the environment and platform fallback.
     // Reviewed OpenAI defaults use the same provider-usage billing and durable
     // Library publication as explicitly selected Canvas media models.
-    const fallbackModel = process.env.OPENAI_IMAGE_MODEL || DEFAULT_OPENAI_IMAGE_MODEL;
-    const catalogModel = MEDIA_MODEL_REGISTRY.find((model) => model.provider === 'openai' && model.kind === 'image' && model.modelId === fallbackModel);
+    const fallbackModel = currentMediaModel(process.env.OPENAI_IMAGE_MODEL || DEFAULT_OPENAI_IMAGE_MODEL);
+    const catalogModel = MEDIA_MODEL_REGISTRY.find((model) => model.provider === 'openai' && model.kind === 'image' && [model.modelId, model.modelKey].includes(fallbackModel));
     const modelKey = configuredAgent.mediaModels?.imageModel || catalogModel?.modelKey;
     if (modelKey) {
       const results = [];
@@ -1905,10 +1906,7 @@ export class CommonToolService {
     const quality =
       props.quality === 'auto' || !props.quality ? 'medium' : props.quality;
     const model = fallbackModel;
-    if (
-      model !== 'gpt-image-2' &&
-      !process.env.OPENAI_IMAGE_OUTPUT_PRICE_USD_JSON
-    ) {
+    if (!process.env.OPENAI_IMAGE_OUTPUT_PRICE_USD_JSON) {
       throw new BadRequestException(
         `Image generation model ${model} is disabled until its price is configured.`,
       );
@@ -2196,14 +2194,15 @@ export class CommonToolService {
     const agentId = this.requireToolAgentId(props.agentId, metadata);
     const owner = await this.resourceOwner(agentId, metadata);
     const agent = await this.agent.getAgent({ agentId });
-    const kind = props.kind ?? MEDIA_MODEL_REGISTRY.find((model) => model.modelKey === props.modelKey)?.kind ?? "image";
+    const kind = props.kind ?? MEDIA_MODEL_REGISTRY.find((model) => model.modelKey === currentMediaModel(props.modelKey ?? ''))?.kind ?? "image";
     const configured = agent.mediaModels?.[`${kind}Model`];
     const platformDefault = kind === 'image' ? `openai:image:${process.env.OPENAI_IMAGE_MODEL || DEFAULT_OPENAI_IMAGE_MODEL}` : undefined;
     const modelKey = (props.overrideAgentDefault ? props.modelKey || configured : configured || props.modelKey) || platformDefault;
     if (!modelKey) throw new BadRequestException("Choose a model with listMediaModels or save an agent media default.");
-    const definition = MEDIA_MODEL_REGISTRY.find((model) => model.modelKey === modelKey);
+    const definition = MEDIA_MODEL_REGISTRY.find((model) => model.modelKey === currentMediaModel(modelKey));
     const voice = definition?.settings.find((field) => field.key === 'voice');
-    const savedVoice = agent.ttsVoice && definition?.provider === agent.ttsProvider && voice?.options?.some((option) => option.value === agent.ttsVoice) ? agent.ttsVoice : undefined;
+    const agentVoice = speechVoice(agent.ttsVoice ?? '');
+    const savedVoice = definition?.provider === agent.ttsProvider && voice?.options?.some((option) => option.value === agentVoice) ? agentVoice : undefined;
     return this.media.generateAndWait(
       {
         projectId: props.projectId,

@@ -792,7 +792,7 @@ export const session = pgTable(
       source?: 'agent' | 'session';
       name?: string; // Legacy field - keep for backward compat
       provider?: string; // 'openai' | 'anthropic' | 'google' | 'mistral' | 'groq' | 'ollama'
-      modelId?: string; // e.g. 'claude-sonnet-4-6', 'gpt-4o'
+      modelId?: string; // e.g. 'claude-sonnet-5-6', 'gpt-6.2-sol'
       apiKey?: string; // BYOK — encrypted at rest
       baseUrl?: string; // For custom endpoints
       temperature?: number;
@@ -2755,7 +2755,7 @@ export const usageEvent = pgTable('usage_event', {
 
   // Model info
   provider: text('provider').notNull(), // 'openai' | 'anthropic' | 'google' | ...
-  modelId: text('model_id').notNull(), // e.g. 'gpt-4o', 'claude-sonnet-4-6'
+  modelId: text('model_id').notNull(), // e.g. 'gpt-6.2-sol', 'claude-sonnet-5-6'
   runtimeType: text('runtime_type').default('native').notNull(),
   usageSource: text('usage_source').default('agent_commons').notNull(),
 

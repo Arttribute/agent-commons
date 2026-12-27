@@ -547,3 +547,29 @@ export function sampleTimes(durationMs: number, scenes: number[], count = 12) {
     .filter((ms, index, all) => index === 0 || ms - all[index - 1] > 750)
     .slice(0, count);
 }
+
+export type TimedWord = { text?: string; start?: number; end?: number; type?: string };
+
+/** Splits timed words into readable lines at sentence ends, pauses and every 12 seconds. */
+export function timed(items: TimedWord[], withWords: boolean) {
+  const ms = (seconds = 0) => Math.round(seconds * 1000);
+  const words = items
+    .filter((item) => item.type === 'word' && item.text?.trim())
+    .slice(0, 20_000)
+    .map((item) => ({ startMs: ms(item.start), endMs: ms(item.end), word: item.text!.trim() }));
+  // Languages written without spaces come back with no spacing items.
+  const gap = items.some((item) => item.type === 'spacing') ? ' ' : '';
+  const segments: { startMs: number; endMs: number; text: string }[] = [];
+  let open = false;
+  for (const word of words) {
+    const last = segments.at(-1);
+    if (!open || !last || word.startMs - last.endMs > 800 || word.endMs - last.startMs > 12_000)
+      segments.push({ startMs: word.startMs, endMs: word.endMs, text: word.word });
+    else {
+      last.endMs = word.endMs;
+      last.text += gap + word.word;
+    }
+    open = !/[.!?…。！？]["'”’)]*$/.test(word.word);
+  }
+  return { segments: segments.slice(0, 2000), ...(withWords ? { words } : {}) };
+}

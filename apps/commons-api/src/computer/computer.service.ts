@@ -164,6 +164,10 @@ const COMPUTER_RESOURCE_PROFILES: Record<
   },
 };
 
+/** Sizes an app can use from its balance alone, and how many at once. */
+const APP_PROFILES = ['starter', 'standard', 'performance'];
+const APP_COMPUTERS = 3;
+
 @Injectable()
 export class ComputerService {
   private readonly logger = new Logger(ComputerService.name);
@@ -219,9 +223,15 @@ export class ComputerService {
     const ownerId = agent.ownerUserId ?? agent.owner;
     if (!ownerId) return; // unowned/legacy agents are not gated
 
-    await this.assertComputerPlan(ownerId);
+    // An app pays for its computers by the minute from its balance, so it does
+    // not need a plan as well.
+    const funded =
+      billedApp()?.principalId === ownerId &&
+      (await this.credits.developerBalance(ownerId)).availableUsd >= 0.01;
+    const own = funded && APP_PROFILES.includes(resourceProfile);
+    if (!own) await this.assertComputerPlan(ownerId);
     const ent = await this.entitlements.getEntitlements(ownerId);
-    if (!ent.allowedProfiles.includes(resourceProfile as ComputeProfile)) {
+    if (!own && !ent.allowedProfiles.includes(resourceProfile as ComputeProfile)) {
       throw new HttpException(
         {
           code: 'upgrade_required',
@@ -236,22 +246,18 @@ export class ComputerService {
       ownerId,
       agent.agentId,
     );
-    if (runningCount >= ent.maxConcurrentComputers) {
+    const most = Math.max(ent.maxConcurrentComputers, own ? APP_COMPUTERS : 0);
+    if (runningCount >= most) {
       throw new HttpException(
         {
           code: 'limit_reached',
           feature: 'concurrent_computers',
-          message: `Your plan allows ${ent.maxConcurrentComputers} concurrent computer(s). Stop one or upgrade.`,
+          message: `You can have ${most} computer${most === 1 ? '' : 's'} awake at once. Put one to sleep first.`,
         },
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    // An app with a developer balance pays for its computers from that.
-    if (
-      billedApp()?.principalId === ownerId &&
-      (await this.credits.developerBalance(ownerId)).availableUsd >= 0.01
-    )
-      return;
+    if (funded) return;
     const balance = await this.credits.getBalance({ principalId: ownerId });
     const required = creditsPerMinute(resourceProfile);
     if (balance.available < required) {

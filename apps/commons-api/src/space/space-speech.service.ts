@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import OpenAI from 'openai';
 import { toFile } from 'openai/uploads';
 import { WaveFile } from 'wavefile';
+import { DEFAULT_TRANSCRIPTION_MODEL, transcriptionModel } from '~/audio/audio-models';
 import { TranscriptionDeliveryService } from './transcription-delivery.service';
 
 interface IngestChunk {
@@ -174,7 +175,7 @@ export class SpaceSpeechService implements OnModuleDestroy {
       const file = await toFile(buffer, fileName, { type: mime });
       const res = await this.openai.audio.transcriptions.create({
         file: file as any,
-        model: (args.model as any) || 'whisper-1',
+        model: transcriptionModel(args.model),
         //language: 'en',
       } as any);
       const text = (res as any)?.text || '';
@@ -224,9 +225,8 @@ export class SpaceSpeechService implements OnModuleDestroy {
     try {
       const res = await this.openai.audio.transcriptions.create({
         file: file as any,
-        model: 'gpt-4o-mini-transcribe',
-        language: 'en', // optionally set
-        // temperature: 0.0,
+        model: DEFAULT_TRANSCRIPTION_MODEL,
+        languages: ['en'],
       } as any);
       // SDK returns { text }
       transcriptText = (res as any)?.text || '';
@@ -259,8 +259,8 @@ export class SpaceSpeechService implements OnModuleDestroy {
       });
       const res = await this.openai.audio.transcriptions.create({
         file: file as any,
-        model: 'whisper-1',
-        language: 'en',
+        model: DEFAULT_TRANSCRIPTION_MODEL,
+        languages: ['en'],
       } as any);
       const text = (res as any)?.text || '';
       if (!text.trim()) return;

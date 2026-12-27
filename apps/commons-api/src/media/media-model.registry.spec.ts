@@ -1,4 +1,5 @@
 import {
+  currentSettings,
   actualMediaCostFromUsage,
   DEFAULT_OPENAI_IMAGE_MODEL,
   estimateMediaCost,
@@ -55,8 +56,8 @@ describe('media model registry', () => {
     );
   });
 
-  it('quotes GPT Image 2 from the selected quality and aspect ratio', () => {
-    const model = getMediaModel('openai', 'openai:image:gpt-image-2');
+  it('quotes GPT Image from the selected quality and aspect ratio', () => {
+    const model = getMediaModel('openai', 'openai:image:gpt-image-2.6-flare');
 
     expect(
       estimateMediaCost(
@@ -69,7 +70,7 @@ describe('media model registry', () => {
     expect(model.pricing.settlement).toBe('provider_usage');
   });
 
-  it('offers both current Image 2.5 models without changing saved Image 2 keys', () => {
+  it('offers both current Image 2.5 models', () => {
     expect(DEFAULT_OPENAI_IMAGE_MODEL).toBe('gpt-image-2.5-flare');
     for (const id of ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst']) {
       const model = getMediaModel('openai', `openai:image:${id}`);
@@ -79,7 +80,6 @@ describe('media model registry', () => {
       expect(estimateMediaCost(model, 'Campaign background', { quality: 'high', aspectRatio: '3:2' })).toBe(0.33);
       expect(estimateMediaCost(model, 'Campaign background', { quality: 'high', aspectRatio: 'auto' })).toBe(0.33);
     }
-    expect(getMediaModel('openai', 'openai:image:gpt-image-2').modelId).toBe('gpt-image-2');
   });
 
   it('offers Image 2.6 generation and reference edits without raising the platform default', () => {
@@ -94,25 +94,35 @@ describe('media model registry', () => {
     }
   });
 
-  it('keeps legacy Sora models visibly time-bounded and priced per second', () => {
-    const model = getMediaModel('openai', 'openai:video:sora-2-pro');
-
-    expect(model.badges).toContain('retires 24 Sep 2026');
-    expect(
-      estimateMediaCost(model, 'create a video', { durationSeconds: 8 }, []),
-    ).toBeCloseTo(2.4);
+  it('answers to the name of every model a provider has stopped, with its successor', () => {
+    const now = (name: string) => getMediaModel(name.split(':')[0]!, name).modelKey;
+    // From the same provider wherever it has one.
+    expect(now('openai:image:gpt-image-2')).toBe('openai:image:gpt-image-2.6-flare');
+    expect(now('openai:audio:gpt-4o-mini-tts')).toBe('openai:audio:gpt-realtime-2.1-mini');
+    expect(now('google:audio:gemini-3.1-flash-tts-preview')).toBe('google:audio:gemini-3.8-flash-tts');
+    expect(now('google:music:lyria-3-pro-preview')).toBe('google:music:lyria-3.5');
+    // OpenAI makes no video model any more.
+    expect(now('openai:video:sora-2-pro')).toBe('google:video:gemini-omni-1.2-flash');
+    const offered = MEDIA_MODEL_REGISTRY.map((model) => model.modelId);
+    for (const name of ['gpt-image-2', 'gpt-4o-mini-tts', 'sora-2', 'sora-2-pro', 'gemini-3.1-flash-tts-preview', 'lyria-3-pro-preview'])
+      expect(offered).not.toContain(name);
   });
 
-  it('includes OpenAI text and output-audio token costs in TTS quotes', () => {
-    const model = getMediaModel(
-      'openai',
-      'openai:audio:gpt-4o-mini-tts',
-    );
-    const prompt = 'A'.repeat(60);
+  it('reads settings saved for a stopped model, and leaves out what no longer applies', () => {
+    const speech = getMediaModel('openai', 'openai:audio:gpt-4o-mini-tts');
+    expect(currentSettings(speech, 'openai:audio:gpt-4o-mini-tts', { voice: 'nova', instructions: 'Whisper.', format: 'wav' }))
+      .toEqual({ voice: 'alloy', style: 'Whisper.', format: 'wav' });
+    const video = getMediaModel('openai', 'openai:video:sora-2');
+    expect(currentSettings(video, 'openai:video:sora-2', { durationSeconds: 12, aspectRatio: '9:16', remix: true })).toEqual({ aspectRatio: '9:16' });
+    // Settings for a current model are checked as they are.
+    expect(currentSettings(video, video.modelKey, { remix: true })).toEqual({ remix: true });
+  });
 
-    expect(estimateMediaCost(model, prompt, {}, [])).toBeCloseTo(
-      4 * 25 * 0.000012 + (15 * 0.6) / 1_000_000,
-    );
+  it('prices speech by length', () => {
+    const openai = getMediaModel('openai', 'openai:audio:gpt-realtime-2.1-mini');
+    expect(estimateMediaCost(openai, 'A'.repeat(1300), {}, [])).toBeCloseTo(100 * 20 * 0.00002 + 0.0002);
+    const google = getMediaModel('google', 'google:audio:gemini-3.8-flash-lite-tts');
+    expect(estimateMediaCost(google, 'A'.repeat(1200), {}, [])).toBeCloseTo(100 * 25 * 0.000012 + 300 / 1e6);
   });
 
   it('prices Kling video by duration, resolution, audio, and video input', () => {
@@ -203,5 +213,14 @@ describe('media model registry', () => {
     });
     expect(isMediaModelPriceConfigured(model)).toBe(true);
     expect(estimateMediaCost(model, 'create an image', {}, [])).toBe(0.08);
+  });
+
+  it('sends the switched-off Veo names to Omni Flash, priced by resolution', () => {
+    for (const name of ['veo-3.1-generate-preview', 'veo-3.1-fast-generate-preview', 'google:video:veo-3.1-lite-generate-preview'])
+      expect(getMediaModel('google', name).modelId).toBe('gemini-omni-1.2-flash');
+    const model = getMediaModel('google', 'gemini-omni-1.2-flash');
+    expect(estimateMediaCost(model, '', { durationSeconds: 10 })).toBeCloseTo(0.695);
+    expect(estimateMediaCost(model, '', { durationSeconds: 10, resolution: '4k' })).toBeCloseTo(2.085);
+    expect(estimateMediaCost(model, '', { durationSeconds: 4, resolution: '360p' })).toBeCloseTo(0.0928);
   });
 });

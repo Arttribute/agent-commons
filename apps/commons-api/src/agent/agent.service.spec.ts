@@ -65,6 +65,37 @@ describe('AgentService computer-backed runtime plan enforcement', () => {
   });
 });
 
+describe('AgentService provider keys', () => {
+  function saving(existing: Record<string, unknown>) {
+    const service = Object.create(AgentService.prototype) as AgentService;
+    const set = jest.fn((data: unknown) => ({ where: () => ({ returning: async () => [data] }) }));
+    Object.assign(service as any, {
+      db: { update: () => ({ set }) },
+      getAgent: jest.fn().mockResolvedValue({ agentId: 'agent-1', ownerUserId: 'user-1', ...existing }),
+      encryptApiKey: (key: string) => `enc:${key}`,
+    });
+    return { service, saved: () => set.mock.calls[0][0] as Record<string, unknown> };
+  }
+
+  it('forgets the saved key when the provider changes', async () => {
+    const { service, saved } = saving({ modelProvider: 'anthropic', modelApiKey: 'enc:old' });
+    await service.updateAgent('agent-1', { modelProvider: 'openai', modelId: 'gpt-6-luna' } as any);
+    expect(saved().modelApiKey).toBeNull();
+  });
+
+  it('keeps the saved key while the provider stays', async () => {
+    const { service, saved } = saving({ modelProvider: 'anthropic', modelApiKey: 'enc:old' });
+    await service.updateAgent('agent-1', { modelProvider: 'anthropic', modelId: 'claude-haiku-5-5' } as any);
+    expect(saved()).not.toHaveProperty('modelApiKey');
+  });
+
+  it('saves a new key sent with a new provider', async () => {
+    const { service, saved } = saving({ modelProvider: 'anthropic', modelApiKey: 'enc:old' });
+    await service.updateAgent('agent-1', { modelProvider: 'mistral', modelApiKey: 'new' } as any);
+    expect(saved().modelApiKey).toBe('enc:new');
+  });
+});
+
 describe('AgentService CLI result handoff', () => {
   const requestId = '4b52c1bd-86f0-4684-b637-01db882df5b7';
 

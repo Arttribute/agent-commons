@@ -2,10 +2,11 @@ import {
   BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { listPrice } from '~/billing/rate-card';
 import { findMedia, mediaReady } from '~/catalog/access';
-import { getMediaModel, estimateMediaCost } from '~/media/media-model.registry';
+import { currentSettings, getMediaModel, estimateMediaCost } from '~/media/media-model.registry';
 import { normalizeSettings } from '~/media/media-settings';
 import type { MediaModelDescriptor } from '~/media/media.types';
 import { seedanceReferenceRoles } from '~/media/seedance';
@@ -215,16 +216,17 @@ function catalogPlan(body: unknown) {
       'A mask needs an OpenAI image model and an image to repaint',
     );
   const offered = new Set(model.settings.map((field) => field.key));
+  const named = Object.fromEntries(
+    Object.entries(chosen).map(([key, value]) => [
+      offered.has(key)
+        ? key
+        : (shortNames[key]?.find((name) => offered.has(name)) ?? key),
+      value,
+    ]),
+  );
   const settings = normalizeSettings(
     model,
-    Object.fromEntries(
-      Object.entries(chosen).map(([key, value]) => [
-        offered.has(key)
-          ? key
-          : (shortNames[key]?.find((name) => offered.has(name)) ?? key),
-        value,
-      ]),
-    ),
+    currentSettings(model, job.model, named),
   );
   for (const field of model.settings)
     if (field.type === 'boolean') {
@@ -290,6 +292,9 @@ export type MediaPlan = {
   price: (usd: number) => number;
 };
 export function mediaPlan(body: unknown): MediaPlan {
+  // Your own ID makes a retry safe. Without one, every request is a new job.
+  if (body && typeof body === 'object' && !Array.isArray(body) && (body as { id?: unknown }).id === undefined)
+    body = { ...body, id: randomUUID() };
   const name = (body as { model?: unknown } | null)?.model;
   const plan =
     typeof name === 'string' && Object.hasOwn(models, name)

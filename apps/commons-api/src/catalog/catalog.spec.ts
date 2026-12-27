@@ -1,5 +1,5 @@
 import { MEDIA_MODEL_REGISTRY } from '~/media/media-model.registry';
-import { MODEL_REGISTRY } from '~/modules/model-provider/model-registry';
+import { MODEL_REGISTRY, offeredModels } from '~/modules/model-provider/model-registry';
 import { mediaPlan } from '~/partner/media-plan';
 import { catalog, makers, modelList } from './catalog';
 import { findMedia, mediaId } from './access';
@@ -15,14 +15,25 @@ afterAll(() => {
 });
 
 describe('model catalog', () => {
+  it('names the default model and the stopped models each one answers for', async () => {
+    configure(keys);
+    const list = await modelList();
+    expect(list.filter((model) => model.default).map((model) => model.modelId)).toEqual(['gpt-5.5']);
+    expect(list.find((model) => model.modelId === 'gpt-6-luna')?.replaces).toContain('gpt-4o');
+    // A stopped name moves to one model of the same provider, and is not offered itself.
+    const names = list.flatMap((model) => model.replaces.map((name) => `${model.provider}/${name}`));
+    expect(new Set(names).size).toBe(names.length);
+    expect(list.filter((model) => names.includes(`${model.provider}/${model.modelId}`))).toEqual([]);
+  });
+
   it('has every model from every provider, described and priced', async () => {
     configure(keys);
     const { models, makers: listed } = await catalog();
     const ids = models.map((model) => model.id);
     expect(new Set(ids).size).toBe(ids.length);
     const missing = [
-      ...MODEL_REGISTRY.filter((model) => model.provider !== 'hosted-free').map((model) => model.modelId),
-      ...MEDIA_MODEL_REGISTRY.filter((model) => !/^sora/.test(model.modelId) && !model.pricing.requiresOverride).map(mediaId),
+      ...offeredModels().filter((model) => model.provider !== 'hosted-free').map((model) => model.modelId),
+      ...MEDIA_MODEL_REGISTRY.filter((model) => !model.pricing.requiresOverride).map(mediaId),
     ].filter((id) => !ids.includes(id));
     expect(missing).toEqual([]);
     for (const model of models) {
@@ -39,9 +50,18 @@ describe('model catalog', () => {
     const { models } = await catalog();
     const of = (id: string) => models.find((model) => model.id === id);
     expect(of('gpt-5.5')).toMatchObject({ access: 'ready', endpoint: { path: '/v1/chat/completions' } });
-    expect(of('claude-opus-4-6')).toMatchObject({ access: 'own_key' });
+    expect(of('claude-opus-5-6')).toMatchObject({ access: 'own_key' });
     expect(of('kling-v3')).toBeUndefined();
     expect(of('gpt-image-2.6-flare')).toMatchObject({ kind: 'image', access: 'ready' });
+  });
+
+  it('does not offer a stopped or earlier model, and still finds it by name', async () => {
+    configure(keys);
+    const ids = [...(await catalog()).models, ...(await modelList())].map((model) => model.id);
+    for (const id of ['gpt-4o', 'gpt-4o-mini', 'claude-sonnet-4-6', 'llama-3.3-70b-versatile', 'gpt-image-2', 'gpt-4o-mini-tts', 'sora-2', 'whisper-1', 'gpt-4o-mini-transcribe'])
+      expect(ids).not.toContain(id);
+    expect(findMedia('gpt-image-2')?.modelId).toBe('gpt-image-2.6-flare');
+    expect(findMedia('openai:audio:gpt-4o-mini-tts')?.modelId).toBe('gpt-realtime-2.1-mini');
   });
 
   it('publishes only customer prices', async () => {

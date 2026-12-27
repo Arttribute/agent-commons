@@ -45,7 +45,8 @@ assert.equal(partnerScope("GET", "/v1/agents/runs/active"), undefined);
 assert.equal(partnerScope("GET", "/v1/agents/sessions/abc/chat"), undefined);
 assert.equal(partnerScope("GET", "/v1/agents/agt_1/computer"), "compute:read");
 assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/wake"), "compute:write");
-assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/exec"), undefined);
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/exec"), "compute:write");
+assert.equal(partnerScope("POST", "/v1/agents/agt_1/computer/destroy"), undefined);
 assert.equal(partnerScope("GET", "/v1/agents/agt_1/computer/wake"), undefined);
 
 // Errors are described from our own response, in any of its shapes.

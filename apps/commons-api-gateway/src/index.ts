@@ -100,7 +100,7 @@ export function createGatewayApp() {
     c.json({
       name: "Commons API",
       version: "v1",
-      documentation: "https://docs.agentcommons.io/api",
+      documentation: "https://docs.agentcommons.io/docs/api",
     }),
   );
   // Tells OAuth clients and agents where to get a credential for this API.
@@ -114,7 +114,7 @@ export function createGatewayApp() {
       authorization_servers: issuer ? [issuer] : [],
       bearer_methods_supported: ["header"],
       scopes_supported: [...new Set(Object.values(ROUTE_SCOPES).flat())],
-      resource_documentation: "https://docs.agentcommons.io/authentication",
+      resource_documentation: "https://docs.agentcommons.io/docs/authentication",
     });
   });
   app.get("/health", (c) =>
@@ -668,7 +668,7 @@ const AGENT_ROUTES: [method: string, path: RegExp, scope: string][] = [
   ["PUT", /^\/v1\/agents\/[\w:.-]{1,128}$/, "agents:write"],
   ["GET", /^\/v1\/agents\/[\w:.-]{1,128}\/computer(?:\/(?:config|events|files\/read))?$/, "compute:read"],
   ["PUT", /^\/v1\/agents\/[\w:.-]{1,128}\/computer\/config$/, "compute:write"],
-  ["POST", /^\/v1\/agents\/[\w:.-]{1,128}\/computer\/(?:wake|sleep|restart|commands|files\/write|browser\/open)$/, "compute:write"],
+  ["POST", /^\/v1\/agents\/[\w:.-]{1,128}\/computer\/(?:wake|sleep|restart|commands|exec|files\/write|browser\/open)$/, "compute:write"],
 ];
 const AGENT_NAMES_IN_USE = /^\/v1\/agents\/(?:run|runs|sessions|tools|tts|cli-tool-result|preferred-connections)(?:\/|$)/;
 

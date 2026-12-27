@@ -1,8 +1,9 @@
-import { MODEL_REGISTRY } from '~/modules/model-provider/model-registry';
+import { offeredModels } from '~/modules/model-provider/model-registry';
 import {
   MEDIA_MODEL_REGISTRY,
   isMediaModelPriceConfigured,
 } from '~/media/media-model.registry';
+import { TRANSCRIPTION_USD_PER_MINUTE } from '~/audio/audio-models';
 import type { ComputeProfile } from './plan-catalog';
 
 /**
@@ -57,7 +58,7 @@ export function publishedRates() {
       fromUsd: tier.fromUsd,
       discount: Math.round((1 - (1 + tier.margin) / base) * 1000) / 1000,
     })),
-    models: MODEL_REGISTRY.filter(
+    models: offeredModels().filter(
       (model) => model.inputPricePer1kTokens > 0 || model.outputPricePer1kTokens > 0,
     ).map((model) => ({
       provider: model.provider,
@@ -72,9 +73,7 @@ export function publishedRates() {
     media: MEDIA_MODEL_REGISTRY.filter(
       (model) =>
         isMediaModelPriceConfigured(model) &&
-        model.pricing.usd > 0 &&
-        // Switched off by the provider.
-        !model.modelId.startsWith('sora-'),
+        model.pricing.usd > 0,
     ).map((model) => ({
       provider: model.provider,
       modelId: model.modelId,
@@ -88,7 +87,7 @@ export function publishedRates() {
     voice: {
       liveCallPerMinute: cents(positive('REALTIME_USD_PER_MINUTE', 0.05) * base),
       transcriptionPerMinute: cents(
-        positive('OPENAI_TRANSCRIPTION_COST_USD_PER_MINUTE', 0.003) * base,
+        TRANSCRIPTION_USD_PER_MINUTE * base,
       ),
     },
     decisionsPerMillionTokens: cents(

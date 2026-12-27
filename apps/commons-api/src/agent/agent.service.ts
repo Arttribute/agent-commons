@@ -1,4 +1,5 @@
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
+import { answerMessage } from './final-answer';
 import { partnerInstructions, partnerStream, partnerTurn } from './partner-turn';
 import { AppMeter } from '~/capacity/app-meter.service';
 import { APPLICATION_MODEL_ACCESS, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
@@ -8,7 +9,8 @@ import { LiveTurnSteering } from './live-turn-steering';
 import { ToolImageContext } from './tool-image-context';
 import { AIMessage } from '@langchain/core/messages';
 import * as schema from '#/models/schema';
-import { MEDIA_MODEL_REGISTRY } from "~/media/media-model.registry";
+import { speechVoices } from "~/audio/speech";
+import { currentMediaModel, MEDIA_MODEL_REGISTRY } from "~/media/media-model.registry";
 import { TRANSCRIPTION_MODELS } from "~/audio/audio-models";
 import { CanvasService } from '~/media/canvas.service';
 import { CanvasVisualsService } from '~/media/canvas-visuals.service';
@@ -455,7 +457,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       .filter(Boolean);
     const defaultVoices = envList.length
       ? envList
-      : ['alloy', 'coral', 'verse'];
+      : speechVoices;
     const filtered = q
       ? defaultVoices.filter((v) => v.toLowerCase().includes(q.toLowerCase()))
       : defaultVoices;
@@ -2888,7 +2890,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                 )
               : 'New Session';
           const buildFinalPayload = (title = sessionTitle) => ({
-            ...lastMessage,
+            ...answerMessage(lastMessage),
             content: finalText,
             sessionId: currentSessionId,
             title: title ?? 'New Session',
@@ -3160,7 +3162,10 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             subscriber.next({
               type: 'error',
               phase: 'final_answer',
-              message,
+              // A database error quotes the statement and its values.
+              message: message.startsWith('Failed query')
+                ? 'Something went wrong on our side. Try again in a moment.'
+                : message,
               sessionId: currentSessionId,
               timestamp: new Date().toISOString(),
             });
@@ -3399,7 +3404,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         const kind = key.replace(/Model$/, '');
-        if (!['image', 'video', 'audio', 'music'].includes(kind) || (value && !MEDIA_MODEL_REGISTRY.some((model) => model.modelKey === value && model.kind === kind))) throw new BadRequestException('Choose a supported media model for each modality.');
+        if (!['image', 'video', 'audio', 'music'].includes(kind) || (value && !MEDIA_MODEL_REGISTRY.some((model) => model.modelKey === currentMediaModel(value) && model.kind === kind))) throw new BadRequestException('Choose a supported media model for each modality.');
       }
     }
     const data = (
@@ -3424,6 +3429,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     ) as any;
     if (data.modelApiKey) {
       data.modelApiKey = this.encryptApiKey(data.modelApiKey);
+    } else if (data.modelProvider && data.modelProvider !== existing.modelProvider) {
+      // A key belongs to one provider and is never sent to another.
+      data.modelApiKey = null;
     }
     if (data.runtimeType !== undefined) {
       const runtimeType = normalizeRuntimeType(data.runtimeType);

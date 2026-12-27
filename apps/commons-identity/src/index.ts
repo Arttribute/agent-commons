@@ -721,6 +721,7 @@ app.get("/device/approve", async (c) => {
        <p>Check that this code matches the one on your device.</p>
        <span class="code">${escapeHtml(code)}</span>
        <div class="account"><span class="avatar">${escapeHtml(session.user.email.slice(0, 1).toUpperCase())}</span><span>${escapeHtml(session.user.email)}</span></div>
+       <p>It can use Agent Commons as you, which includes projects, API keys, agents and logs. Connect it only if you started this.</p>
        <div class="row"><button class="secondary" id="deny">Deny</button><button id="approve">Connect</button></div>
        <p id="message"></p>`,
       `

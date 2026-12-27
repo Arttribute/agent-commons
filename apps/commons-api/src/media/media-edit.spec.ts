@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  timed,
   addAudioArgs,
   concatArgs,
   normalizeArgs,
@@ -151,4 +152,28 @@ const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
     run(singlePassArgs({ op: { op: 'text', text: 'x', position: 'bottom', size: 'medium', startMs: 0, endMs: 2000 }, path: file('a.mp4'), probe, target, output: file('text.mp4'), textFile: file('caption.txt'), fontFile }));
     expect((await probeMedia(file('text.mp4'))).hasVideo).toBe(true);
   }, 60_000);
+});
+
+describe('timed', () => {
+  const word = (text: string, start: number, end: number) => ({ type: 'word', text, start, end });
+  const space = { type: 'spacing', text: ' ' };
+
+  it('starts a line after a sentence, a pause and twelve seconds', () => {
+    const { segments } = timed(
+      [word('Hello', 0, 0.4), space, word('there.', 0.5, 0.9), space, word('Next', 1, 1.2), space, word('one', 1.3, 1.5), space, word('later', 3, 3.4), space, word('still', 3.5, 14.9), space, word('new', 15.1, 15.4)],
+      false,
+    );
+    expect(segments).toEqual([
+      { startMs: 0, endMs: 900, text: 'Hello there.' },
+      { startMs: 1000, endMs: 1500, text: 'Next one' },
+      { startMs: 3000, endMs: 14900, text: 'later still' },
+      { startMs: 15100, endMs: 15400, text: 'new' },
+    ]);
+  });
+
+  it('joins languages without spaces and returns words only on request', () => {
+    const heard = [word('你好', 0, 0.4), word('世界', 0.4, 0.8), { type: 'audio_event', text: '(laughs)' }];
+    expect(timed(heard, false)).toEqual({ segments: [{ startMs: 0, endMs: 800, text: '你好世界' }] });
+    expect(timed(heard, true).words).toHaveLength(2);
+  });
 });

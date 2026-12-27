@@ -49,7 +49,8 @@ export async function listProjects(database: Database, userId: string) {
   const result = await database.query(
     `select p.id, p.workspace_id as "workspaceId", p.name, p.slug, p.description,
             p.environment, p.status, p.created_at as "createdAt",
-            w.name as "workspaceName", w.kind as "workspaceKind", m.role
+            w.name as "workspaceName", w.kind as "workspaceKind", m.role,
+            p.created_by_user_id = $1 as mine
        from commons_project p
        join commons_workspace w on w.id = p.workspace_id
        join commons_workspace_membership m on m.workspace_id = p.workspace_id

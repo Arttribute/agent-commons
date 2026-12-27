@@ -103,7 +103,11 @@ export class UsageService {
     }
     // Every plan may use a supported app default, subject to normal credit checks.
     const isPlatformDefault = input.provider === 'openai' && CREDIT_FUNDED_DEFAULT_MODELS.includes(input.modelId);
-    if (model && !input.anyTier && !isPlatformDefault && !applicationAllowsModel(input.applicationModelAccess, input.provider, input.modelId) && !entitlements.modelTiers.includes(model.tier)) {
+    // A person paying with their own key keeps the model their agent named,
+    // even if its successor belongs to another plan.
+    const ownReplaced =
+      input.isByok && model?.modelId !== input.modelId;
+    if (model && !input.anyTier && !ownReplaced && !isPlatformDefault && !applicationAllowsModel(input.applicationModelAccess, input.provider, input.modelId) && !entitlements.modelTiers.includes(model.tier)) {
       throw new HttpException(
         {
           code: 'upgrade_required',
@@ -303,7 +307,6 @@ export class UsageService {
       estimatedCostUsd: roundMoney(estimatedCostUsd),
       estimatedCredits: this.capabilityCredits(capability, estimatedCostUsd),
       currency: 'credits' as const,
-      pricingPolicy: 'provider_cost_plus_platform_margin' as const,
     };
   }
 

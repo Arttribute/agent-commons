@@ -5,7 +5,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { GoogleGenAI } from '@google/genai';
-import { WaveFile } from 'wavefile';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +19,7 @@ export class GoogleMediaProvider implements MediaProviderAdapter {
   readonly id = 'google';
 
   supports(modelId: string) {
-    return /^(gemini-|veo-|lyria-)/.test(modelId);
+    return /^(gemini-|lyria-)/.test(modelId);
   }
 
   async generate(input: MediaGenerateRequest): Promise<MediaProviderOutput> {
@@ -79,27 +78,29 @@ export class GoogleMediaProvider implements MediaProviderAdapter {
 
   private async speech(client: GoogleGenAI, request: MediaGenerateRequest) {
     const voice = String(request.settings.voice ?? 'Kore');
+    const style = String(request.settings.style ?? '').trim();
+    const wav = request.settings.format === 'wav';
     const interaction: any = await (client.interactions as any).create({
       model: request.model.modelId,
-      input: request.prompt,
-      response_format: { type: 'audio' },
+      input: [{
+        type: 'user_input',
+        content: [{
+          type: 'text',
+          text: request.prompt,
+          ...(style ? { annotations: [{ type: 'speech_metadata', style }] } : {}),
+        }],
+      }],
+      response_format: { type: 'audio', mime_type: wav ? 'audio/wav' : 'audio/mp3' },
       generation_config: { speech_config: [{ voice }] },
     });
     const output = interaction.output_audio;
     if (!output?.data) throw new BadGatewayException('Google returned no speech audio.');
-    const pcm = Buffer.from(output.data, 'base64');
-    const wave = new WaveFile();
-    wave.fromScratch(1, 24_000, '16', new Int16Array(
-      pcm.buffer,
-      pcm.byteOffset,
-      Math.floor(pcm.byteLength / 2),
-    ));
     return {
-      buffer: Buffer.from(wave.toBuffer()),
-      mimeType: 'audio/wav',
-      extension: 'wav',
+      buffer: Buffer.from(output.data, 'base64'),
+      mimeType: wav ? 'audio/wav' : 'audio/mpeg',
+      extension: wav ? 'wav' : 'mp3',
       providerOperationId: interaction.id,
-      metadata: { interactionId: interaction.id, voice, sourceEncoding: 'pcm_s16le' },
+      metadata: { interactionId: interaction.id, voice, synthId: true },
     } satisfies MediaProviderOutput;
   }
 
@@ -132,58 +133,55 @@ export class GoogleMediaProvider implements MediaProviderAdapter {
     } satisfies MediaProviderOutput;
   }
 
+  /** One picture is the first frame, and a second one is the last. */
   private async video(client: GoogleGenAI, request: MediaGenerateRequest) {
-    const images = request.inputs.filter((input) => input.mimeType.startsWith('image/'));
-    if (images.length !== request.inputs.length) {
-      throw new BadRequestException('Veo reference inputs must be images.');
-    }
-    let operation: any = await (client.models as any).generateVideos({
+    if (request.inputs.some((input) => !input.mimeType.startsWith('image/')))
+      throw new BadRequestException('Video references must be images.');
+    await request.onProgress?.(10);
+    const interaction: any = await (client.interactions as any).create({
       model: request.model.modelId,
-      prompt: request.prompt,
-      ...(images[0]
-        ? {
-            image: {
-              imageBytes: images[0].buffer.toString('base64'),
-              mimeType: images[0].mimeType,
-            },
-          }
-        : {}),
-      config: {
-        aspectRatio: String(request.settings.aspectRatio ?? '16:9'),
-        durationSeconds: Number(request.settings.durationSeconds ?? 8),
+      input: [
+        ...request.inputs.map((image) => ({ type: 'image', mime_type: image.mimeType, data: image.buffer.toString('base64') })),
+        { type: 'text', text: request.prompt },
+      ],
+      response_format: {
+        type: 'video',
+        aspect_ratio: String(request.settings.aspectRatio ?? '16:9'),
         resolution: String(request.settings.resolution ?? '720p'),
-        ...(images[1]
-          ? {
-              lastFrame: {
-                imageBytes: images[1].buffer.toString('base64'),
-                mimeType: images[1].mimeType,
-              },
-            }
-          : {}),
+        duration: `${Number(request.settings.durationSeconds ?? 8)}s`,
+        delivery: 'uri',
       },
+      ...(request.inputs.length ? { generation_config: { video_config: { task: 'image_to_video' } } } : {}),
     });
-    await request.onProgress?.(10, operation.name);
-    let polls = 0;
-    while (!operation.done) {
-      await delay(10_000);
-      operation = await (client.operations as any).getVideosOperation({ operation });
-      polls += 1;
-      await request.onProgress?.(Math.min(90, 15 + polls * 5), operation.name);
-      if (polls > 180) throw new BadGatewayException('Veo generation timed out.');
+    await request.onProgress?.(85, interaction.id);
+    const output = interaction.output_video;
+    if (!output?.uri && !output?.data) {
+      const words = typeof interaction.output_text === 'string' ? `: ${interaction.output_text.slice(0, 300)}` : '.';
+      throw new BadGatewayException(`Google returned no video (${interaction.status ?? 'unknown'})${words}`);
     }
-    const video = operation.response?.generatedVideos?.[0]?.video;
-    if (!video) throw new BadGatewayException('Google returned no video.');
-    const directory = await mkdtemp(join(tmpdir(), 'agent-commons-veo-'));
+    return {
+      buffer: output.data ? Buffer.from(output.data, 'base64') : await this.download(client, output.uri),
+      mimeType: 'video/mp4',
+      extension: 'mp4',
+      providerOperationId: interaction.id,
+      metadata: { interactionId: interaction.id, nativeAudio: true, synthId: true },
+    } satisfies MediaProviderOutput;
+  }
+
+  private async download(client: GoogleGenAI, uri: string) {
+    const name = /files\/[\w-]+/.exec(uri)?.[0];
+    if (!name) throw new BadGatewayException('Google returned a video without a file.');
+    for (let polls = 0; ; polls += 1) {
+      const file: any = await client.files.get({ name });
+      if (file.state === 'ACTIVE') break;
+      if (file.state === 'FAILED' || polls > 120) throw new BadGatewayException('Google could not prepare the video.');
+      await delay(3_000);
+    }
+    const directory = await mkdtemp(join(tmpdir(), 'agent-commons-video-'));
     const downloadPath = join(directory, 'generated.mp4');
     try {
-      await (client.files as any).download({ file: video, downloadPath });
-      return {
-        buffer: await readFile(downloadPath),
-        mimeType: 'video/mp4',
-        extension: 'mp4',
-        providerOperationId: operation.name,
-        metadata: { operationName: operation.name, nativeAudio: true },
-      } satisfies MediaProviderOutput;
+      await client.files.download({ file: name, downloadPath });
+      return await readFile(downloadPath);
     } finally {
       await rm(directory, { recursive: true, force: true }).catch(() => undefined);
     }

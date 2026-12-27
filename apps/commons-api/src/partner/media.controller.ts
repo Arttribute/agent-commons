@@ -6,6 +6,7 @@ import {
   Get,
   Header,
   HttpCode,
+  Logger,
   NotFoundException,
   Optional,
   Param,
@@ -156,6 +157,7 @@ function receipts(req: ProjectRequest, id: string) {
 // interruption status expires to failed. Never resubmit a paid provider task.
 @Controller({ version: '1', path: 'runtime/media' })
 export class PartnerMediaController {
+  private readonly logger = new Logger(PartnerMediaController.name);
   private readonly s3 = new S3Client({
     region: process.env.AGENT_FILES_S3_REGION || process.env.AWS_REGION,
     maxAttempts: 2,
@@ -396,6 +398,8 @@ export class PartnerMediaController {
       captured = true;
       result = { ...state, ...item, status: 'ready', actualCostUsd: plan.price(cost) };
     } catch (e) {
+      // The caller gets a safe sentence, and this is where to find the cause.
+      this.logger.warn(`Media job ${job.id} on ${model.modelId} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 600));
       if (!captured) result.error = made ? storageError : jobError(e);
       if (!captured)
         await this.usage

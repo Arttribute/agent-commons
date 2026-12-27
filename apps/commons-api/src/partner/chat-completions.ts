@@ -9,6 +9,7 @@ import {
 } from '@langchain/core/messages';
 import { z } from 'zod';
 import {
+  currentModelId,
   MODEL_REGISTRY,
   type ModelRegistryEntry,
 } from '~/modules/model-provider/model-registry';
@@ -132,9 +133,10 @@ export function parseChatRequest(body: unknown): ChatRequest {
 
 /** Takes gpt-5.5 or openai/gpt-5.5. */
 export function findTextModel(id: string): ModelRegistryEntry {
-  const model = MODEL_REGISTRY.find(
-    (entry) => entry.modelId === id || `${entry.provider}/${entry.modelId}` === id,
-  );
+  const model = MODEL_REGISTRY.find(({ provider, modelId }) => {
+    const name = currentModelId(provider, id.replace(`${provider}/`, ''));
+    return modelId === name;
+  });
   if (!model)
     throw new ChatError(
       404,

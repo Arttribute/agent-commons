@@ -1,7 +1,9 @@
 import { MEDIA_MODEL_REGISTRY, mediaPriceOverride } from '~/media/media-model.registry';
 import type { MediaModelDescriptor, MediaSettingField } from '~/media/media.types';
+import { DEFAULT_TRANSCRIPTION_MODEL } from '~/audio/audio-models';
+import { speechCost, speechReady, speechVoices } from '~/audio/speech';
 import { publishedRates } from '~/billing/rate-card';
-import { MODEL_REGISTRY, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
+import { offeredModels, replacedBy, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
 import { supportsJson } from '~/partner/chat-completions';
 import { mediaId, mediaReady, textModelAccess, type Access } from './access';
 
@@ -55,16 +57,17 @@ const about: Record<string, { text: string; maker?: Maker; host?: string; recomm
   'gpt-5.5': { text: 'The default for new agents. Balanced writing, code and tool use.' },
   'gpt-5.4': { text: 'Capable general model with a long context, at half the price of 5.5.' },
   'gpt-5.4-mini': { text: 'Quick and inexpensive, for chat, extraction and simple tools.', recommended: true },
-  'gpt-4o': { text: 'An older all-round model that reads text and images. Kept for existing apps.' },
-  'gpt-4o-mini': { text: 'The lowest price OpenAI model here. Good for short, high-volume tasks.' },
-  'claude-opus-4-6': { text: 'Anthropic\'s model for complex code, analysis and long tasks.' },
-  'claude-sonnet-4-6': { text: 'Balanced speed and depth, strong at code and tool use.' },
-  'claude-haiku-4-5-20251001': { text: 'Fast replies for chat, sorting and lightweight tools.' },
+  'gpt-6.1-terra': { text: 'Everyday quality at a low price, for chat, writing and apps that use tools.' },
+  'gpt-6-luna': { text: 'The lowest price OpenAI model here. Good for short, high-volume tasks.' },
+  'claude-fable-5-2': { text: 'Anthropic\'s most capable model, for the hardest reasoning and long agent work.' },
+  'claude-opus-5-6': { text: 'For complex code, analysis and long tasks that use tools.' },
+  'claude-sonnet-5-6': { text: 'Balanced speed and depth, strong at code and tool use.' },
+  'claude-haiku-5-5': { text: 'Fast replies for chat, sorting and lightweight tools.' },
   'gemini-3.6-flash': { text: 'Fast and capable across text and images, with a million-token context.', recommended: true },
   'gemini-3.5-flash-lite': { text: 'Very low price and latency for summaries, tagging and routing.' },
-  'gemini-2.5-pro': { text: 'Careful reasoning over long documents and code.' },
+  'gemini-3.8-flash': { text: 'Google\'s strongest Flash model, for long agent work, code and big documents.' },
   'mistral-large-latest': { text: 'Mistral\'s flagship, strong in European languages.' },
-  'llama-3.3-70b-versatile': { text: 'Open model served at very high speed.', maker: 'meta', host: 'Groq' },
+  'openai/gpt-oss-120b': { text: 'OpenAI\'s open model, served at very high speed.', maker: 'openai', host: 'Groq' },
   'deepseek-v4-1-flash-261017': { text: 'Excellent value: long context, image input and tools at a very low price.', maker: 'deepseek', host: 'BytePlus', recommended: true },
   'deepseek-v4-1-flash-economy-261017': { text: 'The same model on slower capacity, for background work.', maker: 'deepseek', host: 'BytePlus' },
   'deepseek-v4-pro-ga-260813': { text: 'DeepSeek\'s strongest model, for reasoning and code.', maker: 'deepseek', host: 'BytePlus' },
@@ -84,7 +87,7 @@ async function textModel(model: ModelRegistryEntry, rates: Rates): Promise<Catal
   const info = about[model.modelId];
   const rate = rates.models.find((item) => item.provider === model.provider && item.modelId === model.modelId);
   const maker = info?.maker ?? (model.provider in makers ? (model.provider as Maker) : 'openai');
-  const reasoning = /^(gpt-[5-9]|claude|gemini-(2\.5|3)|deepseek)/.test(model.modelId);
+  const reasoning = /^(gpt-[5-9]|openai\/gpt-oss|claude|gemini-3|deepseek)/.test(model.modelId);
   return {
     id: model.modelId,
     name: model.displayName.replace(/ \((Groq|Local)\)$/, '').replace(/^Commons Free · /, ''),
@@ -129,7 +132,7 @@ const unitName: Record<MediaModelDescriptor['pricing']['unit'], string> = {
 };
 const bestMedia = new Set([
   'gpt-image-2.6-flare', 'gemini-3.1-flash-image', 'dola-seedream-5-5-261028',
-  'veo-3.1-fast-generate-preview', 'kling-v3', 'dreamina-seedance-2-5-flash-261115',
+  'gemini-omni-1.2-flash', 'kling-v3', 'dreamina-seedance-2-5-flash-261115',
 ]);
 
 /** '1080p:video:silent' reads as '1080p, from video, silent'. */
@@ -161,7 +164,7 @@ function mediaModel(model: MediaModelDescriptor, rates: Rates): CatalogModel {
       : model.pricing.unit === 'second' && variants.length
         ? variants.map(([key, value]) => ({ label: variantName(key), usd: usd(value), unit }))
         : [
-            { label: variants.length ? 'From' : 'Price', usd: usd(model.pricing.usd), unit },
+            { label: variants.length ? 'Standard' : 'Price', usd: usd(model.pricing.usd), unit },
             ...variants.map(([key, value]) => ({ label: variantName(key), usd: usd(value), unit: key === 'input_image' ? 'image' : unit })),
           ];
   return {
@@ -226,11 +229,11 @@ function runtimeModels(rates: Rates): CatalogModel[] {
       endpoint: { method: 'POST', path: '/v1/realtime/calls', scope: 'runtime:realtime' },
     },
     {
-      ...base, id: 'fast', name: 'Fast voices', kind: 'speech', tier: 'fast', recommended: true,
+      ...base, access: speechReady() ? 'ready' : 'unavailable', id: 'fast', name: 'Fast voices', kind: 'speech', tier: 'fast', recommended: true,
       description: 'Starts speaking before the sentence is finished. Takes a style, such as calm or excited.',
       inputs: ['text'], outputs: ['audio'], features: ['streaming', 'style'],
-      voices: voices('fast', ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse']),
-      prices: [{ label: 'About', usd: per(0.021), unit: '1,000 characters' }],
+      voices: voices('fast', speechVoices),
+      prices: [{ label: 'About', usd: per(speechCost(1000)), unit: '1,000 characters' }],
       endpoint: speech,
     },
     {
@@ -249,20 +252,13 @@ function runtimeModels(rates: Rates): CatalogModel[] {
       prices: [{ label: 'Audio', usd: per(64), unit: '1M audio tokens' }],
       endpoint: speech,
     },
-    ...(
-      [
-        ['gpt-transcribe', 'GPT Transcribe', 'The newest transcription model, with the fewest mistakes.', 'frontier', 0.0045],
-        ['gpt-4o-mini-transcribe', 'GPT-4o Mini Transcribe', 'Quick, low-price transcription. The default.', 'fast', 0.003],
-        ['gpt-4o-transcribe', 'GPT-4o Transcribe', 'Accurate transcription in noisy recordings.', 'standard', 0.006],
-        ['whisper-1', 'Whisper', 'The original open model, across many languages.', 'standard', 0.006],
-      ] as const
-    ).map(([id, name, description, tier, usd]): CatalogModel => ({
-      ...base, id, name, description, tier, kind: 'transcription',
-      ...(id === 'gpt-4o-mini-transcribe' ? { recommended: true } : {}),
-      inputs: ['audio'], outputs: ['text'], features: [],
-      prices: [{ label: 'Audio', usd: id === 'gpt-4o-mini-transcribe' ? rates.voice.transcriptionPerMinute : per(usd), unit: 'minute' }],
+    {
+      ...base, id: DEFAULT_TRANSCRIPTION_MODEL, name: 'GPT Transcribe', kind: 'transcription', tier: 'frontier', recommended: true,
+      description: 'Turns recordings into text with few mistakes, across many languages and in noisy rooms.',
+      inputs: ['audio'], outputs: ['text'], features: ['many languages'],
+      prices: [{ label: 'Audio', usd: rates.voice.transcriptionPerMinute, unit: 'minute' }],
       endpoint: { method: 'POST', path: '/v1/audio/transcriptions', scope: 'runtime:transcribe' },
-    })),
+    },
     {
       ...base, id: 'decisions', name: 'Decisions', kind: 'decisions', tier: 'fast', recommended: true,
       description: 'Asks up to eight yes or no questions about a text and returns a probability for each, in well under a second.',
@@ -288,7 +284,7 @@ export const computers = {
 /** Everything a developer can build with, and what it costs them. */
 export async function catalog() {
   const rates = publishedRates();
-  const text = await Promise.all(MODEL_REGISTRY.map((model) => textModel(model, rates)));
+  const text = await Promise.all(offeredModels().map((model) => textModel(model, rates)));
   const models = [
     ...text,
     ...MEDIA_MODEL_REGISTRY.map((model) => mediaModel(model, rates)),
@@ -312,7 +308,7 @@ export async function catalog() {
 export async function modelList() {
   const rates = publishedRates();
   const entries = await Promise.all(
-    MODEL_REGISTRY.map(async (model) => ({ model, access: await textModelAccess(model.provider) })),
+    offeredModels().map(async (model) => ({ model, access: await textModelAccess(model.provider) })),
   );
   return entries
     .filter(({ access }) => access !== 'unavailable')
@@ -330,6 +326,8 @@ export async function modelList() {
         owned_by: about[model.modelId]?.maker ?? model.provider,
         ...rest,
         access,
+        replaces: replacedBy(model.provider, model.modelId),
+        ...(model.modelId === DEFAULT_MODEL_ID ? { default: true } : {}),
         inputPricePer1kTokens: thousand(rate?.inputPerMillion),
         cachedInputPricePer1kTokens: thousand(rate?.cachedInputPerMillion),
         outputPricePer1kTokens: thousand(rate?.outputPerMillion),

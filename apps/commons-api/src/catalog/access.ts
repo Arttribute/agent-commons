@@ -1,4 +1,4 @@
-import { MEDIA_MODEL_REGISTRY, isMediaModelPriceConfigured } from '~/media/media-model.registry';
+import { MEDIA_MODEL_REGISTRY, currentMediaModel, isMediaModelPriceConfigured } from '~/media/media-model.registry';
 import type { MediaModelDescriptor } from '~/media/media.types';
 import { modelArkApiKey } from '~/utils/modelark';
 
@@ -60,11 +60,8 @@ export function mediaReady(model: MediaModelDescriptor) {
     kling: set('KLING_ACCESS_KEY') && set('KLING_SECRET_KEY'),
     byteplus: Boolean(modelArkApiKey()),
   };
-  return Boolean(provider[model.provider]) && isMediaModelPriceConfigured(model) && !retired(model);
+  return Boolean(provider[model.provider]) && isMediaModelPriceConfigured(model);
 }
-
-/** The provider has switched these off. Old projects may still name them. */
-export const retired = (model: MediaModelDescriptor) => /^sora-/.test(model.modelId);
 
 const seen = new Map<string, number>();
 for (const model of MEDIA_MODEL_REGISTRY) seen.set(model.modelId, (seen.get(model.modelId) ?? 0) + 1);
@@ -72,5 +69,7 @@ for (const model of MEDIA_MODEL_REGISTRY) seen.set(model.modelId, (seen.get(mode
 export const mediaId = (model: MediaModelDescriptor) =>
   seen.get(model.modelId) === 1 ? model.modelId : model.modelKey;
 
-export const findMedia = (id: string) =>
-  MEDIA_MODEL_REGISTRY.find((model) => mediaId(model) === id || model.modelKey === id);
+export function findMedia(id: string) {
+  const name = currentMediaModel(id);
+  return MEDIA_MODEL_REGISTRY.find((model) => mediaId(model) === name || model.modelKey === name);
+}

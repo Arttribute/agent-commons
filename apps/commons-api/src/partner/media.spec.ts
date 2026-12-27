@@ -330,16 +330,25 @@ describe('any catalog model', () => {
     expect(mediaPlan({ ...base, model: 'lyria-3-clip-preview' }).capability).toBe('music_generation');
     for (const [bad, reason] of [
       [{ model: 'nope' }, 'no media model'],
-      [{ model: 'sora-2' }, 'unavailable'],
       [{ model: 'kling-v3', settings: { seconds: 7 } }, 'durationSeconds'],
       [{ model: 'kling-v3', settings: { fps: 60 } }, 'fps'],
       [{ model: 'kling-v3', inputs: [ref(1), ref(2), ref(3)] }, 'up to 2 images'],
-      [{ model: 'gpt-4o-mini-tts', input: ref(1) }, 'does not take images'],
-      [{ model: 'gpt-4o-mini-tts', settings: { format: 'opus' } }, 'mp3 or wav'],
+      [{ model: 'gpt-realtime-2.1-mini', input: ref(1) }, 'does not take images'],
+      [{ model: 'gpt-realtime-2.1-mini', settings: { format: 'opus' } }, 'mp3 or wav'],
+      [{ model: 'gpt-realtime-2.1-mini', settings: { instructions: 'Softly' } }, 'instructions'],
       [{ model: 'gemini-3-pro-image', inputs: [ref(1)], mask: ref(2) }, 'mask'],
-      [{ model: 'veo-3.1-generate-preview', maxCostUsd: 1 }, 'above maxCostUsd'],
+      [{ model: 'gemini-omni-1.2-flash', maxCostUsd: 1, settings: { durationSeconds: 10, resolution: '4k' } }, 'above maxCostUsd'],
     ] as const)
       expect(() => mediaPlan({ ...base, ...bad })).toThrow(reason);
+  });
+
+  it('still takes jobs that name a stopped model', () => {
+    expect(mediaPlan({ ...base, model: 'gpt-4o-mini-tts', settings: { voice: 'onyx', instructions: 'Softly' } })).toMatchObject({
+      model: { modelId: 'gpt-realtime-2.1-mini' }, settings: { voice: 'cedar', style: 'Softly', format: 'mp3' },
+    });
+    expect(mediaPlan({ ...base, model: 'sora-2', settings: { seconds: 8 } })).toMatchObject({
+      model: { modelId: 'gemini-omni-1.2-flash' }, settings: { durationSeconds: 8 },
+    });
   });
 
   it('charges the catalog price when a provider reports none, and stores audio as audio', async () => {

@@ -33,6 +33,15 @@ export function restrictedPartner(p?: ApiKeyPrincipal) {
   );
 }
 
+/**
+ * A key that may only run agents beside the runtime gets isolated text turns.
+ * One that may also read agents was made for the agents themselves, so they run
+ * whole: with their tools, memory and computer.
+ */
+export function isolatedPartner(p?: ApiKeyPrincipal) {
+  return restrictedPartner(p) && !p!.scopes!.includes('agents:read');
+}
+
 const textTurn = z
   .object({
     agentId: z.string().min(1).max(128),
