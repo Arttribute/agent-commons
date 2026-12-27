@@ -58,12 +58,13 @@ Agents use the same boundary through `listMediaModels`, `getCanvasProject`,
 are discoverable in the Tools surface and callable from workflow tool nodes as
 well as Commons Copilot.
 
-The catalog covers OpenAI GPT Image 2 and GPT-4o mini TTS; Google Gemini
-image/speech/music and Veo; all currently integrated Kling image/video
-families; and BytePlus ModelArk Seedream and Seedance families. The legacy Sora
-2 entries are clearly time-bounded because the upstream API retires on
-September 24, 2026. OpenAI has no general music-generation API in this catalog;
-music remains provider-neutral and is currently fulfilled by Google Lyria.
+The catalog covers OpenAI GPT Image 2.5 and 2.6 and GPT Realtime speech; Google
+Gemini image, speech and video (Omni) and Lyria music; all currently integrated
+Kling image/video families; and BytePlus ModelArk Seedream and Seedance
+families. When a provider stops a model, `REPLACED` in
+`media-model.registry.ts` names the one that answers for it, from the same
+provider wherever it has one, so saved projects and agents keep working.
+OpenAI has no video or music API any more, so the Sora names go to Omni.
 
 A provider can be present but unconfigured. Models without a verified tariff
 are also present but unavailable until a positive operator override is

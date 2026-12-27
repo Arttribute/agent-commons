@@ -94,7 +94,7 @@ agc agents list
 Output:
 ```
 ID              NAME              MODEL          STATUS
-agent_abc123    Research Bot      openai/gpt-4o  active
+agent_abc123    Research Bot      openai/gpt-5.5 active
 agent_def456    Writing Helper    anthropic/...  active
 ```
 
@@ -113,7 +113,7 @@ agc agents create \
   --name "My Bot" \
   --instructions "You are helpful." \
   --model-provider openai \
-  --model-id gpt-4o
+  --model-id gpt-5.5
 ```
 
 ### Get agent details

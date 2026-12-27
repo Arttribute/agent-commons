@@ -30,7 +30,7 @@ POST /v1/agents
   "instructions": "You are a research assistant. Summarize web pages clearly.",
   "persona": "Analytical and concise",
   "modelProvider": "openai",
-  "modelId": "gpt-4o",
+  "modelId": "gpt-5.5",
   "temperature": 0.3,
   "maxTokens": 2048
 }
@@ -42,7 +42,7 @@ POST /v1/agents
   "agentId": "agent_abc123",
   "name": "Research Bot",
   "modelProvider": "openai",
-  "modelId": "gpt-4o",
+  "modelId": "gpt-5.5",
   "createdAt": "2026-04-10T12:00:00Z"
 }
 ```

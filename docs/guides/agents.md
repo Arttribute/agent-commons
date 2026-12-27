@@ -53,10 +53,10 @@ If you cannot solve an issue, escalate to a human.`,
 
 | Provider | Popular models |
 |---|---|
-| `openai` | `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini`, `gpt-4o` |
-| `anthropic` | `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5-20251001` |
-| `google` | `gemini-1.5-pro`, `gemini-1.5-flash`, `gemini-2.0-flash` |
-| `groq` | `llama-3.3-70b-versatile`, `mixtral-8x7b-32768` |
+| `openai` | `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.5` |
+| `anthropic` | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` |
+| `google` | `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` |
+| `groq` | `openai/gpt-oss-120b` |
 | `mistral` | `mistral-large-latest`, `mistral-small-latest` |
 | `ollama` | Any locally running model (set `baseUrl` to your Ollama server) |
 | `openrouter` | OpenRouter model routes such as `openai/gpt-5.4-mini` |
@@ -78,7 +78,7 @@ If you cannot solve an issue, escalate to a human.`,
 ```json
 {
   "modelProvider": "anthropic",
-  "modelId": "claude-sonnet-4-6",
+  "modelId": "claude-sonnet-5-6",
   "apiKey": "sk-ant-your-key-here"
 }
 ```
