@@ -9,6 +9,7 @@ import { AppOwnerController } from './app-owner.controller';
 import { AppOwnerService } from './app-owner.service';
 import {
   DeveloperController,
+  ProjectPeopleController,
   ProjectUsageController,
 } from './app-usage.controller';
 import { AppUsageService } from './app-usage.service';
@@ -18,7 +19,7 @@ import { StorageBillingService } from './storage-billing.service';
 @Global()
 @Module({
   imports: [DatabaseModule, CreditModule, BillingModule, UsageModule],
-  controllers: [ProjectUsageController, DeveloperController, AppOwnerController],
+  controllers: [ProjectUsageController, ProjectPeopleController, DeveloperController, AppOwnerController],
   providers: [
     AppCapacityService,
     AppMeter,

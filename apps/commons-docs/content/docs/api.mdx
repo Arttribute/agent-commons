@@ -40,6 +40,7 @@ What an app calls. Any project key with the right scope reaches these.
 | POST | `/v1/agents/run`, `/v1/agents/run/stream` | `agents:run` | [Running an agent](#running-an-agent) |
 | GET, POST | `/v1/agents/:agentId/computer/…` | `compute:read`, `compute:write` | [Computers](/docs/guides/computers) |
 | GET | `/v1/project-usage` | `billing:read` | [Logs and usage](/docs/guides/observability) |
+| GET, POST, DELETE | `/v1/project-people/…` | `people:credits` | [App credits](/docs/guides/app-credits) |
 | GET | `/v1/identity` | any | [Authentication](/docs/authentication#check-a-key) |
 
 <Callout>

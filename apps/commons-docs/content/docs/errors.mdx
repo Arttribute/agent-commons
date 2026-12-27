@@ -47,6 +47,7 @@ The `x-request-id` header identifies the request in your
 | `invalid_image` | 400 | An image could not be read |
 | `insufficient_balance`, `insufficient_credits` | 402 | Add money or credits under [Billing](https://www.agentcommons.io/developers/billing) |
 | `app_budget_reached` | 402 | The monthly budget you set for this project is used up |
+| `person_out_of_credits` | 402 | This person has none of [your app's credits](/docs/guides/app-credits) left. Others are fine |
 | `model_not_found` | 404 | Check the ID in the [catalogue](/docs/models) |
 | `app_busy`, `app_rate_limit`, `gateway_rate_limit` | 429 | The whole app is over its [limits](/docs/guides/scaling#limits) |
 | `user_busy`, `user_rate_limit` | 429 | One person is over their share. Others are fine |

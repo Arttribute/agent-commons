@@ -232,6 +232,10 @@ try {
   delete process.env.APP_RATE_LIMIT_PER_MINUTE;
   assert.equal(partnerScope("GET", "/v1/project-usage"), "billing:read");
   assert.equal(partnerScope("POST", "/v1/project-usage"), undefined);
+  for (const [method, path] of [["GET", ""], ["GET", "/zoe_1"], ["DELETE", "/zoe_1"], ["POST", "/zoe_1/credits"]] as const)
+    assert.equal(partnerScope(method, "/v1/project-people" + path), "people:credits");
+  for (const [method, path] of [["POST", ""], ["DELETE", ""], ["PUT", "/zoe_1"], ["GET", "/zoe_1/credits"], ["POST", "/a/b/credits"], ["GET", "/a%2Fb"]] as const)
+    assert.equal(partnerScope(method, "/v1/project-people" + path), undefined);
 
   // Two people with older keys do not share one allowance.
   assert.notEqual(

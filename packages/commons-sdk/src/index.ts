@@ -31,6 +31,13 @@ export type {
   RunAnswer,
   // Apps: usage, limits and prepaid balance
   AppCapacity,
+  AppCreditChange,
+  AppCreditKind,
+  AppCreditPlan,
+  AppCreditResult,
+  AppPeople,
+  AppPerson,
+  AppPersonDetail,
   CatalogModel,
   ModelCatalog,
   ModelKind,

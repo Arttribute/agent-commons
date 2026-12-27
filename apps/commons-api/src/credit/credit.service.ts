@@ -1,3 +1,4 @@
+import { appCreditPlan, personPrice, takeFromPerson } from './app-credits';
 import { attributed, balanceOf, isBalance } from "./project-billing";
 import {
   BadRequestException,
@@ -34,6 +35,8 @@ export type AppCall = {
   /** Plan credits, or dollars when the app pays from a developer balance. */
   credits: number;
   priceUsd: number;
+  /** What it cost the person, in the app's own credits. */
+  personCredits?: number;
 };
 const UNITS_PER_USD = 10_000;
 /** Ledger event names predate the app services they stand for. */
@@ -415,7 +418,7 @@ export class CreditService {
         createdBy: 'usage_service',
         createdByType: 'service',
         expiresAt: undefined,
-      });
+      }, true, reservation.capturedAmount === 0);
       await tx
         .update(schema.creditReservation)
         .set({
@@ -464,6 +467,7 @@ export class CreditService {
       credits: call.credits,
       price_usd: call.priceUsd,
       request_id: call.requestId ?? null,
+      person_credits: call.endUser ? call.personCredits ?? 0 : 0,
     }));
     return this.db.transaction(async (tx) => {
       await this.lockPrincipal(tx, accountId);
@@ -476,7 +480,8 @@ export class CreditService {
             id uuid, at timestamptz, project_id text, workspace_id text, principal_id text, end_user text,
             service text, provider text, model text, agent_id text, trace_id uuid, input_tokens bigint,
             output_tokens bigint, cached_tokens bigint, units bigint, duration_ms bigint,
-            cost_usd double precision, credits integer, price_usd double precision, request_id text)
+            cost_usd double precision, credits integer, price_usd double precision, request_id text,
+            person_credits double precision)
         ), fresh as (
           insert into app_usage select * from given on conflict (id) do nothing returning *
         ), events as (
@@ -486,13 +491,19 @@ export class CreditService {
             f.input_tokens + f.output_tokens, f.cost_usd, f.duration_ms, f.trace_id, f.at
           from fresh f join agent a on a.agent_id = f.agent_id where f.service = 'answers'
         ), people as (
-          insert into app_user_daily (project_id, principal_id, day, end_user, calls, credits, price_usd)
-          select project_id, principal_id, (at at time zone 'UTC')::date, end_user, count(*), sum(credits), sum(price_usd)
+          insert into app_user_daily (project_id, principal_id, day, end_user, calls, credits, price_usd, person_credits)
+          select project_id, principal_id, (at at time zone 'UTC')::date, end_user, count(*), sum(credits), sum(price_usd), sum(person_credits)
           from fresh where end_user is not null group by 1, 2, 3, 4 order by 4
           on conflict (project_id, principal_id, day, end_user) do update set
             calls = app_user_daily.calls + excluded.calls,
             credits = app_user_daily.credits + excluded.credits,
-            price_usd = app_user_daily.price_usd + excluded.price_usd
+            price_usd = app_user_daily.price_usd + excluded.price_usd,
+            person_credits = app_user_daily.person_credits + excluded.person_credits
+        ), balances as (
+          update app_person person set ${takeFromPerson(sql`due.amount`)}
+          from (select project_id, principal_id, end_user, sum(person_credits)::numeric(18, 4) as amount from fresh
+            where person_credits > 0 group by 1, 2, 3) due
+          where person.project_id = due.project_id and person.principal_id = due.principal_id and person.end_user = due.end_user
         ), hours as (
           insert into app_usage_hourly (project_id, principal_id, hour, service, model, agent_id, calls,
             input_tokens, output_tokens, cached_tokens, units, duration_ms, cost_usd, credits, price_usd)
@@ -608,7 +619,7 @@ export class CreditService {
   }
 
   /** Counts a charge that did not come through settleApp: media, calls, computers. */
-  private async rollup(tx: Tx, entry: any) {
+  private async rollup(tx: Tx, entry: any, first: boolean) {
     const data = entry.metadata ?? {};
     const app = data.commonsBilling;
     if (!app?.projectId || !app.principalId) return;
@@ -621,10 +632,16 @@ export class CreditService {
     const credits = dollars ? 0 : amount;
     const price = dollars ? amount / UNITS_PER_USD : 0;
     const cost = Number(data.costUsd ?? data.actualCostUsd ?? 0) || 0;
+    const service = serviceOf(entry.eventType);
+    const endUser = typeof data.endUser === 'string' ? data.endUser : null;
+    const plan = endUser ? await appCreditPlan(tx, app) : undefined;
+    const spent = plan?.active
+      ? personPrice(plan, { service, priceUsd: price, credits, units: whole(data.units), durationMs: whole(data.durationMs), first })
+      : 0;
     await tx.execute(sql`
       insert into app_usage_hourly (project_id, principal_id, hour, service, model, agent_id, calls,
         input_tokens, output_tokens, cached_tokens, units, duration_ms, cost_usd, credits, price_usd)
-      values (${app.projectId}, ${app.principalId}, date_trunc('hour', now()), ${serviceOf(entry.eventType)},
+      values (${app.projectId}, ${app.principalId}, date_trunc('hour', now()), ${service},
         ${String(data.modelId ?? data.model ?? data.resourceProfile ?? '')}, ${entry.agentId ?? ''}, 1,
         ${whole(data.inputTokens)}, ${whole(data.outputTokens)}, ${whole(data.cachedTokens)}, ${whole(data.units)},
         ${whole(data.durationMs)}, ${cost}, ${credits}, ${price})
@@ -641,20 +658,25 @@ export class CreditService {
     if (typeof data.requestId === 'string')
       await tx.execute(sql`
         insert into app_usage (id, at, project_id, workspace_id, principal_id, end_user, service, model, agent_id,
-          input_tokens, output_tokens, cached_tokens, units, duration_ms, cost_usd, credits, price_usd, request_id)
+          input_tokens, output_tokens, cached_tokens, units, duration_ms, cost_usd, credits, price_usd, request_id, person_credits)
         values (gen_random_uuid(), now(), ${app.projectId}, ${app.workspaceId ?? null}, ${app.principalId},
-          ${typeof data.endUser === 'string' ? data.endUser : null}, ${serviceOf(entry.eventType)},
+          ${endUser}, ${service},
           ${String(data.modelId ?? data.model ?? data.resourceProfile ?? '')}, ${entry.agentId ?? null},
           ${whole(data.inputTokens)}, ${whole(data.outputTokens)}, ${whole(data.cachedTokens)}, ${whole(data.units)},
-          ${whole(data.durationMs)}, ${cost}, ${credits}, ${price}, ${data.requestId})`);
-    if (typeof data.endUser === 'string')
+          ${whole(data.durationMs)}, ${cost}, ${credits}, ${price}, ${data.requestId}, ${spent})`);
+    if (spent > 0)
       await tx.execute(sql`
-        insert into app_user_daily (project_id, principal_id, day, end_user, calls, credits, price_usd)
-        values (${app.projectId}, ${app.principalId}, (now() at time zone 'UTC')::date, ${data.endUser}, 1, ${credits}, ${price})
+        update app_person person set ${takeFromPerson(sql`${spent}::numeric`)}
+        where project_id = ${app.projectId} and principal_id = ${app.principalId} and end_user = ${endUser}`);
+    if (endUser)
+      await tx.execute(sql`
+        insert into app_user_daily (project_id, principal_id, day, end_user, calls, credits, price_usd, person_credits)
+        values (${app.projectId}, ${app.principalId}, (now() at time zone 'UTC')::date, ${endUser}, 1, ${credits}, ${price}, ${spent})
         on conflict (project_id, principal_id, day, end_user) do update set
           calls = app_user_daily.calls + 1,
           credits = app_user_daily.credits + excluded.credits,
-          price_usd = app_user_daily.price_usd + excluded.price_usd`);
+          price_usd = app_user_daily.price_usd + excluded.price_usd,
+          person_credits = app_user_daily.person_credits + excluded.person_credits`);
   }
 
   /** The dollar balance an owner keeps for their apps. */
@@ -773,7 +795,7 @@ export class CreditService {
           createdBy: 'usage_service',
           createdByType: 'service',
           expiresAt: undefined,
-        });
+        }, true, false);
         reservation.capturedAmount += due;
       }
       const [updated] = await tx
@@ -1254,6 +1276,8 @@ export class CreditService {
     tx: Tx,
     normalized: any,
     count = true,
+    /** Whether this is the first charge of the work it belongs to. */
+    first = true,
   ) {
     const [entry] = await tx
       .insert(schema.creditLedgerEntry)
@@ -1284,7 +1308,7 @@ export class CreditService {
       })
       .where(eq(schema.creditAccount.principalId, normalized.principalId));
     if (count && normalized.amount < 0 && normalized.metadata?.commonsBilling)
-      await this.rollup(tx, normalized);
+      await this.rollup(tx, normalized, first);
     return entry;
   }
 

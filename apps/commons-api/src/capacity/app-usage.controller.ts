@@ -4,6 +4,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpCode,
   Param,
   Post,
   Put,
@@ -16,6 +17,7 @@ import {
   DeveloperBillingService,
   type AutoTopup,
 } from '~/billing/developer-billing.service';
+import { PeopleCredits } from '~/credit/people-credits.service';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { resolveCallerId } from '~/modules/auth/owner.guard';
 import { requireProject, type ProjectRequest } from '~/partner/runtime.controller';
@@ -43,6 +45,38 @@ export class ProjectUsageController {
   }
 }
 
+/** For an app's own server: what each person has left, and giving them more. */
+@Controller({ version: '1', path: 'project-people' })
+export class ProjectPeopleController {
+  constructor(private readonly people: PeopleCredits) {}
+
+  @Get()
+  async list(
+    @Req() req: ProjectRequest,
+    @Query('search') search?: string,
+    @Query('after') after?: string,
+  ) {
+    return { data: await this.people.list(requireProject(req, 'people:credits'), { search, after }) };
+  }
+
+  @Get(':id')
+  async one(@Req() req: ProjectRequest, @Param('id') id: string) {
+    return { data: await this.people.person(requireProject(req, 'people:credits'), id) };
+  }
+
+  @Post(':id/credits')
+  @HttpCode(200)
+  async give(@Req() req: ProjectRequest, @Param('id') id: string, @Body() body: unknown) {
+    return { data: await this.people.give(requireProject(req, 'people:credits'), id, body) };
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async forget(@Req() req: ProjectRequest, @Param('id') id: string) {
+    await this.people.forget(requireProject(req, 'people:credits'), id);
+  }
+}
+
 /**
  * For the person who pays, signed in. Every query is limited to spending on
  * their own account, so a project ID that is not theirs shows nothing.
@@ -52,6 +86,7 @@ export class DeveloperController {
   constructor(
     private readonly usage: AppUsageService,
     private readonly billing: DeveloperBillingService,
+    private readonly people: PeopleCredits,
   ) {}
 
   private owner(req: Request) {
@@ -122,6 +157,38 @@ export class DeveloperController {
     @Body() body: Controls,
   ) {
     return { data: await this.usage.control(this.app(req, projectId), body ?? {}) };
+  }
+
+  /** The credits an app gives its own people. Null until they are set up. */
+  @Get('apps/:projectId/credits')
+  async credits(@Req() req: Request, @Param('projectId') projectId: string) {
+    return { data: await this.people.plan(this.app(req, projectId)) };
+  }
+
+  @Put('apps/:projectId/credits')
+  async setCredits(@Req() req: Request, @Param('projectId') projectId: string, @Body() body: unknown) {
+    return { data: await this.people.setPlan(this.app(req, projectId), body) };
+  }
+
+  @Get('apps/:projectId/people')
+  async everyone(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Query('search') search?: string,
+    @Query('after') after?: string,
+  ) {
+    return { data: await this.people.list(this.app(req, projectId), { search, after }) };
+  }
+
+  @Get('apps/:projectId/people/:id')
+  async person(@Req() req: Request, @Param('projectId') projectId: string, @Param('id') id: string) {
+    return { data: await this.people.person(this.app(req, projectId), id) };
+  }
+
+  @Post('apps/:projectId/people/:id/credits')
+  @HttpCode(200)
+  async give(@Req() req: Request, @Param('projectId') projectId: string, @Param('id') id: string, @Body() body: unknown) {
+    return { data: await this.people.give(this.app(req, projectId), id, body) };
   }
 
   @Get('statement')

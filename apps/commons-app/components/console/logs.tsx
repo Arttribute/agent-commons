@@ -153,6 +153,7 @@ function clock(value: string) {
 
 /** What usually fixes each kind of failure. */
 const help: [test: (row: LogRow) => boolean, text: string, href?: string][] = [
+  [(row) => row.errorType === "person_out_of_credits", "This person has none of your app's credits left. Give them more, or change what they start with and how it refills.", "/developers/credits"],
   [(row) => row.errorType === "insufficient_credits" || row.statusCode === 402, "The balance could not cover this request. Add money, or raise the project's monthly budget.", "/developers/billing"],
   [(row) => /budget/.test(row.errorType ?? ""), "The project reached its monthly budget. Raise it on the limits page.", "/developers/limits"],
   [(row) => row.statusCode === 429, "Too many requests at once. Wait for the time in the Retry-After header, then try again. The SDK does this for you.", "/developers/limits"],

@@ -11,6 +11,7 @@ import { sql } from 'drizzle-orm';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { UNITS_PER_USD, transferCostPerGb } from '~/billing/rate-card';
 import { CreditService, type AppCall } from '~/credit/credit.service';
+import { PeopleCredits, type Claim } from '~/credit/people-credits.service';
 import { billedApp } from '~/credit/project-billing';
 import { DatabaseService } from '~/modules/database/database.service';
 import { UsageService } from '~/modules/usage/usage.service';
@@ -18,6 +19,7 @@ import { AppCapacityService } from './app-capacity.service';
 import { setting, type App } from './app-limits';
 
 type Payer = { account: string; margin?: number };
+type Call = AppCall & { claim?: Claim };
 type Book = {
   app: App;
   account: string;
@@ -29,9 +31,9 @@ type Book = {
   held: number;
   /** Used by finished calls that are not in the ledger yet. */
   spent: number;
-  calls: AppCall[];
+  calls: Call[];
   /** Kept with its original contents so a repeat is recognised. */
-  sending?: AppCall[];
+  sending?: Call[];
   carry: number;
   used: number;
   recent: { at: number; amount: number }[];
@@ -43,6 +45,9 @@ type Open = {
   payer: Payer;
   held: number;
   leave?: () => void;
+  /** The person's own credits, in an app that uses them. */
+  claim?: Claim;
+  counted?: boolean;
   call: Pick<AppCall, 'service'> & Partial<AppCall>;
   started: number;
 };
@@ -74,6 +79,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     private readonly usage: UsageService,
     private readonly capacity: AppCapacityService,
     private readonly developer: DeveloperBillingService,
+    private readonly people: PeopleCredits,
   ) {}
 
   onModuleInit() {
@@ -144,6 +150,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
       const code = error instanceof HttpException && (error.getResponse() as { code?: string }).code;
       if (code === 'insufficient_credits' || code === 'insufficient_balance')
         this.capacity.countRefusal(app, 'insufficient_credits');
+      if (code === 'person_out_of_credits') this.capacity.countRefusal(app, code);
       throw error;
     }
   }
@@ -284,15 +291,25 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     await this.checkBudget(app, book);
+    const claim = await this.people.claim(call.service).catch((error) => {
+      if (error instanceof HttpException) this.capacity.countRefusal(app, 'person_out_of_credits');
+      throw error;
+    });
     const open: Open = {
       book,
       payer,
       held: 0,
       leave,
+      claim,
       call: { ...call, endUser: app.endUser, requestId: app.requestId },
       started: performance.now(),
     };
-    await this.hold(open, Math.max(1, this.price(payer, estimateUsd)));
+    try {
+      await this.hold(open, Math.max(1, this.price(payer, estimateUsd)));
+    } catch (error) {
+      claim?.release();
+      throw error;
+    }
     const id = mark + randomUUID();
     this.open.set(id, open);
     return { reservationId: id };
@@ -317,6 +334,10 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
       free || payer.margin === undefined
         ? 0
         : result.costUsd * (1 + payer.margin);
+    const personCredits =
+      open.claim?.price({ ...result, credits, priceUsd, first: !open.counted }) ?? 0;
+    open.counted = true;
+    open.claim?.spend(personCredits);
     book.calls.push({
       id: randomUUID(),
       at: new Date().toISOString(),
@@ -325,6 +346,8 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
       ...result,
       credits,
       priceUsd,
+      personCredits,
+      claim: open.claim,
     });
     const amount = credits + priceUsd * UNITS_PER_USD;
     book.spent += amount;
@@ -341,6 +364,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
     open.book.held -= open.held;
     open.held = 0;
     open.leave?.();
+    open.claim?.release();
     return null;
   }
 
@@ -485,6 +509,7 @@ export class AppMeter implements OnModuleInit, OnModuleDestroy {
       calls: batch,
       carry: book.carry,
     });
+    for (const call of batch) call.claim?.spend(-(call.personCredits ?? 0));
     book.sending = undefined;
     book.carry = result.carry;
     book.remaining = book.hold ? result.remaining : 0;

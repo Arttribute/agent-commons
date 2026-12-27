@@ -42,6 +42,7 @@ const reasons: Record<string, string> = {
   app_busy: "Too many answers at once",
   user_busy: "One person had too many answers at once",
   app_budget_reached: "Monthly budget reached",
+  person_out_of_credits: "Person out of app credits",
   insufficient_credits: "Balance too low",
   overloaded: "Agent Commons was busy",
 };

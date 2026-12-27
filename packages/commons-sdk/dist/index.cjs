@@ -1202,6 +1202,10 @@ var CommonsClient = class _CommonsClient {
       app: (projectId, range = {}) => this.request("GET", app(projectId) + query(range)),
       /** Lower an app's limits or set a monthly budget. Leave a value out to clear it. */
       setControls: (projectId, controls) => this.request("PUT", app(projectId) + "/controls", controls),
+      /** The credits an app gives its own people. Null until you set them up. */
+      credits: (projectId) => this.request("GET", app(projectId) + "/credits"),
+      /** Anything left out goes back to its default. */
+      setCredits: (projectId, plan) => this.request("PUT", app(projectId) + "/credits", plan),
       statement: (options = {}) => this.request("GET", "/v1/developer/statement" + query(options)),
       balance: () => this.request("GET", "/v1/developer/balance"),
       /** Opens Stripe Checkout. The card is saved only with `autoTopup`. */
@@ -1854,6 +1858,22 @@ var CommonsClient = class _CommonsClient {
       gift: (params) => this.request("POST", "/v1/credits/gifts", params),
       grant: (params) => this.request("POST", "/v1/credits/grants", params),
       debit: (params) => this.request("POST", "/v1/credits/debits", params)
+    };
+  }
+  // ── People ─────────────────────────────────────────────────────────────────
+  /**
+   * The people who use your app and the credits you give them. For a project
+   * key with people:credits, on your server.
+   */
+  get people() {
+    const one = (id2) => "/v1/project-people/" + encodeURIComponent(id2);
+    return {
+      list: (options = {}) => this.request("GET", "/v1/project-people" + query(options)),
+      get: (id2) => this.request("GET", one(id2)),
+      /** Give credits, or take them back with a minus. */
+      give: (id2, change) => this.request("POST", one(id2) + "/credits", change),
+      /** Forget someone who closed their account. */
+      remove: (id2) => this.request("DELETE", one(id2))
     };
   }
   // ── Billing ────────────────────────────────────────────────────────────────

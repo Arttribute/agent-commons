@@ -23,6 +23,7 @@ export const PLATFORM_SCOPES = [
   "distribution:read",
   "distribution:claim",
   "billing:read",
+  "people:credits",
   "storage:read",
   "storage:write",
   "storage:delete",
@@ -198,8 +199,8 @@ export async function updateProject(
 }
 
 /** Everything except credentials that hand work to partners or read spending. */
-const GENERAL_SCOPES = PLATFORM_SCOPES.filter((s) => !/^(runtime|distribution|storage|billing):/.test(s));
-const PLAYGROUND_SCOPES = PLATFORM_SCOPES.filter((s) => !s.startsWith("distribution:"));
+const GENERAL_SCOPES = PLATFORM_SCOPES.filter((s) => !/^(runtime|distribution|storage|billing|people):/.test(s));
+const PLAYGROUND_SCOPES = PLATFORM_SCOPES.filter((s) => !/^(distribution|people):/.test(s));
 
 const KEY_FIELDS = `id, project_id as "projectId", key_prefix as "keyPrefix", name,
   scopes, status, expires_at as "expiresAt", last_used_at as "lastUsedAt", created_at as "createdAt"`;
@@ -234,9 +235,10 @@ async function insertKey(
   return { ...result.rows[0]!, key: raw } as Record<string, any> & { id: string; key: string };
 }
 
-/** Storage and spending were limited to the project's own people before roles existed. */
+/** Storage, spending and people's credits stay with those who run the project. */
+const isSensitive = (scope: string) => scope.startsWith("storage:") || scope === "billing:read" || scope === "people:credits";
 function mayGrant(access: ProjectAccess, scopes: readonly string[]) {
-  if (!scopes.some((scope) => scope.startsWith("storage:") || scope === "billing:read")) return true;
+  if (!scopes.some(isSensitive)) return true;
   return access.workspace.kind !== "personal" || access.creator || can(access.role, "projects.manage");
 }
 
@@ -279,7 +281,7 @@ export async function createPlaygroundKey(database: Database, projectId: string,
   );
   const scopes = mayGrant(access, PLAYGROUND_SCOPES)
     ? PLAYGROUND_SCOPES
-    : PLAYGROUND_SCOPES.filter((scope) => !scope.startsWith("storage:") && scope !== "billing:read");
+    : PLAYGROUND_SCOPES.filter((scope) => !isSensitive(scope));
   return insertKey(database, {
     projectId, environment: access.project.environment, name: "Playground", scopes,
     expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(), userId, kind: "playground",
@@ -418,7 +420,7 @@ export async function introspectProjectApiKey(
   if (!record.principalId) {
     // A personal project acts as its creator, so it stops when they are gone.
     if (!record.ownerId) return null;
-    if (record.scopes?.some((scope: string) => (scope.startsWith("storage:") || scope === "billing:read")) &&
+    if (record.scopes?.some(isSensitive) &&
         record.issuer !== record.userId && !["owner","admin"].includes(record.issuerRole)) return null;
   }
   if (!record.lastUsedAt || Date.now() - new Date(record.lastUsedAt).getTime() >= 60_000) {
