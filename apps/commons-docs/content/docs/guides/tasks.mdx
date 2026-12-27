@@ -1,6 +1,6 @@
 ---
-title: Tasks & Scheduling
-description: Tracked units of work — run once, run on a cron, or run when something else finishes.
+title: Tasks and schedules
+description: Work that runs once, on a schedule, or when something else finishes.
 ---
 
 A task is work with a status, not a conversation. It has a lifecycle you can
@@ -34,7 +34,7 @@ agc task create --agent <agentId> \
   <Tab value="API">
 ```bash
 curl -X POST https://api.agentcommons.io/v1/tasks \
-  -H "Authorization: Bearer $COMMONS_API_KEY" \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "agentId": "agent_abc123",

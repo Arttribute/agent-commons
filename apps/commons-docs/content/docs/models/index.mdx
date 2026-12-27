@@ -1,0 +1,79 @@
+---
+title: Choose a model
+description: Every kind of model you can call with one key, and how to choose.
+---
+
+One key reaches language, image, video, speech, transcription, live voice and
+music models from several companies. You pay per call, with no plan to choose
+first.
+
+| Kind | Guide | Endpoint |
+|---|---|---|
+| Language | [Chat](/docs/models/chat) | `POST /v1/chat/completions` |
+| Image, video, music | [Images, video and music](/docs/models/media) | `POST /v1/runtime/media` |
+| Speech | [Speech and transcription](/docs/models/voice) | `POST /v1/runtime/speech` |
+| Transcription | [Speech and transcription](/docs/models/voice#transcribe-a-recording) | `POST /v1/audio/transcriptions` |
+| Live voice | [Live voice](/docs/guides/realtime) | `POST /v1/realtime/calls` |
+| Checks | [Checks](/docs/models/checks) | `POST /v1/runtime/decisions` |
+
+See them side by side, with every price, in the
+[model catalogue](https://www.agentcommons.io/models). Each model has a page
+with its settings, and a playground to try it in.
+
+## Where to start
+
+| Job | Good first choice |
+|---|---|
+| Everyday chat and tools | `gpt-5.4-mini` |
+| Hard reasoning and code | `gpt-6.2-sol` |
+| High volume at the lowest cost | `deepseek-v4-1-flash-261017` |
+| Pictures | `gpt-image-2.6-flare` |
+| Video | `gemini-omni-1.2-flash` |
+| Reading text aloud | the `fast-marin` voice |
+| Transcription | `gpt-transcribe` |
+
+Test a cheaper model on your own examples before you settle on a large one. The
+[chat playground](https://www.agentcommons.io/developers/play/chat) can send
+one question to two models side by side.
+
+## Read the list from code
+
+The catalogue is public and needs no key.
+
+<Tabs items={['cURL', 'TypeScript']}>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/catalog
+```
+
+  </Tab>
+  <Tab value="TypeScript">
+
+```typescript
+const { data } = await commons.models.catalog();
+
+for (const model of data.models.filter((model) => model.kind === "image"))
+  console.log(model.id, model.prices, model.settings);
+```
+
+  </Tab>
+</Tabs>
+
+| Field | Meaning |
+|---|---|
+| `id` | Send exactly this as `model` |
+| `kind` | `text`, `image`, `video`, `speech`, `transcription`, `live`, `music` or `decisions` |
+| `access` | `ready` works with a project key alone. `own_key` needs your own key from that company. `self_hosted` runs on your computer |
+| `prices` | US dollars, each with a `label` and a `unit` |
+| `settings` | What the model lets you change, with the allowed values and defaults |
+| `endpoint` | Where to call it, and the scope a key needs |
+
+`GET /v1/models` returns the language models in the OpenAI format, for tools
+that expect that. `replaces` lists older names that now run on a model.
+
+## Models that need your own key
+
+Some models run on your own account with the company that makes them. Add your
+key to an [agent](/docs/guides/agents#bring-your-own-key) and run that agent.
+That company then bills you for the tokens.

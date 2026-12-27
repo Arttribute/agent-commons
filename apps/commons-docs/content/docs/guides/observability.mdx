@@ -1,0 +1,75 @@
+---
+title: Logs and usage
+description: Follow every request, find out why one failed and see what your app costs.
+---
+
+Every call made with a project key is recorded, including the ones that were
+refused. You do not have to add anything to your code.
+
+Logs hold the route, status, time, size, key and error of a request. They never
+hold prompts, answers or files.
+
+## Find a request
+
+Open [Logs](https://www.agentcommons.io/developers/logs). Filter by status, key,
+route or time, and select a request to see its details. New ones appear within a
+few seconds.
+
+Every response has an `x-request-id` header. Keep it in your own logs, then
+search for it here:
+
+```typescript
+const response = await fetch("https://api.agentcommons.io/v1/chat/completions", options);
+if (!response.ok) console.error(response.status, response.headers.get("x-request-id"));
+```
+
+From a terminal:
+
+```bash
+npx -y @agent-commons/cli requests                  # the latest
+npx -y @agent-commons/cli requests --status error   # only failures
+npx -y @agent-commons/cli requests --follow         # as they happen
+npx -y @agent-commons/cli requests stats --range 7d
+```
+
+## Watch the trend
+
+[Usage](https://www.agentcommons.io/developers/usage) has three views of a
+project:
+
+| View | Shows |
+|---|---|
+| **Traffic** | Requests, errors, response times and the busiest endpoints |
+| **Spending** | Cost by service, model and agent, for each day |
+| **People** | How many people use your app, and what was turned away |
+
+Response times are shown as p50, the middle request, and p95, which one request
+in twenty is slower than. For streams, look at the time to the first byte.
+
+To see people, send an ID for each one with your calls. See
+[Tell people apart](/docs/guides/scaling#tell-people-apart).
+
+## Read it from code
+
+A project key with the `billing:read` scope reads usage and spending:
+
+```typescript
+const { data } = await commons.billing.usage({ from: "2027-01-01T00:00:00Z" });
+
+console.log(data.totals.calls, data.totals.priceUsd);
+```
+
+A signed-in person can also read requests and statistics, up to 90 days back:
+
+```typescript
+const commons = new CommonsClient({ identityToken });
+
+const { data: stats } = await commons.developer.stats(projectId, "24h");
+const { data: page } = await commons.developer.logs(projectId, { status: "error", limit: 50 });
+```
+
+## What an agent did
+
+A request log shows that an agent ran. To see each step, tool and source, open
+the agent in the web app under **Activity**, or read the run's
+[provenance](/docs/guides/provenance) with the `traceId` from its answer.

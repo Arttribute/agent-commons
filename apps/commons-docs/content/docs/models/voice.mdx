@@ -1,0 +1,132 @@
+---
+title: Speech and transcription
+description: Read text aloud and turn recordings into text.
+---
+
+For a conversation that people can interrupt, use
+[Live voice](/docs/guides/realtime). This page covers one-way audio.
+
+[Try it in the playground](https://www.agentcommons.io/developers/play/speech).
+
+## Read text aloud
+
+Send up to 600 characters and a voice. The answer is the audio itself. The key
+needs the `runtime:speech` scope.
+
+<Tabs items={['TypeScript', 'Python', 'cURL']}>
+  <Tab value="TypeScript">
+
+```typescript
+import { writeFile } from "node:fs/promises";
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+const audio = await commons.runtime.speech({
+  voice: "fast-marin",
+  text: "Welcome back. You have three new messages.",
+  style: "Warm and unhurried",
+});
+
+await writeFile("speech.mp3", audio);
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+import os, requests
+
+response = requests.post(
+    "https://api.agentcommons.io/v1/runtime/speech",
+    headers={"Authorization": f"Bearer {os.environ['AGENT_COMMONS_API_KEY']}"},
+    json={
+        "voice": "fast-marin",
+        "text": "Welcome back. You have three new messages.",
+        "style": "Warm and unhurried",
+    },
+)
+response.raise_for_status()
+open("speech.mp3", "wb").write(response.content)
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/runtime/speech \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "voice": "fast-marin", "text": "Welcome back. You have three new messages." }' \
+  -o speech.mp3
+```
+
+  </Tab>
+</Tabs>
+
+<ModelTable kind="speech" />
+
+| Voices | Good for |
+|---|---|
+| `fast-` | Starts playing at once. Takes a `style` and a `format` of `mp3`, `wav` or `pcm`. Voices: alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer and verse |
+| `studio-` | A more natural reading, returned as WAV once it has been checked word for word. Voices: marin, cedar and coral |
+| `premium-` | The most natural reading, checked the same way. Voices: marin, cedar and coral |
+
+The models that take a prompt, such as Gemini speech, run as
+[media jobs](/docs/models/media).
+
+## Transcribe a recording
+
+Send a file up to 25 MB. The key needs the `runtime:transcribe` scope.
+
+<Tabs items={['TypeScript', 'Python', 'cURL']}>
+  <Tab value="TypeScript">
+
+```typescript
+import { openAsBlob } from "node:fs";
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY });
+
+const { data } = await commons.audio.transcribe(
+  { name: "speech.mp3", data: await openAsBlob("speech.mp3") },
+  { model: "gpt-transcribe" },
+);
+
+console.log(data.text);
+```
+
+  </Tab>
+  <Tab value="Python">
+
+```python
+import os, requests
+
+response = requests.post(
+    "https://api.agentcommons.io/v1/audio/transcriptions",
+    headers={"Authorization": f"Bearer {os.environ['AGENT_COMMONS_API_KEY']}"},
+    files={"file": open("speech.mp3", "rb")},
+    data={"model": "gpt-transcribe"},
+)
+print(response.json()["data"]["text"])
+```
+
+  </Tab>
+  <Tab value="cURL">
+
+```bash
+curl https://api.agentcommons.io/v1/audio/transcriptions \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY" \
+  -F file=@speech.mp3 \
+  -F model=gpt-transcribe
+```
+
+  </Tab>
+</Tabs>
+
+<ModelTable kind="transcription" />
+
+To tell speakers apart in a short recording, see
+[Conversations around one microphone](/docs/guides/realtime#conversations-around-one-microphone).
+For a microphone button in a web page, see
+[Dictation](/docs/guides/realtime#dictation-and-hands-free-controls).

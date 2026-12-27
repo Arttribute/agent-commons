@@ -1,0 +1,204 @@
+---
+title: Set up with an AI assistant
+description: Let Claude Code, Cursor, Codex or another coding assistant set up projects, keys and code for you.
+---
+
+Your assistant can do the whole setup. You approve one sign-in in your browser,
+and the key goes straight into an env file without passing through the chat.
+
+## The quick way
+
+Paste this into any assistant that can run commands:
+
+```
+Set up Agent Commons in this project.
+Read https://docs.agentcommons.io/llms.txt first.
+Then run: npx -y @agent-commons/cli init --yes
+I will approve the sign-in in my browser. Never print the key.
+```
+
+## Add the MCP server
+
+With the MCP server, an assistant can search these docs, set up projects and
+keys, try models, run agents and read your logs while it works.
+
+<Tabs items={['Claude Code', 'Cursor', 'Codex', 'VS Code', 'Other']}>
+  <Tab value="Claude Code">
+
+```bash
+claude mcp add agent-commons -- npx -y @agent-commons/cli mcp serve
+```
+
+  </Tab>
+  <Tab value="Cursor">
+
+Add this to `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "agent-commons": {
+      "command": "npx",
+      "args": ["-y", "@agent-commons/cli", "mcp", "serve"]
+    }
+  }
+}
+```
+
+  </Tab>
+  <Tab value="Codex">
+
+```bash
+codex mcp add agent-commons -- npx -y @agent-commons/cli mcp serve
+```
+
+  </Tab>
+  <Tab value="VS Code">
+
+Add this to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "agent-commons": {
+      "command": "npx",
+      "args": ["-y", "@agent-commons/cli", "mcp", "serve"]
+    }
+  }
+}
+```
+
+  </Tab>
+  <Tab value="Other">
+
+Run this command as a stdio server:
+
+```bash
+npx -y @agent-commons/cli mcp serve
+```
+
+  </Tab>
+</Tabs>
+
+Then ask for what you want, such as "Set up Agent Commons here and build a
+support chat page."
+
+| Tool | What it does | Needs a sign-in |
+|---|---|---|
+| `search_docs`, `read_doc` | Find and read these pages | No |
+| `list_models` | Model IDs, prices and settings | No |
+| `sign_in` | Give you a link and a code to approve | |
+| `list_projects`, `create_project` | Work with projects | Yes |
+| `create_api_key` | Save a key to the env file. The answer never contains it | Yes |
+| `list_requests`, `get_stats` | Read logs, errors and response times | Yes |
+| `try_model` | Send one message to a model | Uses the saved key |
+| `list_agents`, `create_agent`, `run_agent` | Work with agents | Uses the saved key |
+
+### Docs only
+
+If an assistant only needs to read, give it the docs server. It has no sign-in
+and cannot change anything.
+
+```bash
+claude mcp add --transport http agent-commons-docs https://docs.agentcommons.io/mcp
+```
+
+## How access works
+
+The setup follows the OAuth device flow
+([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)), the same one that
+command line tools for GitHub and cloud providers use.
+
+<Steps>
+  <Step>
+    **The assistant asks**
+
+    `init` or `sign_in` returns a link and a short code. It cannot approve the
+    request itself.
+  </Step>
+  <Step>
+    **You approve**
+
+    Open the link, check that the code matches and approve. The sign-in is
+    stored on your computer in `~/.agc/config.json`, readable only by you.
+  </Step>
+  <Step>
+    **The key goes to a file**
+
+    The key is written to `.env.local` or `.env` and that file is added to
+    `.gitignore`. The command prints only the first characters. It refuses to
+    write to a file that git already tracks.
+  </Step>
+</Steps>
+
+To take access away, revoke the key under
+[Keys](https://www.agentcommons.io/developers/keys) and run
+`npx -y @agent-commons/cli logout`.
+
+### Give it only what it needs
+
+Choose what the key may do with `--access`. The default is `app`.
+
+| Access | What the key may do |
+|---|---|
+| `app` | Models, agents, computers and files. It cannot delete files |
+| `models` | Chat, media, voice and checks, with storage for what they make |
+| `agents` | Agents with all of their tools, sessions, tasks and workflows, and their computers |
+| `read` | Look at agents, files, usage and spending. It cannot change or spend anything |
+
+To put a ceiling on spending while an assistant experiments, use a separate
+project with a monthly budget. Set it under
+[Limits](https://www.agentcommons.io/developers/limits).
+
+## For scripts and assistants
+
+`init` never waits for input when you pass `--yes`, and prints one JSON object
+with `--json`.
+
+```bash
+npx -y @agent-commons/cli init --project prj_123 --access models --yes --json
+```
+
+```json
+{
+  "project": { "id": "prj_123", "name": "Support bot", "environment": "development" },
+  "key": { "prefix": "csk_test_a1b2", "file": ".env", "variable": "AGENT_COMMONS_API_KEY", "created": true },
+  "test": { "ok": true, "model": "gpt-5.4-mini", "ms": 1240 },
+  "docs": { "index": "https://docs.agentcommons.io/llms.txt" }
+}
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Ready |
+| 1 | It stopped. `error` says why. If there are several projects, `choices` lists them |
+| 2 | The key was saved, but the test call failed. `test.fix` says what to do |
+
+If nobody approves in time, run the same command again. It continues with the
+same link while that link still works.
+
+In CI there is nobody to approve, so create a key in the console and store it as
+a secret named `AGENT_COMMONS_API_KEY`.
+
+## Docs that assistants can read
+
+| Address | What it is |
+|---|---|
+| [`/llms.txt`](https://docs.agentcommons.io/llms.txt) | A short map of every page |
+| [`/llms-full.txt`](https://docs.agentcommons.io/llms-full.txt) | All pages in one file |
+| `/docs/<page>.md` | Any page as Markdown. Asking for `text/markdown` at the normal address works too |
+| [`/openapi.json`](https://docs.agentcommons.io/openapi.json) | The endpoints a project key can call |
+| `/api/docs/search?q=…` | Search results as JSON |
+| `/mcp` | Search, read and list models over MCP |
+
+## Check its work
+
+Ask the assistant to run the code, then confirm that the call arrived:
+
+```bash
+npx -y @agent-commons/cli requests --status error
+npx -y @agent-commons/cli requests stats
+```
+
+Each failed request shows its reason, so an assistant can usually fix the cause
+by itself.

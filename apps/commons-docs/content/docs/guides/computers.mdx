@@ -1,6 +1,6 @@
 ---
-title: Cloud Computers
-description: Give an agent a persistent Linux box with a shell, a filesystem, and a browser.
+title: Agent computers
+description: Give an agent its own Linux computer with a terminal, files and a browser.
 ---
 
 Some work does not fit in a tool call. Installing dependencies, running a build,
@@ -9,6 +9,8 @@ a machine.
 
 Every agent can have exactly one **persistent computer**. Its filesystem
 survives sleep and restart; only the compute stops.
+
+[Try it in the playground](https://www.agentcommons.io/developers/play/computers).
 
 ## Enable one
 
@@ -26,7 +28,7 @@ const { data: computer } = await commons.agents.getComputer(agentId);
 
 | State | Meaning |
 |---|---|
-| `off` | Disabled — no volume, no compute |
+| `disabled` | Switched off, with no files and nothing billed |
 | `sleeping` | Volume kept, compute stopped, nothing billed for time |
 | `starting` | Waking |
 | `running` | Ready for commands |
@@ -94,8 +96,17 @@ agc computer resize --agent <agentId> --gpu-type nvidia-l4 --gpu-count 1
 | `gpuType` | `nvidia-t4` · `nvidia-l4` · `nvidia-a10` · `nvidia-a100` · `nvidia-h100` · `nvidia-h200` · `nvidia-b200` |
 | `gpuCount` | `0` removes the GPU |
 
-Which profiles you can reach depends on your plan — see
-[Billing](/docs/guides/billing).
+| Size | vCPU | Memory | Storage | Price while awake |
+|---|---|---|---|---|
+| `starter` | 1 | 2 GB | 10 GB | $0.09 an hour |
+| `standard` | 2 | 4 GB | 20 GB | $0.18 an hour |
+| `performance` | 4 | 8 GB | 50 GB | $0.36 an hour |
+| `gpu` | 8 | 32 GB | 100 GB | $2.40 an hour |
+
+You need either a [plan](/docs/guides/billing#plans) that includes computers, or
+money in your [developer balance](/docs/guides/scaling#pay-as-you-go). With a
+balance you can use every size except `gpu`, and up to three computers can be
+awake at once.
 
 ## Giving an agent the keys
 

@@ -1,158 +1,125 @@
 ---
 title: Authentication
-description: Credentials, scopes, and rate limits for the Agent Commons API.
+description: Project keys, what they may do and how to keep them safe.
 ---
 
-Every request to `https://api.agentcommons.io` carries a bearer token. The
-gateway resolves it to a principal — a user, an agent, or a service — checks the
-scope the route requires, applies rate limits, and forwards a signed principal
-envelope to the platform. Your public credential never reaches an internal
-service.
+Send a project key as a bearer token with every request:
 
 ```http
 Authorization: Bearer csk_live_xxx
-Content-Type: application/json
 ```
 
-## Credential types
-
-| Type | Looks like | Use it for |
-|---|---|---|
-| **Project API key** | `csk_live_…` / `csk_test_…` | Servers, CI, scripts. Scoped, revocable, tied to a workspace project. |
-| **Identity access token** | JWT | Interactive apps and the CLI, via OAuth. Short-lived, refreshed automatically. |
-| **Legacy principal key** | `sk-ac-…` | Existing automation. Still accepted; prefer project keys for anything new. |
-
-### Project API keys
-
-Create one at
-[auth.agentcommons.io/platform](https://auth.agentcommons.io/platform), in the
-web app under **Settings → API keys**, or from the terminal:
+## Get a key
 
 ```bash
-agc keys projects create --name "Production"
-agc keys create --name "CI" --scopes agents:read,agents:run
-agc keys list
-agc keys revoke <keyId>
+npx -y @agent-commons/cli init
 ```
 
-The full key is shown exactly once. Only its prefix and a hash are stored, so a
-lost key must be revoked and replaced. A key defaults to every scope its
-project holds — narrow it with `--scopes`. A project is either a `live` or a
-`test` environment, and its keys are prefixed to match.
+Or create one under [Keys](https://www.agentcommons.io/developers/keys) in the
+console. A key belongs to one [project](/docs/guides/workspaces#projects). It
+starts with `csk_live_` in a production project and `csk_test_` in development
+and staging. The full key is shown once, because only a hash of it is stored.
 
-### OAuth for people
+## What a key may do
 
-`agc login` runs the OAuth **device flow**: it requests a code, prints a URL
-plus a one-time code, and polls until you approve in the browser. The resulting
-session token is exchanged for short-lived access tokens and refreshed on
-demand. Nothing but the token file at `~/.agc/config.json` (mode `0600`) is
-stored locally.
+Give each key only what its app needs. These sets cover most apps:
 
-Web applications use the standard authorization-code flow against
-`https://auth.agentcommons.io`. The SDK accepts the result as `identityToken`,
-which it uses for the developer-project endpoints:
+| Set | `--access` | What it allows |
+|---|---|---|
+| Everything an app needs | `app` | Models, agents, computers and files. It cannot delete files |
+| Models only | `models` | Chat, media, voice and checks, with storage for what they make |
+| Agents and their computers | `agents` | Create, change and run agents with all of their tools |
+| Read only | `read` | Look at agents, files, usage and spending |
 
-```typescript
-const commons = new CommonsClient({
-  apiKey: accessToken,      // platform calls
-  identityToken: sessionToken, // projects and project keys
-});
-```
+You can also pick single permissions, called scopes:
 
-## Scopes
-
-The gateway maps method and path to a required scope. A credential missing it
-gets `403` with `permission_error`.
-
-| Scope | Grants |
+| Scope | Allows |
 |---|---|
-| `agents:create` | `POST /v1/agents` |
-| `agents:read` | Any `GET` under `/v1/agents` |
-| `agents:write` | Any other write under `/v1/agents` |
-| `agents:run` | `POST /v1/agents/run`, `/run/stream`, and `/v1/agents/:id/trigger` |
-| `compute:read` | Reads under `/v1/compute` |
-| `compute:write` | Writes under `/v1/compute` |
-| `activity:read` | Activity event queries |
-| `usage:read` | `/v1/usage` |
+| `runtime:chat` | `POST /v1/chat/completions` |
+| `runtime:media` | `/v1/runtime/media` for images, video and music |
+| `runtime:speech` | `POST /v1/runtime/speech` |
+| `runtime:transcribe` | `POST /v1/audio/transcriptions` |
+| `runtime:realtime` | `/v1/realtime/calls` for live voice |
+| `runtime:decisions` | `POST /v1/runtime/decisions` for checks |
+| `agents:run` | `POST /v1/agents/run` and `/run/stream` |
+| `agents:read`, `agents:create`, `agents:write` | List, create and change agents |
+| `compute:read`, `compute:write` | See agent computers, wake them and run commands |
+| `storage:read`, `storage:write`, `storage:delete` | List, upload and delete files in `/v1/storage/objects` |
+| `usage:read`, `activity:read`, `billing:read` | Read usage, activity and spending |
 
-Routes outside those prefixes are authorized by ownership rather than scope: the
-platform checks that the principal owns the agent, tool, workflow, or space
-being touched.
+A call without the right scope gets a 403 that names the scope it needs.
 
-## Acting on behalf of a user
+### Which routes a key reaches
 
-Service integrations that manage resources for many users send the owner in a
-header alongside their own credential:
+A key with any model, storage or `billing:read` permission can call only the
+routes in the table above. That keeps a leaked app key away from the rest of
+your account.
 
-```http
-Authorization: Bearer csk_live_xxx
-x-initiator: 0xabc…
-```
+To manage sessions, tasks, workflows, tools, skills, knowledge or memory, use a
+key that holds agent permissions alone, such as `--access agents`.
 
-The SDK sets it for you from the `initiator` option:
+An agent uses its own tools, memory and knowledge whichever key runs it, with
+one exception. A key that has model permissions and `agents:run`, but not
+`agents:read`, runs agents for text alone: no tools and no saved conversation.
 
-```typescript
-const commons = new CommonsClient({
-  apiKey: process.env.COMMONS_API_KEY,
-  initiator: userAddress,
-});
-```
+## Keep keys safe
 
-## Checking who you are
-
-```bash
-agc whoami
-```
+- Keep them on a server. A key in a web page or a mobile app can be copied by anyone.
+- Use one key for each app and environment, so you can revoke one without stopping the others.
+- Set an expiry date for keys you share with contractors or use for a test.
+- Replace a key without downtime. Rotating makes a new key and keeps the old one working for up to 7 days.
 
 ```bash
-curl https://api.agentcommons.io/v1/auth/me \
-  -H "Authorization: Bearer $COMMONS_API_KEY"
+npx -y @agent-commons/cli keys list
+npx -y @agent-commons/cli keys rotate <keyId> --env-file .env
+npx -y @agent-commons/cli keys revoke <keyId>
 ```
 
-```json
-{ "principalId": "0xabc…", "principalType": "user" }
+## Check a key
+
+```bash
+curl https://api.agentcommons.io/v1/identity \
+  -H "Authorization: Bearer $AGENT_COMMONS_API_KEY"
 ```
-
-## Rate limits
-
-| Layer | Default | Keyed on |
-|---|---|---|
-| Gateway | 600 requests/minute | Project, or actor when there is no project |
-| Platform routes | 120 requests/minute | Agent |
-| Sensitive routes | Lower per-route limits | User |
-
-Exceeding a limit returns `429` with a `Retry-After` value in the message.
-Limiter state is shared across instances, so scaling horizontally does not
-multiply your allowance.
-
-## Errors
-
-The gateway returns a typed envelope:
 
 ```json
 {
-  "error": {
-    "type": "authentication_error",
-    "message": "Missing or invalid Commons credential",
-    "requestId": "req_9f2c…"
-  }
+  "actorId": "usr_AsgxxCkACnJmyXwZpqmdHA",
+  "actorType": "user",
+  "scopes": ["runtime:chat", "agents:run"],
+  "credentialType": "project_api_key"
 }
 ```
 
-| Status | `type` | Usual cause |
-|---|---|---|
-| 400 | — | Malformed body or parameters |
-| 401 | `authentication_error` | Missing, expired, or revoked credential |
-| 403 | `permission_error` | Valid credential, missing scope or not the owner |
-| 404 | `not_found` | Unknown route or resource |
-| 429 | `rate_limit_error` | Over the limit — back off and retry |
-| 5xx | — | Server error; `requestId` identifies the request in logs |
+`actorId` is the account that pays. For a team project it is the workspace.
 
-Quote `requestId` when reporting a problem — it is echoed on every response as
-the `x-request-id` header.
+## People who use your app
 
-## Local development
+You do not need a key for each person. Send a random ID of your own with the
+call, so each person gets a fair share of your limits and you can see what they
+cost:
 
-Running the API yourself? Set `API_AUTH_REQUIRED=false` in
-`apps/commons-api/.env` to skip enforcement entirely. Never set it anywhere a
-real credential could reach.
+```typescript
+const person = commons.forUser(user.randomId);
+```
+
+Over HTTP, send it as the `commons-end-user` header. See
+[Apps with many users](/docs/guides/scaling).
+
+## Signing in as yourself
+
+The command line and the web app act for a person instead of a project. They use
+OAuth against `https://auth.agentcommons.io`: the device flow in a terminal, and
+the authorization code flow on the web. These credentials last a short time and
+renew themselves.
+
+```bash
+npx -y @agent-commons/cli login
+npx -y @agent-commons/cli whoami
+```
+
+Clients that support OAuth discovery can start from
+`https://api.agentcommons.io/.well-known/oauth-protected-resource`.
+
+Older keys that start with `sk-ac-` still work. Use project keys for anything
+new.
