@@ -13,6 +13,7 @@ import {
   Post,
   Req,
   ServiceUnavailableException,
+  UseGuards,
 } from '@nestjs/common';
 import {
   S3Client,
@@ -37,6 +38,7 @@ import {
   storagePrefix,
   mediaType,
 } from './storage.controller';
+import { ProjectHomeGuard } from './project-home.guard';
 
 export { mediaPlan } from './media-plan';
 
@@ -156,6 +158,7 @@ function receipts(req: ProjectRequest, id: string) {
 // private receipts coordinate retries across API replicas. After worker
 // interruption status expires to failed. Never resubmit a paid provider task.
 @Controller({ version: '1', path: 'runtime/media' })
+@UseGuards(ProjectHomeGuard)
 export class PartnerMediaController {
   private readonly logger = new Logger(PartnerMediaController.name);
   private readonly s3 = new S3Client({

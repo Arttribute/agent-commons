@@ -8,6 +8,7 @@ import {
   ProjectBillingInterceptor,
   attributed,
 } from '../credit/project-billing';
+import { ProjectHomeGuard } from './project-home.guard';
 import { StatementController, period } from './statement.controller';
 import { firstValueFrom, defer } from 'rxjs';
 import { Readable } from 'node:stream';
@@ -66,6 +67,20 @@ describe('private developer storage', () => {
     Object.assign(storage, { s3: { send }, totals });
     return { storage, send, payer, transferred, total: () => now };
   }
+  it('finds the files of a project that has moved where they were first put', async () => {
+    const before = storagePrefix({ principal: { ...principal } } as any, 'read');
+    const moved = { principal: { ...principal, workspaceId: 'team', principalId: 'team' } } as any;
+    expect(storagePrefix(moved, 'read')).not.toBe(before);
+    const guard = (rows: unknown[]) =>
+      new ProjectHomeGuard({ execute: async () => rows } as any).canActivate({
+        switchToHttp: () => ({ getRequest: () => moved }),
+      } as any);
+    expect(await guard([])).toBe(true);
+    expect(moved.principal.filesWorkspaceId).toBeUndefined();
+    await guard([{ id: 'w' }]);
+    expect(storagePrefix(moved, 'read')).toBe(before);
+    expect(() => storagePrefix({ principal: { ...moved.principal, scopes: [] } } as any, 'read')).toThrow();
+  });
   it('derives each private prefix from both gateway claims and enforces scope before reading bytes', async () => {
     const { storage, send } = setup();
     const prefix = storagePrefix(req, 'read');

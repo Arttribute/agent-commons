@@ -25,6 +25,17 @@ export const sameOwner = (account: string) =>
 export const isBalance = (principalId: string) =>
   principalId.startsWith(balancePrefix);
 
+/**
+ * A team workspace owns things under its own ID. It has no plan, so its balance
+ * also pays for what its agents do by themselves, such as scheduled tasks.
+ */
+export const isTeam = (principalId?: string | null) =>
+  Boolean(principalId?.startsWith('wsp_'));
+
+/** Whether this owner's developer balance pays for the work at hand. */
+export const paysByUse = (principalId: string) =>
+  isTeam(principalId) || origin.getStore()?.principalId === principalId;
+
 export function sendRetryAfter(
   res: { headersSent?: boolean; setHeader?: (n: string, v: string) => unknown } | undefined,
   error: unknown,

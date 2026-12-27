@@ -52,6 +52,30 @@ export type ProjectAccess = {
   permissions: string[];
 };
 
+export type AppAllowance = { answersAtOnce: number; requestsPerMinute: number; userAnswersAtOnce: number; userRequestsPerMinute: number };
+/** What moving a project would take along, and whether its new workspace can pay. */
+export type ProjectMove = {
+  from: { id: string; name: string; kind: "personal" | "team" };
+  to: { id: string; name: string; kind: "personal" | "team" };
+  /** Working keys. They stay the same, so the app needs no change. */
+  keys: number;
+  /** People who lose access because they are not in the other workspace. */
+  leaving: number;
+  files: { bytes: number; count: number };
+  /** Agents the project has run in the last 90 days. Choose which ones go with it. */
+  agents: {
+    agentId: string; name: string; avatar: string | null; calls: number;
+    /** Other projects of the same owner that run this agent, and would lose it. */
+    others: number;
+    /** Its wallet, and any money in it, goes along. */
+    wallet: boolean;
+    /** Skills and tools of yours that stay with you. */
+    skills: number; tools: number;
+  }[];
+  limits: { now: AppAllowance; after: AppAllowance };
+  pays: { active: boolean; balanceUsd: number; credits: number };
+};
+
 export type StatsRange = "1h" | "24h" | "7d" | "30d" | "90d";
 type Counts = {
   requests: number;
@@ -132,7 +156,7 @@ export function platformApi(send: Send) {
     /** Stops every key in the workspace at once. Only its owner can do this. */
     closeWorkspace: (workspaceId: string) => send<void>("DELETE", space(workspaceId)),
     /** Who changed what, newest first. */
-    activity: (workspaceId: string, before?: string) => send<{ data: WorkspaceActivity[] }>("GET", `${space(workspaceId)}/activity${search({ before })}`),
+    activity: (workspaceId: string, before?: string) => send<{ data: { events: WorkspaceActivity[]; next: string | null } }>("GET", `${space(workspaceId)}/activity${search({ before })}`),
 
     listMembers: (workspaceId: string) => send<{ data: { members: WorkspaceMember[]; invites: WorkspaceInvite[] } }>("GET", `${space(workspaceId)}/members`),
     setRole: (workspaceId: string, userId: string, role: WorkspaceRole) =>
@@ -141,8 +165,12 @@ export function platformApi(send: Send) {
     removeMember: (workspaceId: string, userId: string, options: { keepKeys?: boolean } = {}) =>
       send<void>("DELETE", `${space(workspaceId)}/members/${id(userId)}${options.keepKeys ? "?keepKeys=true" : ""}`),
 
-    /** Emails a link that lasts seven days. */
-    invite: (workspaceId: string, params: { email: string; role?: Exclude<WorkspaceRole, "owner"> }) =>
+    /** Makes someone in the workspace its owner, and gives you another role. Only an owner can do this. */
+    handOver: (workspaceId: string, params: { userId: string; role?: Exclude<WorkspaceRole, "owner"> }) =>
+      send<{ data: Workspace }>("POST", `${space(workspaceId)}/handover`, params),
+
+    /** Emails a link that lasts seven days. Only an owner can invite another owner. */
+    invite: (workspaceId: string, params: { email: string; role?: WorkspaceRole }) =>
       send<{ data: SentInvite }>("POST", `${space(workspaceId)}/invites`, params),
     resendInvite: (workspaceId: string, inviteId: string) =>
       send<{ data: SentInvite }>("POST", `${space(workspaceId)}/invites/${id(inviteId)}/resend`),
@@ -155,6 +183,13 @@ export function platformApi(send: Send) {
     /** Rename, describe, archive or restore a project. An archived project's keys stop working. */
     updateProject: (projectId: string, changes: { name?: string; description?: string | null; environment?: DeveloperProject["environment"]; status?: "active" | "archived" }) =>
       send<{ data: DeveloperProject }>("PATCH", project(projectId), changes),
+    /** What moving the project to another workspace would do. Changes nothing. */
+    previewMove: (projectId: string, workspaceId: string) =>
+      send<{ data: ProjectMove }>("GET", `${project(projectId)}/move${search({ workspaceId })}`),
+    /** Moves a live project to a team workspace. Its keys, files, limits and history go along, and its app keeps running.
+     * Leave out `agentIds` to take every agent that no other project of yours runs. */
+    moveProject: (projectId: string, params: { workspaceId: string; agentIds?: string[] }) =>
+      send<{ data: ProjectAccess & { agents: string[] } }>("POST", `${project(projectId)}/move`, params),
     renameApiKey: (keyId: string, name: string) => send<{ data: DeveloperApiKey }>("PATCH", `/api/platform/api-keys/${id(keyId)}`, { name }),
     /** A new key with the same permissions. The old one keeps working for `graceHours`, 24 unless you say otherwise. */
     rotateApiKey: (keyId: string, graceHours = 24) =>

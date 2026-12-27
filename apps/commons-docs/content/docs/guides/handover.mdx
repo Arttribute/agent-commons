@@ -1,0 +1,128 @@
+---
+title: Hand over a project
+description: Make someone else the owner of a live app, from its API keys to its billing.
+---
+
+You can give a running project to a teammate, a client or a new company. Its API
+keys stay the same, so the app needs no change and keeps answering while you do
+it.
+
+A project belongs to a workspace, and a workspace has an owner who pays. So a
+handover has three steps:
+
+1. Move the project to a team workspace of its own.
+2. Invite the person who takes over.
+3. Hand the workspace to them.
+
+If the project is already in a team workspace that holds nothing else, start at
+step 2.
+
+## 1. Move the project
+
+<Tabs items={["Console", "CLI", "TypeScript"]}>
+  <Tab value="Console">
+
+Open [Settings](https://www.agentcommons.io/developers/settings) for the project
+and select **Move project**. Choose **A new team workspace** and name it after
+the team that will own it. You then see what goes along and what stays, before
+anything changes.
+
+  </Tab>
+  <Tab value="CLI">
+
+```bash
+agc workspaces create "Lantern"
+agc keys projects move prj_123 --to Lantern --dry-run
+agc keys projects move prj_123 --to Lantern
+```
+
+  </Tab>
+  <Tab value="TypeScript">
+
+```typescript
+const commons = new CommonsClient({ identityToken });
+
+const { data: workspace } = await commons.developer.createWorkspace({ name: "Lantern" });
+const { data: plan } = await commons.developer.previewMove("prj_123", workspace.id);
+
+if (plan.pays.balanceUsd > 0) {
+  await commons.developer.moveProject("prj_123", { workspaceId: workspace.id });
+}
+```
+
+  </Tab>
+</Tabs>
+
+<Callout type="warn">
+  Add money to the new workspace before you move the project. From the moment it
+  moves, the new workspace pays, and an app that nobody pays for stops answering.
+  Your own plan credits stay with you.
+</Callout>
+
+| Goes along | Stays with you |
+|---|---|
+| API keys, unchanged | Your balance, cards and past bills |
+| Files, limits, budget, logs and usage history | Skills and tools you own that an agent used |
+| The agents it runs, with their chats, tasks, computers and wallets | Agents your other projects run too, unless you choose them |
+
+An agent with a wallet takes the money in it along. Move that money out first if
+you want to keep it.
+
+## 2. Invite the next owner
+
+Open [Team](https://www.agentcommons.io/developers/team), select **Invite** and
+enter their email address. Invite them as an admin if you want to work side by
+side for a while, or as an owner if they should have everything at once. Only an
+owner can invite another owner.
+
+```bash
+agc workspaces invite ana@example.com --role admin --workspace Lantern
+```
+
+## 3. Hand it over
+
+Once they have joined, open **Settings**, then **Workspace**, and select **Hand
+over**. Choose the new owner, and what you can still do afterwards. You can stay
+as an admin, member, billing contact or viewer, or leave.
+
+```bash
+agc workspaces handover ana@example.com --workspace Lantern --then admin
+```
+
+```typescript
+const { data } = await commons.developer.listMembers(workspace.id);
+const next = data.members.find((member) => member.email === "ana@example.com")!;
+await commons.developer.handOver(workspace.id, { userId: next.userId, role: "admin" });
+```
+
+In the console, this also removes your saved card and sends receipts to the new
+owner. From the CLI or code, do both on the
+[Billing](https://www.agentcommons.io/developers/billing) page before you hand
+over.
+
+## For the new owner
+
+You now own the projects, keys, team and billing. Do these in your first week:
+
+1. **Add your card.** Open [Billing](https://www.agentcommons.io/developers/billing),
+   add money and switch on automatic top-up. The old owner's card is gone, so
+   nothing refills the balance until you do.
+2. **Replace the API keys.** Whoever set the app up may still have a copy. In
+   [API keys](https://www.agentcommons.io/developers/keys), choose **Replace with
+   a new key**. The old key keeps working for 24 hours while you change your
+   app.
+3. **Check the team.** Remove anyone who no longer needs access.
+4. **Look at the agents.** The [agent playground](https://www.agentcommons.io/developers/play/agents)
+   shows each one with its instructions and model, and lets you change them.
+
+Every step is written down under **Activity** in the workspace settings.
+
+## Outside Agent Commons
+
+An app usually depends on more than one account. Hand these over with their own
+providers:
+
+- hosting, domain and DNS
+- source code
+- database and file storage of your own
+- email, payments and analytics

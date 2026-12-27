@@ -1,5 +1,6 @@
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
-import { answerMessage } from './final-answer';
+import { answerMessage, dropRequestCopy } from './final-answer';
+import { LOADED_AGENT } from './loaded-agent';
 import { partnerInstructions, partnerStream, partnerTurn } from './partner-turn';
 import { AppMeter } from '~/capacity/app-meter.service';
 import { APPLICATION_MODEL_ACCESS, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
@@ -52,7 +53,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
-import { map, omit } from 'lodash';
+import { omit } from 'lodash';
 import {
   ChatCompletionMessageParam,
   ChatCompletionTool,
@@ -110,6 +111,12 @@ import { DATA_EXECUTION_CONTRACT, requiresComputedData, shouldOfferCreativeMedia
 const got = import('got');
 
 const app = typia.llm.application<CommonTool & WalletTool, 'chatgpt'>();
+
+/**
+ * Characters allowed for the fixed parts of a prompt when credits are first
+ * held. A longer prompt is still checked in full before the model is called.
+ */
+const FIRST_CALL_PROMPT_ALLOWANCE = 40_000;
 
 const COMMONS_COPILOT_AVATAR = '/commons-copilot.png';
 
@@ -395,9 +402,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     string,
     { agent: ReturnType<AgentService['getAgent']>; until: number }
   >();
-  private recentAgent(input: { agentId: string }) {
+  private recentAgent(input: { agentId: string; fresh?: boolean }) {
     const known = this.recentAgents.get(input.agentId);
-    if (known && known.until > Date.now()) return known.agent;
+    if (!input.fresh && known && known.until > Date.now()) return known.agent;
     if (this.recentAgents.size > 1_000) this.recentAgents.clear();
     const agent = this.getAgent(input);
     this.recentAgents.set(input.agentId, { agent, until: Date.now() + 5_000 });
@@ -486,7 +493,6 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     },
     sessionId: string,
     childSessionsInfo: string,
-    memoryBlock = '',
     sessionTasks: Array<{
       taskId: string;
       title: string;
@@ -660,7 +666,6 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       ## CURRENT CONTEXT
       Current date/time: ${currentTime.toISOString()}
       Session ID: ${sessionId}
-      ${memoryBlock}
       ${taskBlock}
       ${computerBlock}
       ${skillsBlock}
@@ -675,62 +680,53 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async createAgentSession(
-    agentId: string,
-    sessionId: string,
-    firstUserMessage = '',
-    useAgentMemory = true,
-  ) {
-    const [
-      agent,
-      childSessions,
-      memoryBlock,
-      sessionTasks,
-      computerBlock,
-      skillsBlock,
-      appsBlock,
-    ] = await Promise.all([
-      this.getAgent({ agentId }),
-      this.optionalPromptContext('child sessions', this.getChildSessions(sessionId), []),
-      firstUserMessage && useAgentMemory
-        ? this.optionalPromptContext('memory', this.memoryService.buildMemoryBlock(agentId, firstUserMessage), '')
-        : Promise.resolve(''),
-      this.optionalPromptContext('tasks', this.taskExecution.listSessionTasks(sessionId), []),
+  /** Platform, added, MCP and space tools this agent may call. */
+  private async loadRunTools(agent: Awaited<ReturnType<AgentService['getAgent']>>, agentId: string, spaceId?: string) {
+    const staticToolDefs = filterPlatformToolsForAgent(app.functions, agent).map((tool) => ({
+      type: 'function',
+      function: {
+        ...tool,
+        parameters:
+          tool?.parameters as unknown as ChatCompletionTool['function']['parameters'],
+      },
+    })) as ChatCompletionTool[];
+    const spaceToolDefs = (spaceId ? this.spaceTools.getToolsForSpace(spaceId) : []).map((spec) => ({
+      type: 'function',
+      function: {
+        name: spec.name,
+        description: spec.description || 'Space provided tool',
+        parameters: spec.parameters || { type: 'object', properties: {} },
+      },
+    })) as ChatCompletionTool[];
+    const toolDefs = await this.toolLoader.loadToolsForAgent({
+      agentId,
+      userId: agent.ownerUserId ?? agent.owner ?? undefined,
+      spaceId,
+      staticToolDefs,
+      spaceToolDefs,
+      endpoint: `http://localhost:${process.env.PORT}/v1/agents/tools`,
+    });
+    return { toolDefs, spaceToolDefs };
+  }
+
+  /**
+   * Memories that fit this message. An app that manages its own team gets none:
+   * they belong to the agent, and another member may have written them.
+   */
+  private async loadMemoryBlock(agentId: string, message: string, hosted: boolean) {
+    return hosted ? '' : this.optionalPromptContext('memory', this.memoryService.buildMemoryBlock(agentId, message), '');
+  }
+
+  /** The parts of the system prompt that come from saved state. */
+  private loadPromptContext(agentId: string, sessionId: string, requestText: string, sessionIsNew: boolean) {
+    return Promise.all([
+      // A session created by this run cannot have child sessions or tasks yet.
+      sessionIsNew ? [] : this.optionalPromptContext('child sessions', this.getChildSessions(sessionId), []),
+      sessionIsNew ? [] : this.optionalPromptContext('tasks', this.taskExecution.listSessionTasks(sessionId), []),
       this.optionalPromptContext('computer summary', this.computerService.buildComputerPrompt(agentId, sessionId), 'Computer summary is unavailable. Use computer tools to verify its actual state and workspace before acting.'),
-      this.optionalPromptContext('skills', this.skillService.buildPromptIndex(agentId, firstUserMessage), ''),
+      this.optionalPromptContext('skills', this.skillService.buildPromptIndex(agentId, requestText), ''),
       this.optionalPromptContext('apps', this.uiPlugins.buildAgentPromptBlock(agentId), ''),
     ]);
-    const childSessionsInfo =
-      childSessions.length > 0
-        ? `\n\nEXISTING CHILD SESSIONS:\nYou have the following ongoing conversations with other agents. Use these sessionIds to continue existing conversations instead of starting new ones:\n${childSessions
-            .map(
-              (cs) =>
-                `- Agent ${cs.childAgentId}: ${
-                  cs.title || 'Untitled conversation'
-                } (sessionId=${cs.childSessionId}, started: ${cs.createdAt})`,
-            )
-            .join('\n')}`
-        : '';
-
-    const messages: ChatCompletionMessageParam[] = [
-      {
-        role: 'system',
-        content: this.buildSystemPrompt(
-          agent,
-          sessionId,
-          childSessionsInfo,
-          memoryBlock,
-          sessionTasks,
-          computerBlock,
-          `${skillsBlock}${appsBlock}`,
-        ),
-      },
-    ];
-
-    // Tools and the selected model are already bound by the authenticated run.
-    // The caller consumes only messages; rebuilding a global tool list here
-    // adds an unrelated database scan to every new conversation.
-    return { messages };
   }
 
   /* ─────────────────────────  CHILD SESSION TRACKING  ───────────────────────── */
@@ -850,6 +846,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     /** Optional platform model for this turn, without mutating the agent. */
     model?: { provider: string; modelId: string };
     [APPLICATION_MODEL_ACCESS]?: ApplicationModelAccess;
+    [LOADED_AGENT]?: Awaited<ReturnType<AgentService['getAgent']>>;
     /** Uploaded chat file references. Raw bytes are never passed into LangGraph state. */
     attachments?: Array<{ fileId: string }>;
     /** User selected computer usage for this chat turn. */
@@ -902,6 +899,8 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
         let computerPreparationBlock = '';
         let computerUnavailable = false;
         let creditReservationId: string | undefined;
+        /** Credits already held for the first model call of this run. */
+        let heldCredits = 0;
         const emitStatus = (
           stage: string,
           status: StreamStatusState,
@@ -958,7 +957,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
         }
 
         try {
-          const agent = await this.getAgent({ agentId });
+          const agent = props[LOADED_AGENT] ?? (await this.getAgent({ agentId }));
           if (
             agent.isSystemManaged &&
             agent.isDefault &&
@@ -973,6 +972,8 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           emitStatus('agent', 'completed', `Loaded ${agent.name ?? 'agent'}`);
 
           let isNewSession = false;
+          /** The row this run inserted; a resumed chat is read below. */
+          let createdSession: Awaited<ReturnType<SessionService['createSession']>> | undefined;
           if (!currentSessionId) {
             emitStatus('session', 'running', 'Opening a new conversation');
             if (!spaceId) {
@@ -1004,6 +1005,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                 },
                 parentSessionId,
               });
+              createdSession = newSession;
               currentSessionId = newSession.sessionId;
               isNewSession = true;
               emitStatus(
@@ -1067,12 +1069,17 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             );
           }
 
-          const sessionRecord = await this.session.getSession({
-            id: currentSessionId,
-          });
+          const sessionRecord = createdSession ?? (await this.session.getSessionRow(currentSessionId));
           const knowledgeMode = props.knowledgeMode ?? sessionRecord?.runContext?.knowledgeMode ?? "auto";
           const knowledgeSpaceIds = props.knowledgeSpaceIds ?? sessionRecord?.runContext?.knowledgeSpaceIds ?? [];
-          if (props.knowledgeMode !== undefined || props.knowledgeSpaceIds !== undefined) await this.session.updateSession({ id: currentSessionId, delta: { runContext: { knowledgeMode, knowledgeSpaceIds } } });
+          const savedContext = sessionRecord?.runContext;
+          const contextSaved =
+            (props.knowledgeMode !== undefined || props.knowledgeSpaceIds !== undefined) &&
+            JSON.stringify([knowledgeMode, knowledgeSpaceIds]) !==
+              JSON.stringify([savedContext?.knowledgeMode, savedContext?.knowledgeSpaceIds])
+              ? this.session.updateSession({ id: currentSessionId, delta: { runContext: { knowledgeMode, knowledgeSpaceIds } } })
+              : undefined;
+          void contextSaved?.catch(() => undefined);
           // Chats opened before their first message (new chats and project
           // chats) exist without history; their first run starts the
           // conversation like any new session.
@@ -1112,6 +1119,70 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           );
           if (requestedEffort) effectiveModel.reasoningEffort = requestedEffort;
 
+          // None of these lookups depends on another or on the credit check, so
+          // they all start here and are awaited where they are used. A run that
+          // wakes a computer starts them afterwards, to describe the state it left.
+          const firstUserText = this.contentToText(
+            props.messages?.find((m) => m.role === 'user')?.content,
+          );
+          const latestUserMsg = this.contentToText(
+            props.messages?.findLast((m) => m.role === 'user')?.content,
+          );
+          const canvasRequest = canvasContextRequest(props.uiContext);
+          const canvasPrincipal = {
+            principalId: initiator,
+            principalType: 'user' as const,
+            workspaceId: null,
+          };
+          const startLookups = () => {
+            const work = {
+              tools: this.loadRunTools(agent, agentId, spaceId),
+              promptContext: this.loadPromptContext(agentId, currentSessionId!, firstUserText, !!createdSession),
+              session: computerRequest?.enabled
+                ? this.session.getSessionRow(currentSessionId!)
+                : Promise.resolve(sessionRecord),
+              memory: this.loadMemoryBlock(agentId, latestUserMsg, !!hostApplication),
+              copilot:
+                agent.isDefault && agent.isSystemManaged
+                  ? this.copilotService
+                      .buildRunContext(agentId, initiator, props.uiContext)
+                      .catch(
+                        (error) =>
+                          `## Commons Copilot context\nLive context lookup failed: ${error.message}`,
+                      )
+                  : Promise.resolve(''),
+              canvas:
+                canvasRequest && this.canvas
+                  ? this.canvas
+                      .buildAgentContext(canvasRequest, canvasPrincipal)
+                      .catch((error) => {
+                        this.logger.warn(
+                          `Canvas context unavailable: ${error.message}`,
+                        );
+                        return null;
+                      })
+                  : Promise.resolve(null),
+              project: this.projects
+                ? this.projects
+                    .buildRunContext(
+                      sessionRecord?.projectId ?? null,
+                      initiator,
+                      agentId,
+                      knowledgeMode !== 'off',
+                      knowledgeMode === 'selected' ? knowledgeSpaceIds : undefined,
+                    )
+                    .catch((error) => {
+                      this.logger.warn(`Project context unavailable: ${error.message}`);
+                      return null;
+                    })
+                : Promise.resolve(undefined),
+            };
+            // The run may stop, for example without credits, before it awaits these.
+            for (const pending of Object.values(work)) void pending.catch(() => undefined);
+            return work;
+          };
+          let lookups = computerRequest?.enabled ? undefined : startLookups();
+
           const billingOwnerId = agent.ownerUserId ?? agent.owner;
           if (
             !billingOwnerId &&
@@ -1122,7 +1193,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             );
           }
           if (billingOwnerId) {
-            const authorize = () => this.usageService.authorizeAgentRun({
+            const authorize = () => this.appMeter.authorizeRun({
               principalId: billingOwnerId,
               applicationModelAccess: props[APPLICATION_MODEL_ACCESS],
               workspaceId: agent.workspaceId,
@@ -1132,6 +1203,17 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               provider: effectiveModel.provider,
               modelId: effectiveModel.modelId,
               isByok: !!effectiveModel.apiKey,
+              // Hold enough for the first call now, so it needs no second trip.
+              expectedCall: {
+                promptCharacters:
+                  FIRST_CALL_PROMPT_ALLOWANCE +
+                  (agent.instructions?.length ?? 0) +
+                  latestUserMsg.length +
+                  (sessionRecord?.history?.length
+                    ? JSON.stringify(sessionRecord.history).length
+                    : 0),
+                maxOutputTokens: effectiveModel.maxTokens,
+              },
             });
             let reservation;
             try {
@@ -1146,17 +1228,15 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               reservation = await authorize();
             }
             creditReservationId = reservation?.reservationId;
+            heldCredits = reservation && 'amount' in reservation ? Number(reservation.amount) || 0 : 0;
           }
 
           // A new chat's title comes from a separate model call. Start it now
           // so it runs alongside the agent instead of delaying the final
           // reply. It never rejects: failures fall back to a local title.
-          const firstUserTextForTitle = this.contentToText(
-            props.messages?.find((m) => m.role === 'user')?.content,
-          );
           const pendingSessionTitle =
-            isNewSession && firstUserTextForTitle
-              ? this.generateSessionTitle(firstUserTextForTitle)
+            isNewSession && firstUserText
+              ? this.generateSessionTitle(firstUserText)
               : undefined;
 
           this.provenanceService.startRun({
@@ -1299,46 +1379,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             };
           }
 
-          // ✅ Load tools using centralized ToolLoaderService
+          lookups ??= startLookups();
           emitStatus('tools', 'running', 'Loading available tools');
-          const visiblePlatformTools = filterPlatformToolsForAgent(
-            app.functions,
-            agent,
-          );
-          const staticDefs = map(visiblePlatformTools, (_) => ({
-            type: 'function',
-            function: {
-              ..._,
-              parameters:
-                _?.parameters as unknown as ChatCompletionTool['function']['parameters'],
-            },
-          })) as ChatCompletionTool[];
-
-          // Load space-specific tools if in a space
-          let spaceToolDefs: ChatCompletionTool[] = [];
-          if (spaceId) {
-            const spaceToolSpecs = this.spaceTools.getToolsForSpace(spaceId);
-            spaceToolDefs = spaceToolSpecs.map((spec) => ({
-              type: 'function',
-              function: {
-                name: spec.name,
-                description: spec.description || 'Space provided tool',
-                parameters: spec.parameters || {
-                  type: 'object',
-                  properties: {},
-                },
-              },
-            })) as ChatCompletionTool[];
-          }
-
-          const toolDefs = await this.toolLoader.loadToolsForAgent({
-            agentId,
-            userId: agent.ownerUserId ?? agent.owner ?? undefined,
-            spaceId,
-            staticToolDefs: staticDefs,
-            spaceToolDefs: spaceToolDefs,
-            endpoint: `http://localhost:${process.env.PORT}/v1/agents/tools`,
-          });
+          const [{ toolDefs, spaceToolDefs }] = await Promise.all([lookups.tools, contextSaved]);
           emitStatus(
             'tools',
             'completed',
@@ -1374,8 +1417,11 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               _prompts: string[],
               runId: string,
             ) => {
+              const held = heldCredits;
+              heldCredits = 0;
               await this.usageService.authorizeModelCall({
                 reservationId: creditReservationId,
+                held,
                 provider: usageContext.provider,
                 modelId: usageContext.modelId,
                 prompts: _prompts,
@@ -2266,6 +2312,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               maxChars: 1, includeImageUrls: true,
             }));
             const reply = await llmWithTools.invoke([...s.messages, ...steering, ...toolImages]);
+            dropRequestCopy(reply);
             if (!reply.tool_calls?.length) {
               const missing = missingComputedArtifacts(liveSteering.request, attachmentContext?.attachments.map(file => file.name) ?? [], executedCalls, Boolean(props.cliContext));
               if (missing.length) {
@@ -2301,87 +2348,41 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             });
 
           let messages: Messages = [];
-          if (isNewSession) {
-            emitStatus('context', 'running', 'Preparing conversation context');
-            const firstMsg = props.messages?.find((m) => m.role === 'user');
-            const firstUserText = this.contentToText(firstMsg?.content);
-            const boot = await this.createAgentSession(
-              agentId,
-              currentSessionId,
-              firstUserText,
-              !hostApplication,
-            );
-            messages.push(
-              ...(boot.messages.map((m) => ({
-                ...m,
-                type: m.role,
-                content: m.content ?? '',
-              })) as any[]),
-            );
-            emitStatus('context', 'completed', 'Conversation context ready');
-          } else {
-            emitStatus('context', 'running', 'Loading conversation context');
-            // ✅ For existing sessions, load the full history including agent_speech entries
-            const currentSession = await this.session.getSession({
-              id: currentSessionId,
-            });
-
-            // Fetch agent and inject fresh persona/instructions for existing sessions
-            const firstMsg = props.messages?.find((m) => m.role === 'user');
-            const firstUserText = this.contentToText(firstMsg?.content);
-            const [
+          emitStatus('context', 'running', isNewSession ? 'Preparing conversation context' : 'Loading conversation context');
+          const [childSessions, sessionTasks, computerBlock, skillsBlock, appsBlock] =
+            await lookups.promptContext;
+          const childSessionsInfo =
+            childSessions.length > 0
+              ? `\n\nEXISTING CHILD SESSIONS:\nYou have the following ongoing conversations with other agents. Use these sessionIds to continue existing conversations instead of starting new ones:\n${childSessions
+                  .map(
+                    (cs) =>
+                      `- Agent ${cs.childAgentId}: ${
+                        cs.title || 'Untitled conversation'
+                      } (sessionId=${cs.childSessionId}, started: ${
+                        cs.createdAt
+                      })`,
+                  )
+                  .join('\n')}`
+              : '';
+          messages.push({
+            type: 'system',
+            role: 'system',
+            content: this.buildSystemPrompt(
               agent,
-              childSessions,
-              memoryBlock,
+              currentSessionId,
+              childSessionsInfo,
               sessionTasks,
               computerBlock,
-              skillsBlock,
-              appsBlock,
-            ] = await Promise.all([
-              this.getAgent({ agentId }),
-              this.optionalPromptContext('child sessions', this.getChildSessions(currentSessionId), []),
-              firstUserText && !hostApplication
-                ? this.optionalPromptContext('memory', this.memoryService.buildMemoryBlock(agentId, firstUserText), '')
-                : Promise.resolve(''),
-              this.optionalPromptContext('tasks', this.taskExecution.listSessionTasks(currentSessionId), []),
-              this.optionalPromptContext('computer summary', this.computerService.buildComputerPrompt(agentId, currentSessionId), 'Computer summary is unavailable. Use computer tools to verify its actual state and workspace before acting.'),
-              this.optionalPromptContext('skills', this.skillService.buildPromptIndex(agentId, firstUserText), ''),
-              this.optionalPromptContext('apps', this.uiPlugins.buildAgentPromptBlock(agentId), ''),
-            ]);
-            const childSessionsInfo =
-              childSessions.length > 0
-                ? `\n\nEXISTING CHILD SESSIONS:\nYou have the following ongoing conversations with other agents. Use these sessionIds to continue existing conversations instead of starting new ones:\n${childSessions
-                    .map(
-                      (cs) =>
-                        `- Agent ${cs.childAgentId}: ${
-                          cs.title || 'Untitled conversation'
-                        } (sessionId=${cs.childSessionId}, started: ${
-                          cs.createdAt
-                        })`,
-                    )
-                    .join('\n')}`
-                : '';
-
-            messages.push({
-              type: 'system',
-              role: 'system',
-              content: this.buildSystemPrompt(
-                agent,
-                currentSessionId,
-                childSessionsInfo,
-                memoryBlock,
-                sessionTasks,
-                computerBlock,
-                `${skillsBlock}${appsBlock}`,
-              ),
-            } as any);
-            emitStatus('context', 'completed', 'Conversation context ready');
-
+              `${skillsBlock}${appsBlock}`,
+            ),
+          } as any);
+          emitStatus('context', 'completed', 'Conversation context ready');
+          if (!isNewSession) {
             // Durable history is the cross-run source of truth. LangChain
             // persists these roles as human/ai, so normalize them back to
             // user/assistant before invoking the isolated run checkpoint.
             messages.push(
-              ...(restoreSessionMessages(currentSession?.history) as any[]),
+              ...(restoreSessionMessages((await lookups.session)?.history) as any[]),
             );
           }
 
@@ -2487,65 +2488,8 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             );
           }
 
-          // ── Inject relevant memories into the system prompt ───────────────
-          const latestUserMsg =
-            this.contentToText(
-              props.messages?.findLast((m) => m.role === 'user')?.content,
-            ) || undefined;
-          const canvasRequest = canvasContextRequest(props.uiContext);
-          const canvasPrincipal = {
-            principalId: initiator,
-            principalType: 'user' as const,
-            workspaceId: null,
-          };
-          // Memory, Copilot, Canvas and project context are independent
-          // lookups that all finish before the first model call, so run them
-          // together instead of one after another.
           const [memoryBlock, copilotContext, initialCanvasContext, projectContext] =
-            await Promise.all([
-              hostApplication
-                ? ''
-                : this.memoryService
-                    .buildMemoryBlock(agentId, latestUserMsg ?? '')
-                    .catch(() => ''),
-              agent.isDefault && agent.isSystemManaged
-                ? this.copilotService
-                    .buildRunContext(agentId, initiator, props.uiContext)
-                    .catch(
-                      (error) =>
-                        `## Commons Copilot context\nLive context lookup failed: ${error.message}`,
-                    )
-                : '',
-              canvasRequest
-                ? this.canvas
-                    ?.buildAgentContext(canvasRequest, canvasPrincipal)
-                    .catch((error) => {
-                      this.logger.warn(
-                        `Canvas context unavailable: ${error.message}`,
-                      );
-                      return null;
-                    })
-                : null,
-              this.projects
-                ? this.session
-                    .getSession({ id: currentSessionId! })
-                    .then((row: any) => row?.projectId)
-                    .catch(() => null)
-                    .then((projectId) =>
-                      this.projects!.buildRunContext(
-                        projectId ?? null,
-                        initiator,
-                        agentId,
-                        knowledgeMode !== "off",
-                        knowledgeMode === "selected" ? knowledgeSpaceIds ?? [] : undefined,
-                      ),
-                    )
-                    .catch((error) => {
-                      this.logger.warn(`Project context unavailable: ${error.message}`);
-                      return null;
-                    })
-                : undefined,
-            ]);
+            await Promise.all([lookups.memory, lookups.copilot, lookups.canvas, lookups.project]);
           let canvasContext = initialCanvasContext;
           // Show vision models exactly what attached notes mark.
           if (
@@ -2658,14 +2602,17 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           let loop = 0;
           const maxTaskCycles = Number(process.env.AGENT_MAX_TASK_CYCLES ?? 20);
           let finalResult = null;
-          await props.openSteering?.();
+          const steeringOpen = props.openSteering?.();
 
           while (loop++ < maxTaskCycles) {
             // ✅ Check for next executable task using new TaskExecutionService
-            const nextTask = liveSteering.stopped ? null : await this.taskExecution.getNextExecutableTask(
-              agentId,
-              currentSessionId,
-            );
+            const [nextTask] = await Promise.all([
+              liveSteering.stopped ? null : this.taskExecution.getNextExecutableTask(
+                agentId,
+                currentSessionId,
+              ),
+              steeringOpen,
+            ]);
 
             if (nextTask) {
               emitStatus(

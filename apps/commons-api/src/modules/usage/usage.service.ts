@@ -5,21 +5,67 @@ import { and, desc, eq, gte, lte, sql, sum } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit';
-import { billedApp, isBalance, sameOwner } from '~/credit/project-billing';
+import { isBalance, paysByUse, sameOwner } from '~/credit/project-billing';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { EntitlementsService } from '~/billing/entitlements.service';
 import { CREDIT_FUNDED_DEFAULT_MODELS, getModelInfo, HOSTED_FREE_MAX_ESTIMATED_TOKENS } from '~/modules/model-provider/model-registry';
 
 type InsertUsageEvent = InferInsertModel<typeof schema.usageEvent>;
+type Balance = { account: string; margin: number };
+/** Runs at once for an account that pays by use, when no app limit applies. */
+const TEAM_RUNS = 20;
 
 @Injectable()
 export class UsageService {
+  /** Who pays for each run in progress here. Undefined means plan credits. */
+  private readonly runs = new Map<string, Balance | undefined>();
+
   constructor(
     private db: DatabaseService,
     private credits: CreditService,
     private entitlements: EntitlementsService,
     @Optional() private developer?: DeveloperBillingService,
   ) {}
+
+  /**
+   * Work an app asks for, and everything a team does, is paid from the owner's
+   * developer balance once they have one. The rest uses plan credits.
+   */
+  private async balanceFor(principalId: string): Promise<Balance | undefined> {
+    return paysByUse(principalId) ? this.developer?.payer(principalId) : undefined;
+  }
+
+  /** The same for a run that has started, on whichever worker it is settled. */
+  private async balanceOfHold(reservationId: string): Promise<Balance | undefined> {
+    if (this.runs.has(reservationId)) return this.runs.get(reservationId);
+    const holder = this.developer && (await this.credits.holderOf(reservationId));
+    return holder && isBalance(holder) ? this.developer!.payer(sameOwner(holder)) : undefined;
+  }
+
+  /** In the account's own units: credits, or ten-thousandths of a dollar. */
+  private amount(costUsd: number, balance?: Balance) {
+    return balance ? this.developer!.units(costUsd, balance.margin) : this.credits.creditsForUsd(costUsd);
+  }
+
+  /** Tells an empty balance apart from used-up credits, and tops it up if asked to. */
+  private async from<T>(balance: Balance | undefined, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      const code = error instanceof HttpException ? (error.getResponse() as { code?: string })?.code : undefined;
+      if (!balance || code !== 'insufficient_credits') throw error;
+      this.toppedUp(balance);
+      throw new HttpException(
+        { code: 'insufficient_balance', message: 'Your developer balance is empty. Add money at agentcommons.io/developers.' },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+  }
+
+  /** Quick unless automatic top-up is on, and then it reads the balance itself. */
+  private toppedUp(balance: Balance) {
+    void this.developer?.spent(sameOwner(balance.account), 0).catch(() => undefined);
+  }
 
   /** Record a single LLM-call usage event. */
   async record(
@@ -46,9 +92,15 @@ export class UsageService {
     provider: string;
     modelId: string;
     isByok: boolean;
+    /** Size of the first model call, so its cost can be held straight away. */
+    expectedCall?: { promptCharacters: number; maxOutputTokens?: number };
+    /** Runs at once for an app that pays by use. Plans have their own limit. */
+    atOnce?: number;
   }) {
     if (process.env.CREDIT_DEBITS_ENABLED === 'false' && input.provider !== 'hosted-free') return null;
-    const entitlements = await this.checkModel(input);
+    const balance = input.provider === 'hosted-free' ? undefined : await this.balanceFor(input.principalId);
+    // Plans only decide which models plan credits can buy.
+    const entitlements = await this.checkModel({ ...input, anyTier: Boolean(balance) });
     if (input.provider === 'hosted-free') {
       if (!process.env.HOSTED_FREE_MODEL_BASE_URL || !process.env.HOSTED_FREE_MODEL_API_KEY) {
         throw new HttpException({ code: 'free_model_unavailable', message: 'The Commons Free model is unavailable.' }, HttpStatus.SERVICE_UNAVAILABLE);
@@ -63,17 +115,23 @@ export class UsageService {
       }
       return this.startHostedFreeRun(input.principalId, input.traceId);
     }
-    return this.credits.reserve({
-      principalId: input.principalId,
+    const hold = await this.from(balance, () => this.credits.reserve({
+      principalId: balance?.account ?? input.principalId,
       amount: Number(process.env.AGENT_RUN_RESERVATION_CREDITS || 1),
+      preferredAmount:
+        input.expectedCall && !input.isByok
+          ? this.amount(this.worstCase({ ...input, ...input.expectedCall }), balance)
+          : undefined,
       purpose: 'agent_run',
       idempotencyKey: `agent-run:${input.traceId}`,
       agentId: input.agentId,
       sessionId: input.sessionId,
       ttlSeconds: Number(process.env.AGENT_RUN_RESERVATION_TTL_SECONDS || 3600),
-      maxActive: entitlements.maxConcurrentRuns,
+      maxActive: balance ? Math.max(input.atOnce ?? 0, entitlements.maxConcurrentRuns, TEAM_RUNS) : entitlements.maxConcurrentRuns,
       metadata: { traceId: input.traceId, workspaceId: input.workspaceId },
-    });
+    }));
+    this.runs.set(hold.reservationId, balance);
+    return hold;
   }
 
   /** Whether this plan may use this model at all. */
@@ -125,7 +183,8 @@ export class UsageService {
   worstCase(input: {
     provider: string;
     modelId: string;
-    prompts: string[];
+    prompts?: string[];
+    promptCharacters?: number;
     maxOutputTokens?: number;
   }) {
     const model = getModelInfo(input.provider as any, input.modelId);
@@ -135,10 +194,12 @@ export class UsageService {
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
-    const promptCharacters = input.prompts.reduce(
-      (sum, prompt) => sum + String(prompt).length,
-      0,
-    );
+    const promptCharacters =
+      input.promptCharacters ??
+      (input.prompts ?? []).reduce(
+        (sum, prompt) => sum + String(prompt).length,
+        0,
+      );
     const inputTokens = Math.max(1, Math.ceil(promptCharacters / 4));
     const outputTokens = Math.max(
       1,
@@ -161,16 +222,18 @@ export class UsageService {
     prompts: string[];
     maxOutputTokens?: number;
     isByok: boolean;
+    /** Credits the reservation already holds and has not spent. */
+    held?: number;
   }) {
     if (input.reservationId?.startsWith('hosted-free:')) {
       return this.reserveHostedFreeTokens(input.reservationId.slice('hosted-free:'.length), input.prompts, input.maxOutputTokens);
     }
     if (!input.reservationId || input.isByok) return null;
-    const required = Math.max(1, this.credits.creditsForUsd(this.worstCase(input)));
-    return this.credits.ensureReservationCapacity(
-      input.reservationId,
-      required,
-    );
+    const { reservationId } = input;
+    const balance = await this.balanceOfHold(reservationId);
+    const required = Math.max(1, this.amount(this.worstCase(input), balance));
+    if (input.held && input.held >= required) return null;
+    return this.from(balance, () => this.credits.ensureReservationCapacity(reservationId, required));
   }
 
   async finalizeAgentRun(reservationId?: string | null) {
@@ -179,10 +242,14 @@ export class UsageService {
       await this.db.execute(sql`UPDATE hosted_free_run SET finished_at = now() WHERE trace_id = ${reservationId.slice('hosted-free:'.length)} AND finished_at IS NULL`);
       return null;
     }
-    return this.credits.finalizeReservation(
+    const balance = this.runs.get(reservationId);
+    this.runs.delete(reservationId);
+    const closed = await this.credits.finalizeReservation(
       reservationId,
       Number(process.env.AGENT_RUN_MINIMUM_CREDITS || 1),
     );
+    if (balance) this.toppedUp(balance);
+    return closed;
   }
 
   private quotaError(code: string, message: string) {
@@ -268,13 +335,7 @@ export class UsageService {
     metadata?: Record<string, unknown>;
   }) {
     if (process.env.CREDIT_DEBITS_ENABLED === 'false') return null;
-    // A call made by an app is paid from its owner's developer balance, once
-    // they have one. Everything else uses plan credits.
-    const app = billedApp();
-    const balance =
-      app?.principalId === input.principalId
-        ? await this.developer?.payer(app.principalId)
-        : undefined;
+    const balance = await this.balanceFor(input.principalId);
     const credits = this.capabilityCredits(
       input.capability,
       input.estimatedCostUsd,
@@ -282,7 +343,7 @@ export class UsageService {
     const amount = balance
       ? this.developer!.units(input.estimatedCostUsd, balance.margin)
       : credits;
-    return this.credits.reserve({
+    return this.from(balance, () => this.credits.reserve({
       principalId: balance?.account ?? input.principalId,
       amount,
       purpose: `capability:${input.capability}`,
@@ -297,7 +358,7 @@ export class UsageService {
         estimatedCostUsd: input.estimatedCostUsd,
         ...input.metadata,
       },
-    });
+    }));
   }
 
   /** Public-safe quote used by creative controls before a reservation is made. */
@@ -321,17 +382,11 @@ export class UsageService {
   }) {
     if (!input.reservationId) return null;
     try {
-      const payer = this.developer
-        ? await this.credits.holderOf(input.reservationId)
-        : undefined;
+      const balance = await this.balanceOfHold(input.reservationId);
       const credits = this.capabilityCredits(
         input.capability,
         input.actualCostUsd,
       );
-      const balance =
-        payer && isBalance(payer)
-          ? await this.developer!.payer(sameOwner(payer))
-          : undefined;
       const amount = balance
         ? this.developer!.units(input.actualCostUsd, balance.margin)
         : credits;
@@ -350,6 +405,7 @@ export class UsageService {
           ...input.metadata,
         },
       });
+      if (balance) this.toppedUp(balance);
       return entry;
     } finally {
       await this.credits.finalizeReservation(input.reservationId);
@@ -389,17 +445,19 @@ export class UsageService {
     if (event.provider === 'hosted-free') return;
     if (event.isByok) return;
 
-    const creditAmount = this.credits.creditsForUsd(Number(event.costUsd || 0));
-    if (creditAmount <= 0) return;
+    const costUsd = Number(event.costUsd || 0);
+    if (this.credits.creditsForUsd(costUsd) <= 0) return;
 
     const usageAgent = await this.db.query.agent.findFirst({
       where: eq(schema.agent.agentId, event.agentId),
     });
     const ownerId = usageAgent?.ownerUserId || usageAgent?.owner;
     if (!ownerId) return;
+    const balance = reservationId ? await this.balanceOfHold(reservationId) : await this.balanceFor(ownerId);
+    const creditAmount = this.amount(costUsd, balance);
 
     const debit = {
-      principalId: ownerId,
+      principalId: balance?.account ?? ownerId,
       principalType: 'user',
       workspaceId: usageAgent?.workspaceId ?? null,
       amount: creditAmount,

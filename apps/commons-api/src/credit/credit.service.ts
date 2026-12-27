@@ -249,6 +249,8 @@ export class CreditService {
   async reserve(input: {
     principalId: string;
     amount: number;
+    /** Held instead of `amount` when the balance covers it. Never a reason to refuse. */
+    preferredAmount?: number;
     purpose: string;
     idempotencyKey: string;
     agentId?: string;
@@ -285,7 +287,7 @@ export class CreditService {
           throw new HttpException(
             {
               code: 'concurrency_limit',
-              message: `Your plan allows ${input.maxActive} concurrent agent run(s).`,
+              message: `You can have ${input.maxActive} agent run${input.maxActive === 1 ? '' : 's'} at once. Wait for one to finish.`,
               limit: input.maxActive,
             },
             HttpStatus.TOO_MANY_REQUESTS,
@@ -293,11 +295,17 @@ export class CreditService {
         }
       }
       this.assertAvailable(account, input.amount);
+      const preferred = Math.ceil(input.preferredAmount ?? 0);
+      const amount =
+        preferred > input.amount &&
+        preferred <= Number(account.balance) - Number(account.reserved)
+          ? preferred
+          : input.amount;
       const [reservation] = await tx
         .insert(schema.creditReservation)
         .values({
           principalId: input.principalId,
-          amount: input.amount,
+          amount,
           purpose: input.purpose,
           idempotencyKey: input.idempotencyKey,
           agentId: input.agentId ?? null,
@@ -309,7 +317,7 @@ export class CreditService {
       await tx
         .update(schema.creditAccount)
         .set({
-          reserved: sql`${schema.creditAccount.reserved} + ${input.amount}`,
+          reserved: sql`${schema.creditAccount.reserved} + ${amount}`,
           updatedAt: new Date(),
         })
         .where(eq(schema.creditAccount.principalId, input.principalId));

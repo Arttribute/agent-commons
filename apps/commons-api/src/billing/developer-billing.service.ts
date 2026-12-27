@@ -92,7 +92,8 @@ export class DeveloperBillingService implements OnModuleInit, OnModuleDestroy {
     return value;
   }
 
-  private async read(principalId: string): Promise<Account> {
+  /** As it is now. Nothing is remembered, so asking never delays a change. */
+  async read(principalId: string): Promise<Account> {
     const [row] = await this.db.execute(sql`
       select active, payment_method_id, auto_enabled, auto_below_usd, auto_amount_usd, auto_monthly_usd, auto_stopped,
         (select coalesce(sum(price_usd), 0) from app_usage_hourly
@@ -134,7 +135,7 @@ export class DeveloperBillingService implements OnModuleInit, OnModuleDestroy {
   }
 
   async overview(principalId: string) {
-    const [account, balance, charges, cards, auto] = await Promise.all([
+    const [account, balance, charges, cards, auto, receiptsTo] = await Promise.all([
       this.read(principalId),
       this.credits.developerBalance(principalId),
       this.db.execute(sql`
@@ -147,9 +148,11 @@ export class DeveloperBillingService implements OnModuleInit, OnModuleDestroy {
         paymentMethods: [],
       })),
       this.autoThisMonth(principalId),
+      this.billing.contact(principalId),
     ]);
     return {
       active: account.active,
+      receiptsTo,
       ...balance,
       monthUsd: account.monthUsd,
       autoTopup: {
@@ -318,6 +321,25 @@ export class DeveloperBillingService implements OnModuleInit, OnModuleDestroy {
         auto_below_usd = excluded.auto_below_usd, auto_amount_usd = excluded.auto_amount_usd,
         auto_monthly_usd = excluded.auto_monthly_usd, updated_at = now()`);
     this.accounts.delete(owner.principalId);
+    return this.overview(owner.principalId);
+  }
+
+  /** Forgets the card, so nothing is charged until someone adds another. */
+  async removeCard(owner: Owner) {
+    const { paymentMethodId } = await this.read(owner.principalId);
+    // Automatic top-ups stop first. Stripe may answer late, or not at all.
+    await this.db.execute(sql`
+      update developer_account set payment_method_id = null, auto_enabled = false, auto_stopped = null, updated_at = now()
+      where principal_id = ${owner.principalId}`);
+    this.accounts.delete(owner.principalId);
+    if (paymentMethodId) await this.billing.forgetCard(owner.principalId, paymentMethodId);
+    return this.overview(owner.principalId);
+  }
+
+  async setContact(owner: Owner, email: unknown) {
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email.trim()))
+      throw new BadRequestException('Enter a valid email address');
+    await this.billing.setContact(owner.principalId, email.trim());
     return this.overview(owner.principalId);
   }
 

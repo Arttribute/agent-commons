@@ -12,7 +12,7 @@ import { EntitlementsService } from '~/billing/entitlements.service';
 import { ComputeProfile } from '~/billing/plan-catalog';
 import { creditsPerMinute } from '~/billing/compute-pricing';
 import { CreditService } from '~/credit';
-import { billedApp, computerWindow } from '~/credit/project-billing';
+import { computerWindow, isTeam, paysByUse } from '~/credit/project-billing';
 import { v4 as uuidv4 } from 'uuid';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
@@ -226,7 +226,7 @@ export class ComputerService {
     // An app pays for its computers by the minute from its balance, so it does
     // not need a plan as well.
     const funded =
-      billedApp()?.principalId === ownerId &&
+      paysByUse(ownerId) &&
       (await this.credits.developerBalance(ownerId)).availableUsd >= 0.01;
     const own = funded && APP_PROFILES.includes(resourceProfile);
     if (!own) await this.assertComputerPlan(ownerId);
@@ -284,6 +284,7 @@ export class ComputerService {
     const ownerId = agent.ownerUserId ?? agent.owner;
     if (process.env.BILLING_ENFORCEMENT === 'false' || !ownerId)
       return ['starter', 'standard', 'performance', 'gpu'];
+    if (isTeam(ownerId)) return [...APP_PROFILES] as ComputeProfile[];
     return (await this.entitlements.getEntitlements(ownerId)).allowedProfiles;
   }
 

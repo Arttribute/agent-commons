@@ -3,6 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database/database.service';
 import { AppCapacityService } from './app-capacity.service';
 import { limitNames, type App, type AppLimits } from './app-limits';
+import { ownersOf } from './app-owner.service';
 
 const dayMs = 86_400_000;
 const numbers = [
@@ -45,7 +46,7 @@ export class AppUsageService {
   ) {
     const { start, end, by } = this.range(query.from, query.to);
     const mine = owner.projectId
-      ? sql`principal_id = ${owner.principalId} and project_id = ${owner.projectId}`
+      ? sql`project_id = ${owner.projectId} and principal_id = ${ownersOf({ projectId: owner.projectId, principalId: owner.principalId })}`
       : sql`principal_id = ${owner.principalId}`;
     const hours = sql`${mine} and hour >= date_trunc('hour', ${start.toISOString()}::timestamptz) and hour < ${end.toISOString()}::timestamptz`;
     const sums = sql`sum(calls)::float8 as calls, sum(input_tokens)::float8 as "inputTokens",
@@ -119,7 +120,7 @@ export class AppUsageService {
         end_user as "endUser", input_tokens::float8 as "inputTokens", output_tokens::float8 as "outputTokens",
         cached_tokens::float8 as "cachedTokens", units::float8 as units, duration_ms::float8 as "durationMs",
         credits, price_usd as "priceUsd", at
-      from app_usage where project_id = ${app.projectId} and principal_id = ${app.principalId}
+      from app_usage where project_id = ${app.projectId} and principal_id = ${ownersOf(app)}
         and request_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by at`);
   }
 

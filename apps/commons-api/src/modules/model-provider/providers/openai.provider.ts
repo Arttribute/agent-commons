@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
-import { ChatOpenAI } from '@langchain/openai';
+import { ChatOpenAI, type ChatOpenAIFields } from '@langchain/openai';
 import { ModelConfig } from '../model-provider.interface';
+import { UnstoredResponses } from './openai-responses';
 import { HOSTED_FREE_MODEL_ID } from '../model-registry';
 
 /**
@@ -76,7 +77,7 @@ export function buildOpenAIModel(config: ModelConfig): ChatOpenAI {
       )
     : undefined;
 
-  return new ChatOpenAI({
+  const fields: ChatOpenAIFields = {
     model: config.modelId,
     // Modern reasoning models need Responses for function tools. Keep
     // OpenAI-compatible third-party endpoints on their existing chat API.
@@ -97,7 +98,12 @@ export function buildOpenAIModel(config: ModelConfig): ChatOpenAI {
       config.provider === 'openai' ? config.promptCacheKey : undefined,
     streaming: true,
     configuration: baseURL ? { baseURL } : undefined,
-  });
+  };
+  return new ChatOpenAI(
+    fields.useResponsesApi
+      ? { ...fields, responses: new UnstoredResponses(fields) }
+      : fields,
+  );
 }
 
 function normalizeReasoningEffort(value?: string) {

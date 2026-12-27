@@ -249,7 +249,9 @@ function platformApi(send) {
     setRole: (workspaceId, userId, role) => send("PATCH", `${space(workspaceId)}/members/${id(userId)}`, { role }),
     /** The keys this person created stop working too, unless `keepKeys` is set. */
     removeMember: (workspaceId, userId, options = {}) => send("DELETE", `${space(workspaceId)}/members/${id(userId)}${options.keepKeys ? "?keepKeys=true" : ""}`),
-    /** Emails a link that lasts seven days. */
+    /** Makes someone in the workspace its owner, and gives you another role. Only an owner can do this. */
+    handOver: (workspaceId, params) => send("POST", `${space(workspaceId)}/handover`, params),
+    /** Emails a link that lasts seven days. Only an owner can invite another owner. */
     invite: (workspaceId, params) => send("POST", `${space(workspaceId)}/invites`, params),
     resendInvite: (workspaceId, inviteId) => send("POST", `${space(workspaceId)}/invites/${id(inviteId)}/resend`),
     cancelInvite: (workspaceId, inviteId) => send("DELETE", `${space(workspaceId)}/invites/${id(inviteId)}`),
@@ -259,6 +261,11 @@ function platformApi(send) {
     getProject: (projectId) => send("GET", `${project(projectId)}/access`),
     /** Rename, describe, archive or restore a project. An archived project's keys stop working. */
     updateProject: (projectId, changes) => send("PATCH", project(projectId), changes),
+    /** What moving the project to another workspace would do. Changes nothing. */
+    previewMove: (projectId, workspaceId) => send("GET", `${project(projectId)}/move${search({ workspaceId })}`),
+    /** Moves a live project to a team workspace. Its keys, files, limits and history go along, and its app keeps running.
+     * Leave out `agentIds` to take every agent that no other project of yours runs. */
+    moveProject: (projectId, params) => send("POST", `${project(projectId)}/move`, params),
     renameApiKey: (keyId, name) => send("PATCH", `/api/platform/api-keys/${id(keyId)}`, { name }),
     /** A new key with the same permissions. The old one keeps working for `graceHours`, 24 unless you say otherwise. */
     rotateApiKey: (keyId, graceHours = 24) => send("POST", `/api/platform/api-keys/${id(keyId)}/rotate`, { graceHours }),
@@ -1199,7 +1206,11 @@ var CommonsClient = class _CommonsClient {
       balance: () => this.request("GET", "/v1/developer/balance"),
       /** Opens Stripe Checkout. The card is saved only with `autoTopup`. */
       addMoney: (amountUsd, autoTopup) => this.request("POST", "/v1/developer/balance/checkout", { amountUsd, autoTopup }),
-      setAutoTopup: (settings) => this.request("PUT", "/v1/developer/balance/auto", settings)
+      setAutoTopup: (settings) => this.request("PUT", "/v1/developer/balance/auto", settings),
+      /** Forgets the saved card and switches automatic top-ups off. */
+      removeCard: () => this.request("DELETE", "/v1/developer/balance/card"),
+      /** Who gets the receipts. Set by the first payment until you change it. */
+      setReceiptsEmail: (email) => this.request("PUT", "/v1/developer/balance/contact", { email })
     };
   }
   // ── Legacy principal API keys ─────────────────────────────────────────────

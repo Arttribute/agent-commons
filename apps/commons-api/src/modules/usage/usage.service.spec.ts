@@ -190,6 +190,40 @@ describe('UsageService', () => {
       );
     });
 
+    it('asks to hold the first call\'s cost with the run, and never for an own key', async () => {
+      credits.creditsForUsd.mockReturnValue(42);
+      const run = {
+        principalId: 'user-1',
+        traceId: 'trace-2',
+        provider: 'openai',
+        modelId: 'gpt-5.4-mini',
+        expectedCall: { promptCharacters: 4000, maxOutputTokens: 2000 },
+      };
+      await service.authorizeAgentRun({ ...run, isByok: false });
+      expect(credits.reserve).toHaveBeenLastCalledWith(
+        expect.objectContaining({ amount: 1, preferredAmount: 42 }),
+      );
+      await service.authorizeAgentRun({ ...run, isByok: true });
+      expect(credits.reserve).toHaveBeenLastCalledWith(
+        expect.objectContaining({ amount: 1, preferredAmount: undefined }),
+      );
+    });
+
+    it('skips the second hold only when the first one covers the call', async () => {
+      credits.creditsForUsd.mockReturnValue(42);
+      const call = {
+        reservationId: 'reservation-1',
+        provider: 'openai',
+        modelId: 'gpt-5.4-mini',
+        prompts: ['Hello'],
+        isByok: false,
+      };
+      await service.authorizeModelCall({ ...call, held: 42 });
+      expect(credits.ensureReservationCapacity).not.toHaveBeenCalled();
+      await service.authorizeModelCall({ ...call, held: 41 });
+      expect(credits.ensureReservationCapacity).toHaveBeenCalledWith('reservation-1', 42);
+    });
+
     it('does not reserve provider cost for BYOK calls', async () => {
       await service.authorizeModelCall({
         reservationId: 'reservation-1',

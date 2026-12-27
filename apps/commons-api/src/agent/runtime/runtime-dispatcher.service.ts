@@ -1,3 +1,4 @@
+import { LOADED_AGENT } from '../loaded-agent';
 import { Injectable } from '@nestjs/common';
 import { Observable, Subscription } from 'rxjs';
 import { AgentService } from '../agent.service';
@@ -25,11 +26,14 @@ export class RuntimeDispatcherService {
           const runtimeType = normalizeRuntimeType(agent.runtimeType);
           // External runtimes have no mid-run input channel. Reject steering
           // instead of acknowledging a prompt that the runtime cannot see.
-          if (runtimeType === 'native') await props.openSteering?.();
+          // A native run opens steering again before its first step, so there is
+          // no need to wait for the shared copy to be written here.
+          if (runtimeType === 'native')
+            void Promise.resolve(props.openSteering?.()).catch(() => undefined);
           else await props.closeSteering?.();
           const stream =
             runtimeType === 'native'
-              ? this.native.runAgent(props as any)
+              ? this.native.runAgent({ ...props, [LOADED_AGENT]: agent } as any)
               : this.external.runAgent(props);
           delegated = stream.subscribe({
             next: (event) => subscriber.next(event),

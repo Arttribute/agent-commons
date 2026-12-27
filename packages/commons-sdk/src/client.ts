@@ -1983,6 +1983,11 @@ export class CommonsClient {
         this.request<{ data: { url: string } }>("POST", "/v1/developer/balance/checkout", { amountUsd, autoTopup }),
       setAutoTopup: (settings: AutoTopup) =>
         this.request<{ data: DeveloperBalance }>("PUT", "/v1/developer/balance/auto", settings),
+      /** Forgets the saved card and switches automatic top-ups off. */
+      removeCard: () => this.request<{ data: DeveloperBalance }>("DELETE", "/v1/developer/balance/card"),
+      /** Who gets the receipts. Set by the first payment until you change it. */
+      setReceiptsEmail: (email: string) =>
+        this.request<{ data: DeveloperBalance }>("PUT", "/v1/developer/balance/contact", { email }),
     };
   }
 

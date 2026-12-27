@@ -118,7 +118,11 @@ export type PartnerStreamEvent =
     };
 
 type Dependencies = {
-  getAgent: AgentService['getAgent'];
+  /** `fresh` skips anything remembered from an earlier call. */
+  getAgent: (input: {
+    agentId: string;
+    fresh?: boolean;
+  }) => ReturnType<AgentService['getAgent']>;
   models: Pick<ModelProviderFactory, 'resolveRunModel' | 'build'>;
   usage: Pick<
     UsageService,
@@ -143,10 +147,13 @@ async function partnerAgent(
   agentId: string,
   { getAgent, models }: Pick<Dependencies, 'getAgent' | 'models'>,
 ) {
-  const agent = await getAgent({ agentId });
+  const mine = (item: { workspaceId: string | null; ownerUserId: string | null }) =>
+    item.workspaceId === p.workspaceId && item.ownerUserId === p.principalId;
+  let agent = await getAgent({ agentId });
+  // It may have moved here with its project a moment ago.
+  if (!mine(agent)) agent = await getAgent({ agentId, fresh: true });
   if (
-    agent.workspaceId !== p.workspaceId ||
-    agent.ownerUserId !== p.principalId ||
+    !mine(agent) ||
     agent.isDefault ||
     agent.isSystemManaged ||
     agent.runtimeType !== 'native' ||
