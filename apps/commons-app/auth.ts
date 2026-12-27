@@ -1,6 +1,8 @@
-import NextAuth from "next-auth";
+import NextAuth, { type NextAuthConfig } from "next-auth";
+import type { JWT } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
-import { refreshBlocked, refreshFailure } from "@/lib/token-refresh";
+import { SESSION_COOKIE } from "@/lib/session-cookie";
+import { refreshBlocked, refreshDue, refreshFailure, shareRenewals } from "@/lib/token-refresh";
 import { captureReferralActivation, deliverReferralActivation, type PendingReferralActivation } from "@/lib/referral-activation";
 
 const issuer = process.env.COMMONS_IDENTITY_ISSUER;
@@ -11,9 +13,9 @@ const AUTH_SESSION_VERSION = (
 ).replace(/[^a-zA-Z0-9_-]/g, "-");
 const identityBaseUrl = issuer?.replace(/\/api\/auth\/?$/, "");
 
-// Rotating refresh tokens can only be exchanged once. Coalesce parallel page
-// and API requests so they cannot invalidate one another and emit brief 401s.
-const refreshFlights = new Map<string, Promise<any>>();
+// Parallel page and API requests share one renewal. They share credentials
+// only: each keeps its own profile and workspace.
+const shareRenewal = shareRenewals<Record<string, unknown>>();
 
 async function activateProduct(accessToken: unknown) {
   if (!issuer || typeof accessToken !== "string") return null;
@@ -99,14 +101,14 @@ async function exchangeIdentitySessionToken(identitySessionToken: string) {
   };
 }
 
-async function performAccessTokenRefresh(token: any) {
+/** The credentials that change on the token. */
+async function performAccessTokenRefresh(token: any): Promise<Record<string, unknown>> {
   if (token.identitySessionToken) {
     try {
       const exchanged = await exchangeIdentitySessionToken(
         String(token.identitySessionToken),
       );
       return {
-        ...token,
         accessToken: exchanged.accessToken,
         accessTokenExpiresAt: exchanged.accessTokenExpiresAt,
         identityUserId: exchanged.user.id,
@@ -118,10 +120,12 @@ async function performAccessTokenRefresh(token: any) {
       return refreshFailure(token, (error as { response?: Response }).response);
     }
   }
-  if (!issuer || !token.refreshToken) return token;
+  if (!issuer || !token.refreshToken) return {};
   try {
     const response = await fetch(`${issuer}/oauth2/token`, {
       method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "refresh_token",
@@ -139,7 +143,6 @@ async function performAccessTokenRefresh(token: any) {
       refresh_token?: string;
     };
     return {
-      ...token,
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token ?? token.refreshToken,
       accessTokenExpiresAt: Date.now() + (refreshed.expires_in ?? 3600) * 1000,
@@ -155,13 +158,101 @@ async function refreshAccessToken(token: any) {
   if (refreshBlocked(token)) return token;
   const key = String(token.identitySessionToken ?? token.refreshToken ?? "");
   if (!key) return token;
-  const existing = refreshFlights.get(key);
-  if (existing) return existing;
-  const flight = performAccessTokenRefresh(token).finally(() => {
-    refreshFlights.delete(key);
-  });
-  refreshFlights.set(key, flight);
-  return flight;
+  return { ...token, ...(await shareRenewal(key, () => performAccessTokenRefresh(token))) };
+}
+
+type JwtInput = Parameters<NonNullable<NonNullable<NextAuthConfig["callbacks"]>["jwt"]>>[0];
+
+/** The session as it should be now: signed in, renewed or updated. */
+async function currentToken({ token, user, account, trigger }: JwtInput): Promise<JWT> {
+  if (user) {
+    token.authSessionVersion = AUTH_SESSION_VERSION;
+    token.identityUserId = user.id;
+    token.workspaceId = (user as { workspaceId?: string }).workspaceId;
+  }
+  if (account?.provider === "desktop-device" && user) {
+    const desktopUser = user as typeof user & {
+      identitySessionToken?: string;
+      accessToken?: string;
+      accessTokenExpiresAt?: number;
+      workspaceId?: string;
+    };
+    token.identitySessionToken = desktopUser.identitySessionToken;
+    token.accessToken = desktopUser.accessToken;
+    token.accessTokenExpiresAt = desktopUser.accessTokenExpiresAt;
+    token.workspaceId = desktopUser.workspaceId ?? token.workspaceId;
+    const identity = await activateProduct(desktopUser.accessToken);
+    if (identity && typeof token.accessToken === "string" && process.env.COMMONS_DESKTOP_SERVER !== '1') {
+      const claims = decodeJwtPayload(token.accessToken);
+      token.pendingReferralActivation = await captureReferralActivation({
+        principalId: identity.userId || String(token.identityUserId),
+        email: typeof claims.email === "string" ? claims.email : user?.email || "",
+        emailVerified: claims.email_verified === true,
+        firstActivation: identity.firstActivation === true,
+        activatedAt: identity.activatedAt,
+      });
+    } else if (identity?.firstActivation && typeof token.accessToken === 'string') {
+      await provisionCreditAccount(token.accessToken);
+    }
+    if (identity?.userId) token.identityUserId = identity.userId;
+    if (identity?.workspaceId) token.workspaceId = identity.workspaceId;
+    if (identity?.image) token.picture = identity.image;
+    if (identity?.name) token.name = identity.name;
+  } else if (account) {
+    token.authSessionVersion = AUTH_SESSION_VERSION;
+    token.accessTokenError = undefined;
+    token.refreshRetryAt = undefined;
+    token.accessToken = account.access_token;
+    token.refreshToken = account.refresh_token;
+    token.accessTokenExpiresAt = account.expires_at
+      ? account.expires_at * 1000
+      : Date.now() + 60 * 60 * 1000;
+    const identity = await activateProduct(account.access_token);
+    if (identity && typeof token.accessToken === "string" && process.env.COMMONS_DESKTOP_SERVER !== '1') {
+      const claims = decodeJwtPayload(token.accessToken);
+      token.pendingReferralActivation = await captureReferralActivation({
+        principalId: identity.userId || String(token.identityUserId),
+        email: typeof claims.email === "string" ? claims.email : user?.email || "",
+        emailVerified: claims.email_verified === true,
+        firstActivation: identity.firstActivation === true,
+        activatedAt: identity.activatedAt,
+      });
+    } else if (identity?.firstActivation && typeof token.accessToken === 'string') {
+      await provisionCreditAccount(token.accessToken);
+    }
+    if (identity?.userId) token.identityUserId = identity.userId;
+    if (identity?.workspaceId) token.workspaceId = identity.workspaceId;
+    if (identity?.image) token.picture = identity.image;
+    if (identity?.name) token.name = identity.name;
+  }
+  if (process.env.COMMONS_DESKTOP_SERVER !== '1' && token.pendingReferralActivation && Date.now() >= Number(token.referralRetryAt || 0)) {
+    const pending = token.pendingReferralActivation as PendingReferralActivation;
+    if (await deliverReferralActivation(pending)) {
+      token.pendingReferralActivation = undefined;
+      token.referralRetryAt = undefined;
+    } else {
+      // Keep the server-attested first activation in the signed session;
+      // an API outage does not turn a retry into an existing-user claim.
+      token.referralRetryAt = Date.now() + 15_000;
+    }
+    if (pending.firstActivation && typeof token.accessToken === "string") {
+      await provisionCreditAccount(token.accessToken);
+    }
+  }
+  if (trigger === 'update' && identityBaseUrl && token.accessToken) {
+    if (refreshDue(token)) token = await refreshAccessToken(token);
+    if (!token.accessTokenError && token.accessToken) {
+      const response = await fetch(`${identityBaseUrl}/api/identity/me/profile`, {
+        headers: { Authorization: `Bearer ${token.accessToken}` }, cache: 'no-store',
+      }).catch(() => null);
+      if (response?.ok) {
+        const profile = (await response.json()) as { data?: { name?: string | null; image?: string | null } };
+        token.name = profile.data?.name ?? undefined;
+        token.picture = profile.data?.image ?? undefined;
+      }
+    }
+  }
+  return refreshDue(token) ? refreshAccessToken(token) : token;
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -228,101 +319,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       ]
     : [],
   callbacks: {
-    async jwt({ token, user, account, trigger }) {
-      if (user) {
-        token.authSessionVersion = AUTH_SESSION_VERSION;
-        token.identityUserId = user.id;
-        token.workspaceId = (user as { workspaceId?: string }).workspaceId;
-      }
-      if (account?.provider === "desktop-device" && user) {
-        const desktopUser = user as typeof user & {
-          identitySessionToken?: string;
-          accessToken?: string;
-          accessTokenExpiresAt?: number;
-          workspaceId?: string;
-        };
-        token.identitySessionToken = desktopUser.identitySessionToken;
-        token.accessToken = desktopUser.accessToken;
-        token.accessTokenExpiresAt = desktopUser.accessTokenExpiresAt;
-        token.workspaceId = desktopUser.workspaceId ?? token.workspaceId;
-        const identity = await activateProduct(desktopUser.accessToken);
-        if (identity && typeof token.accessToken === "string" && process.env.COMMONS_DESKTOP_SERVER !== '1') {
-          const claims = decodeJwtPayload(token.accessToken);
-          token.pendingReferralActivation = await captureReferralActivation({
-            principalId: identity.userId || String(token.identityUserId),
-            email: typeof claims.email === "string" ? claims.email : user?.email || "",
-            emailVerified: claims.email_verified === true,
-            firstActivation: identity.firstActivation === true,
-            activatedAt: identity.activatedAt,
-          });
-        } else if (identity?.firstActivation && typeof token.accessToken === 'string') {
-          await provisionCreditAccount(token.accessToken);
-        }
-        if (identity?.userId) token.identityUserId = identity.userId;
-        if (identity?.workspaceId) token.workspaceId = identity.workspaceId;
-        if (identity?.image) token.picture = identity.image;
-        if (identity?.name) token.name = identity.name;
-      } else if (account) {
-        token.authSessionVersion = AUTH_SESSION_VERSION;
-        token.accessTokenError = undefined;
-        token.refreshRetryAt = undefined;
-        token.accessToken = account.access_token;
-        token.refreshToken = account.refresh_token;
-        token.accessTokenExpiresAt = account.expires_at
-          ? account.expires_at * 1000
-          : Date.now() + 60 * 60 * 1000;
-        const identity = await activateProduct(account.access_token);
-        if (identity && typeof token.accessToken === "string" && process.env.COMMONS_DESKTOP_SERVER !== '1') {
-          const claims = decodeJwtPayload(token.accessToken);
-          token.pendingReferralActivation = await captureReferralActivation({
-            principalId: identity.userId || String(token.identityUserId),
-            email: typeof claims.email === "string" ? claims.email : user?.email || "",
-            emailVerified: claims.email_verified === true,
-            firstActivation: identity.firstActivation === true,
-            activatedAt: identity.activatedAt,
-          });
-        } else if (identity?.firstActivation && typeof token.accessToken === 'string') {
-          await provisionCreditAccount(token.accessToken);
-        }
-        if (identity?.userId) token.identityUserId = identity.userId;
-        if (identity?.workspaceId) token.workspaceId = identity.workspaceId;
-        if (identity?.image) token.picture = identity.image;
-        if (identity?.name) token.name = identity.name;
-      }
-      if (process.env.COMMONS_DESKTOP_SERVER !== '1' && token.pendingReferralActivation && Date.now() >= Number(token.referralRetryAt || 0)) {
-        const pending = token.pendingReferralActivation as PendingReferralActivation;
-        if (await deliverReferralActivation(pending)) {
-          token.pendingReferralActivation = undefined;
-          token.referralRetryAt = undefined;
-        } else {
-          // Keep the server-attested first activation in the signed session;
-          // an API outage does not turn a retry into an existing-user claim.
-          token.referralRetryAt = Date.now() + 15_000;
-        }
-        if (pending.firstActivation && typeof token.accessToken === "string") {
-          await provisionCreditAccount(token.accessToken);
-        }
-      }
-      if (trigger === 'update' && identityBaseUrl && token.accessToken) {
-        if (token.accessTokenExpiresAt && Date.now() >= Number(token.accessTokenExpiresAt) - 30_000) token = await refreshAccessToken(token);
-        if (!token.accessTokenError && token.accessToken) {
-          const response = await fetch(`${identityBaseUrl}/api/identity/me/profile`, {
-            headers: { Authorization: `Bearer ${token.accessToken}` }, cache: 'no-store',
-          }).catch(() => null);
-          if (response?.ok) {
-            const profile = (await response.json()) as { data?: { name?: string | null; image?: string | null } };
-            token.name = profile.data?.name ?? undefined;
-            token.picture = profile.data?.image ?? undefined;
-          }
-        }
-      }
-      if (
-        token.accessTokenExpiresAt &&
-        Date.now() >= Number(token.accessTokenExpiresAt) - 30_000
-      ) {
-        return refreshAccessToken(token);
-      }
-      return token;
+    async jwt(input) {
+      const { changed: _sent, ...sent } = input.token;
+      const before = JSON.stringify(sent);
+      const { changed: _now, ...token } = await currentToken({ ...input, token: sent });
+      return { ...token, changed: JSON.stringify(token) !== before };
     },
     session({ session, token }) {
       session.authSessionVersion = token.authSessionVersion as string | undefined;
@@ -335,14 +336,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // them before its response reaches the browser.
       session.accessToken = token.accessToken as string | undefined;
       session.accessTokenError = token.accessTokenError as string | undefined;
+      session.changed = token.changed;
       return session;
     },
   },
   pages: { signIn: "/login", error: "/login" },
-  session: { strategy: "jwt" },
-  cookies: {
-    sessionToken: {
-      name: `authjs.agent-commons.session-token.${AUTH_SESSION_VERSION}`,
-    },
-  },
+  // Counted from the last visit: every renewal starts it again.
+  session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
+  cookies: { sessionToken: { name: SESSION_COOKIE } },
 });

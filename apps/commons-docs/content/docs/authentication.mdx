@@ -111,8 +111,9 @@ Over HTTP, send it as the `commons-end-user` header. See
 
 The command line and the web app act for a person instead of a project. They use
 OAuth against `https://auth.agentcommons.io`: the device flow in a terminal, and
-the authorization code flow on the web. These credentials last a short time and
-renew themselves.
+the authorization code flow on the web. Access tokens last 15 minutes and renew
+themselves. You stay signed in until you have not used Agent Commons for 30 days,
+or until you sign out.
 
 ```bash
 npx -y @agent-commons/cli login
