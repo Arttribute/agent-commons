@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, BookOpen, Bot, Menu, Search } from "lucide-react";
+import { CommonsLogo } from "@/components/layout/commons-logo";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DOCS_URL } from "@/lib/docs";
 import { openCommonsCopilot } from "@/lib/commons-copilot-events";
@@ -27,7 +27,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-app flex-col overflow-hidden bg-page text-foreground md:flex-row">
       <a href="#console-main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground">Skip to content</a>
-      <aside className="hidden w-[232px] shrink-0 flex-col border-r border-border bg-sidebar md:flex"><Side find={() => setFinding(true)} /></aside>
+      <aside className="hidden w-[268px] shrink-0 flex-col border-r border-border bg-sidebar md:flex lg:w-[290px]"><Side find={() => setFinding(true)} /></aside>
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-sidebar px-2 md:hidden">
         <button type="button" aria-label="Open menu" onClick={() => setMenu(true)} className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent"><Menu className="h-5 w-5" strokeWidth={1.75} /></button>
         <Brand className="min-w-0 flex-1" />
@@ -49,9 +49,9 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 const Brand = ({ className }: { className?: string }) => (
-  <ConsoleLink href="/developers" className={cn("flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
-    <Image src="/ac-icon.svg" width={24} height={24} alt="" className="rounded-md" />
-    <span className="truncate text-sm font-medium tracking-tight"><span className="sr-only">Agent Commons </span>Developers</span>
+  <ConsoleLink href="/developers" className={cn("flex items-center gap-2 rounded-lg py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
+    <CommonsLogo priority className="h-8 w-auto rounded-md object-contain" />
+    <span className="truncate rounded-full border border-border px-1.5 py-px font-space text-[11px] font-medium text-muted-foreground">Developers</span>
   </ConsoleLink>
 );
 
@@ -62,7 +62,7 @@ function Side({ find, onPicked }: { find: () => void; onPicked?: () => void }) {
   return (
     <>
       <div className="shrink-0 space-y-3 px-3 pt-4">
-        <Brand className="px-1.5" />
+        <Brand className="w-fit px-1" />
         <Switcher onPicked={onPicked} />
         <button type="button" onClick={find} className={cn(row, "w-full text-muted-foreground hover:bg-accent hover:text-foreground")}>
           <Search className="h-4 w-4" strokeWidth={1.75} />Search<kbd className="ml-auto hidden rounded border border-border px-1 font-sans text-[11px] md:inline">⌘K</kbd>
