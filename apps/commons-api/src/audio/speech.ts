@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Logger } from '@nestjs/common';
-import { readAsSpoken, readModel } from '~/partner/read-aloud';
+import { premiumModel, readAsSpoken, readingCost, readModel } from '~/partner/read-aloud';
 
 /** OpenAI's successor to its speech model, which stops on 6 January 2027. */
 export const speechModel = readModel;
@@ -44,6 +44,11 @@ export const speechTypes: Record<SpeechFormat, string> = {
  */
 export function speechCost(characters: number) {
   return Math.max(1, characters / 13) * 20 * (20 / 1e6) + 0.0002;
+}
+
+/** The most a premium reading could cost, at a slow pace, held while it runs. */
+export function premiumCeiling(characters: number) {
+  return Math.max(2, characters / 8) * 20 * (64 / 1e6) + 0.005;
 }
 
 const googleKey = () => process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY;
@@ -95,7 +100,9 @@ function encoded(audio: AsyncIterable<Buffer>, format: SpeechFormat) {
   }[format];
   const encoder = spawn(
     'ffmpeg',
-    ['-v', 'error', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0', ...output, '-flush_packets', '1', 'pipe:1'],
+    // The input is always the same, so there is nothing to look for. Without
+    // this the encoder holds back several seconds of speech to work it out.
+    ['-v', 'error', '-probesize', '32', '-analyzeduration', '0', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0', ...output, '-flush_packets', '1', 'pipe:1'],
     { stdio: ['pipe', 'pipe', 'ignore'] },
   );
   const source = Readable.from(audio);
@@ -188,6 +195,34 @@ export async function streamSpeech(input: Speech): Promise<Readable> {
     }
   if (!other) throw new Error('Speech is not configured');
   return encoded(await google({ ...input, voice }, other), format);
+}
+
+/**
+ * A premium voice as it speaks. Every word is followed, and the reading stops if
+ * it leaves the text. Nothing stands in for it, so a voice people know never
+ * changes. `used` settles once with the real cost, also when it was cut short.
+ */
+export async function streamPremium(input: Speech) {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) throw new Error('Speech is not configured');
+  let settle: (used: { cost: number; details: Record<string, number> }) => void;
+  const used = new Promise<{ cost: number; details: Record<string, number> }>((resolve) => (settle = resolve));
+  const audio = await readAsSpoken({
+    ...input,
+    key,
+    model: premiumModel,
+    exact: true,
+    onUsage(usage, bytes) {
+      try {
+        settle(readingCost(usage, premiumModel));
+      } catch {
+        // Cut short, so go by the sound: 48,000 bytes and 20 tokens a second.
+        const audioTokens = Math.ceil((bytes / 48_000) * 20);
+        settle({ cost: (audioTokens * 64) / 1e6 + 0.0005, details: { audioTokens } });
+      }
+    },
+  });
+  return { audio: encoded(audio, input.format ?? 'mp3'), used };
 }
 
 export async function speechBuffer(input: Speech) {
