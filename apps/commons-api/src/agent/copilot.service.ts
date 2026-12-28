@@ -17,6 +17,7 @@ import * as schema from '#/models/schema';
 import {
   COMMONS_COPILOT_OPERATING_GUIDE,
   CopilotUiContext,
+  developerConsoleGuide,
   resourceStudioUrl,
   sanitizeUiContext,
 } from './copilot-platform-guide';
@@ -392,7 +393,7 @@ export class CopilotService {
       },
       null,
       2,
-    )}\nTreat visibleResource as the current page target only when the user's words do not name a different target.`;
+    )}\nTreat visibleResource as the current page target only when the user's words do not name a different target.${developerConsoleGuide(ui)}`;
   }
 
   async proposeAgentChange(agentId: string, proposal: ResourceProposal) {

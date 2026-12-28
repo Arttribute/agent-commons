@@ -2,7 +2,9 @@
 
 import Link, { type LinkProps } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useDeveloperCopilot } from "@/stores/developer-copilot-store";
+import { developerCopilot } from "./copilot";
 import { reason } from "@/components/developers/kit";
 
 export type Permission =
@@ -91,6 +93,14 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     const project = picked ?? (kept?.workspaceId === workspace?.id ? kept : undefined) ?? siblings[0];
     return { workspace, project, siblings };
   }, [data, last.project, last.workspace, wanted.project, wanted.workspace]);
+
+  const view = query.get("view");
+  const moving = query.get("move") === "1";
+  useLayoutEffect(() => {
+    const page = developerCopilot({ pathname, view, moving, workspace, project });
+    useDeveloperCopilot.setState({ page });
+    return () => useDeveloperCopilot.setState({ page: null });
+  }, [pathname, view, moving, workspace, project]);
 
   useEffect(() => {
     if (!workspace) return;

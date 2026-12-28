@@ -22,6 +22,8 @@ function makeHarness(
         findMany: jest.fn().mockResolvedValue(resources.agents ?? []),
       },
       tool: { findMany: jest.fn().mockResolvedValue(resources.tools ?? []) },
+      oauthConnection: { findMany: jest.fn().mockResolvedValue([]) },
+      skill: { findMany: jest.fn().mockResolvedValue([]) },
       copilotChange: { findMany: jest.fn(), findFirst: jest.fn() },
     },
     insert: jest.fn(() => ({
@@ -68,6 +70,57 @@ function makeHarness(
 }
 
 describe('CopilotService', () => {
+  it('uses only developer display labels as hints and keeps query values out of the prompt', async () => {
+    const { service } = makeHarness();
+    const prompt = await service.buildRunContext('copilot-1', 'user-1', {
+      pathname: '/developers/logs?q=private-search',
+      routeName: 'Developers · Logs',
+      developer: {
+        workspace: 'Test team',
+        project: 'Example\napp',
+        environment: 'staging',
+        role: 'member',
+        apiKey: 'private-key',
+        requestBody: 'private-message',
+        balance: 'private-balance',
+      } as any,
+    });
+    expect(prompt).toContain('Developers · Logs');
+    expect(prompt).toContain('untrusted hints');
+    expect(prompt).toContain('"workspace":"Test team"');
+    expect(prompt).toContain('"project":"Example app"');
+    expect(prompt).toContain('"environment":"staging"');
+    expect(prompt).toContain('/developers/billing');
+    expect(prompt).not.toContain('private-');
+  });
+
+  it('limits names and drops unexpected environment and role values', async () => {
+    const { service } = makeHarness();
+    const prompt = await service.buildRunContext('copilot-1', 'user-1', {
+      pathname: '/developers',
+      developer: {
+        project: 'x'.repeat(150),
+        environment: 'unknown-environment',
+        role: 'unknown-role',
+      },
+    });
+    expect(prompt).toContain('x'.repeat(80));
+    expect(prompt).not.toContain('x'.repeat(81));
+    expect(prompt).not.toContain('unknown-');
+  });
+
+  it('does not carry a developer selection into other pages', async () => {
+    const { service } = makeHarness();
+    for (const pathname of ['/studio', '/developers-other', undefined]) {
+      const prompt = await service.buildRunContext('copilot-1', 'user-1', {
+        pathname,
+        developer: { workspace: 'Previous selection' },
+      });
+      expect(prompt).not.toContain('Previous selection');
+      expect(prompt).not.toContain('## Developer console');
+    }
+  });
+
   it('stages workflow edits in confirm mode without touching the workflow', async () => {
     const harness = makeHarness();
     const result = await harness.service.proposeWorkflowChange('copilot-1', {

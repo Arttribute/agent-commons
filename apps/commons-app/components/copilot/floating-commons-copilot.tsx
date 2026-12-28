@@ -12,6 +12,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import type { CommonAgent } from "@/types/agent";
+import { useDeveloperCopilot } from "@/stores/developer-copilot-store";
 import { AgentProvider, useAgentContext } from "@/context/AgentContext";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
@@ -47,7 +49,7 @@ type CopilotAgent = {
   name: string;
   avatar?: string | null;
   greeting?: string;
-  conversationStarters?: string[];
+  conversationStarters?: CommonAgent["conversationStarters"];
   copilotAccessMode?: "full" | "scoped" | "confirm" | null;
   copilotScopes?: string[];
   [key: string]: any;
@@ -98,6 +100,14 @@ function FloatingCommonsCopilotInner() {
     setInputText,
   } = useAgentContext();
   const [copilot, setCopilot] = useState<CopilotAgent | null>(null);
+  const developerPage = useDeveloperCopilot((state) =>
+    isDevelopers && state.page?.pathname === pathname ? state.page : null,
+  );
+  // Keep the account's Copilot and its conversation intact when the page changes.
+  const chatAgent = useMemo(
+    () => copilot && developerPage ? { ...copilot, ...developerPage.welcome } : copilot,
+    [copilot, developerPage],
+  );
   const [copilotLoading, setCopilotLoading] = useState(true);
   const [copilotError, setCopilotError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -353,6 +363,7 @@ function FloatingCommonsCopilotInner() {
     const context = pageContext(pathname);
     const base = {
       ...context,
+      ...developerPage?.context,
       pathname,
       pageTitle: document.title,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -372,7 +383,7 @@ function FloatingCommonsCopilotInner() {
     return () => {
       cancelled = true;
     };
-  }, [pathname, isLocal]);
+  }, [pathname, isLocal, developerPage]);
 
   if (hidden) return null;
 
@@ -627,10 +638,13 @@ function FloatingCommonsCopilotInner() {
               />
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{copilot.name}</p>
-                <p className="truncate text-[11px] text-muted-foreground">
-                  {sessionId
+                <p
+                  title={developerPage?.subtitle}
+                  className="truncate text-[11px] text-muted-foreground"
+                >
+                  {developerPage?.subtitle ?? (sessionId
                     ? "Current Copilot session"
-                    : "Agent Commons copilot"}
+                    : "Agent Commons copilot")}
                 </p>
               </div>
             </Link>
@@ -668,7 +682,7 @@ function FloatingCommonsCopilotInner() {
           <div className="min-h-0 flex-1">
             {view === "chat" && (
               <SessionInterface
-                agent={copilot as any}
+                agent={chatAgent as CommonAgent}
                 session={null}
                 agentId={copilot.agentId}
                 sessionId={sessionId}
