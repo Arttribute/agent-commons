@@ -13,7 +13,7 @@ import { agentSamples } from "../models/samples";
 import { Pick } from "../pick";
 import { Drawer, Empty, Field, Id, Waiting, duration } from "../ui";
 import { PlayError, events, useKept, usePlayCall, type PlayCall, type Receipt } from "./call";
-import { Answer, ErrorNote, ModelPicker, PlayFrame, ReceiptLine, SideNote, Starters, startModel, useFollow } from "./parts";
+import { Answer, ErrorNote, ModelPicker, PlayFrame, playComposer, ReceiptLine, SideNote, Starters, startModel, useFollow } from "./parts";
 import type { PlayProps } from "./playground";
 
 export type Agent = { agentId: string; name: string; instructions?: string | null; modelId?: string | null; modelProvider?: string | null; isSystemManaged?: boolean };
@@ -126,7 +126,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
           ))}
         </div>
       </div>
-      {agent && <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-8">
+      {agent && <div className={playComposer}>
         <form className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-border bg-white p-2 shadow-composer focus-within:border-foreground/25" onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <textarea ref={box} rows={1} aria-label="Message" value={draft} placeholder={`Message ${agent.name}`} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}
             className="block max-h-48 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground sm:text-sm sm:leading-6" />

@@ -14,7 +14,7 @@ import { Pick } from "../pick";
 import { Empty, Field, Id, Status, Waiting, duration, type Tone } from "../ui";
 import { AgentForm, useAgents } from "./agents";
 import { PlayError, useKept, usePlayCall, useRun } from "./call";
-import { ErrorNote, PlayFrame, SideNote, useFollow } from "./parts";
+import { ErrorNote, PlayFrame, playComposer, SideNote, useFollow } from "./parts";
 import type { PlayProps } from "./playground";
 
 type Machine = { computerId: string; status: string; desiredState: string; startedAt?: string | null; errorMessage?: string | null; browser?: { url?: string; title?: string; screenshotUrl?: string } | null } | null;
@@ -145,7 +145,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
                     : <ol className="space-y-4">{shown.map((line) => <li key={line.id} className="overflow-hidden rounded-xl bg-stone-950 text-stone-100 dark:border dark:border-border"><p className="flex items-center gap-2 border-b border-white/10 px-4 py-2 font-mono text-xs"><span className="text-[#a8a29e]">{line.kind === "run" ? "$" : "→"}</span><span className="min-w-0 flex-1 break-all">{line.asked}</span>{line.ms !== undefined && <span className="shrink-0 text-[#a8a29e]">{duration(line.ms)}</span>}</p>
                       <pre className={cn("max-h-96 overflow-auto whitespace-pre-wrap break-words px-4 py-3 font-mono text-xs leading-5", line.failed && "text-[#fca5a5]")}>{line.answer ?? <span className="animate-pulse text-[#a8a29e]">{line.kind === "run" ? "Running" : "Opening"}</span>}</pre></li>)}</ol>}
                 </div>
-                <form className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-8" onSubmit={(event) => { event.preventDefault(); ask(tab === "terminal" ? "run" : "open", tab === "terminal" ? command : address); }}>
+                <form className={playComposer} onSubmit={(event) => { event.preventDefault(); ask(tab === "terminal" ? "run" : "open", tab === "terminal" ? command : address); }}>
                   <div className="flex items-center gap-2 rounded-2xl border border-border bg-white p-2 pl-4 shadow-composer focus-within:border-foreground/25">
                     {tab === "terminal" && <span aria-hidden className="font-mono text-sm text-muted-foreground">$</span>}
                     <input aria-label={tab === "terminal" ? "Command" : "Address"} type={tab === "terminal" ? "text" : "url"} autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={!awake} className="h-8 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed sm:text-sm" placeholder={awake ? (tab === "terminal" ? "ls" : "https://example.com") : "Asleep"} value={tab === "terminal" ? command : address} onChange={(event) => (tab === "terminal" ? setCommand(event.target.value) : setAddress(event.target.value))} />

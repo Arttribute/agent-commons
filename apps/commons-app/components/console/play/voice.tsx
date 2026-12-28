@@ -12,7 +12,7 @@ import { Pick } from "../pick";
 import { CopyButton, Field, bytes } from "../ui";
 import { PlayError, useKept, usePlayCall, useRun } from "./call";
 import { SettingField, estimate, makeMedia, type Made } from "./media";
-import { ErrorNote, ModelPicker, PlayFrame, ReceiptLine, SideNote, Starters, startModel } from "./parts";
+import { ErrorNote, ModelPicker, PlayFrame, playComposer, ReceiptLine, SideNote, Starters, startModel } from "./parts";
 import type { PlayProps } from "./playground";
 
 type Mode = "speak" | "transcribe" | "music";
@@ -113,7 +113,7 @@ function Make({ project, catalog, mode, choose }: PlayProps & Choose & { mode: "
           </li>
         ))}</ul> : <Starters title={mode === "speak" ? "Read text aloud" : "Compose a clip"} text={mode === "speak" ? "Pick a voice, type a line and hear it in a second or two." : "Describe the mood, the instruments and the pace."} items={ideas[mode]} onPick={(idea) => { setText(idea); box.current?.focus(); }} />}
       </div>
-      <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-8">
+      <div className={playComposer}>
         <form className="mx-auto max-w-3xl rounded-2xl border border-border bg-white p-2 shadow-composer focus-within:border-foreground/25" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <textarea ref={box} rows={2} maxLength={longest} aria-label={mode === "speak" ? "Text to read" : "Describe the music"} value={text} placeholder={mode === "speak" ? "What should the voice say?" : "Describe the music"} onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void run(); } }}
