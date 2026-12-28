@@ -90,8 +90,8 @@ const connect = (model: VoiceModel, key: string) =>
 /**
  * Connections opened ahead of time, so a reading starts with speaking instead
  * of a handshake. Each one is used once, so no two readings ever share one. They
- * cost nothing while they wait. A beat keeps them open and finds dead ones, and
- * they close when nobody has listened for a while.
+ * cost nothing while they wait. A beat keeps them open and finds dead ones. Each
+ * closes after a while, and `stayReady` then opens another.
  */
 type Spare = { socket: WebSocket; ready: boolean; timer: NodeJS.Timeout };
 const spares = new Map<string, Spare[]>();
@@ -112,10 +112,11 @@ function keepSpare(model: VoiceModel, key: string) {
     socket.terminate();
   };
   const socket = connect(model, key);
-  const born = Date.now();
+  // Not all at the same moment, so there is always one left.
+  const until = Date.now() + spareFor * (0.7 + Math.random() * 0.3);
   let alive = true;
   const timer = setInterval(() => {
-    if (!alive || !spare.ready || Date.now() - born > spareFor) return drop();
+    if (!alive || !spare.ready || Date.now() > until) return drop();
     alive = false;
     socket.ping();
   }, beat);
@@ -128,6 +129,23 @@ function keepSpare(model: VoiceModel, key: string) {
     if (data.toString().includes('"session.created"')) spare.ready = true;
   });
   waiting.push(spare);
+}
+/**
+ * Keep connections waiting from now on, so the first listener after a quiet
+ * hour hears a voice as soon as the next one. One that failed or closed is
+ * replaced at the next beat, which also spaces out tries while a provider is
+ * down. Returns a way to stop.
+ */
+export function stayReady(models: VoiceModel[], key: string) {
+  const fill = () => {
+    for (const model of models)
+      for (let n = spares.get(model + key)?.length ?? 0; n < spareCount; n++)
+        keepSpare(model, key);
+  };
+  fill();
+  const timer = setInterval(fill, beat);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 function takeSpare(model: VoiceModel, key: string) {
   const waiting = spares.get(model + key) ?? [];
