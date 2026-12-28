@@ -6,7 +6,9 @@ Use one project per channel and environment in /developers. Store the key in the
 
 ## Voice quality
 
-Use `client.runtime.speech({text, voice: "premium-marin"})` for GPT-Realtime-2.1 or `studio-marin` for GPT-Realtime-2.1 mini. Both also accept `cedar` and `coral` in place of `marin`. The API verifies each full readback against the supplied text before sending WAV data. This is metered narration, with a maximum reservation of $0.108 or $0.04 respectively. Stop playback on interruption and ignore late results.
+Use `client.runtime.speech({text, voice: "premium-marin"})` for GPT-Realtime-2.1 or `studio-marin` for GPT-Realtime-2.1 mini. Both also accept `cedar` and `coral` in place of `marin`. Without a `format`, the API verifies each full readback against the supplied text before sending WAV data. This is metered narration, with a maximum reservation of $0.108 or $0.04 respectively, and up to 600 characters. Stop playback on interruption and ignore late results.
+
+Add `format: "mp3"` (or `wav`, `pcm`) to a premium voice to hear it as it speaks. The first sound comes about a second after the request instead of after the whole reading. Every word is followed against the text and the response breaks off with an error if the reading leaves it, so treat a broken response as a failed reading. It takes up to 1,200 characters. The charge is what the reading really used, and is settled when it ends or is cut short.
 
 ## Live calls
 
@@ -14,7 +16,7 @@ For a spoken conversation, use a live call with `runtime:realtime` instead of jo
 
 ## Fast voices
 
-For live conversation use a voice that starts speaking before the whole line is ready. Send `voice: "fast-marin"`, or `fast-` with alloy, ash, ballad, cedar, coral, echo, fable, nova, onyx, sage, shimmer or verse. The response streams as it is generated. `format` is `mp3` (default), `wav` or `pcm` at 24 kHz mono 16 bit. `style` is an optional delivery note of up to 400 characters, such as "a tiny cheerful elf". Use it for film and story characters. Fast voices do not get the transcript check used by studio and premium voices, so clear the text first. The charge follows the text length and applies once the provider accepts the request.
+For live conversation use a voice that starts speaking before the whole line is ready. Send `voice: "fast-marin"`, or `fast-` with alloy, ash, ballad, cedar, coral, echo, fable, nova, onyx, sage, shimmer or verse. The response streams as it is generated. `format` is `mp3` (default), `wav` or `pcm` at 24 kHz mono 16 bit. `style` is an optional delivery note of up to 400 characters, such as "a tiny cheerful elf". Use it for film and story characters. Fast voices take up to 1,200 characters. Only their opening words are checked, so clear the text first. The charge follows the text length and applies once the provider accepts the request.
 
 ## Runtime
 

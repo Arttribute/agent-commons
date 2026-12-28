@@ -5,12 +5,13 @@ import {
   premiumModel,
   premiumMax,
 } from './read-aloud';
-import { speechCost, speechModel, speechReady, speechTypes, streamSpeech, knownVoice } from '~/audio/speech';
+import { knownVoice, premiumCeiling, speechCost, speechModel, speechReady, speechTypes, streamPremium, streamSpeech } from '~/audio/speech';
 import {
   BadRequestException,
   Body,
   Controller,
   ForbiddenException,
+  Logger,
   Post,
   Req,
   Res,
@@ -60,15 +61,19 @@ const predicates = z
 const speech = z
   .object({
     voice: z.string().regex(/^[a-z0-9_-]{1,32}$/),
-    text: z.string().trim().min(1).max(600),
-    // Delivery and container apply to the streaming fast- voices only.
+    text: z.string().trim().min(1).max(1200),
+    // Delivery is for fast voices. A container is for voices that stream: the
+    // fast ones, and a premium one when it is asked for.
     style: z.string().trim().min(1).max(400).optional(),
     format: z.enum(['mp3', 'pcm', 'wav']).optional(),
   })
   .strict()
-  .refine((v) => v.voice.startsWith('fast-') || (!v.style && !v.format));
-// Fast voices check the opening words and send audio as it is spoken. Studio
-// and premium voices hold back a whole readback to compare its transcript.
+  .refine((v) => v.voice.startsWith('fast-') || (!v.style && (!v.format || v.voice.startsWith('premium-'))))
+  // A reading that is held back until it is checked has to stay short.
+  .refine((v) => v.text.length <= 600 || v.voice.startsWith('fast-') || Boolean(v.format));
+// Fast voices check the opening words and send audio as it is spoken. A premium
+// voice does the same when a format is named, and follows every word. Without
+// one, premium and studio voices hold back a whole readback to compare it.
 export const fastModel = speechModel;
 export const fastSpeechCost = speechCost;
 export function probabilities(data: unknown, names: string[]) {
@@ -90,6 +95,7 @@ export function probabilities(data: unknown, names: string[]) {
 
 @Controller({ version: '1', path: 'runtime' })
 export class RuntimeController {
+  private readonly logger = new Logger(RuntimeController.name);
   constructor(private readonly usage: AppMeter) {}
   // Estimate a ceiling first. Settle the reported usage before returning the result.
   // Refuse unrated deployments. Keep prices, provider keys and voice grants server-side.
@@ -106,6 +112,8 @@ export class RuntimeController {
       cost: number;
       details: Record<string, number>;
     },
+    /** The real cost of an answer that is still being sent. */
+    later?: (value: T) => Promise<{ cost: number; details: Record<string, number> }>,
   ) {
     const p = requireProject(req, 'runtime:' + capability);
     if (!Number.isFinite(price) || price <= 0)
@@ -140,13 +148,22 @@ export class RuntimeController {
       await this.usage.releaseCapability(hold?.reservationId);
       throw new ServiceUnavailableException('Runtime unavailable');
     }
-    await this.usage.settleCapability({
-      reservationId: hold?.reservationId,
-      capability,
-      actualCostUsd: actual.cost,
-      idempotencyKey: id + ':capture',
-      metadata: { ...metadata, units: actual.units, ...actual.details },
-    });
+    const settle = () =>
+      this.usage.settleCapability({
+        reservationId: hold?.reservationId,
+        capability,
+        actualCostUsd: actual.cost,
+        idempotencyKey: id + ':capture',
+        metadata: { ...metadata, units: actual.units, ...actual.details },
+      });
+    if (later)
+      void later(output)
+        .then((used) => {
+          actual = { units, ...used, cost: Math.min(cost, used.cost) };
+          return settle();
+        })
+        .catch((error) => this.logger.error(`Could not settle ${capability}: ${error instanceof Error ? error.message : 'failed'}`));
+    else await settle();
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('x-commons-runtime-model', model);
     res.setHeader('x-commons-runtime-units', String(actual.units));
@@ -224,6 +241,31 @@ export class RuntimeController {
     if (!parsed.success)
       throw new BadRequestException('Supply a voice alias and short text');
     const { voice, text } = parsed.data;
+    const known = /^premium-(marin|cedar|coral)$/.exec(voice)?.[1];
+    if (known && parsed.data.format) {
+      const { format } = parsed.data;
+      const characters = Array.from(text).length;
+      const abort = new AbortController();
+      res.once?.('close', () => abort.abort());
+      const { audio } = await this.invoke(
+        req,
+        res,
+        'speech',
+        premiumModel,
+        characters,
+        (1000 * premiumCeiling(characters)) / characters,
+        () =>
+          streamPremium({
+            text,
+            voice: known,
+            format,
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(60_000)]),
+          }),
+        undefined,
+        ({ used }) => used,
+      );
+      return new StreamableFile(audio, { type: speechTypes[format] });
+    }
     if (
       /^premium-(marin|cedar|coral)$/.test(voice) ||
       voice === 'studio-marin' ||

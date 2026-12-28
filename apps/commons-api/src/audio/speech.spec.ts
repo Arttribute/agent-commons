@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
-import { streamSpeech, speechVoice } from './speech';
-import { sameOpening } from '~/partner/read-aloud';
+import { premiumCeiling, streamPremium, streamSpeech, speechVoice } from './speech';
+import { sameOpening, strayed } from '~/partner/read-aloud';
 
 const sockets: any[] = [];
 jest.mock('ws', () => ({
@@ -12,6 +12,8 @@ jest.mock('ws', () => ({
       sockets.push(this);
     }
     send(data: string) { this.sent.push(JSON.parse(data)); }
+    ping() { this.pings++; }
+    pings = 0;
     terminate() { this.closed = true; }
     say(event: unknown) { this.emit('message', JSON.stringify(event)); }
   },
@@ -78,6 +80,92 @@ describe('speech', () => {
     stop.abort(new Error('gone'));
     await expect(speaking).rejects.toThrow('gone');
     expect(sockets[0].closed).toBe(true);
+  });
+
+  it('streams a premium voice, follows its words and reports the real cost', async () => {
+    const speaking = streamPremium({ text: 'Owls turn their heads a long way round.', voice: 'marin', format: 'pcm' });
+    const socket = sockets.find((s) => s.url.endsWith('gpt-realtime-2.1'));
+    socket.say({ type: 'session.created' });
+    socket.say(words('Owls turn their heads'));
+    socket.say(audio(3));
+    const { audio: stream, used } = await speaking;
+    socket.say(words(' a long way round.'));
+    socket.say(audio(4));
+    socket.say({
+      ...done,
+      response: { status: 'completed', usage: { input_tokens: 100, output_tokens: 130, output_token_details: { audio_tokens: 100 } } },
+    });
+    expect(await collect(stream)).toHaveLength(16);
+    // 100 in at $4, 30 words at $24 and 100 of sound at $64 a million.
+    expect((await used).cost).toBeCloseTo(0.00752, 8);
+    expect(premiumCeiling(39)).toBeGreaterThan(0.00752);
+  });
+
+  it('stops a premium voice that leaves its text, and still counts the sound', async () => {
+    const text = 'Owls turn their heads a long way round. They hunt at night.';
+    const speaking = streamPremium({ text, voice: 'marin', format: 'pcm' });
+    const socket = sockets.find((s) => s.url.endsWith('gpt-realtime-2.1') && !s.sent.length);
+    socket.say({ type: 'session.created' });
+    socket.say(words('Owls turn their heads'));
+    socket.say(audio(3));
+    const { audio: stream, used } = await speaking;
+    socket.say(words(' and now I will tell you something else entirely instead'));
+    await expect(collect(stream)).rejects.toThrow('left the text');
+    expect(socket.closed).toBe(true);
+    expect((await used).cost).toBeGreaterThan(0);
+  });
+
+  it('uses a waiting connection once, and a new one if it has died', async () => {
+    // Connections are kept per key, so this one starts with none.
+    process.env.OPENAI_API_KEY = 'another';
+    jest.useFakeTimers();
+    try {
+      const say = (text: string) => streamSpeech({ text, voice: 'marin', format: 'pcm' });
+      const first = say('Hello there you two.');
+      const [used, spare] = sockets;
+      used.say({ type: 'session.created' });
+      used.say(words('Hello there you two.'));
+      used.say(audio(1));
+      used.say(done);
+      await first;
+      expect(spare.sent).toHaveLength(0);
+      spare.say({ type: 'session.created' });
+
+      // No handshake this time. The request goes out at once.
+      const second = say('Good night little owl.');
+      expect(JSON.parse(spare.sent[0].response.input[0].content[0].text)).toEqual({ line: 'Good night little owl.' });
+      const before = sockets.length;
+      // It never answers, so the reading starts again on a new connection.
+      jest.advanceTimersByTime(1600);
+      expect(spare.closed).toBe(true);
+      const fresh = sockets[before];
+      fresh.say({ type: 'session.created' });
+      expect(fresh.sent).toHaveLength(1);
+      fresh.say(words('Good night little owl.'));
+      fresh.say(audio(2));
+      fresh.say(done);
+      expect(await collect(await second)).toEqual(Buffer.alloc(8, 2));
+      // A spare stays while it answers, and closes when nobody listens for long.
+      const waiting = sockets.filter((s) => !s.closed).at(-1);
+      waiting.say({ type: 'session.created' });
+      waiting.ping = function () { this.pings++; this.emit('pong'); };
+      jest.advanceTimersByTime(10 * 60_000);
+      expect(waiting.closed).toBe(false);
+      expect(waiting.pings).toBeGreaterThan(5);
+      jest.advanceTimersByTime(12 * 60_000);
+      expect(sockets.every((s) => s.closed)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('follows a text to its end and allows for slips and numbers', () => {
+    const text = 'In 1969 two people walked on the Moon. It took 3 days to get there.';
+    expect(strayed(text, 'In nineteen sixty-nine two people walked on the Moon. It took three days to get there.', true)).toBe(false);
+    expect(strayed(text, 'In nineteen sixty')).toBe(false);
+    expect(strayed('Cats nap a lot. Dogs do too, on warm days.', 'Cats nap a lot.', true)).toBe(true);
+    expect(strayed('Cats nap a lot. Dogs do too.', 'Cats nap a lot. Would you like me to say more about')).toBe(true);
+    expect(strayed('مرحبا، كيف حالك اليوم؟', 'مرحبا، كيف حالك اليوم؟', true)).toBe(false);
   });
 
   it('knows its own opening words, with numbers spelt out and in any script', () => {

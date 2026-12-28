@@ -180,7 +180,10 @@ export type ProjectSpeechRequest = {
   voice: string;
   /** Delivery notes for a fast voice, such as "a tiny cheerful elf". */
   style?: string;
-  /** Container for a fast voice. PCM is 24 kHz mono 16 bit. */
+  /**
+   * Container for a fast voice. A premium voice with a format plays as it
+   * speaks. PCM is 24 kHz mono 16 bit.
+   */
   format?: "mp3" | "pcm" | "wav";
 };
 export type ProjectMediaJob = {

@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.26.1
+
+### Patch Changes
+
+- a3bf2ef: Describe how a premium voice plays as it speaks when a format is named.
+
 ## 0.26.0
 
 ### Minor Changes
