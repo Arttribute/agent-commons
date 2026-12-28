@@ -13,7 +13,7 @@ import { mediaSamples } from "../models/samples";
 import { Pick } from "../pick";
 import { Field } from "../ui";
 import { PlayError, fitImage, useKept, usePlayCall, type PlayCall } from "./call";
-import { ErrorNote, ModelPicker, PlayFrame, ReceiptLine, SideNote, Starters, startModel } from "./parts";
+import { ErrorNote, ModelPicker, PlayFrame, playComposer, ReceiptLine, SideNote, Starters, startModel } from "./parts";
 import type { PlayProps } from "./playground";
 
 type Job = { id: string; status: "working" | "ready" | "failed"; outputId: string; estimatedCostUsd: number; actualCostUsd?: number; mimeType?: string; progress?: { fraction: number }; error?: { message: string } };
@@ -184,7 +184,7 @@ function MediaPlay({ project, catalog, kind }: PlayProps & { kind: "image" | "vi
           </ul>
         ) : <Starters title={kind === "image" ? "Make an image" : "Make a video"} text={kind === "image" ? "Describe a picture, or add one of your own to edit. You see the price before you run it." : "Describe a short clip, or start from a picture. Most take one to three minutes."} items={ideas[kind]} onPick={(idea) => { setPrompt(idea); box.current?.focus(); }} />}
       </div>
-      <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-8">
+      <div className={playComposer}>
         <div className="mx-auto max-w-3xl space-y-2">
           {error && <ErrorNote error={error} />}{note && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{note}</p>}
           <form className="rounded-2xl border border-border bg-white p-2 shadow-composer focus-within:border-foreground/25" onSubmit={(event) => { event.preventDefault(); void run(); }}>

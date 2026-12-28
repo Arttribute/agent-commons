@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -77,7 +77,9 @@ function clampPanelWidth(value: number) {
 export function FloatingCommonsCopilot() {
   return (
     <AgentProvider>
-      <FloatingCommonsCopilotInner />
+      <TooltipProvider delayDuration={250}>
+        <FloatingCommonsCopilotInner />
+      </TooltipProvider>
     </AgentProvider>
   );
 }
@@ -87,7 +89,14 @@ function FloatingCommonsCopilotInner() {
   const { authenticated, ready, authState } = useAuth();
   const { mode: workspaceMode } = useWorkspaceMode();
   const isLocal = workspaceMode === "private-local";
-  const { clearMessages, setMessages } = useAgentContext();
+  const isDevelopers = /^\/developers(\/|$)/.test(pathname);
+  const {
+    messages,
+    activateSession,
+    getSessionMessages,
+    setSessionHistory,
+    setInputText,
+  } = useAgentContext();
   const [copilot, setCopilot] = useState<CopilotAgent | null>(null);
   const [copilotLoading, setCopilotLoading] = useState(true);
   const [copilotError, setCopilotError] = useState<string | null>(null);
@@ -113,6 +122,14 @@ function FloatingCommonsCopilotInner() {
     intentId: string;
     openedAt: number;
   } | null>(null);
+
+  // The first reply finishes in the draft chat in the same batch that gives
+  // us its ID. Carry the completed exchange into the session before the next send.
+  useLayoutEffect(() => {
+    if (!sessionId || getSessionMessages(sessionId)) return;
+    setSessionHistory(sessionId, messages);
+    activateSession(sessionId);
+  }, [sessionId, messages, activateSession, getSessionMessages, setSessionHistory]);
 
   useEffect(() => {
     const stored = Number(window.localStorage.getItem(PANEL_WIDTH_KEY));
@@ -359,8 +376,52 @@ function FloatingCommonsCopilotInner() {
 
   if (hidden) return null;
 
+  const pending = changes.filter((change) => change.status === "pending");
+  // Wait for the client to load Copilot before offering an interactive button.
+  // Keep the console's retry path available if that request fails.
+  const canLaunch = copilot || (isDevelopers && copilotError);
+  const launcher = !open && canLaunch && (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label="Open Commons Copilot"
+          onClick={() => {
+            setOpen(true);
+            setView("chat");
+          }}
+          className={cn(
+            "fixed bottom-5 right-5 z-40 rounded-full border border-border bg-background p-1 transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            isDevelopers ? "shadow-floating" : "shadow-lg hover:shadow-xl",
+            // On phones a chat's composer owns the bottom edge.
+            pathname.startsWith("/sessions/") && "max-md:hidden",
+          )}
+        >
+          <AgentAvatar
+            name={copilot?.name || "Commons Copilot"}
+            src={copilot?.avatar || "/commons-copilot.png"}
+            size={isDevelopers ? 44 : 52}
+          />
+          {!isDevelopers && (
+            <span className="absolute -left-1 -top-1 rounded-full bg-foreground p-1 text-background shadow">
+              <Sparkles className="h-3 w-3" />
+            </span>
+          )}
+          {pending.length > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
+              {pending.length}
+            </span>
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="left" sideOffset={8} className="text-xs">
+        Ask Commons Copilot
+      </TooltipContent>
+    </Tooltip>
+  );
+
   if (!copilot) {
-    if (!open) return null;
+    if (!open) return launcher;
     return (
       <aside className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-xl lg:w-[var(--copilot-panel-width,360px)]">
         <div className="flex h-14 shrink-0 items-center justify-between border-b px-4">
@@ -398,7 +459,6 @@ function FloatingCommonsCopilotInner() {
     );
   }
 
-  const pending = changes.filter((change) => change.status === "pending");
   const recentlyApplied = changes
     .filter((change) => change.status === "applied")
     .slice(0, 2);
@@ -418,8 +478,13 @@ function FloatingCommonsCopilotInner() {
     ),
   ];
 
+  // A first run still writes to the shared draft until it gets its ID.
+  // Once keyed, a reply can safely finish while another chat is open.
+  const creatingSession = !sessionId && Boolean(messages.at(-1)?.isStreaming);
+
   const startNewChat = () => {
-    clearMessages();
+    activateSession("");
+    setInputText("");
     setSessionId("");
     setExternalPrompt(null);
     recentExternalIntentRef.current = null;
@@ -429,25 +494,27 @@ function FloatingCommonsCopilotInner() {
   const openSession = async (id: string) => {
     setLoadingSession(true);
     try {
+      let history: unknown;
       if (isLocal) {
         const bridge = window.agentCommonsLocal;
         if (!bridge) throw new Error("Local workspace is unavailable");
         const state = await bridge.getState();
-        const conversation = state.conversations.find((item) => item.id === id && item.agentId === copilot?.agentId);
+        const conversation = state.conversations.find((item) => item.id === id && item.agentId === copilot.agentId);
         if (!conversation) throw new Error("Could not load Local chat");
-        setMessages(normalizeSessionHistory(localConversationToSession(conversation).history) as any);
-        setSessionId(id);
-        setView("chat");
-        return;
+        history = localConversationToSession(conversation).history;
+      } else {
+        const response = await fetch(`/api/sessions/${id}?full=true`, {
+          cache: "no-store",
+        });
+        const payload = await response.json();
+        if (!response.ok)
+          throw new Error(payload?.message || "Could not load chat");
+        history = (payload?.data ?? payload)?.history;
       }
-      const response = await fetch(`/api/sessions/${id}?full=true`, {
-        cache: "no-store",
-      });
-      const payload = await response.json();
-      if (!response.ok)
-        throw new Error(payload?.message || "Could not load chat");
-      const session = payload?.data ?? payload;
-      setMessages(normalizeSessionHistory(session?.history) as any);
+      setSessionHistory(id, normalizeSessionHistory(history));
+      activateSession(id);
+      setInputText("");
+      setExternalPrompt(null);
       setSessionId(id);
       setView("chat");
     } finally {
@@ -535,39 +602,8 @@ function FloatingCommonsCopilotInner() {
   }`;
 
   return (
-    <TooltipProvider delayDuration={250}>
-      {!open && (
-        <button
-          type="button"
-          aria-label="Open Commons Copilot"
-          onClick={() => {
-            setOpen(true);
-            setView("chat");
-          }}
-          className={cn(
-            "fixed bottom-5 right-5 z-40 rounded-full border border-border bg-background p-1 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl",
-            // On phones a chat's composer owns the bottom edge.
-            pathname.startsWith("/sessions/") && "max-md:hidden",
-            // The developer console opens it from its own sidebar.
-            /^\/developers(\/|$)/.test(pathname) && "hidden",
-          )}
-        >
-          <AgentAvatar
-            name={copilot.name}
-            src={copilot.avatar || "/commons-copilot.png"}
-            size={52}
-          />
-          <span className="absolute -left-1 -top-1 rounded-full bg-foreground p-1 text-background shadow">
-            <Sparkles className="h-3 w-3" />
-          </span>
-          {pending.length > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
-              {pending.length}
-            </span>
-          )}
-        </button>
-      )}
-
+    <>
+      {launcher}
       {open && (
         <aside className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-xl lg:w-[var(--copilot-panel-width,360px)]">
           {/* Drag the left edge to resize; width persists across sessions. */}
@@ -601,6 +637,7 @@ function FloatingCommonsCopilotInner() {
 
             <HeaderIcon
               label="Recent chats"
+              disabled={creatingSession || loadingSession}
               active={view === "sessions"}
               onClick={() => {
                 setView("sessions");
@@ -617,6 +654,7 @@ function FloatingCommonsCopilotInner() {
             />
             <HeaderIcon
               label="New chat"
+              disabled={creatingSession || loadingSession}
               onClick={startNewChat}
               icon={<MessageSquarePlus className="h-4 w-4" />}
             />
@@ -795,7 +833,7 @@ function FloatingCommonsCopilotInner() {
           </div>
         </aside>
       )}
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -804,12 +842,14 @@ function HeaderIcon({
   icon,
   onClick,
   active,
+  disabled,
   badge,
 }: {
   label: string;
   icon: React.ReactNode;
   onClick: () => void;
   active?: boolean;
+  disabled?: boolean;
   badge?: number;
 }) {
   return (
@@ -820,6 +860,7 @@ function HeaderIcon({
           variant="ghost"
           size="icon"
           aria-label={label}
+          disabled={disabled}
           className={cn("relative h-8 w-8 shrink-0", active && "bg-muted")}
           onClick={onClick}
         >

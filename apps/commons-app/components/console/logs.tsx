@@ -105,7 +105,7 @@ function Requests({ project }: { project: Project }) {
         {(keys.data?.length ?? 0) > 0 && <Pick label="API key" value={keyId} onChange={setKeyId} options={[{ id: "", label: "Any key" }, ...keys.data!.map((key) => ({ id: key.id, label: key.name }))]} />}
         {filtered && <Button variant="ghost" className="h-9 rounded-lg px-2.5 text-muted-foreground" onClick={() => { setTyped(""); for (const clear of [setStatus, setSource, setKeyId, setTime, setWords]) clear(null); }}><X strokeWidth={1.75} />Clear</Button>}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain border-t border-border bg-white" aria-busy={busy === "first"}>
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain border-t border-border bg-white pb-20" aria-busy={busy === "first"}>
         {error && <div className="p-4 sm:px-8"><Problem retry={() => void load()}>{error}</Problem></div>}
         {!rows ? !error && <div className="p-4 sm:px-8"><Waiting rows={4} /></div> : !rows.length && !error ? (
           <Empty bare title={filtered ? "No request matches that" : "No requests yet"} action={!filtered && <Button asChild className="h-9 rounded-lg"><ConsoleLink href="/developers/start">Make a request</ConsoleLink></Button>}>

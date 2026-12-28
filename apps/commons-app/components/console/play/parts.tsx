@@ -18,6 +18,10 @@ import { Drawer, Page, Tabs, duration } from "../ui";
 import type { PlayError, Receipt } from "./call";
 import { playgrounds, type PlayId } from "./kinds";
 
+// Leave room beside the send button for Copilot. On wide screens the
+// launcher sits over the settings panel instead.
+export const playComposer = "shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))] pl-4 pr-[5.25rem] pt-2 sm:pl-8 lg:pr-8";
+
 /**
  * Every playground has the same shape: work on the left, and on the right its
  * settings or the code that makes the same call. On a phone those two open over
@@ -41,7 +45,7 @@ export function PlayFrame({ kind, settings, code, actions, children }: {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         <aside aria-label="Settings and code" className="hidden w-[340px] shrink-0 flex-col border-l border-border bg-sidebar lg:flex xl:w-[380px]">
           {settings && <div className="shrink-0 px-4 pt-4"><Segmented label="Panel" value={side} onChange={setSide} options={[{ id: "settings", label: "Settings" }, { id: "code", label: "Code" }]} className="flex w-full [&>button]:flex-1" /></div>}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{panel(settings ? side : "code")}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-20">{panel(settings ? side : "code")}</div>
         </aside>
       </div>
       <Drawer wide={sheet === "code"} open={Boolean(sheet)} onOpenChange={(open) => { if (!open) setSheet(null); }} title={sheet === "code" ? "Code" : "Settings"}>{sheet && panel(sheet)}</Drawer>
