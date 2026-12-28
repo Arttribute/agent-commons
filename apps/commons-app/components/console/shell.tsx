@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, BookOpen, Bot, Menu, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, Menu, Search } from "lucide-react";
 import { CommonsLogo } from "@/components/layout/commons-logo";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DOCS_URL } from "@/lib/docs";
-import { openCommonsCopilot } from "@/lib/commons-copilot-events";
 import { cn } from "@/lib/utils";
 import { ConsoleLink, ConsoleProvider, useConsole } from "./context";
 import { InviteBanner } from "./invites";
@@ -90,7 +89,6 @@ function Side({ find, onPicked }: { find: () => void; onPicked?: () => void }) {
         })}
       </nav>
       <div className="shrink-0 space-y-0.5 border-t border-border px-3 py-3">
-        <button type="button" onClick={() => { onPicked?.(); openCommonsCopilot(); }} className={cn(row, "w-full text-stone-600 hover:bg-accent/60 hover:text-foreground")}><Bot className="h-4 w-4" strokeWidth={1.75} />Ask Copilot</button>
         <a href={DOCS_URL} target="_blank" rel="noreferrer" className={cn(row, "text-stone-600 hover:bg-accent/60 hover:text-foreground")}><BookOpen className="h-4 w-4" strokeWidth={1.75} />Docs<ArrowUpRight className="ml-auto h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} /></a>
         <Link href="/new" className={cn(row, "text-stone-600 hover:bg-accent/60 hover:text-foreground")}><ArrowLeft className="h-4 w-4" strokeWidth={1.75} />Back to Studio</Link>
       </div>

@@ -39,7 +39,7 @@ export function Page({ title, hint, docs, actions, tabs, fill, width = "max-w-6x
         {tabs && <div className={cn("mx-auto mt-3 w-full border-b border-border", !fill && width)}>{tabs}</div>}
       </header>
       {fill ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-16 pt-5 sm:px-8">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-20 pt-5 sm:px-8">
           <div className={cn("mx-auto w-full space-y-5", width)}>{children}</div>
         </div>
       )}

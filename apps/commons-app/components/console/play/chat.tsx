@@ -14,7 +14,7 @@ import { chatSamples, type ChatBody } from "../models/samples";
 import { tokens } from "../models/kinds";
 import { Field } from "../ui";
 import { PlayError, events, fitImage, readFile, useKept, usePlayCall, type Receipt } from "./call";
-import { Answer, ErrorNote, ModelPicker, PlayFrame, ReceiptLine, Starters, startModel, textCost, useFollow } from "./parts";
+import { Answer, ErrorNote, ModelPicker, PlayFrame, playComposer, ReceiptLine, Starters, startModel, textCost, useFollow } from "./parts";
 import type { PlayProps } from "./playground";
 import { Pick } from "../pick";
 
@@ -203,7 +203,7 @@ export function ChatPlay({ project, catalog }: PlayProps) {
               onPick={(label) => { const item = examples.find((entry) => entry.label === label)!; setOptions({ ...plain, ...item.options }); setDraft(item.text); box.current?.focus(); }} /> : null} />
         ))}
       </div>
-      <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-8">
+      <div className={playComposer}>
         <div className="mx-auto max-w-3xl">
           {problem && <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">{problem}</p>}
           <form className="rounded-2xl border border-border bg-white p-2 shadow-composer focus-within:border-foreground/25" onSubmit={(event) => { event.preventDefault(); send(); }}>
