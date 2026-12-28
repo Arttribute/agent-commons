@@ -4,6 +4,7 @@ import {
   maxReadCost,
   premiumModel,
   premiumMax,
+  stayReady,
 } from './read-aloud';
 import { knownVoice, premiumCeiling, speechCost, speechModel, speechReady, speechTypes, streamPremium, streamSpeech } from '~/audio/speech';
 import {
@@ -12,6 +13,8 @@ import {
   Controller,
   ForbiddenException,
   Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
   Post,
   Req,
   Res,
@@ -94,9 +97,21 @@ export function probabilities(data: unknown, names: string[]) {
 }
 
 @Controller({ version: '1', path: 'runtime' })
-export class RuntimeController {
+export class RuntimeController
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(RuntimeController.name);
+  private rest?: () => void;
   constructor(private readonly usage: AppMeter) {}
+  onApplicationBootstrap() {
+    const key = process.env.OPENAI_API_KEY;
+    // Only where people listen. A laptop or a test opens them when it speaks.
+    if (key && process.env.NODE_ENV === 'production')
+      this.rest = stayReady([readModel, premiumModel], key);
+  }
+  onModuleDestroy() {
+    this.rest?.();
+  }
   // Estimate a ceiling first. Settle the reported usage before returning the result.
   // Refuse unrated deployments. Keep prices, provider keys and voice grants server-side.
   private async invoke<T>(

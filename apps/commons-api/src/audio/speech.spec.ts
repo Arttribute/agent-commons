@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { premiumCeiling, streamPremium, streamSpeech, speechVoice } from './speech';
-import { sameOpening, strayed } from '~/partner/read-aloud';
+import { premiumModel, sameOpening, stayReady, strayed } from '~/partner/read-aloud';
 
 const sockets: any[] = [];
 jest.mock('ws', () => ({
@@ -154,6 +154,44 @@ describe('speech', () => {
       expect(waiting.pings).toBeGreaterThan(5);
       jest.advanceTimersByTime(12 * 60_000);
       expect(sockets.every((s) => s.closed)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('stays ready through quiet hours, and after the provider drops out', () => {
+    jest.useFakeTimers();
+    const open = () => sockets.filter((s) => !s.closed);
+    try {
+      const rest = stayReady([premiumModel], 'quiet');
+      expect(open()).toHaveLength(2);
+      const answer = () =>
+        open().forEach((s) => {
+          s.ping = function () { this.emit('pong'); };
+          s.say({ type: 'session.created' });
+        });
+      // Three hours pass and nobody listens. There is always one to take.
+      for (let minute = 0; minute < 180; minute++) {
+        answer();
+        jest.advanceTimersByTime(60_000);
+        expect(open().length).toBeGreaterThan(0);
+        expect(open().length).toBeLessThanOrEqual(2);
+      }
+      expect(sockets.length).toBeLessThan(30);
+      expect(sockets.every((s) => !s.sent.length)).toBe(true);
+
+      // The provider is gone for a minute. Tries are a beat apart.
+      const before = sockets.length;
+      open().forEach((s) => s.emit('close'));
+      expect(open()).toHaveLength(0);
+      expect(sockets).toHaveLength(before);
+      jest.advanceTimersByTime(46_000);
+      expect(open()).toHaveLength(2);
+
+      rest();
+      answer();
+      jest.advanceTimersByTime(25 * 60_000);
+      expect(open()).toHaveLength(0);
     } finally {
       jest.useRealTimers();
     }
