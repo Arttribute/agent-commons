@@ -10,7 +10,7 @@ For a conversation that people can interrupt, use
 
 ## Read text aloud
 
-Send up to 600 characters and a voice. The answer is the audio itself. The key
+Send up to 1,200 characters and a voice. The answer is the audio itself. The key
 needs the `runtime:speech` scope.
 
 <Tabs items={['TypeScript', 'Python', 'cURL']}>
@@ -69,8 +69,19 @@ curl https://api.agentcommons.io/v1/runtime/speech \
 | Voices | Good for |
 |---|---|
 | `fast-` | Starts playing at once. Takes a `style` and a `format` of `mp3`, `wav` or `pcm`. Voices: alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer and verse |
-| `studio-` | A more natural reading, returned as WAV once it has been checked word for word. Voices: marin, cedar and coral |
-| `premium-` | The most natural reading, checked the same way. Voices: marin, cedar and coral |
+| `premium-` | The most natural reading. Name a `format` and it plays as it speaks, and stops if it leaves your text. Without one it returns WAV once every word has been checked. Voices: marin, cedar and coral |
+| `studio-` | A more natural reading than fast, returned as WAV once it has been checked word for word. Voices: marin, cedar and coral |
+
+A reading that is checked before it is sent can have up to 600 characters.
+
+## Make it feel immediate
+
+- Pass the audio on as it arrives. Waiting for the whole file adds several
+  seconds.
+- Keep the recording. The same words in the same voice do not need to be made
+  or paid for twice.
+- If someone is listening along, ask for the next recording as soon as its text
+  is ready.
 
 The models that take a prompt, such as Gemini speech, run as
 [media jobs](/docs/models/media).

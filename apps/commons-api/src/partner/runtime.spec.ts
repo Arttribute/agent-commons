@@ -117,11 +117,51 @@ describe('project runtime', () => {
       for (const body of [
         { text, voice: 'premium-marin', style: 'Warm.' },
         { text, voice: 'fast-marin', format: 'exe' },
+        { text, voice: 'studio-marin', format: 'mp3' },
+        { text: 'a'.repeat(601), voice: 'premium-marin' },
+        { text: 'a'.repeat(1201), voice: 'fast-marin' },
       ])
         await expect(svc.speak(req, body, res)).rejects.toThrow('voice alias');
       await expect(
         svc.speak(req, { text, voice: 'fast-nobody' }, res),
       ).rejects.toThrow('unavailable for this project');
+    } finally {
+      reader.mockRestore();
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+  });
+  it('streams a premium voice and settles what it really used', async () => {
+    const before = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test';
+    const usage = {
+      authorizeCapability: jest.fn().mockResolvedValue({ reservationId: 'r' }),
+      settleCapability: jest.fn(),
+      releaseCapability: jest.fn(),
+    };
+    let finish: (usage: unknown, bytes: number) => void = () => {};
+    const reader = jest.spyOn(reading, 'readAsSpoken').mockImplementation(async (input) => {
+      finish = input.onUsage!;
+      return new PassThrough().end(Buffer.alloc(4800)) as PassThrough;
+    });
+    try {
+      const svc = new RuntimeController(usage as any);
+      const req = { principal: { ...principal, scopes: ['runtime:speech'] } } as any;
+      const res = { setHeader: jest.fn(), once: jest.fn() } as any;
+      const file = await svc.speak(req, { text: 'Hello there!', voice: 'premium-marin', format: 'pcm' }, res);
+      expect(file.options.type).toBe('audio/pcm');
+      expect(reader.mock.calls[0][0]).toMatchObject({ voice: 'marin', model: 'gpt-realtime-2.1', exact: true });
+      // The sound is on its way before the bill is known.
+      expect(usage.settleCapability).not.toHaveBeenCalled();
+      finish({ input_tokens: 100, output_tokens: 40, output_token_details: { audio_tokens: 30 } }, 72_000);
+      await new Promise(setImmediate);
+      expect(usage.settleCapability).toHaveBeenCalledTimes(1);
+      expect(usage.settleCapability.mock.calls[0][0].actualCostUsd).toBeCloseTo(0.00256, 8);
+
+      reader.mockRejectedValueOnce(new Error('busy'));
+      await expect(svc.speak(req, { text: 'Hello there!', voice: 'premium-marin', format: 'mp3' }, res)).rejects.toThrow('Runtime unavailable');
+      expect(usage.releaseCapability).toHaveBeenCalledWith('r');
+      expect(usage.settleCapability).toHaveBeenCalledTimes(1);
     } finally {
       reader.mockRestore();
       if (before === undefined) delete process.env.OPENAI_API_KEY;

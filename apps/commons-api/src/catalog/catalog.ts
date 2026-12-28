@@ -246,8 +246,8 @@ function runtimeModels(rates: Rates): CatalogModel[] {
     },
     {
       ...base, id: 'premium', name: 'Premium voices', kind: 'speech', tier: 'frontier',
-      description: 'The most expressive voices, also checked word for word.',
-      inputs: ['text'], outputs: ['audio'], features: ['exact reading', 'expressive'],
+      description: 'The most expressive voices. They can play as they speak, and every word is checked.',
+      inputs: ['text'], outputs: ['audio'], features: ['streaming', 'exact reading', 'expressive'],
       voices: voices('premium', ['cedar', 'coral', 'marin']),
       prices: [{ label: 'Audio', usd: per(64), unit: '1M audio tokens' }],
       endpoint: speech,
