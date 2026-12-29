@@ -71,8 +71,8 @@ export function LookControls({ look, onChange, compact = false }: {
           {Object.entries(colors).map(([name, color]) => (
             <button key={name} type="button" aria-pressed={look.accent === color} aria-label={name} title={name}
               onClick={() => set({ accent: color })} className="flex min-h-9 items-center justify-center rounded-full">
-              <span style={{ background: color }} className={cn("flex h-7 w-7 items-center justify-center rounded-full border border-black/10",
-                name === "White" || name === "Yellow" ? "text-stone-900" : "text-white",
+              <span style={{ background: color }} className={cn("flex h-7 w-7 items-center justify-center rounded-full border border-foreground/25",
+                name === "White" || name === "Yellow" ? "text-black" : "text-white",
                 look.accent === color && "ring-1 ring-foreground ring-offset-2 ring-offset-background")}>
                 {look.accent === color && <Check className="h-4 w-4" />}
               </span>

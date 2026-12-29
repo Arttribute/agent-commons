@@ -796,7 +796,7 @@ function Artifact({
 function VideoThumbnail({ src, compact = false }: { src: string | null; compact?: boolean }) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   return (
-    <span aria-hidden="true" className="relative flex h-full w-full items-center justify-center bg-stone-900 dark:bg-background text-stone-300">
+    <span aria-hidden="true" className="relative flex h-full w-full items-center justify-center bg-stone-900 text-stone-300">
       <Film className={compact ? "h-4 w-4" : "h-8 w-8"} />
       {src && src !== failedSource && (
         <img
@@ -805,7 +805,7 @@ function VideoThumbnail({ src, compact = false }: { src: string | null; compact?
           loading="lazy"
           decoding="async"
           onError={() => setFailedSource(src)}
-          className="absolute inset-0 h-full w-full bg-stone-900 dark:bg-background object-contain"
+          className="absolute inset-0 h-full w-full bg-stone-900 object-contain"
         />
       )}
       {!compact && (

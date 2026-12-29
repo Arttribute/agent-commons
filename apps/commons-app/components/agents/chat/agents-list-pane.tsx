@@ -216,7 +216,7 @@ export function AgentsListPane({
                           <span
                             className={cn(
                               "min-h-4 min-w-0 flex-1 truncate text-xs leading-4",
-                              waiting ? "text-amber-700" : "text-muted-foreground",
+                              waiting ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
                               run?.state === "running" && "text-shimmer",
                             )}
                           >

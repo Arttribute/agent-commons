@@ -56,7 +56,7 @@ export const StepNode = memo(({ id, data, selected, type }: NodeProps<StepNodeDa
         <div
           className={cn(
             "flex h-16 w-16 items-center justify-center rounded-[1.35rem] shadow-sm transition-all duration-150",
-            brand ? "bg-white" : theme.tile,
+            brand ? "bg-white dark:bg-zinc-900" : theme.tile,
             selected
               ? "ring-2 ring-foreground/70 ring-offset-2 ring-offset-background shadow-md"
               : cn(

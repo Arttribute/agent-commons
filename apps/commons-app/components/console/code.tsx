@@ -40,7 +40,7 @@ export function Samples({ samples, className, title }: { samples: Sample[]; clas
   const sample = samples.find((item) => item.id === picked) ?? samples[0];
   if (!sample) return null;
   return (
-    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl bg-stone-950 dark:bg-background text-stone-100 dark:border dark:border-border", className)}>
+    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl bg-stone-950 text-stone-100 dark:border dark:border-border", className)}>
       <div className="flex shrink-0 items-center gap-1 border-b border-white/10 px-2 py-1.5">
         {title && samples.length < 2 && <span className="px-2 text-xs text-[#a8a29e]">{title}</span>}
         {samples.length > 1 && samples.map((item) => (

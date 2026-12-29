@@ -220,7 +220,7 @@ function Result({ item, kind, onAgain, onRemove }: { item: Made; kind: "image" |
           ? <img src={item.url} alt={item.prompt} className="block w-full bg-[repeating-conic-gradient(rgb(0_0_0/0.04)_0_25%,transparent_0_50%)] bg-[length:16px_16px]" />
           : <video src={item.url} controls playsInline loop className="block w-full" />)}
         {item.status === "working" && <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6"><p className="text-shimmer text-sm">{item.fraction > 0.84 ? "Almost there" : kind === "image" ? "Drawing" : "Filming"}</p>
-          <div role="progressbar" aria-label="Progress" aria-valuenow={Math.round(item.fraction * 100)} aria-valuemin={0} aria-valuemax={100} className="h-1 w-32 overflow-hidden rounded-full bg-stone-200"><div className="h-full rounded-full bg-foreground transition-[width] duration-1000" style={{ width: `${Math.max(4, item.fraction * 100)}%` }} /></div></div>}
+          <div role="progressbar" aria-label="Progress" aria-valuenow={Math.round(item.fraction * 100)} aria-valuemin={0} aria-valuemax={100} className="h-1 w-32 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-700"><div className="h-full rounded-full bg-foreground transition-[width] duration-1000" style={{ width: `${Math.max(4, item.fraction * 100)}%` }} /></div></div>}
         {item.status === "failed" && <div className="absolute inset-0 flex items-center justify-center p-4">{item.error && <ErrorNote error={item.error} className="max-w-sm" />}</div>}
       </div>
       <div className="mt-2.5 flex items-start justify-between gap-2">

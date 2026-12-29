@@ -137,7 +137,7 @@ export function Table({ head, children, min = "40rem", label }: {
 }
 
 const tones = {
-  good: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-600", info: "bg-sky-500", off: "bg-stone-300 dark:bg-slate-500",
+  good: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-600", info: "bg-sky-500", off: "bg-stone-300 dark:bg-stone-600",
 } as const;
 export type Tone = keyof typeof tones;
 /** A status is always a mark and a word, never a color alone. */

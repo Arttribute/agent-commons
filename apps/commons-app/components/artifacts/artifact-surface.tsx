@@ -555,7 +555,7 @@ function ArtifactSource({ preview }: { preview: ArtifactPreview }) {
               margin: 0,
               minHeight: "100%",
               padding: "20px",
-              background: "rgb(var(--night-surface-50, var(--surface-stone-50)))",
+              background: "rgb(var(--surface-stone-50))",
               fontSize: "12px",
               lineHeight: "1.65",
             }}

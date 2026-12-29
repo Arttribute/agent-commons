@@ -61,7 +61,7 @@ function NodeCoinStack({ nodes }: { nodes: ReactFlowNode[] }) {
             className={cn(
               "flex h-9 w-9 items-center justify-center rounded-full ring-2 ring-background",
               index > 0 && "-ml-2",
-              brand ? "border border-border bg-white" : theme.tile
+              brand ? "border border-border bg-white dark:bg-zinc-900" : theme.tile
             )}
           >
             {brand ? (

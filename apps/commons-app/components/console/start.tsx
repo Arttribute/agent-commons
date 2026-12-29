@@ -48,7 +48,7 @@ function Step({ number, title, done, children }: { number: number; title: string
   );
 }
 const Line = ({ children }: { children: string }) => (
-  <div className="flex items-center gap-2 rounded-xl bg-stone-950 dark:bg-background py-1.5 pl-4 pr-1.5 text-stone-100 dark:border dark:border-border"><code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs leading-7">{children}</code><CopyButton value={children} label="Copy command" className="text-[#a8a29e] hover:bg-white/10 hover:text-[#fafaf9]" /></div>
+  <div className="flex items-center gap-2 rounded-xl bg-stone-950 py-1.5 pl-4 pr-1.5 text-stone-100 dark:border dark:border-border"><code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs leading-7">{children}</code><CopyButton value={children} label="Copy command" className="text-[#a8a29e] hover:bg-white/10 hover:text-[#fafaf9]" /></div>
 );
 const Text = ({ children }: { children: React.ReactNode }) => <p className="text-sm leading-6 text-muted-foreground">{children}</p>;
 
