@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -147,7 +149,7 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
                   value={`agent ${a.name} ${a.agentId}`}
                   onSelect={() => go(`/agents/${a.agentId}`)}
                 >
-                  <Bot className="text-muted-foreground" />
+                  <AgentAvatar agentId={a.agentId} name={a.name} src={a.avatar} size={24} />
                   <span className="truncate">{a.name || a.agentId}</span>
                 </CommandItem>
               ))}

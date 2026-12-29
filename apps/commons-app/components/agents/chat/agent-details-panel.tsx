@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { localAgentToCommon } from "@/lib/local-agent-adapter";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { modelFor } from "@/components/agents/model-field";
@@ -52,7 +54,7 @@ function Row({ icon: Icon, label, value, onClick }: { icon: LucideIcon; label: s
 }
 
 function RowGroup({ children }: { children: React.ReactNode }) {
-  return <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-white">{children}</ul>;
+  return <ul className="clay-panel divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-white shadow-card">{children}</ul>;
 }
 
 function formatInterval(seconds?: number) {
@@ -132,10 +134,29 @@ export function AgentDetailsPanel({
               name={agent.name}
               avatarUrl={agent.avatar}
               size={88}
-              onUploaded={(avatar, updated) => onAgentUpdated(updated ? (updated as CommonAgent) : { ...agent, avatar })}
+              save
+              onApply={async (avatar, name) => {
+                if (local) {
+                  const bridge = window.agentCommonsLocal;
+                  const current = (await bridge?.getState())?.agents.find((a) => a.id === agent.agentId);
+                  if (!bridge || !current) throw new Error("Local agent unavailable.");
+                  const state = await bridge.saveAgent({ id: current.id, name, avatar, instructions: current.instructions, model: current.model });
+                  const updated = state.agents.find((a) => a.id === current.id);
+                  if (!updated) throw new Error("Could not save the local agent.");
+                  onAgentUpdated(localAgentToCommon(updated, state));
+                } else {
+                  const response = await fetch(`/api/agents/${encodeURIComponent(agent.agentId)}`, {
+                    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar, name }),
+                  });
+                  const data = await response.json().catch(() => null);
+                  if (!response.ok || !data?.data) throw new Error(data?.message || "Could not save changes.");
+                  onAgentUpdated(data.data);
+                }
+                notifyAgentsChanged();
+              }}
             />
           ) : (
-            <AgentAvatar name={agent.name} src={agent.avatar} size={88} />
+            <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={88} />
           )}
           <h2 className="mt-3 max-w-full truncate text-lg font-medium">{agent.name}</h2>
           {agent.description ? (
@@ -153,7 +174,7 @@ export function AgentDetailsPanel({
         </div>
 
         <div className="sticky top-0 z-10 bg-page px-4 pb-3">
-          <div className="flex gap-1 rounded-full bg-muted p-1" role="tablist" aria-label="Agent info">
+          <div className="flex gap-1 rounded-full bg-muted p-1 shadow-field" role="tablist" aria-label="Agent info">
             {TABS.map(([key, label]) => (
               <button
                 key={key}
@@ -163,7 +184,7 @@ export function AgentDetailsPanel({
                 onClick={() => onTab(key)}
                 className={cn(
                   "flex-1 rounded-full px-3 py-1 text-xs transition-colors",
-                  tab === key ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  tab === key ? "clay-control bg-background font-medium" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
@@ -177,7 +198,7 @@ export function AgentDetailsPanel({
             <button
               type="button"
               onClick={() => onOpenSection("instructions")}
-              className="block w-full rounded-xl border border-border bg-white px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+              className="clay-panel block w-full rounded-xl border border-border bg-white shadow-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
             >
               <span className="flex items-center justify-between text-xs text-muted-foreground">
                 Instructions

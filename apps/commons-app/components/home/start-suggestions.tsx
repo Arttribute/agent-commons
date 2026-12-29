@@ -187,7 +187,7 @@ export function StartSuggestionList({
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center">
-              {agent ? <AgentAvatar name={agent.name} src={agent.avatar} size={20} /> : <SuggestionIcon item={item} />}
+              {agent ? <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={20} /> : <SuggestionIcon item={item} />}
             </span>
             <span className="min-w-0 flex-1 truncate">{item.text}</span>
             {agent && brand && (
@@ -211,7 +211,7 @@ export function StartSuggestionList({
                   <p className="text-sm leading-6 text-foreground">{item.detail}</p>
                   {agent && (
                     <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                      <AgentAvatar name={agent.name} src={agent.avatar} size={18} />
+                      <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={18} />
                       {item.href ? `Continues your chat with ${agent.name}` : `${agent.name} will take this`}
                     </p>
                   )}

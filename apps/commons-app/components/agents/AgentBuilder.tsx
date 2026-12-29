@@ -25,7 +25,7 @@ export function AIAgentBuilder() {
     const mockGeneratedAgent: CommonAgent = {
       agentId: "ai-generated-1",
       name: "AI Assistant",
-      avatar: "/placeholder.svg?height=200&width=200",
+      avatar: "",
       persona: "A helpful AI assistant generated based on your description.",
       instructions:
         "Assist users with various tasks based on the given description.",

@@ -175,7 +175,7 @@ export function NoteEditor({
           }}
           placeholder={allowEmpty && !existing ? "Add a note, or press Enter to highlight" : "Add a note"}
           aria-label="Note"
-          className="max-h-[180px] min-h-[36px] flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-stone-900 outline-none placeholder:text-stone-400"
+          className="max-h-[180px] min-h-[36px] flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-stone-900 outline-none placeholder:text-muted-foreground"
         />
         <button
           type="button"

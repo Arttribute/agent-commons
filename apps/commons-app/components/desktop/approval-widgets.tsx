@@ -110,8 +110,8 @@ export function ApprovalCard({ entry, compact = false }: { entry: Entry; compact
   return (
     <div
       className={cn(
-        "not-prose w-full max-w-full overflow-hidden rounded-xl border bg-background",
-        pending ? "border-amber-200/80 shadow-card" : "border-border/70",
+        "clay-panel not-prose w-full max-w-full overflow-hidden rounded-2xl border bg-card",
+        pending ? "border-amber-400/80 shadow-card dark:border-amber-600/80" : "border-border",
         compact && "shadow-floating",
       )}
       role={pending ? "alertdialog" : undefined}
@@ -142,7 +142,7 @@ export function ApprovalCard({ entry, compact = false }: { entry: Entry; compact
             >
               Deny
             </button>
-            <div className="flex items-center overflow-hidden rounded-md bg-foreground text-background">
+            <div className="clay-solid flex items-center overflow-hidden rounded-md bg-foreground text-background">
               <button
                 type="button"
                 disabled={busy}

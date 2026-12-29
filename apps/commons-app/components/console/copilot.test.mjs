@@ -31,7 +31,7 @@ test("developer sections have short, actionable prompts and a matching route", (
 });
 
 test("playground suggestions follow the current tool", () => {
-  const kinds = ["chat", "images", "video", "speech", "live", "agents", "storage", "computers", "checks"];
+  const kinds = ["chat", "images", "video", "speech", "live", "presence", "agents", "storage", "computers", "checks"];
   const suggestions = kinds.map(kind => labels(page("/play/" + kind))[0]);
   assert.equal(new Set(suggestions).size, kinds.length);
   assert.equal(labels(page("/play/chat"))[0], "Compare two models");

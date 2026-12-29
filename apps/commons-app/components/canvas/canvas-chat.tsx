@@ -101,7 +101,7 @@ function CanvasChatInner() {
     if (local) {
       void window.agentCommonsLocal?.getState().then((state) => {
         const agent = state.agents.find((item) => item.id === "commons-local") ?? state.agents.find((item) => item.name === "Commons Copilot");
-        if (!cancelled && agent) setCopilot({ agentId: agent.id, name: agent.name, avatar: agent.avatar || "/commons-copilot.png" });
+        if (!cancelled && agent) setCopilot({ agentId: agent.id, name: agent.name, avatar: agent.avatar });
       });
       return () => {
         cancelled = true;
@@ -111,7 +111,7 @@ function CanvasChatInner() {
       .then((response) => (response.ok ? response.json() : null))
       .then((payload) => {
         const agent = payload?.data;
-        if (!cancelled && agent?.agentId) setCopilot({ ...agent, avatar: agent.avatar || "/commons-copilot.png" });
+        if (!cancelled && agent?.agentId) setCopilot(agent);
       })
       .catch(() => undefined);
     return () => {
@@ -121,13 +121,13 @@ function CanvasChatInner() {
 
   const agentList = useMemo(() => {
     const list: ChatAgent[] = [];
-    if (copilot) list.push(copilot);
+    if (copilot) list.push({ ...copilot, ...agents.find((entry) => entry.agentId === copilot.agentId) });
     for (const agent of agents as unknown as ChatAgent[]) {
       if (!list.some((entry) => entry.agentId === agent.agentId)) list.push(agent);
     }
     return list;
   }, [agents, copilot]);
-  const agent = agentList.find((entry) => entry.agentId === agentId) ?? copilot ?? agentList[0] ?? null;
+  const agent = agentList.find((entry) => entry.agentId === agentId) ?? agentList[0] ?? null;
 
   useEffect(() => { useCanvasStore.getState().setAgentId(agent?.agentId ?? ""); }, [agent?.agentId]);
 
@@ -314,7 +314,7 @@ function CanvasChatInner() {
         aria-label={`Chat with ${agent.name}`}
         className="fixed bottom-5 right-5 z-40 rounded-full border border-stone-200 bg-white p-1 shadow-floating transition hover:-translate-y-0.5"
       >
-        <AgentAvatar name={agent.name} src={agent.avatar ?? undefined} size={44} />
+        <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar ?? undefined} facing="left" size={44} />
         {attached.length > 0 && (
           <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-medium text-white">
             {attached.length}
@@ -350,6 +350,7 @@ function CanvasChatInner() {
           </div>
         </div>
         <ChatInputBox
+          callAgent={agent}
           agentId={agent.agentId}
           sessionId=""
           userId={userId}
@@ -453,7 +454,7 @@ function AgentPicker({
             compact ? "p-0.5" : "py-1 pl-1 pr-2",
           )}
         >
-          <AgentAvatar name={selected.name} src={selected.avatar ?? undefined} size={compact ? 26 : 28} />
+          <AgentAvatar agentId={selected.agentId} name={selected.name} src={selected.avatar ?? undefined} size={compact ? 26 : 28} />
           {!compact && (
             <>
               <span className="max-w-40 truncate text-sm font-medium text-stone-900">{selected.name}</span>
@@ -475,7 +476,7 @@ function AgentPicker({
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-stone-100"
             >
-              <AgentAvatar name={agent.name} src={agent.avatar ?? undefined} size={24} />
+              <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar ?? undefined} size={24} />
               <span className="min-w-0 flex-1 truncate">{agent.name}</span>
               {agent.agentId === selected.agentId && <Check className="h-3.5 w-3.5 text-stone-700" />}
             </button>

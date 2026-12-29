@@ -196,7 +196,7 @@ export function SkillsMarketplaceView({
   const { capturedRecording, setCapturedRecording, recording, startingRecording, startRecording, stopRecording, captureContext } = useSkillRecording(
     `${userAddress}:${workspaceMode}:${showCreate}`,
     (error) => toast({ title: "Recording failed", description: error.message, variant: "destructive" }),
-    () => toast({ title: "Recording stopped at the limit", description: "Review this clip or record a shorter workflow before creating your skill." }),
+    () => toast({ variant: "warning", title: "Recording stopped at the limit", description: "Review this clip or record a shorter workflow before creating your skill." }),
   );
   const recordedBlob = capturedRecording?.blob;
   const [recordingPreview, setRecordingPreview] = useState<string>();

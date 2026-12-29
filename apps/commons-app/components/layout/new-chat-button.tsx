@@ -15,7 +15,7 @@ export function NewChatButton({ active = false, collapsed = false }: { active?: 
         title="New chat"
         className={cn(
           "rounded-md p-1.5 text-foreground/70 hover:bg-accent hover:text-foreground",
-          active && "bg-accent text-accent-foreground",
+          active && "clay-selected bg-accent text-accent-foreground",
         )}
       >
         <SquarePen className="h-4 w-4" strokeWidth={1.75} />
@@ -27,7 +27,7 @@ export function NewChatButton({ active = false, collapsed = false }: { active?: 
       href={workspacePaths.new}
       className={cn(
         "flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-normal transition-colors",
-        active ? "bg-accent text-accent-foreground" : "text-foreground/70 hover:bg-muted hover:text-foreground",
+        active ? "clay-selected bg-accent text-accent-foreground" : "text-foreground/70 hover:bg-muted hover:text-foreground",
       )}
     >
       <SquarePen className="h-4 w-4 shrink-0" strokeWidth={1.75} />

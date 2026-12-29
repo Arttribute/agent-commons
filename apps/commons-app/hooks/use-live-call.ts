@@ -1,0 +1,131 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Presence } from "@agent-commons/sdk/presence";
+import { startLiveCall, type LiveCall, type LiveCallState, type LiveCallTicket, type LiveTurn } from "@agent-commons/sdk/realtime";
+import { sharePresence } from "@/lib/agent-presence";
+
+export const callLabels: Record<LiveCallState, string> = {
+  connecting: "Connecting", listening: "Listening", hearing: "Hearing you", thinking: "Thinking", speaking: "Speaking", ended: "Call ended",
+};
+
+type Options = {
+  agentId?: string;
+  connect: (offer: { sdp: string; channel: number }) => Promise<LiveCallTicket>;
+  close: (id: string) => Promise<unknown>;
+};
+type Attempt = { controller: AbortController; release: () => void; live?: LiveCall };
+
+export function useLiveCall({ agentId, connect, close }: Options) {
+  const [stage] = useState(() => new Presence());
+  const [state, setState] = useState<LiveCallState | null>(null);
+  const [turns, setTurns] = useState<LiveTurn[]>([]);
+  const [error, setError] = useState<Error | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [reply, setReply] = useState<number | null>(null);
+  const current = useRef<Attempt | null>(null);
+
+  const stop = useCallback(() => {
+    const attempt = current.current;
+    if (!attempt) return;
+    current.current = null;
+    attempt.release();
+    stage.reset();
+    setMuted(false);
+    setState(attempt.live ? "ended" : null);
+  }, [stage]);
+
+  useEffect(() => {
+    const hide = () => { if (document.hidden) stop(); };
+    window.addEventListener("pagehide", stop);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      document.removeEventListener("visibilitychange", hide);
+      stop();
+    };
+  }, [agentId, stop]);
+
+  async function start() {
+    if (current.current) return;
+    setState("connecting");
+    setError(null);
+    setReply(null);
+    setTurns([]);
+    setSeconds(0);
+    stage.reset();
+    stage.set("connecting");
+    const unshare = agentId && sharePresence(agentId, stage, true);
+    const controller = new AbortController();
+    let ticketId: string | undefined;
+    let unfollow: (() => void) | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    // A ticket may arrive after cancel. Keep the request alive long enough
+    // to explicitly close that metered call, even if WebRTC never opened.
+    const closeTicket = () => {
+      if (!ticketId) return;
+      void close(ticketId).catch(() => undefined);
+      ticketId = undefined;
+    };
+    const attempt: Attempt = {
+      controller,
+      release() {
+        clearInterval(timer);
+        unfollow?.();
+        if (unshare) unshare();
+        controller.abort();
+        closeTicket();
+      },
+    };
+    current.current = attempt;
+    try {
+      const live = await startLiveCall({
+        signal: controller.signal,
+        workletUrl: "/live-audio.js",
+        connect: async (offer) => {
+          controller.signal.throwIfAborted();
+          const ticket = await connect(offer);
+          ticketId = ticket.id;
+          if (current.current !== attempt) closeTicket();
+          controller.signal.throwIfAborted();
+          return ticket;
+        },
+      });
+      if (current.current !== attempt) { void live.end(); return; }
+      attempt.live = live;
+      unfollow = stage.follow(live);
+      setState(live.state);
+      const started = Date.now();
+      timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+      const captions = () => {
+        if (current.current === attempt) setTurns(live.turns.filter((turn) => !turn.stopped).map((turn) => ({ ...turn })));
+      };
+      live.on("state", (next) => { if (current.current === attempt) setState(next); });
+      live.on("caption", captions);
+      live.on("blocked", captions);
+      live.on("interrupted", captions);
+      live.on("reply", ({ ms }) => { if (current.current === attempt) setReply(ms); });
+      live.on("ended", ({ reason }) => {
+        if (current.current !== attempt) return;
+        stop();
+        if (reason === "connection") setError(new Error("The connection dropped. Check your network and call again."));
+        if (reason === "microphone") setError(new Error("The microphone was disconnected."));
+      });
+    } catch (cause) {
+      if (current.current !== attempt) return;
+      stop();
+      const name = cause instanceof Error ? cause.name : "";
+      setError(name === "NotAllowedError" ? new Error("Allow microphone access for this site and try again.")
+        : name === "NotFoundError" ? new Error("Connect a microphone and try again.")
+        : cause instanceof Error && !(cause instanceof DOMException) ? cause : new Error("Could not connect the call. Try again."));
+    }
+  }
+  function mute() {
+    const call = current.current?.live;
+    if (!call) return;
+    call.mute(!muted);
+    setMuted(!muted);
+  }
+  return { stage, state, turns, error, muted, seconds, reply, start, stop, mute, on: state !== null && state !== "ended" };
+}

@@ -18,13 +18,13 @@ export function Toaster() {
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
           <Toast key={id} {...props}>
-            <div className="grid gap-1">
-              {title && <ToastTitle>{title}</ToastTitle>}
-              {description && (
-                <ToastDescription>{description}</ToastDescription>
-              )}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <div className="grid max-h-[50dvh] min-w-0 flex-[1_1_10rem] gap-0.5 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+                {title && <ToastTitle>{title}</ToastTitle>}
+                {description && <ToastDescription>{description}</ToastDescription>}
+              </div>
+              {action}
             </div>
-            {action}
             <ToastClose />
           </Toast>
         )

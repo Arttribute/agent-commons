@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { existsSync } from "node:fs";
+import { resolve } from "./commons-motion/look.ts";
+import {
+  accents, characters, defaultLook, faces, faceUrl, motionLook, portrait, presetLook, readLook, shuffleLook,
+} from "./agent-look.ts";
+
+test("image-free agents get a repeatable selection with a range of white faces and accents", () => {
+  const looks = Array.from({ length: 256 }, (_, i) => defaultLook("agent-" + i));
+  assert.deepEqual(looks[14], defaultLook("agent-14"));
+  assert.equal(new Set(looks.map((look) => look.face)).size, faces.length);
+  assert.equal(new Set(looks.map((look) => look.accent)).size, accents.length);
+  for (const look of [...looks, shuffleLook(), ...characters.map((name) => presetLook(name))]) {
+    assert.equal(look.paper, "#ffffff");
+  }
+  assert.ok(looks.every((look) => look.preset === "plain"));
+});
+
+test("a new agent, the character grid and custom edits round trip through avatar storage", () => {
+  for (const name of characters) {
+    assert.deepEqual(resolve(motionLook(presetLook(name))), resolve({ preset: name }));
+  }
+  for (const look of [...characters.map((name) => presetLook(name)), ...faces.map((face) => ({ ...presetLook("plain"), face })), shuffleLook(),
+    { ...presetLook("plain"), paper: "#202020", accent: "#ff8800", tempo: "quick", finish: "flat", bolts: true },
+  ]) {
+    assert.deepEqual(readLook(faceUrl(look)), look);
+    assert.ok(existsSync(new URL("../public" + faceUrl(look).split("#")[0], import.meta.url)));
+    assert.equal(portrait(faceUrl(look)), undefined);
+  }
+  assert.equal(motionLook({ ...presetLook("plain"), paper: "#202020" }).colors.ink, "#ffffff");
+});
+
+test("preserve permanent photos, reject malformed faces, temporary previews and legacy placeholders", () => {
+  for (const photo of ["/photos/custom.png", "https://cdn.example.org/pic", "data:image/png;base64,AA=="]) {
+    assert.equal(portrait(photo), photo);
+    assert.equal(readLook(photo), undefined);
+  }
+  const url = faceUrl(presetLook("plain"));
+  for (const value of [null, "", "/commons-copilot.png", "/ac-icon.svg", "blob:tmp", "javascript:void(0)",
+    url.replace("sweet", "unknown"), url.replace("ffffff", 'ff0000"'), url.replace(".png", "-etc.png"), url + "#v1-x",
+  ]) {
+    assert.equal(readLook(value), undefined);
+    assert.equal(portrait(value), undefined);
+  }
+});

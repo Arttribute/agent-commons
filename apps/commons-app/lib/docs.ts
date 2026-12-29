@@ -26,6 +26,7 @@ export const docs = {
   transcription: "/models/voice#transcribe-a-recording",
   voice: "/models/voice",
   live: "/guides/realtime",
+  presence: "/guides/presence",
   liveOptions: "/guides/realtime#options",
   liveInterrupt: "/guides/realtime#interruptions",
   checks: "/models/checks",

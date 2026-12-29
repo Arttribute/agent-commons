@@ -99,6 +99,7 @@ interface AgentOutputProps {
   /** The agent's persistent computer, used by the inline mini computer window. */
   computer?: AgentComputer | null;
   /** Agent identity for the small header above the response. */
+  agentId?: string;
   agentName?: string | null;
   agentAvatar?: string | null;
   /**
@@ -123,6 +124,7 @@ export default function AgentOutput({
   className,
   isStreaming,
   computer,
+  agentId,
   agentName,
   agentAvatar,
   showAgentHeader = false,
@@ -228,7 +230,7 @@ export default function AgentOutput({
     <div className={cn("prose dark:prose-invert max-w-none my-3", className)}>
       {showAgentHeader && (
         <div className="not-prose mb-2 flex items-center gap-2">
-          <AgentAvatar name={agentName} src={agentAvatar} size={20} />
+          <AgentAvatar agentId={agentId} live={!!isStreaming} name={agentName} src={agentAvatar} size={20} />
           {agentName && (
             <span className="text-xs text-muted-foreground">{agentName}</span>
           )}
@@ -498,7 +500,7 @@ function StreamingSteps({ activities, thinking }: { activities: StreamActivity[]
       className="flex w-full items-center gap-2.5 text-left" title={open ? "Hide steps" : "Show all steps"}>
       <Icon className={cn("h-3.5 w-3.5 shrink-0", current?.status === "failed" ? "text-red-500" : "text-muted-foreground/70")} />
       <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5", running ? "text-shimmer" : "text-muted-foreground")}>
-        {current?.title ?? "Thinking…"}{current?.detail && <span className={running ? undefined : "text-muted-foreground/60"}> · {current.detail}</span>}
+        {current?.title ?? "Thinking…"}{current?.detail && <span className={running ? undefined : "text-muted-foreground"}> · {current.detail}</span>}
       </span>
       <ChevronDown className={cn("h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform", open && "rotate-180")} />
     </button>
@@ -588,7 +590,7 @@ function ActivityList({
 
 function ActivityEntry({ activity, running }: { activity?: StreamActivity; running: boolean }) {
   const label = <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5", running ? "text-shimmer" : "text-muted-foreground")}>
-    {activity?.title ?? "Thinking…"}{activity?.detail && <span className={running ? undefined : "text-muted-foreground/60"}> · {activity.detail}</span>}
+    {activity?.title ?? "Thinking…"}{activity?.detail && <span className={running ? undefined : "text-muted-foreground"}> · {activity.detail}</span>}
   </span>;
   const payload = activity?.payload;
   const hasDetails = Boolean(activity?.detail || payload);

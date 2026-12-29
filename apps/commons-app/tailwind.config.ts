@@ -31,13 +31,13 @@ export default {
         mono: ["var(--font-geist-mono)", "ui-monospace", "monospace"],
       },
       boxShadow: {
-        // Soft elevation scale: `composer` is the strongest (chat input),
-        // `card` is the moderate default for cards/panels/icon buttons.
-        composer:
-          "0 12px 32px -12px rgba(28, 25, 23, 0.14), 0 4px 12px -4px rgba(28, 25, 23, 0.08), 0 1px 3px rgba(28, 25, 23, 0.05)",
-        card: "0 2px 8px -2px rgba(28, 25, 23, 0.06), 0 1px 2px rgba(28, 25, 23, 0.04)",
-        floating:
-          "0 8px 24px -8px rgba(28, 25, 23, 0.12), 0 2px 6px -2px rgba(28, 25, 23, 0.05)",
+        control: "inset 0 1px 1px var(--rim), inset 0 -2px 3px var(--shade), 0 1px 2px var(--shade)",
+        solid: "inset 0 1px 1px rgb(255 255 255 / .28), inset 0 -2px 3px rgb(0 0 0 / .14), 0 2px 4px var(--depth)",
+        selected: "inset 0 0 0 1px hsl(var(--border) / .85), inset 0 2px 1px var(--rim), inset 0 -3px 5px var(--shade), 0 1px 3px var(--shade)",
+        field: "inset 0 2px 4px var(--recess), 0 1px 0 var(--rim)",
+        composer: "inset 0 1px 2px var(--rim), inset 0 -2px 5px var(--shade), 0 10px 26px -12px var(--depth), 0 2px 5px var(--shade)",
+        card: "inset 0 1px 1px var(--rim), inset 0 -2px 4px var(--shade), 0 3px 9px -3px var(--depth), 0 1px 2px var(--shade)",
+        floating: "inset 0 1px 1px var(--rim), inset 0 -3px 6px var(--shade), 0 14px 32px -10px var(--depth), 0 2px 8px var(--shade)",
       },
       backgroundColor: { white: "rgb(var(--surface-white) / <alpha-value>)", ...surfaces },
       textColor: neutralText,

@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkspaceAgentAvatar } from "@/components/agents/workspace-agent-avatar";
+
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import ReactMarkdown from "react-markdown";
@@ -40,31 +42,6 @@ export default function SpaceMessage({
     });
   };
 
-  const getAvatarColor = (senderId: string, senderType: string) => {
-    if (senderType === "human") {
-      return "bg-blue-500";
-    }
-
-    // Generate consistent color based on agent ID
-    const colors = [
-      "bg-purple-500",
-      "bg-green-500",
-      "bg-orange-500",
-      "bg-pink-500",
-      "bg-indigo-500",
-      "bg-teal-500",
-      "bg-red-500",
-      "bg-yellow-500",
-    ];
-
-    const hash = senderId.split("").reduce((a, b) => {
-      a = (a << 5) - a + b.charCodeAt(0);
-      return a & a;
-    }, 0);
-
-    return colors[Math.abs(hash) % colors.length];
-  };
-
   const getDisplayName = (senderId: string, senderType: string) => {
     if (senderType === "human") {
       return `Human-${senderId.slice(0, 8)}`;
@@ -72,22 +49,15 @@ export default function SpaceMessage({
     return `Agent-${senderId.slice(0, 8)}`;
   };
 
-  const getInitials = (senderId: string, senderType: string) => {
-    if (senderType === "human") {
-      return "H";
-    }
-    return senderId.charAt(0).toUpperCase();
-  };
-
   return (
     <div className="flex gap-3 mb-3 hover:bg-muted/50/50 p-2.5 rounded-lg transition-all duration-200 hover:shadow-sm">
-      <Avatar className="h-10 w-10 flex-shrink-0 ring-2 ring-white shadow-sm">
-        <AvatarFallback
-          className={`${getAvatarColor(senderId, senderType)} text-white font-semibold`}
-        >
-          {getInitials(senderId, senderType)}
-        </AvatarFallback>
-      </Avatar>
+      {senderType === "agent" ? (
+        <WorkspaceAgentAvatar agentId={senderId} live={false} />
+      ) : (
+        <Avatar className="h-10 w-10 flex-shrink-0 ring-2 ring-white shadow-sm">
+          <AvatarFallback className="bg-blue-500 text-white font-semibold">H</AvatarFallback>
+        </Avatar>
+      )}
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1.5">

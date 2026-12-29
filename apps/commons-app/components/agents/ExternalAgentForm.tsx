@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Check, InfoIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import ImageUploader from "./ImageUploader";
+import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
+import { faceUrl, shuffleLook } from "@/lib/agent-look";
 
 export default function ExternalAgentForm() {
   const router = useRouter();
@@ -26,6 +27,10 @@ export default function ExternalAgentForm() {
     persona: "",
     instructions: "",
   });
+  useEffect(() => {
+    const avatar = faceUrl(shuffleLook());
+    setAgentData((current) => current.avatar ? current : { ...current, avatar });
+  }, []);
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -134,12 +139,11 @@ export default function ExternalAgentForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="flex items-center gap-2">
               {/* Avatar */}
-              <ImageUploader
-                onImageChange={(imageUrl) =>
-                  setAgentData({ ...agentData, avatar: imageUrl })
-                }
-                defaultImage={agentData.avatar}
-              />
+              <AgentAvatarUploader
+              name={agentData.name}
+              avatarUrl={agentData.avatar}
+              onApply={(avatar, name) => setAgentData((current) => ({ ...current, avatar, name }))}
+            />
               <div className="w-full">
                 <Label htmlFor="name">{"Agent Name"}</Label>
                 <Input

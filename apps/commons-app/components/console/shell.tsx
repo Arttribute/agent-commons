@@ -26,14 +26,14 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-app flex-col overflow-hidden bg-page text-foreground md:flex-row">
       <a href="#console-main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground">Skip to content</a>
-      <aside className="hidden w-[268px] shrink-0 flex-col border-r border-border bg-sidebar md:flex lg:w-[290px]"><Side find={() => setFinding(true)} /></aside>
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-sidebar px-2 md:hidden">
+      <aside className="hidden w-[268px] shrink-0 flex-col border-r border-border glass-pane bg-sidebar md:flex lg:w-[290px]"><Side find={() => setFinding(true)} /></aside>
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border glass-pane bg-sidebar px-2 md:hidden">
         <button type="button" aria-label="Open menu" onClick={() => setMenu(true)} className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent"><Menu className="h-5 w-5" strokeWidth={1.75} /></button>
         <Brand className="min-w-0 flex-1" />
         <button type="button" aria-label="Search" onClick={() => setFinding(true)} className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent"><Search className="h-[18px] w-[18px]" strokeWidth={1.75} /></button>
       </div>
       <Sheet open={menu} onOpenChange={setMenu}>
-        <SheetContent side="left" className="flex w-[280px] flex-col bg-sidebar p-0 data-[state=open]:duration-200 sm:max-w-[280px]">
+        <SheetContent side="left" className="flex w-[280px] flex-col glass-pane bg-sidebar p-0 data-[state=open]:duration-200 sm:max-w-[280px]">
           <SheetTitle className="sr-only">Menu</SheetTitle><SheetDescription className="sr-only">Pages of the developer console</SheetDescription>
           <Side find={() => { setMenu(false); setFinding(true); }} onPicked={() => setMenu(false)} />
         </SheetContent>

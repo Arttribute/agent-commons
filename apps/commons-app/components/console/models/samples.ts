@@ -115,7 +115,7 @@ export function liveSamples(body: Record<string, unknown>): Sample[] {
     },
     {
       id: "browser", label: "Browser", language: "typescript",
-      code: `import { startLiveCall } from "@agent-commons/sdk/realtime";\n\nconst call = await startLiveCall({\n  connect: async (offer, signal) => {\n    const response = await fetch("/api/call", {\n      method: "POST",\n      headers: { "Content-Type": "application/json" },\n      body: JSON.stringify(offer),\n      signal,\n    });\n    return response.json();\n  },\n});\n\ncall.on("caption", ({ who, text }) => console.log(who, text));`,
+      code: `import { Presence } from "@agent-commons/sdk/presence";\nimport { startLiveCall } from "@agent-commons/sdk/realtime";\n\nconst call = await startLiveCall({\n  connect: async (offer, signal) => {\n    const response = await fetch("/api/call", {\n      method: "POST",\n      headers: { "Content-Type": "application/json" },\n      body: JSON.stringify(offer),\n      signal,\n    });\n    return response.json();\n  },\n});\n\nconst presence = new Presence();\nconst stop = presence.follow(call);\npresence.subscribe(() => console.log(presence.get()));\ncall.on("ended", stop);\ncall.on("caption", ({ who, text }) => console.log(who, text));`,
     },
   ];
 }

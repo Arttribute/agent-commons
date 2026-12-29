@@ -88,7 +88,7 @@ export function Panel({ title, hint, docs, action, children, className }: {
   title?: string; hint?: React.ReactNode; docs?: DocsTopic; action?: React.ReactNode; children: React.ReactNode; className?: string;
 }) {
   return (
-    <section className={cn("rounded-xl border border-border bg-white p-5 shadow-card", className)}>
+    <section className={cn("clay-panel rounded-xl border border-border bg-white p-5 shadow-card", className)}>
       {(title || action) && (
         <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-1.5 text-sm font-medium">{title}{hint && <InfoHint docs={docs}>{hint}</InfoHint>}</h2>
@@ -102,7 +102,7 @@ export function Panel({ title, hint, docs, action, children, className }: {
 
 export function Stat({ label, value, note, hint, docs }: { label: string; value: string; note?: string; hint?: React.ReactNode; docs?: DocsTopic }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border bg-white p-4 shadow-card">
+    <div className="min-w-0 clay-panel rounded-xl border border-border bg-white p-4 shadow-card">
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">{label}{hint && <InfoHint docs={docs}>{hint}</InfoHint>}</p>
       <p className="mt-1.5 truncate text-2xl font-medium tracking-tight">{value}</p>
       <p className="mt-1 min-h-4 truncate text-xs text-muted-foreground">{note}</p>
@@ -114,11 +114,11 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
   value: T; options: { id: T; label: string }[]; onChange: (value: T) => void; label: string; className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full overflow-x-auto rounded-lg bg-muted p-0.5", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full overflow-x-auto rounded-lg bg-muted p-0.5 shadow-field", className)}>
       {options.map((option) => (
         <button key={option.id} type="button" role="radio" aria-checked={value === option.id} onClick={() => onChange(option.id)}
           className={cn("h-8 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            value === option.id ? "bg-white text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+            value === option.id ? "clay-control bg-white text-foreground" : "text-muted-foreground hover:text-foreground")}>
           {option.label}
         </button>
       ))}

@@ -161,7 +161,7 @@ export function AgentSectionScreen({
         >
           <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.75} />
         </button>
-        <AgentAvatar name={agent.name} src={agent.avatar} size={28} />
+        <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={28} />
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 truncate text-sm font-medium">
             {meta.title}

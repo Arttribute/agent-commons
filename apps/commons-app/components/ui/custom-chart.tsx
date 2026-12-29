@@ -34,7 +34,7 @@ export const ChartTooltipContent = ({
   children: React.ReactNode;
 }) => {
   return (
-    <div className="bg-white border rounded-md shadow-md p-2">{children}</div>
+    <div className="clay-panel bg-white border rounded-xl shadow-floating p-2">{children}</div>
   );
 };
 

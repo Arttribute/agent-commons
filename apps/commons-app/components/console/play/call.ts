@@ -53,7 +53,7 @@ export function useRun() {
 }
 
 /** Server-sent events, one JSON object at a time. */
-export async function* events(response: Response): AsyncGenerator<Record<string, any>> {
+export async function* events(response: Response): AsyncGenerator<Record<string, any> & { type: string }> {
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   try {

@@ -513,6 +513,7 @@ export default function SessionInterfaceImproved({
     </div>
   ) : (
     <ChatInputBox
+      callAgent={agent}
       agentId={agentId}
       sessionId={sessionId}
       userId={userId || ""}
@@ -575,8 +576,9 @@ export default function SessionInterfaceImproved({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
               <div className="w-full max-w-[46rem]">
-                <div className="mb-6 flex flex-col items-center gap-4 text-center">
+                <div className="mb-6 flex items-center gap-4">
                   <AgentAvatar
+                    agentId={agentId}
                     name={agent?.name}
                     src={(agent as any)?.avatar}
                     size={56}
@@ -624,6 +626,7 @@ export default function SessionInterfaceImproved({
                     content=""
                     isStreaming
                     agentName={agent?.name}
+                    agentId={agentId}
                     agentAvatar={(agent as any)?.avatar}
                     showAgentHeader
                     sessionId={sessionId}
@@ -636,8 +639,8 @@ export default function SessionInterfaceImproved({
                   <div className="space-y-6">
                     {composerVariant === "compact" ? (
                       // A new chat introduces the agent, like opening a contact.
-                      <div className="flex flex-col items-center gap-3 text-center">
-                        <AgentAvatar name={agent?.name} src={(agent as any)?.avatar} size={64} />
+                      <div className="flex items-center gap-3">
+                        <AgentAvatar agentId={agentId} name={agent?.name} src={(agent as any)?.avatar} size={64} />
                         <div className="max-w-sm">
                           <p className="text-base font-medium">{agent?.name}</p>
                           <p className="mt-1 text-sm text-muted-foreground">
@@ -646,8 +649,9 @@ export default function SessionInterfaceImproved({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex flex-col items-center gap-4 text-center">
+                      <div className="flex items-center gap-4">
                         <AgentAvatar
+                          agentId={agentId}
                           name={agent?.name}
                           src={(agent as any)?.avatar}
                           size={56}
@@ -664,7 +668,7 @@ export default function SessionInterfaceImproved({
                         // Narrow surfaces stack starters one per row; chat
                         // surfaces wrap them as pills; wide surfaces use the
                         // centered layout above instead.
-                        className={composerVariant === "compact" ? "flex flex-wrap justify-center gap-2" : "grid w-full grid-cols-1 gap-2"}
+                        className={composerVariant === "compact" ? "flex flex-wrap gap-2" : "grid w-full grid-cols-1 gap-2"}
                       >
                         {conversationStarters.map((starter) => (
                           <button
@@ -737,6 +741,7 @@ export default function SessionInterfaceImproved({
                               isStreaming={message.isStreaming}
                               computer={sessionComputer}
                               agentName={agent?.name}
+                              agentId={agentId}
                               agentAvatar={(agent as any)?.avatar}
                               showAgentHeader={showAgentHeader}
                               respondedAt={showAgentHeader ? turnFinishedAt.get(index) : undefined}

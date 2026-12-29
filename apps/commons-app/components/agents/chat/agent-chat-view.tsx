@@ -295,7 +295,7 @@ function AgentChatHeader({
         className="flex min-w-0 items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
       >
         <span className="relative shrink-0">
-          <AgentAvatar name={agent.name} src={agent.avatar} size={34} />
+          <AgentAvatar agentId={agent.agentId} runState={run?.state} name={agent.name} src={agent.avatar} size={34} />
           <RunStatusDot state={run?.state} />
         </span>
         <span className="min-w-0">

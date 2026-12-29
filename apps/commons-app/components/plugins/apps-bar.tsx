@@ -82,6 +82,7 @@ export function CommonsAppsBar({ className }: { className?: string }) {
     const isPinned = current.includes(plugin.pluginId);
     if (!isPinned && current.length >= maxPinned) {
       toast({
+        variant: "warning",
         title: `You can pin up to ${maxPinned} apps`,
         description: "Unpin an app to make room.",
       });
