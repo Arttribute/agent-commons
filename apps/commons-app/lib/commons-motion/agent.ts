@@ -1,3 +1,4 @@
+import { canvasSize, checkDensity, watchDensity } from './pixels';
 import { Springs, approach, clamp, mix, wobble } from './springs';
 import { box, line, poly, soften, trace, type Ctx, type Pt } from './geo';
 import { FACES, Face, type ExpressionName, type FaceNow } from './face';
@@ -103,10 +104,13 @@ export interface AgentOptions {
 // One shared clock for every mascot on the page.
 const running = new Set<Agent>();
 let raf = 0, last = 0;
-/** Sharpest drawing allowed, in dots per pixel. It steps down when the device cannot keep up, so movement stays smooth. */
-let sharp = 3, slow = 0, warm = 0;
-function watch(ms: number) { if (ms > 250) return; warm++; slow += (ms - slow) * .04; if (warm > 90 && slow > 27 && sharp > 1) { sharp = Math.max(1, Math.min(sharp, devicePixelRatio || 1) - .5); warm = 0; slow = 16; running.forEach(a => a.refit()); } }
-function tick(ms: number) { const dt = Math.min(.05, (ms - last) / 1000 || .016); watch(ms - last); last = ms; running.forEach(o => o.frame(dt)); raf = running.size ? requestAnimationFrame(tick) : 0; }
+function tick(ms: number) {
+  checkDensity();
+  const dt = Math.min(.05, (ms - last) / 1000 || .016);
+  last = ms;
+  running.forEach(o => o.frame(dt));
+  raf = running.size ? requestAnimationFrame(tick) : 0;
+}
 const start = (o: Agent) => { running.add(o); if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
 
 // slots of the pose spring
@@ -126,6 +130,8 @@ export class Agent {
   private blink = 0; private blinkAt = 2.4; private blinkT = 9; private wink = 0; private gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 1.5, held: null as null | Pt };
   private job: Job | null = null; private ghost: Job | null = null; private win = new Springs([370, 900, 330, 262]); private winShow = new Springs([0]); private hands = 0; private tool: { name: ToolName | null; show: number; rot: number } = { name: null, show: 0, rot: -.2 };
   private ask: { mark: 'ask' | 'yes' | 'no'; t: number; left: number } | null = null; private bits: Bit[] = []; private flap = [0, 0, 0]; private halo = [0, 0]; private frameBox: number[] = []; private beat = 0; private zz = 0; private talkT = 0; private talkUp = false; private headNow = { x: 0, y: 0, ...REST };
+  private stopWatchingDensity: () => void;
+  private smallFace = false;
   private seen = true; private live: boolean; private ro: ResizeObserver; private io?: IntersectionObserver; private dead = false; private pad?: HTMLCanvasElement;
   private mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null; private onMq = () => { this.reduced = !!this.mq?.matches; };
 
@@ -133,7 +139,14 @@ export class Agent {
     this.canvas = canvas; this.g = canvas.getContext('2d')!; this.view = o.view ?? 'body'; this.rings = o.rings ?? false; this.sleepAfter = o.sleepAfter ?? 90; this.mouthMode = o.mouth ?? 'talking'; this.onDark = o.onDark ?? false; this.live = o.live ?? true;
     this.reduced = o.reducedMotion ?? !!this.mq?.matches; if (o.reducedMotion === undefined) this.mq?.addEventListener('change', this.onMq);
     this.setFacing(o.facing ?? resolve(o.look).build?.facing ?? 'left', true); this.setLook(o.look ?? {}); this.settle();
-    this.ro = new ResizeObserver(() => { this.fit(); this.draw(); }); this.ro.observe(canvas);
+    this.ro = new ResizeObserver(([entry]) => {
+      if (!this.dead && entry) {
+        this.fit(entry.contentRect);
+        this.draw();
+      }
+    });
+    this.ro.observe(canvas);
+    this.stopWatchingDensity = watchDensity(() => this.refit());
     if (typeof IntersectionObserver === 'function') { this.io = new IntersectionObserver(e => { this.seen = e[e.length - 1].isIntersecting; this.wake(); }); this.io.observe(canvas); }
     this.fit(); this.draw(); this.wake();
   }
@@ -169,7 +182,7 @@ export class Agent {
   setFacing(f: Facing, now = false) { this.want = f === 'center' ? 0 : f === 'right' ? -1 : 1; if (now) { if ((this.want < 0) !== (this.mir < 0) && this.want) this.flip(); this.face3.x[0] = Math.abs(this.want); this.face3.v[0] = 0; this.tailSide = 1; this.frameBox = []; } else { this.quiet = 0; this.blinkNow(); } if (!this.live && this.ro) this.settle(); }
   get facing(): Facing { return this.want === 0 ? 'center' : this.want < 0 ? 'right' : 'left'; }
   setLive(v: boolean) { if (this.live === v) return; this.live = v; if (!v) this.settle(); this.wake(); }
-  destroy() { this.dead = true; running.delete(this); this.ro.disconnect(); this.io?.disconnect(); this.mq?.removeEventListener('change', this.onMq); }
+  destroy() { this.dead = true; running.delete(this); this.stopWatchingDensity(); this.ro.disconnect(); this.io?.disconnect(); this.mq?.removeEventListener('change', this.onMq); }
 
   // ---- Looks -------------------------------------------------------------------------------------------------------------------
   /** Apply a look, or change part of one. null takes a part off. A new preset starts again from that drawing. */
@@ -221,13 +234,13 @@ export class Agent {
   async askWhile(answer: Promise<boolean>) { this.askApproval(); try { const y = await answer; y ? this.approved() : this.declined(); return y; } catch (e) { this.askEnd(); throw e; } }
 
   /** Takes on a new size or sharpness. */
-  refit() { this.fit(); }
+  refit() { this.fit(); this.draw(); }
   /** Advance by dt seconds and draw. Called by the shared clock; call it yourself to export frames. */
   private elapsed = 0;
   frame(dt: number) {
     this.elapsed += dt;
     // A tray of idle faces shares the clock and needs fewer redraws than speech.
-    if (this.view === 'face' && this.canvas.width <= 240 && this.phase === 'idle' &&
+    if (this.view === 'face' && this.smallFace && this.phase === 'idle' &&
         !this.mood && !this.job && !this.ask && this.elapsed < .05) return;
     this.update(this.elapsed); this.elapsed = 0; this.draw();
   }
@@ -416,7 +429,13 @@ export class Agent {
   private bodyAt(): BodyAt { const x = this.pose.x, s = x[STAND], air = 1 - s, calm = this.reduced ? 0 : 1, up = Math.min(0, this.hop.x[0]), bob = (Math.sin(this.t * 1.55) * 7 * calm - 0) * air, kick = Math.sin(this.t * 1.55 - .9) * 5 * air * calm; return { hip: this.weight.x[0] * (rig.b ? rig.b.torso ? 13 : 0 : 10) * (1 - air * .6), turn: clamp(this.turn() * (1 - x[YAW] * .9)), x: 0, y: bob + up, lean: x[LEAN], sink: x[SINK], stand: s, footL: [kick * .8, kick * .5], footR: [kick * .5, -kick * .5] }; }
 
   // ---- Drawing --------------------------------------------------------------------------------------------------------------------
-  private fit() { const c = this.canvas, d = Math.min(sharp, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) || 1), w = Math.max(1, Math.round((c.clientWidth || 1) * d)), h = Math.max(1, Math.round((c.clientHeight || 1) * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
+  private fit({ width, height } = this.canvas.getBoundingClientRect()) {
+    if (!width || !height) return;
+    this.smallFace = width <= 120;
+    const size = canvasSize(width, height, window.devicePixelRatio);
+    if (this.canvas.width !== size.width) this.canvas.width = size.width;
+    if (this.canvas.height !== size.height) this.canvas.height = size.height;
+  }
   /** The part of the drawing to show. It opens up smoothly when wings, tools or the window need room. */
   private frameTo(dt: number) {
     const l = this.l, v = this.view, hov = l.stance === 'hover'; let b: number[];

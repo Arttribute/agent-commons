@@ -427,7 +427,7 @@ export function KnowledgeGraphView({
         onDoubleClick={handleDoubleClick}
         onWheel={handleWheel}
       />
-      <div className="pointer-events-none absolute left-4 top-4 rounded-lg border border-stone-200 bg-white px-3 py-2 shadow-card clay-panel">
+      <div className="pointer-events-none absolute left-4 top-4 rounded-lg border border-stone-200/80 bg-white/85 px-3 py-2 shadow-sm backdrop-blur-sm">
         <p className="text-[11px] font-medium text-stone-800">
           Knowledge graph
         </p>
@@ -435,7 +435,7 @@ export function KnowledgeGraphView({
           {graph.nodes.length} notes · {resolvedEdges.length} connections
         </p>
       </div>
-      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-lg border border-stone-200 bg-white shadow-md clay-panel">
+      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-lg border border-stone-200 bg-white/90 shadow-md backdrop-blur">
         <GraphControl label="Zoom in" icon={Plus} onClick={() => zoom(1.25)} />
         <GraphControl label="Zoom out" icon={Minus} onClick={() => zoom(0.8)} />
         <GraphControl

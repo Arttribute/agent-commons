@@ -1,6 +1,6 @@
 # Commons Motion
 
-The drawings, expressions, movement, mouth shapes and work scenes here come from the supplied `commons-motion.zip`. Local renderer changes limit work on small or hidden canvases, expose the existing audio Shaper to SDK levels, and adapt imports and types to the app. The mood module includes only the text cues used by the app.
+The drawings, expressions, movement, mouth shapes and work scenes here come from the supplied `commons-motion.zip`. Local renderer changes limit work on small or hidden canvases, expose the existing audio Shaper to SDK levels, and adapt imports and types to the app. Small icons use extra pixels for fine outlines. Zoom and display changes redraw the canvas at the current pixel density, including paused views. Slow frames never lower the drawing resolution. The mood module includes only the text cues used by the app.
 
 `follow.ts` connects Commons SDK Presence events, stream tokens and Realtime audio levels to the renderer. The SDK owns the transport. The appearance options come from `resolve` and the accent swatches in the archive demo.
 

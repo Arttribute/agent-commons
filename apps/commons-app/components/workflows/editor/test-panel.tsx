@@ -535,7 +535,7 @@ export function TestPanel({ workflowId }: TestPanelProps) {
           )}
             </div>
           </ScrollArea>
-          <div className="border-t border-border bg-background p-3 clay-panel">
+          <div className="border-t border-border bg-background/95 p-3 backdrop-blur-sm">
             <Button onClick={handleRun} disabled={running || !inputSchema} className="h-9 w-full gap-2 rounded-xl">
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               {loading ? "Starting…" : pendingExecutionId ? "Running…" : "Run workflow"}

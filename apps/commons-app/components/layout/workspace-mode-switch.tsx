@@ -80,7 +80,7 @@ export function WorkspaceModeSwitch({ mode, onCloud, onLocal, collapsed = false 
             onClick={() => select(entry.mode)}
             className={cn(
               "flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors",
-              active ? "clay-control bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
+              active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
             <entry.icon className="h-3 w-3" strokeWidth={2} />

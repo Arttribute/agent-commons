@@ -15,14 +15,13 @@ export type AgentAvatarProps = {
   src?: string | null;
   size?: number;
   className?: string;
-  bordered?: boolean;
   runState?: AgentRunState;
   live?: boolean;
   stage?: Presence;
   facing?: AvatarSide;
 };
 
-export function AgentAvatar({ agentId, name, src, size = 40, className, bordered = true, runState, stage, facing, live = true }: AgentAvatarProps) {
+export function AgentAvatar({ agentId, name, src, size = 40, className, runState, stage, facing, live = true }: AgentAvatarProps) {
   const [broken, setBroken] = useState<string>();
   const image = portrait(src);
   const look = useMemo(() => readLook(src) ?? defaultLook(agentId || name || "agent"), [src, agentId, name]);
@@ -32,7 +31,7 @@ export function AgentAvatar({ agentId, name, src, size = 40, className, bordered
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img src={image} alt={name || "Agent"} style={dimensions} onError={() => setBroken(image)}
-        className={cn("shrink-0 rounded-full object-cover", bordered && "ring-1 ring-border", className)} />
+        className={cn("shrink-0 rounded-full object-cover ring-1 ring-border", className)} />
     );
   }
   return (
@@ -43,6 +42,11 @@ export function AgentAvatar({ agentId, name, src, size = 40, className, bordered
         approval={runState === "awaiting_approval"} />
     </span>
   );
+}
+
+/** Match the bottom-right launcher on the Library and the open artifact. */
+export function FloatingAgentAvatar(props: Pick<AgentAvatarProps, "agentId" | "name" | "src">) {
+  return <AgentAvatar {...props} size={44} facing="left" />;
 }
 
 export default AgentAvatar;

@@ -24,7 +24,7 @@ export function WorkspaceMoreMenu({ items, activeSection, navigate, collapsed = 
   const active = items.some((item) => item.key === activeSection);
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <button type="button" aria-label="More" title="More" className={`flex h-9 items-center gap-2 rounded-md px-2 text-sm text-foreground/70 hover:bg-muted hover:text-foreground ${collapsed ? "justify-center" : "w-full"} ${active ? "clay-selected bg-accent text-accent-foreground" : ""}`}>
+      <button type="button" aria-label="More" title="More" className={`flex h-9 items-center gap-2 rounded-md px-2 text-sm text-foreground/70 hover:bg-muted hover:text-foreground ${collapsed ? "justify-center" : "w-full"} ${active ? "bg-accent text-accent-foreground" : ""}`}>
         <MoreHorizontal className="h-4 w-4 shrink-0" />
         {!collapsed && <span className="flex-1 text-left">More</span>}
       </button>
@@ -60,7 +60,7 @@ export function WorkspaceNavigation({ activeTab, navigate, brand, rightSlot, lea
             type="button"
             className={`flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-normal transition-colors ${
               activeTab === key
-                ? "clay-selected bg-accent text-accent-foreground"
+                ? "bg-accent text-accent-foreground"
                 : "text-foreground/70 hover:bg-muted hover:text-foreground"
             }`}
             onClick={() => navigate(path)}

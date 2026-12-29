@@ -131,7 +131,7 @@ export function Balance({ projects, topup, workspaceId, team = false, readOnly =
 }
 
 const Note = ({ children }: { children: React.ReactNode }) => (
-  <p role="status" className="clay-panel rounded-xl border border-border bg-white px-4 py-3 text-sm shadow-card">{children}</p>
+  <p role="status" className="rounded-xl border border-border bg-white px-4 py-3 text-sm shadow-card">{children}</p>
 );
 const Line = ({ name, children }: { name: string; children: React.ReactNode }) => (
   <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{name}</dt><dd className="text-right tabular-nums">{children}</dd></div>

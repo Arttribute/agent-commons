@@ -87,7 +87,7 @@ export function StackedColumns({ columns, by, format, tick: axis = format, label
             })}
           </div>
           {shown && picked !== null && (
-            <div role="status" className="pointer-events-none absolute top-0 z-10 w-52 clay-panel rounded-xl border border-border bg-popover p-3 text-xs shadow-floating"
+            <div role="status" className="pointer-events-none absolute top-0 z-10 w-52 rounded-lg border border-border bg-popover p-3 text-xs shadow-floating"
               style={picked < columns.length / 2
                 ? { left: `calc(${((picked + 1) / columns.length) * 100}% + 8px)` }
                 : { right: `calc(${(1 - picked / columns.length) * 100}% + 8px)` }}>

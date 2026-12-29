@@ -261,7 +261,6 @@ export default function AgentsShowcase({
                         name={agent.name}
                         src={agent.avatar}
                         size={58}
-                        bordered={false}
                       />
                     </button>
                     {(() => {

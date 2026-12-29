@@ -22,7 +22,6 @@ export function RateLimitNotice() {
           lastShown = now;
           const seconds = Number(response.headers.get("retry-after"));
           toast({
-            variant: "warning",
             title: "You've hit a rate limit",
             description:
               Number.isFinite(seconds) && seconds > 0

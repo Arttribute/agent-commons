@@ -22,7 +22,7 @@ export function PageTitle({
 }) {
   return (
     <h1 className={cn("text-base font-medium tracking-tight", className)}>
-      <span className="clay-label inline-block rounded-md bg-teal-200 dark:bg-transparent px-1.5 py-0.5 leading-snug text-neutral-900 dark:text-white">
+      <span className="inline-block rounded-md bg-teal-200 dark:bg-transparent px-1.5 py-0.5 leading-snug text-neutral-900 dark:text-white">
         {title}
       </span>
     </h1>
@@ -46,7 +46,7 @@ export function CreateButton({
   className?: string;
 }) {
   const classNames = cn(
-    "clay-control flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-card transition-colors hover:bg-muted",
+    "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-card transition-colors hover:bg-muted",
     className,
   );
   const trigger = href ? (

@@ -88,7 +88,7 @@ export function AgentFilesPanel({ agentId, onSeeAll }: { agentId: string; onSeeA
 
   return (
     <div className="px-4 pb-6">
-      <div className="mb-3 flex gap-1 rounded-lg bg-muted p-1 shadow-field" role="tablist" aria-label="File types">
+      <div className="mb-3 flex gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="File types">
         {GROUPS.map(([key, label]) => (
           <button
             key={key}
@@ -98,7 +98,7 @@ export function AgentFilesPanel({ agentId, onSeeAll }: { agentId: string; onSeeA
             onClick={() => setGroup(key)}
             className={cn(
               "flex-1 rounded-md px-2 py-1 text-xs transition-colors",
-              group === key ? "clay-control bg-background font-medium" : "text-muted-foreground hover:text-foreground",
+              group === key ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {label}

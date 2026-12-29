@@ -171,7 +171,7 @@ export function WorkflowVisual() {
         </ReactFlow>
       </ReactFlowProvider>
 
-      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg clay-panel">
+      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1 rounded-2xl border border-stone-200 bg-white/95 p-1.5 shadow-lg backdrop-blur">
         <span className="flex h-9 w-9 items-center justify-center rounded-xl text-stone-500">
           <ArrowLeft className="h-4 w-4" />
         </span>
@@ -185,7 +185,7 @@ export function WorkflowVisual() {
         </span>
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 text-[10px] font-medium text-emerald-700 shadow-lg clay-panel">
+      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-center gap-2 rounded-xl border border-stone-200 bg-white/95 px-3 py-2 text-[10px] font-medium text-emerald-700 shadow-lg backdrop-blur">
         <Check className="h-3.5 w-3.5" /> 24 runs completed
       </div>
       <div className="pointer-events-none absolute right-3 top-3 z-20 hidden items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-[10px] font-medium text-primary-foreground sm:flex">

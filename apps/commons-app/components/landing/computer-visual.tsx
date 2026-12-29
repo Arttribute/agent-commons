@@ -46,7 +46,7 @@ export function ComputerVisual() {
 
   return (
     <div className="overflow-hidden rounded-[1.5rem] border border-stone-200 bg-white shadow-[0_28px_80px_-38px_rgba(28,25,23,0.35)]">
-      <div className="flex h-11 items-center gap-2 border-b border-zinc-200 bg-white px-2.5 clay-panel">
+      <div className="flex h-11 items-center gap-2 border-b border-zinc-200/80 bg-white/90 px-2.5 backdrop-blur">
         <TrafficLights className="mr-1 hidden sm:flex" tone="light" />
         <button
           type="button"

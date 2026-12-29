@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
+import { canvasSize } from "./commons-motion/pixels.ts";
 import { resolve } from "./commons-motion/look.ts";
 import {
   accents, avatarSide, characters, defaultLook, faces, faceUrl, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
@@ -64,5 +65,16 @@ test("preserve permanent photos, reject malformed faces, temporary previews and 
   ]) {
     assert.equal(readLook(value), undefined);
     assert.equal(portrait(value), undefined);
+  }
+});
+
+test("small controls are supersampled and previews never undershoot the display density", () => {
+  assert.deepEqual(canvasSize(22, 22, 1), { width: 66, height: 66 });
+  assert.deepEqual(canvasSize(88, 88, 1), { width: 176, height: 176 });
+  for (const density of [1, 1.25, 1.5, 2, 3, 4]) {
+    for (const size of [14, 22, 44, 120, 192, 256, 575.75]) {
+      const { width, height } = canvasSize(size, size / 2, density);
+      assert.ok(width >= size * density && height >= size / 2 * density);
+    }
   }
 });
