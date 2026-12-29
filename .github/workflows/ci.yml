@@ -257,7 +257,7 @@ jobs:
         env:
           APP_CAPACITY_TEST_DATABASE_URL: postgres://postgres:local-payment-test@127.0.0.1:15432/arcade_payments
           NODE_OPTIONS: --experimental-vm-modules
-        run: pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/capacity/capacity.integration.spec.ts src/capacity/app-usage.controller.spec.ts src/partner/storage.spec.ts src/partner/chat.spec.ts src/partner/media.spec.ts src/catalog/catalog.spec.ts
+        run: pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/capacity/capacity.integration.spec.ts src/billing/rate-card.spec.ts src/capacity/app-usage.controller.spec.ts src/partner/storage.spec.ts src/partner/chat.spec.ts src/partner/media.spec.ts src/catalog/catalog.spec.ts
 
       - name: Test migrated computer approval proposals in PostgreSQL
         env:

@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import type { Catalog, CatalogModel } from "@/lib/catalog";
+import { volumeText, type Catalog, type CatalogModel } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 import { Loading, Nothing, Panel, Problem, Segmented, compact, money, rate, send, useLoad } from "./kit";
 
@@ -383,6 +383,7 @@ export function Prices() {
         )}
         {kind !== "rest" && !rows.length && <Nothing>No model matches that.</Nothing>}
       </div>
+      {kind !== "rest" && <p className="shrink-0 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">{volumeText(card.volume)}</p>}
     </Panel>
   );
 }

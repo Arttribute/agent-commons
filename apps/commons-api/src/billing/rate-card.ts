@@ -9,17 +9,18 @@ import type { ComputeProfile } from './plan-catalog';
 /**
  * Pay-as-you-go prices for apps, in dollars. Plan credits keep their own rates.
  *
- * Anything a provider bills us for is sold at the provider's list price plus a
- * margin that falls as an account grows. What we run ourselves has a fixed
- * price near the market rate. Customers see prices only, never the margin.
+ * Anything a provider bills us for is sold close to the provider's list price,
+ * and closer still as an account grows. What we run ourselves has a fixed price.
+ * Customers see prices only, never the margin. A test keeps the smallest top-up
+ * above card fees, so change these numbers together with it.
  */
 export const UNITS_PER_USD = 10_000;
 
 /** Applies to spending above each amount, per calendar month (UTC). */
 export const marginTiers = [
-  { fromUsd: 0, margin: 0.2 },
-  { fromUsd: 1_000, margin: 0.15 },
-  { fromUsd: 10_000, margin: 0.1 },
+  { fromUsd: 0, margin: 0.1 },
+  { fromUsd: 100, margin: 0.08 },
+  { fromUsd: 5_000, margin: 0.07 },
 ] as const;
 
 export function marginFor(monthUsd: number) {
@@ -29,12 +30,23 @@ export function marginFor(monthUsd: number) {
 }
 
 export const computePerHour: Record<ComputeProfile, number> = {
-  starter: 0.09,
-  standard: 0.18,
-  performance: 0.36,
-  gpu: 2.4,
+  starter: 0.07,
+  standard: 0.14,
+  performance: 0.28,
+  gpu: 2.1,
 };
-export const storagePerGbMonth = 0.05;
+
+/**
+ * Balance units for minutes awake. Each call rounds the running total, so an
+ * hour of single minutes adds up to the published hourly price.
+ */
+export function computeUnits(perHour: number, from: Date, minutes: number) {
+  const start = Math.floor(from.getTime() / 60_000);
+  const total = (minute: number) => Math.round((perHour * UNITS_PER_USD * minute) / 60);
+  return total(start + minutes) - total(start);
+}
+
+export const storagePerGbMonth = 0.03;
 export const freeStorageGb = 1;
 /** What sending a gigabyte out of our region costs us. */
 export const transferCostPerGb = 0.09;

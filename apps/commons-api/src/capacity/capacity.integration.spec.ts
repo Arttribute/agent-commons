@@ -7,7 +7,7 @@ import { firstValueFrom, from } from 'rxjs';
 import * as schema from '#/models/schema';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
 import { EntitlementsService } from '~/billing/entitlements.service';
-import { UNITS_PER_USD } from '~/billing/rate-card';
+import { UNITS_PER_USD, marginFor, storagePerGbMonth } from '~/billing/rate-card';
 import { CreditService } from '~/credit/credit.service';
 import { PeopleCredits } from '~/credit/people-credits.service';
 import {
@@ -627,7 +627,7 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       expect(await one.credits.developerBalance(who.principalId)).toMatchObject({ balanceUsd: 25 });
     });
 
-    it('pays for app calls at provider cost plus 20%, to the fraction of a cent', async () => {
+    it('pays the listed price for app calls, to the fraction of a cent', async () => {
       const who = app();
       await give(who.principalId, 5_000);
       await fund(who, 25);
@@ -637,7 +637,7 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       );
       await Promise.all([one.meter.flush(true), two.meter.flush(true)]);
       const sum = await totals(who, balanceOf(who.principalId));
-      expect(sum.usd).toBeCloseTo(200 * 0.000_123 * 1.2, 9);
+      expect(sum.usd).toBeCloseTo(200 * 0.000_123 * (1 + marginFor(0)), 9);
       // Fractions carry over between batches. At most one unit per instance is left.
       expect(Math.abs(sum.debited - sum.usd * UNITS_PER_USD)).toBeLessThan(2);
       expect(sum.reserved).toBe(0);
@@ -815,8 +815,8 @@ const url = process.env.APP_CAPACITY_TEST_DATABASE_URL;
       await Promise.all([one.storage.charge(day), two.storage.charge(day)]);
       await one.storage.charge(new Date('2026-12-26T21:00:00Z'));
       const sum = await totals(who, balanceOf(who.principalId));
-      // 100 GB at $0.05 a month, for one day of 31.
-      expect(sum.debited).toBe(Math.ceil((100 * 0.05 * UNITS_PER_USD) / 31));
+      // 100 GB for one day of 31.
+      expect(sum.debited).toBe(Math.ceil((100 * storagePerGbMonth * UNITS_PER_USD) / 31));
       expect(sum).toMatchObject({ hourlyCalls: 1, usd: sum.debited / UNITS_PER_USD });
       await one.storage.charge(new Date('2026-12-27T00:10:00Z'));
       expect((await totals(who, balanceOf(who.principalId))).debited).toBe(2 * sum.debited);
