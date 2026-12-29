@@ -3,18 +3,30 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import { resolve } from "./commons-motion/look.ts";
 import {
-  accents, avatarSide, characters, defaultLook, faces, faceUrl, motionLook, portrait, presetLook, readLook, shuffleLook,
+  accents, avatarSide, characters, defaultLook, faces, faceUrl, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
 } from "./agent-look.ts";
 
-test("image-free agents get a repeatable selection with a range of white faces and accents", () => {
+test("new and image-free agents start with the supplied plain neutral face and varied accents", () => {
   const looks = Array.from({ length: 256 }, (_, i) => defaultLook("agent-" + i));
   assert.deepEqual(looks[14], defaultLook("agent-14"));
-  assert.equal(new Set(looks.map((look) => look.face)).size, faces.length);
+  for (const look of [...looks, newAgentLook()]) {
+    assert.deepEqual(look, { ...presetLook("plain"), accent: look.accent });
+    assert.equal(look.face, "sweet");
+    assert.ok(accents.includes(look.accent));
+    assert.equal(faceUrl(look).split("#")[0], "/agent-face/sweet.png");
+  }
   assert.equal(new Set(looks.map((look) => look.accent)).size, accents.length);
   for (const look of [...looks, shuffleLook(), ...characters.map((name) => presetLook(name))]) {
     assert.equal(look.paper, "#ffffff");
   }
-  assert.ok(looks.every((look) => look.preset === "plain"));
+});
+
+test("the editor still supports every alternate face and saved custom look", () => {
+  for (const face of faces) {
+    const chosen = { ...newAgentLook(), face };
+    assert.deepEqual(readLook(faceUrl(chosen)), chosen);
+    assert.equal(resolve(motionLook(chosen)).face, face);
+  }
 });
 
 test("avatars keep a three-quarter pose across random defaults, character changes and saved looks", () => {

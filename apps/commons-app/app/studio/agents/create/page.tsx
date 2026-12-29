@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, shuffleLook } from "@/lib/agent-look";
+import { faceUrl, newAgentLook } from "@/lib/agent-look";
 import { PageTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,7 +62,7 @@ export default function CreateAgentPage() {
     modelApiKey: "",
   });
   useEffect(() => {
-    const avatar = faceUrl(shuffleLook());
+    const avatar = faceUrl(newAgentLook());
     setForm((current) => current.avatar ? current : { ...current, avatar });
   }, []);
   const [creating, setCreating] = useState(false);
