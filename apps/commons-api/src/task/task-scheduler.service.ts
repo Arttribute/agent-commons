@@ -1,5 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, forwardRef, Inject, ConflictException } from '@nestjs/common';
-import { and, eq, lte, lt, inArray, asc } from 'drizzle-orm';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, forwardRef, Inject, ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { and, eq, lte, lt, inArray, asc, ne, sql } from 'drizzle-orm';
 import { DatabaseService } from '../modules/database';
 import { TaskExecutionService } from './task-execution.service';
 import * as schema from '../../models/schema';
@@ -30,21 +30,88 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
     this.stopPolling();
   }
 
-  /** Schedule a future run for a task (one-time or recurring) */
+  /**
+   * Pause the schedule independently of the last run's outcome. The task row
+   * serializes this with both re-queuing after a run and startup recovery.
+   */
+  async setSchedulePaused(taskId: string, paused: boolean, runIfOverdue = false) {
+    return this.db.transaction(async (tx) => {
+      const [task] = await tx.select().from(schema.task).where(eq(schema.task.taskId, taskId)).for('update');
+      if (!task) throw new NotFoundException('Task not found');
+      const metadata = { ...task.metadata };
+      const saved = metadata.schedulePause;
+      if (task.status === 'cancelled') throw new ConflictException('This task was cancelled.');
+      if (!!saved === paused) return task; // Retried requests must not create another run.
+
+      const now = new Date();
+      let nextRunAt: Date | null = null;
+      if (paused) {
+        if (!task.isRecurring && (task.status !== 'pending' || !(task.scheduledFor || task.nextRunAt))) {
+          throw new ConflictException('Only upcoming or recurring tasks can be paused.');
+        }
+        metadata.schedulePause = { at: now.toISOString(), nextRunAt: task.nextRunAt?.toISOString() };
+      } else {
+        const active = await tx.query.scheduledTaskRun.findFirst({
+          where: (r) => and(eq(r.taskId, taskId), eq(r.status, 'running')),
+        });
+        if (active || task.status === 'running' || task.status === 'started') {
+          throw new ConflictException('Wait for the current run to finish before resuming.');
+        }
+        const previous = saved.nextRunAt ? new Date(saved.nextRunAt) : task.scheduledFor;
+        if (previous && previous > now) nextRunAt = previous;
+        else if (task.isRecurring) {
+          nextRunAt = task.cronExpression ? this.getNextRunTime(task.cronExpression) : null;
+          if (!nextRunAt) throw new BadRequestException('This recurring task needs a valid schedule.');
+        } else {
+          if (!runIfOverdue) throw new ConflictException('The scheduled time has passed. Confirm to run now.');
+          nextRunAt = now;
+        }
+        delete metadata.schedulePause;
+      }
+
+      // Keep every historical run. A poller that already read a pending row
+      // can no longer claim it once this transaction commits.
+      await tx.update(schema.scheduledTaskRun).set({ status: 'skipped', completedAt: now })
+        .where(and(eq(schema.scheduledTaskRun.taskId, taskId), eq(schema.scheduledTaskRun.status, 'pending')));
+      if (nextRunAt) await tx.insert(schema.scheduledTaskRun).values({
+        taskId, scheduledFor: nextRunAt, sessionId: task.sessionId,
+        triggeredBy: task.isRecurring ? 'cron' : 'manual', status: 'pending',
+      });
+      const [updated] = await tx.update(schema.task).set({
+        metadata, nextRunAt, updatedAt: now,
+        ...(!task.isRecurring && nextRunAt && { scheduledFor: nextRunAt }),
+      }).where(eq(schema.task.taskId, taskId)).returning();
+      return updated;
+    });
+  }
+
+  /** Schedule at most one upcoming run, including across concurrent workers. */
   async scheduleRun(params: {
     taskId: string;
     scheduledFor: Date | string;
     triggeredBy?: 'cron' | 'manual' | 'dependency';
     sessionId?: string;
+    reason?: 'catchup' | 'next';
   }): Promise<void> {
-    await this.db.insert(schema.scheduledTaskRun).values({
-      taskId: params.taskId,
-      scheduledFor: params.scheduledFor instanceof Date ? params.scheduledFor : new Date(params.scheduledFor),
-      triggeredBy: params.triggeredBy ?? 'cron',
-      status: 'pending',
-      ...(params.sessionId ? { sessionId: params.sessionId as any } : {}),
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx.select().from(schema.task).where(eq(schema.task.taskId, params.taskId)).for('update');
+      if (!task || task.metadata?.schedulePause || task.status === 'cancelled') return;
+      const scheduledFor = new Date(params.scheduledFor);
+      if (params.reason === 'catchup' && (!task.nextRunAt || task.nextRunAt > scheduledFor)) return;
+      const active = await tx.query.scheduledTaskRun.findFirst({
+        where: (r) => and(eq(r.taskId, task.taskId), inArray(r.status, ['pending', 'running'])),
+      });
+      if (active) return;
+      await tx.insert(schema.scheduledTaskRun).values({
+        taskId: params.taskId, scheduledFor,
+        triggeredBy: params.triggeredBy ?? 'cron', status: 'pending',
+        ...(params.sessionId && { sessionId: params.sessionId }),
+      });
+      if (params.reason === 'next') {
+        await tx.update(schema.task).set({ nextRunAt: scheduledFor, lastRunAt: new Date() })
+          .where(eq(schema.task.taskId, task.taskId));
+      }
     });
-    this.logger.debug(`Scheduled run for task ${params.taskId} at ${new Date(params.scheduledFor).toISOString()}`);
   }
 
   /**
@@ -62,37 +129,18 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
           and(
             eq(t.isRecurring, true),
             lt(t.nextRunAt, now),
+            ne(t.status, 'cancelled'),
+            sql`${t.metadata}->'schedulePause' is null`,
           ),
       });
 
       if (overdueTasks.length === 0) return;
 
-      // For each overdue task, check if there's already a pending/running run
-      const catchupPromises = overdueTasks.map(async (task) => {
-        // Single DB query that filters by status in SQL
-        const existing = await this.db.query.scheduledTaskRun.findFirst({
-          where: (r) =>
-            and(
-              eq(r.taskId, task.taskId),
-              inArray(r.status, ['pending', 'running']),
-            ),
+      for (const task of overdueTasks) {
+        await this.scheduleRun({
+          taskId: task.taskId, scheduledFor: now, triggeredBy: 'cron', reason: 'catchup',
         });
-
-        const hasActivePendingOrRunning = !!existing;
-
-        if (!hasActivePendingOrRunning) {
-          this.logger.warn(
-            `Catchup: task ${task.taskId} missed run (was due ${task.nextRunAt?.toISOString()}), scheduling now`,
-          );
-          await this.scheduleRun({
-            taskId: task.taskId,
-            scheduledFor: now, // run immediately on next poll
-            triggeredBy: 'cron',
-          });
-        }
-      });
-
-      await Promise.allSettled(catchupPromises);
+      }
       this.logger.log(`Catchup complete: checked ${overdueTasks.length} overdue recurring task(s)`);
     } catch (error: any) {
       this.logger.error(`Catchup failed: ${error.message}`);
@@ -108,8 +156,9 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
   async rescheduleUpcomingRun(
     taskId: string,
     scheduledFor: Date,
+    db: DatabaseService = this.db,
   ): Promise<{ runId: string; created: boolean }> {
-    const activeRun = await this.db.query.scheduledTaskRun.findFirst({
+    const activeRun = await db.query.scheduledTaskRun.findFirst({
       where: (r: any) => and(eq(r.taskId, taskId), inArray(r.status, ['pending', 'running'])),
       orderBy: (r: any) => [asc(r.scheduledFor)],
     });
@@ -119,7 +168,7 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (activeRun) {
-      await this.db
+      await db
         .update(schema.scheduledTaskRun)
         .set({ scheduledFor })
         .where(eq(schema.scheduledTaskRun.runId, activeRun.runId));
@@ -127,7 +176,7 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.logger.warn(`No pending scheduled_task_run for task ${taskId}; creating one at reschedule time`);
-    const [created] = await this.db
+    const [created] = await db
       .insert(schema.scheduledTaskRun)
       .values({ taskId, scheduledFor, triggeredBy: 'manual', status: 'pending' })
       .returning();
@@ -195,6 +244,7 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
         and(
           eq(schema.scheduledTaskRun.runId, run.runId),
           eq(schema.scheduledTaskRun.status, 'pending'),
+          lte(schema.scheduledTaskRun.scheduledFor, new Date()),
         ),
       )
       .returning();
@@ -205,12 +255,15 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      await this.taskExecution.executeTask(run.taskId);
+      const result = await this.taskExecution.executeTask(run.taskId);
 
-      // Mark completed
+      // A pause can win the task claim after the queue row was claimed.
       await this.db
         .update(schema.scheduledTaskRun)
-        .set({ status: 'completed', completedAt: new Date() })
+        .set({
+          status: result?.skipped ? 'skipped' : result?.status ?? 'completed',
+          completedAt: new Date(), errorMessage: result?.errorMessage,
+        })
         .where(eq(schema.scheduledTaskRun.runId, run.runId));
 
       // Schedule next run if task is recurring
@@ -218,20 +271,15 @@ export class TaskSchedulerService implements OnModuleInit, OnModuleDestroy {
         where: (t) => eq(t.taskId, run.taskId),
       });
 
-      if (task?.isRecurring && task.cronExpression) {
+      if (task?.isRecurring && task.cronExpression && !task.metadata?.schedulePause && task.status !== 'cancelled') {
         const nextRun = this.getNextRunTime(task.cronExpression);
         if (nextRun) {
           await this.scheduleRun({
             taskId: task.taskId,
-            scheduledFor: nextRun,
+            scheduledFor: nextRun, reason: 'next',
             triggeredBy: 'cron',
             sessionId: run.sessionId ?? undefined,
           });
-          // Update nextRunAt on task
-          await this.db
-            .update(schema.task)
-            .set({ nextRunAt: nextRun, lastRunAt: new Date() })
-            .where(eq(schema.task.taskId, task.taskId));
         }
       }
     } catch (error: any) {

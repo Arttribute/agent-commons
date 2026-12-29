@@ -88,6 +88,8 @@ export class TaskService {
           eq(t.sessionId, sessionId),
           not(eq(t.status, 'completed')),
           not(eq(t.status, 'failed')),
+          not(eq(t.status, 'cancelled')),
+          sql`${t.metadata}->'schedulePause' is null`,
         ),
       orderBy: (t: any, { desc }: any) => [desc(t.priority), t.createdAt],
     });
@@ -117,7 +119,8 @@ export class TaskService {
     await this.db
       .update(schema.task)
       .set({ status: 'started', actualStart: new Date() })
-      .where(eq(schema.task.taskId, taskId));
+      .where(and(eq(schema.task.taskId, taskId), not(eq(schema.task.status, 'cancelled')),
+        sql`${schema.task.metadata}->'schedulePause' is null`));
   }
 
   /** Human-facing edit of title/description/priority (calendar edit dialog). */
@@ -198,7 +201,10 @@ export class TaskService {
         summary,
         context: newContext,
         estimatedDuration,
-        metadata,
+        // Progress reports cannot change a schedule, including while a run finishes.
+        metadata: metadata === undefined ? undefined : sql`
+          (${JSON.stringify(metadata ?? {})}::jsonb - 'schedulePause') ||
+          jsonb_strip_nulls(jsonb_build_object('schedulePause', ${schema.task.metadata}->'schedulePause'))`,
         updatedAt: new Date(),
         ...(status === 'completed' && {
           actualEnd: new Date(),

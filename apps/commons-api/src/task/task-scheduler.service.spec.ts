@@ -22,7 +22,10 @@ function makeDb() {
     task: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
   };
 
-  return { insert, update, query, _insertValues: insertValues, _updateSet: updateSet, _findMany: findMany };
+  return {
+    transaction(fn: (db: unknown) => unknown) { return fn(this); },
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ taskId: 'task-1', status: 'pending' }] }) }) }),
+    insert, update, query, _insertValues: insertValues, _updateSet: updateSet, _findMany: findMany };
 }
 
 function makeTaskExecution() {
