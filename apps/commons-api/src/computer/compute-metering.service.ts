@@ -12,7 +12,7 @@ import { DatabaseService } from '~/modules/database/database.service';
 import { CreditService } from '~/credit/credit.service';
 import { creditsPerMinute } from '~/billing/compute-pricing';
 import { DeveloperBillingService } from '~/billing/developer-billing.service';
-import { UNITS_PER_USD, computePerHour } from '~/billing/rate-card';
+import { UNITS_PER_USD, computePerHour, computeUnits } from '~/billing/rate-card';
 import { ComputerService } from './computer.service';
 import { ComputeMeteringLock } from './compute-metering-lock';
 
@@ -211,7 +211,9 @@ export class ComputeMeteringService implements OnModuleInit, OnModuleDestroy {
     } else {
       intervalEnd = new Date(new Date(cursor).getTime() + minutes * 60_000);
     }
-    const charge = perMin * minutes;
+    const charge = balancePayer
+      ? computeUnits(hourly, new Date(cursor), minutes)
+      : perMin * minutes;
 
     const entry: any = await this.credits.record({
       principalId,

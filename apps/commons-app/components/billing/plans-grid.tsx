@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -197,7 +198,7 @@ export function PlansGrid({
         )}
       >
         {(catalog.plans ?? []).map((plan) => {
-          const isCurrent = plan.key === currentPlan;
+          const isCurrent = signedIn && plan.key === currentPlan;
           const copy = PLAN_COPY[plan.key];
           const features = [
             "Unlimited agents",
@@ -251,7 +252,11 @@ export function PlansGrid({
               </ul>
 
               <div className={cn("mt-6", dense && "mt-4")}>
-                {plan.key === "free" || isCurrent ? (
+                {plan.key === "free" && !signedIn ? (
+                  <Button asChild variant="outline" className="w-full">
+                    <Link href="/login">Start free</Link>
+                  </Button>
+                ) : plan.key === "free" || isCurrent ? (
                   <Button variant="outline" className="w-full" disabled>
                     {isCurrent ? "Current plan" : "Free"}
                   </Button>
@@ -265,7 +270,7 @@ export function PlansGrid({
                     {busy === `sub-${plan.key}` ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      `Upgrade to ${plan.name}`
+                      `${signedIn ? "Upgrade to" : "Choose"} ${plan.name}`
                     )}
                   </Button>
                 )}

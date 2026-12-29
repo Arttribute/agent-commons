@@ -1,44 +1,58 @@
-# Agent Commons credit economics
+# Prices and credits
 
-> Plan credits, packs, compute rates and app prices changed in December 2026.
-> `GET /v1/billing/catalog` returns the current prices. The rules for
-> authorizing, capturing and gifting credits below still apply.
+Reviewed: 2026-12-29. All amounts are USD unless stated otherwise.
+`GET /v1/billing/catalog` returns the current prices, and the code behind it is
+the source of truth.
 
-Reviewed: 2026-07-16. All amounts are USD unless stated otherwise.
+## Two ways to pay
 
-## Product model
+| | Who | Paid with | Prices live in |
+| --- | --- | --- | --- |
+| Agent Commons and its sister apps | People using our own products | Plan credits and packs | `billing/plan-catalog.ts`, `billing/compute-pricing.ts` |
+| Apps built on the API | Developers | A prepaid developer balance in dollars | `billing/rate-card.ts` |
 
-Every plan permits unlimited logical agents. The subscription limits how many
-agents may retain a persistent computer and how many runtimes/runs may operate
-in parallel. Credits are the shared usage allowance for managed model tokens
-and active computer time.
+A project pays from its owner's developer balance once the owner has added
+money, and from plan credits before that.
 
-| Public plan | Internal key | Price/mo | Monthly credits | Computer slots | Active computers | Agent runs |
-| ----------- | ------------ | -------: | --------------: | -------------: | ---------------: | ---------: |
-| Free        | `free`       |       $0 |     Earned only |              0 |                0 |          2 |
-| Builder     | `plus`       |      $20 |           5,000 |              1 |                1 |          4 |
-| Pro         | `pro`        |      $50 |          15,000 |              3 |                2 |          8 |
-| Scale       | `max`        |     $150 |          50,000 |             10 |                5 |         16 |
+## Plans and packs
 
-The internal keys deliberately stay stable so existing subscriptions keep
-resolving. Product-facing names and allowances come from the API catalog, not
-duplicated UI constants.
+Every plan permits unlimited agents. The plan limits how many agents may keep a
+computer and how many computers and runs may work at the same time. Credits pay
+for models, media, paid tools and the time a computer is awake.
 
-Top-ups are deliberately less generous than subscription allowances:
+| Plan | Key | A month | Monthly credits | Computer slots | Awake at once | Runs at once |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Free | `free` | $0 | Earned only | 0 | 0 | 2 |
+| Builder | `plus` | $20 | 33,000 | 1 | 1 | 4 |
+| Pro | `pro` | $50 | 83,000 | 3 | 2 | 8 |
+| Scale | `max` | $150 | 250,000 | 10 | 5 | 16 |
 
-| Price | Credits | Effective sale price/credit |
-| ----: | ------: | --------------------------: |
-|   $10 |   4,000 |                    $0.00250 |
-|   $50 |  22,000 |                    $0.00227 |
-|  $100 |  48,000 |                    $0.00208 |
+| Pack | Credits |
+| ---: | ---: |
+| $10 | 16,500 |
+| $50 | 83,000 |
+| $100 | 166,000 |
 
-## Credit conversion and guardrails
+A dollar buys about the same number of credits in every plan and pack. The keys
+stay the same so existing subscriptions keep resolving. A subscriber receives a
+new allowance with the next paid invoice, and credits already granted keep their
+value.
 
-- Accounting unit: 1,000 credits per internal dollar.
-- Managed model debit: `ceil(provider_cost_usd × 1,000 × 2.0)`. The default
-  2× model multiplier leaves a 50% contribution margin before fixed platform
-  cost and payment fees. Provider price changes must be updated in the model
-  registry before the model remains available as a managed model.
+## Developer balance
+
+- Models, media and voice have a listed price for each unit. The price drops
+  when an account spends more than $100 in a calendar month (UTC), and again
+  after $5,000.
+- Computers cost $0.07, $0.14 and $0.28 an hour, and $2.10 with a GPU. Minutes
+  are rounded on the running total, so an hour adds up to the listed price.
+- Storage costs $0.03 for a GB each month after the first GB. Downloads cost
+  $0.099 for each GB.
+
+## Rules for charging
+
+- Provider usage is converted to credits by `CreditService.creditsForUsd` and to
+  balance units by `DeveloperBillingService.units`. Provider price changes must
+  be entered in the model registry before the model stays available.
 - A model call is pre-authorized using estimated input tokens and its configured
   maximum output before the provider request. Actual tokens are then captured;
   unused authorization is released at run completion. Cached input is charged
@@ -49,19 +63,16 @@ Top-ups are deliberately less generous than subscription allowances:
 - Paid tools are authorized before their provider call and captured separately:
   Brave web search uses its $0.005/call list rate; transcription uses the
   configured audio minutes; speech uses provider characters; GPT Image 2 uses
-  the requested size/quality output table plus prompt tokens. Every rate is
-  passed through the same 2× multiplier. Integer accounting has a one-credit
-  minimum per paid provider call.
-- Active computer rates are 2/7/14/70 credits per minute for Starter,
+  the requested size/quality output table plus prompt tokens. Integer accounting
+  has a one-credit minimum per paid provider call.
+- Active computers use 2/4/8/60 credits a minute for Starter,
   Standard, Performance, and GPU. Metering is wake-to-sleep. With no available
   credits the runtime is stopped; negative credit balances are not permitted.
   Each wake starts a new metering window. Delayed ticks default to a 10-minute
   catch-up ceiling so a stale lifecycle cursor cannot bill sleeping time or
   drain an account in one pass.
 - Persistent workspace retention is included in the subscription computer slot.
-  Storage remains measured internally. A future separately billed storage SKU
-  should be added only after retained-GB telemetry is reliable; storage may grow
-  but never shrink.
+  Storage may grow but never shrink.
 - Credit writes, Stripe events, gifts, and campaign claims are idempotent.
   Principal advisory locks plus the atomic account prevent concurrent overspend.
 - Promotional grants use FIFO lots and exact remaining-value expiry. A gift
@@ -142,8 +153,12 @@ temporary cloud promotional credits.
 1. Export gross cloud and model-provider cost, paid credit grants, consumed
    credits, unused/expired credits, and Stripe net revenue.
 2. Calculate contribution margin by plan and by usage SKU.
-3. Alert if realized managed-model markup falls below 1.8×, computer gross
-   margin falls below 65%, promotional grants exceed 10% of paid grants, or one
-   campaign exceeds its approved budget.
-4. Change public prices through new Stripe Prices (never mutate historical
+3. Alert if a plan, pack, developer price or computer no longer covers what it
+   costs, promotional grants exceed 10% of paid grants, or one campaign exceeds
+   its approved budget.
+4. When a price changes, update `rate-card.ts` or `plan-catalog.ts` and then the
+   tables here, in `guides/billing.mdx`, `guides/scaling.mdx`,
+   `guides/computers.mdx` and `guides/storage.mdx`. A test compares those guides
+   with the code. The website and the CLI read the catalog.
+5. Change public prices through new Stripe Prices (never mutate historical
    Prices), then update the environment mapping and catalog in one release.

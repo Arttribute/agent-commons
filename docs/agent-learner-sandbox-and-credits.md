@@ -100,8 +100,8 @@ Important rollout flags:
 Use credits as the platform unit and keep local currencies outside the ledger.
 Recommended default:
 
-- 1 USD of platform value = 1000 credits.
-- Model usage debit = `ceil(costUsd * CREDIT_UNITS_PER_USD)`.
+- Model and provider usage is converted to credits by `CreditService.creditsForUsd`.
+- `GET /v1/billing/catalog` returns what credits cost in plans and packs.
 - BYOK usage does not debit platform credits by default.
 - Tool, workflow, storage, and compute debits should use idempotent ledger
   entries with source-specific event types.

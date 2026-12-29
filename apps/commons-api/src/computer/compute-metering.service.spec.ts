@@ -1,3 +1,5 @@
+import { creditsPerMinute } from '~/billing/compute-pricing';
+import { UNITS_PER_USD, computePerHour } from '~/billing/rate-card';
 import { ComputeMeteringService } from './compute-metering.service';
 
 describe('ComputeMeteringService', () => {
@@ -112,7 +114,7 @@ describe('ComputeMeteringService', () => {
     current.meteredThroughAt = now;
     jest.setSystemTime(new Date(now.getTime() + 30_000));
     await service.settleForResourceChange('agent');
-    expect(credits.record).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 54, description: 'Computer use (gpu) 1m' }));
+    expect(credits.record).toHaveBeenLastCalledWith(expect.objectContaining({ amount: creditsPerMinute('gpu'), description: 'Computer use (gpu) 1m' }));
   });
 
   it('attributes paid minutes only to the matching project window', async () => {
@@ -138,7 +140,7 @@ describe('ComputeMeteringService', () => {
   it('charges an app computer to the developer balance at the published hourly price', async () => {
     const stamp = { principalId: 'user', workspaceId: 'space', projectId: 'project' };
     (service as any).developer = {
-      payer: async () => ({ account: 'dev:user', margin: 0.2 }),
+      payer: async () => ({ account: 'dev:user', margin: 0.1 }),
     };
     const computer = {
       computerId: 'computer', ownerUserId: 'user', workspaceId: 'space', agentId: 'agent',
@@ -147,10 +149,10 @@ describe('ComputeMeteringService', () => {
       metadata: { commonsBilling: stamp },
     };
     await (service as any).meterInstance(computer, now);
-    // $0.18 an hour is 30 ten-thousandths of a dollar a minute.
-    expect(credits.record).toHaveBeenLastCalledWith(
-      expect.objectContaining({ principalId: 'dev:user', amount: 60 }),
-    );
+    const twoMinutes = (computePerHour.standard * UNITS_PER_USD * 2) / 60;
+    const charged = credits.record.mock.calls.at(-1)![0];
+    expect(charged.principalId).toBe('dev:user');
+    expect(Math.abs(charged.amount - twoMinutes)).toBeLessThan(1);
     // Someone's own computer still uses their plan credits.
     await (service as any).meterInstance({ ...computer, metadata: null }, now);
     expect(credits.record).toHaveBeenLastCalledWith(
