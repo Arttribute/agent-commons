@@ -122,7 +122,7 @@ export function Table({ head, children, min = "40rem", label }: {
   head: (string | { label: string; right?: boolean; hide?: boolean })[]; children: React.ReactNode; min?: string; label: string;
 }) {
   return (
-    <div className="relative overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-white shadow-card">
+    <div className="clay-panel relative overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-white shadow-card">
       <table aria-label={label} className="w-full text-left text-sm" style={{ minWidth: min }}>
         <thead className="text-xs text-muted-foreground">
           <tr>{head.map((cell, i) => {
@@ -137,7 +137,7 @@ export function Table({ head, children, min = "40rem", label }: {
 }
 
 const tones = {
-  good: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-600", info: "bg-sky-500", off: "bg-stone-300 dark:bg-stone-600",
+  good: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-600", info: "bg-sky-500", off: "bg-stone-300 dark:bg-slate-500",
 } as const;
 export type Tone = keyof typeof tones;
 /** A status is always a mark and a word, never a color alone. */

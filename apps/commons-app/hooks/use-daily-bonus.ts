@@ -5,10 +5,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 
 const TOAST_LINES = [
-  "☀️ Daily boost!",
-  "🎉 Good to see you!",
-  "✨ You showed up — that counts.",
-  "🚀 Back at it!",
+  "Daily boost!",
+  "Good to see you!",
+  "You showed up — that counts.",
+  "Back at it!",
 ];
 
 /**
@@ -48,6 +48,7 @@ export function useDailyBonus(principalId: string | undefined) {
             (new Date().getDate() + principalId.length) % TOAST_LINES.length
           ];
         toast({
+          variant: "reward",
           title: line,
           description: credits
             ? `+${credits.toLocaleString()} credits for showing up today.`

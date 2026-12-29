@@ -103,7 +103,7 @@ export function ToolIcon({
           "flex items-center justify-center",
           styles.chip,
           brand
-            ? "border border-border bg-white dark:bg-zinc-900"
+            ? "border border-border bg-white"
             : categoryChip[item.category] ?? "bg-muted text-foreground"
         )}
       >

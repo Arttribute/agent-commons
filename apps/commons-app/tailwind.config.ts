@@ -1,9 +1,9 @@
 import type { Config } from "tailwindcss";
 
 const neutrals = ["stone", "gray", "zinc", "neutral", "slate"] as const;
-const surfaces = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([50, 100, 200, 300].map((shade) => [shade, `rgb(var(--surface-${family}-${shade}) / <alpha-value>)`]))]));
-const neutralText = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([400, 500, 600, 700, 800, 900, 950].map((shade) => [shade, `rgb(var(--text-${family}-${shade}) / <alpha-value>)`]))]));
-const neutralBorders = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([50, 100, 200, 300, 400].map((shade) => [shade, `rgb(var(--border-${family}-${shade}) / <alpha-value>)`]))]));
+const surfaces = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([50, 100, 200, 300].map((shade) => [shade, `rgb(var(--night-surface-${shade}, var(--surface-${family}-${shade})) / <alpha-value>)`]))]));
+const neutralText = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([400, 500, 600, 700, 800, 900, 950].map((shade) => [shade, `rgb(var(--night-text-${shade}, var(--text-${family}-${shade})) / <alpha-value>)`]))]));
+const neutralBorders = Object.fromEntries(neutrals.map((family) => [family, Object.fromEntries([50, 100, 200, 300, 400].map((shade) => [shade, `rgb(var(--night-border-${shade}, var(--border-${family}-${shade})) / <alpha-value>)`]))]));
 // CSS variables preserve each existing light shade and adapt legacy product
 // surfaces; intentionally dark code and media stages retain their colors.
 

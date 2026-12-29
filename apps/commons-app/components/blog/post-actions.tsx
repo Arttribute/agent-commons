@@ -54,6 +54,7 @@ export function PostActions({
   const handleLike = () => {
     if (!user) {
       toast({
+        variant: "warning",
         title: "Authentication required",
         description: "Please log in to like posts",
       });
@@ -75,6 +76,7 @@ export function PostActions({
   const handleBookmark = () => {
     if (!user) {
       toast({
+        variant: "warning",
         title: "Authentication required",
         description: "Please log in to bookmark posts",
       });
