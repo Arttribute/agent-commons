@@ -5,6 +5,7 @@ import User from "@/models/User";
 import { recordAccessProgramConversion } from "@/lib/course-access";
 import { sendEnrollmentEmail } from "@/lib/email/resend";
 import { getNextInstallmentSchedule } from "@/lib/installment-enforcement";
+import { paystackMode, storedMerchant } from "@/lib/paystack-routing";
 import { recordSaleLedger } from "@/lib/payout-ledger";
 
 export type FulfillmentParams = {
@@ -22,6 +23,7 @@ export type FulfillmentParams = {
 };
 
 type ExistingEnrollment = {
+  paymentId?: string;
   paidAmount?: number;
   currentInstallment?: number;
 };
@@ -56,8 +58,38 @@ export async function fulfillCompletedPayment(params: FulfillmentParams) {
       ? { stripeSessionId: params.providerReference }
       : { provider: "paystack", providerReference: params.providerReference };
 
+  if (params.provider === "paystack") {
+    const expected = await Payment.findOne(paymentQuery);
+    const tx = params.verified;
+    if (
+      !expected ||
+      (expected.status !== "completed" && !tx) ||
+      (tx &&
+        (tx.status !== "success" ||
+          tx.reference !== expected.providerReference ||
+          tx.amount !== Math.round(expected.amount * 100) ||
+          tx.currency?.toUpperCase() !== expected.currency.toUpperCase() ||
+          tx.domain !==
+            paystackMode(storedMerchant(expected.paystackMerchant)) ||
+          (expected.paystackMerchant &&
+            (tx.subaccount?.subaccount_code || undefined) !==
+              expected.paystackSubaccount))) ||
+      !["completed", "pending"].includes(expected.status)
+    ) {
+      return {
+        fulfilled: false,
+        payment: null,
+        course: null,
+        reason: "payment_mismatch",
+      };
+    }
+  }
+
   const updatedPayment = await Payment.findOneAndUpdate(
-    { ...paymentQuery, status: { $ne: "completed" } },
+    {
+      ...paymentQuery,
+      status: params.provider === "paystack" ? "pending" : { $ne: "completed" },
+    },
     {
       status: "completed",
       channel: params.channel || undefined,
@@ -70,6 +102,13 @@ export async function fulfillCompletedPayment(params: FulfillmentParams) {
   }
 
   const payment = updatedPayment || (await Payment.findOne(paymentQuery));
+  if (params.provider === "paystack" && payment?.status !== "completed")
+    return {
+      fulfilled: false,
+      payment: null,
+      course: null,
+      reason: "payment_inactive",
+    };
   const metadata = payment?.metadata || params.fallback?.metadata;
   const courseSlug =
     getMetadataString(metadata, "courseSlug") || params.fallback?.courseSlug;
@@ -95,7 +134,18 @@ export async function fulfillCompletedPayment(params: FulfillmentParams) {
   const existingEnrollment = await Enrollment.findOne({
     userId,
     courseId: course._id,
-  }).lean();
+  }).lean<ExistingEnrollment | null>();
+  if (
+    params.provider === "paystack" &&
+    !updatedPayment &&
+    existingEnrollment &&
+    (existingEnrollment.paymentId === params.providerReference ||
+      (paymentPlan === "installment" &&
+        (existingEnrollment.currentInstallment || 0) >=
+          (payment.installmentNumber || 1)))
+  ) {
+    return { fulfilled: true, payment, course };
+  }
   const nextPaidAmount =
     paymentPlan === "installment"
       ? ((existingEnrollment as ExistingEnrollment | null)?.paidAmount || 0) +

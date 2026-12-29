@@ -4,6 +4,7 @@ import {
   paystackWebhookDelivery,
   verifyPaystackTransaction,
 } from "@/lib/paystack";
+import { storedMerchant } from "@/lib/paystack-routing";
 import { referenceSchema } from "@/lib/registration-policy";
 import Payment from "@/models/Payment";
 
@@ -22,20 +23,23 @@ export async function POST(req: Request) {
     providerReference: reference.data,
     amount: { $gt: 0 },
     "metadata.registration": { $exists: true },
-  }).select("status");
+  }).select("status paystackMerchant");
   if (!payment) return new Response(null, { status: 404 });
 
   try {
-    const tx = await verifyPaystackTransaction(reference.data);
+    const merchant = storedMerchant(payment.paystackMerchant);
+    const tx = await verifyPaystackTransaction(reference.data, merchant);
     const webhook =
       tx.id && tx.status === "success"
         ? await paystackWebhookDelivery(
             tx.id,
             getAppBaseUrl() + "/api/payments/webhook",
+            merchant,
           )
         : null;
     return Response.json(
       {
+        merchant,
         paymentStatus: payment.status,
         providerStatus: tx.status,
         domain: tx.domain,

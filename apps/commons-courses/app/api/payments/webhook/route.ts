@@ -3,6 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { PaystackEvent, verifyPaystackWebhookSignature } from "@/lib/paystack";
 import { connectDB } from "@/lib/db";
 import { fulfillCompletedPayment } from "@/lib/payment-fulfillment";
+import { merchantForReference } from "@/lib/paystack-payment";
 import { referenceSchema } from "@/lib/registration-policy";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type Stripe from "stripe";
@@ -76,11 +77,19 @@ export async function POST(req: NextRequest) {
 }
 
 async function handlePaystackWebhook(body: string, signature: string) {
-  if (!verifyPaystackWebhookSignature(body, signature)) {
+  const merchant = (["vokali", "legacy"] as const).find((account) =>
+    verifyPaystackWebhookSignature(body, signature, account),
+  );
+  if (!merchant) {
     return NextResponse.json({ error: "Invalid signature." }, { status: 400 });
   }
 
-  const event = JSON.parse(body) as PaystackEvent;
+  let event: PaystackEvent;
+  try {
+    event = JSON.parse(body);
+  } catch {
+    return NextResponse.json({ error: "Invalid event." }, { status: 400 });
+  }
   if (event.event !== "charge.success") {
     return NextResponse.json({ received: true });
   }
@@ -92,11 +101,19 @@ async function handlePaystackWebhook(body: string, signature: string) {
   // Programme checkouts already store the course and user before redirecting.
   // A signed success can use that row even if Paystack omits custom metadata.
   const registration = referenceSchema.safeParse(reference).success;
-  if (!reference || (!registration && (!userId || !courseSlug))) {
-    return NextResponse.json({ error: "Missing metadata." }, { status: 400 });
-  }
-
-  await connectDB();
+  // The same Vokali account serves other products. Never act on their events.
+  if (
+    typeof reference !== "string" ||
+    (!registration && !reference.startsWith("ac-"))
+  )
+    return NextResponse.json({ received: true });
+  const expected = await merchantForReference(reference);
+  if (!expected) return NextResponse.json({ received: false }, { status: 503 });
+  if (expected !== merchant)
+    return NextResponse.json(
+      { error: "Unexpected merchant." },
+      { status: 400 },
+    );
 
   const result = await fulfillCompletedPayment({
     provider: "paystack",

@@ -4,6 +4,8 @@ export interface IPayment extends Document {
   userId: mongoose.Types.ObjectId;
   courseId: mongoose.Types.ObjectId;
   provider: "stripe" | "paystack";
+  paystackMerchant?: "legacy" | "vokali";
+  paystackSubaccount?: string;
   channel?: "card" | "mobile_money" | "bank_transfer" | "unknown";
   paymentPlan: "one_time" | "installment";
   installmentNumber?: number;
@@ -36,6 +38,12 @@ const PaymentSchema = new Schema<IPayment>(
       default: "stripe",
       required: true,
     },
+    paystackMerchant: {
+      type: String,
+      enum: ["legacy", "vokali"],
+      immutable: true,
+    },
+    paystackSubaccount: { type: String, immutable: true },
     channel: {
       type: String,
       enum: ["card", "mobile_money", "bank_transfer", "unknown"],

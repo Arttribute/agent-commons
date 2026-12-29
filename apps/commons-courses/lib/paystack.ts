@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { paystackKey, type PaystackMerchant } from "./paystack-routing";
 
 const PAYSTACK_BASE_URL = "https://api.paystack.co";
 
@@ -44,30 +45,33 @@ export type PaystackEvent = {
     amount: number;
     currency: string;
     channel?: string;
+    subaccount?: { subaccount_code?: string };
     metadata?: Record<string, unknown>;
   };
 };
 
 export type PaystackVerifiedTransaction = PaystackEvent["data"];
 
-function getPaystackSecretKey() {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
-  if (!secretKey) {
-    throw new Error("PAYSTACK_SECRET_KEY is not configured.");
-  }
-  return secretKey;
-}
-
 export async function initializePaystackTransaction(
   input: PaystackInitializeTransactionInput,
+  merchant: PaystackMerchant,
 ) {
   const res = await fetch(`${PAYSTACK_BASE_URL}/transaction/initialize`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${getPaystackSecretKey()}`,
+      Authorization: `Bearer ${paystackKey(merchant)}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(input),
+    body: JSON.stringify({
+      ...input,
+      metadata: {
+        ...input.metadata,
+        application: "commonlab",
+        paystackMerchant: merchant,
+      },
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
   });
 
   const json = await res.json();
@@ -77,35 +81,43 @@ export async function initializePaystackTransaction(
     );
   }
 
+  if (
+    json.data?.reference !== input.reference ||
+    new URL(json.data.authorization_url).origin !==
+      "https://checkout.paystack.com"
+  )
+    throw new Error("Unexpected Paystack checkout");
   return json.data as PaystackInitializeTransaction;
 }
 
 export function verifyPaystackWebhookSignature(
   body: string,
   signature: string,
+  merchant: PaystackMerchant,
 ) {
-  const hash = crypto
-    .createHmac("sha512", getPaystackSecretKey())
-    .update(body)
-    .digest("hex");
-
-  return (
-    /^[a-f0-9]{128}$/i.test(signature) &&
-    crypto.timingSafeEqual(
-      Buffer.from(hash, "hex"),
-      Buffer.from(signature, "hex"),
-    )
-  );
+  if (!/^[a-f0-9]{128}$/i.test(signature)) return false;
+  let key;
+  try {
+    key = paystackKey(merchant);
+  } catch {
+    return false;
+  }
+  const hash = crypto.createHmac("sha512", key).update(body).digest();
+  return crypto.timingSafeEqual(hash, Buffer.from(signature, "hex"));
 }
 
-export async function verifyPaystackTransaction(reference: string) {
+export async function verifyPaystackTransaction(
+  reference: string,
+  merchant: PaystackMerchant,
+) {
   const res = await fetch(
     `${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`,
     {
       headers: {
-        Authorization: `Bearer ${getPaystackSecretKey()}`,
+        Authorization: `Bearer ${paystackKey(merchant)}`,
       },
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(8000),
     },
   );
@@ -128,8 +140,9 @@ export async function verifyPaystackTransaction(reference: string) {
 export async function paystackWebhookDelivery(
   transactionId: number | string,
   expectedUrl: string,
+  merchant: PaystackMerchant,
 ) {
-  const headers = { Authorization: `Bearer ${getPaystackSecretKey()}` };
+  const headers = { Authorization: `Bearer ${paystackKey(merchant)}` };
   async function read(path: string) {
     const response = await fetch(
       `${PAYSTACK_BASE_URL}/integration/webhooks/${path}`,

@@ -8,6 +8,7 @@ import {
   initializePaystackTransaction,
   type PaystackCustomField,
 } from "@/lib/paystack";
+import { checkoutMerchant } from "@/lib/paystack-routing";
 import { connectDB } from "@/lib/db";
 import { sendEnrollmentEmail, sendVerificationEmail } from "@/lib/email/resend";
 import Course from "@/models/Course";
@@ -632,6 +633,7 @@ export async function GET(req: NextRequest) {
       : undefined;
 
   if (provider === "paystack") {
+    const merchant = checkoutMerchant(courseCurrency, String(courseMongoId));
     const providerReference = `ac-${courseMongoId}-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
@@ -653,39 +655,42 @@ export async function GET(req: NextRequest) {
 
     let paystackTransaction;
     try {
-      paystackTransaction = await initializePaystackTransaction({
-        email: checkoutUser.email,
-        amount: Math.round(accessPrice.finalAmount * 100),
-        currency: courseCurrency.toUpperCase(),
-        reference: providerReference,
-        callback_url: `${baseUrl}/api/payments/paystack/callback`,
-        channels:
-          courseCurrency === "kes"
-            ? ["mobile_money", "card", "bank_transfer"]
-            : ["card", "bank_transfer"],
-        subaccount,
-        bearer: subaccount ? "account" : undefined,
-        transaction_charge: transactionCharge,
-        metadata: {
-          userId: checkoutUser.id,
-          courseSlug,
-          courseTitle,
-          paymentPlan: requestedPlan,
-          installmentNumber: nextInstallment,
-          accessLevel: getAccessLevel(dbCourse, requestedPlan),
-          accessCode: accessPrice.accessCode,
-          accessCodeType: accessPrice.accessCodeType,
-          affiliateCode: accessPrice.affiliateCode,
-          discountAmount: accessPrice.discountAmount,
-          originalAmount: accessPrice.originalAmount,
-          checkoutSignin: checkoutUser.canUseCheckoutSignIn ? "1" : "0",
-          custom_fields: buildPaystackCustomFields({
+      paystackTransaction = await initializePaystackTransaction(
+        {
+          email: checkoutUser.email,
+          amount: Math.round(accessPrice.finalAmount * 100),
+          currency: courseCurrency.toUpperCase(),
+          reference: providerReference,
+          callback_url: `${baseUrl}/api/payments/paystack/callback`,
+          channels:
+            courseCurrency === "kes"
+              ? ["mobile_money", "card", "bank_transfer"]
+              : ["card", "bank_transfer"],
+          subaccount,
+          bearer: subaccount ? "account" : undefined,
+          transaction_charge: transactionCharge,
+          metadata: {
+            userId: checkoutUser.id,
+            courseSlug,
             courseTitle,
-            requestedPlan,
-            nextInstallment,
-          }),
+            paymentPlan: requestedPlan,
+            installmentNumber: nextInstallment,
+            accessLevel: getAccessLevel(dbCourse, requestedPlan),
+            accessCode: accessPrice.accessCode,
+            accessCodeType: accessPrice.accessCodeType,
+            affiliateCode: accessPrice.affiliateCode,
+            discountAmount: accessPrice.discountAmount,
+            originalAmount: accessPrice.originalAmount,
+            checkoutSignin: checkoutUser.canUseCheckoutSignIn ? "1" : "0",
+            custom_fields: buildPaystackCustomFields({
+              courseTitle,
+              requestedPlan,
+              nextInstallment,
+            }),
+          },
         },
-      });
+        merchant,
+      );
     } catch (err) {
       logProviderStartFailure(provider, courseSlug, err);
       await trackAnalyticsEvent({
@@ -717,6 +722,8 @@ export async function GET(req: NextRequest) {
       userId: checkoutUser.id,
       courseId: courseMongoId,
       provider,
+      paystackMerchant: merchant,
+      paystackSubaccount: subaccount || undefined,
       channel: courseCurrency === "kes" ? "mobile_money" : "unknown",
       paymentPlan: requestedPlan,
       installmentNumber: nextInstallment,

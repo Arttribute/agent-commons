@@ -16,6 +16,12 @@ import {
   verifyPaystackTransaction,
   type PaystackVerifiedTransaction,
 } from "@/lib/paystack";
+import {
+  checkoutMerchant,
+  paystackMode,
+  storedMerchant,
+} from "@/lib/paystack-routing";
+import { merchantForReference } from "@/lib/paystack-payment";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { recordSaleLedger } from "@/lib/payout-ledger";
 import {
@@ -306,6 +312,20 @@ export async function startRegistration(
         ],
         { session },
       );
+    const merchant =
+      amountMinor > 0
+        ? checkoutMerchant(config.currency, String(course._id), course.cohortId)
+        : undefined;
+    if (merchant) {
+      try {
+        paystackMode(merchant);
+      } catch {
+        throw new RegistrationError(
+          "Payment checkout is temporarily unavailable",
+          503,
+        );
+      }
+    }
     const reference = "ac_evt_" + crypto.randomBytes(24).toString("hex");
     [payment] = await Payment.create(
       [
@@ -313,6 +333,11 @@ export async function startRegistration(
           userId: user!._id,
           courseId: course._id,
           provider: "paystack",
+          paystackMerchant: merchant,
+          paystackSubaccount:
+            course.educator?.settlementMode === "platform_rails"
+              ? course.educator.paystackSubaccountCode || undefined
+              : undefined,
           paymentPlan: "one_time",
           providerReference: reference,
           stripeSessionId: "paystack:" + reference,
@@ -393,33 +418,33 @@ export async function startRegistration(
   if (!lock) return registrationReceipt(payment);
   try {
     const course = await Course.findById(payment.courseId);
-    const subaccount =
-      course?.educator?.settlementMode === "platform_rails"
-        ? course.educator.paystackSubaccountCode
-        : undefined;
-    const transaction = await initializePaystackTransaction({
-      email: r.contact.email,
-      amount: Math.round(payment.amount * 100),
-      currency: payment.currency.toUpperCase(),
-      reference: payment.providerReference,
-      callback_url: `${getAppBaseUrl()}/api/payments/paystack/callback`,
-      channels: ["mobile_money", "card", "bank_transfer"],
-      subaccount,
-      bearer: subaccount ? "account" : undefined,
-      transaction_charge: subaccount
-        ? Math.round(
-            payment.amount * (course?.educator?.platformFeePercent || 0),
-          )
-        : undefined,
-      metadata: {
-        userId: String(payment.userId),
-        courseSlug: slug,
-        purpose: "course_registration",
-        registration: true,
-        cohortId: r.cohortId,
-        accessCode: payment.accessCode,
+    const subaccount = payment.paystackSubaccount;
+    const transaction = await initializePaystackTransaction(
+      {
+        email: r.contact.email,
+        amount: Math.round(payment.amount * 100),
+        currency: payment.currency.toUpperCase(),
+        reference: payment.providerReference,
+        callback_url: `${getAppBaseUrl()}/api/payments/paystack/callback`,
+        channels: ["mobile_money", "card", "bank_transfer"],
+        subaccount,
+        bearer: subaccount ? "account" : undefined,
+        transaction_charge: subaccount
+          ? Math.round(
+              payment.amount * (course?.educator?.platformFeePercent || 0),
+            )
+          : undefined,
+        metadata: {
+          userId: String(payment.userId),
+          courseSlug: slug,
+          purpose: "course_registration",
+          registration: true,
+          cohortId: r.cohortId,
+          accessCode: payment.accessCode,
+        },
       },
-    });
+      storedMerchant(payment.paystackMerchant),
+    );
     if (
       transaction.reference !== payment.providerReference ||
       new URL(transaction.authorization_url).origin !==
@@ -502,9 +527,9 @@ export async function completeRegistration(
       (n, p) => n + Number(p.metadata?.registration?.quantity || 0),
       0,
     );
-    const expectedMode = process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_live_")
-      ? "live"
-      : "test";
+    const expectedMode = free
+      ? undefined
+      : paystackMode(storedMerchant(payment.paystackMerchant));
     if (!free && (!verified || verified.status !== "success")) {
       result = {
         fulfilled: false,
@@ -523,7 +548,10 @@ export async function completeRegistration(
               verified!.amount !== Math.round(payment.amount * 100) ||
               verified!.currency.toUpperCase() !==
                 payment.currency.toUpperCase() ||
-              verified!.domain !== expectedMode)
+              verified!.domain !== expectedMode ||
+              (payment.paystackMerchant &&
+                (verified!.subaccount?.subaccount_code || undefined) !==
+                  payment.paystackSubaccount))
           ? "Payment details need checking"
           : config.capacity !== null &&
               occupiedPlaces + r.quantity > config.capacity
@@ -609,7 +637,9 @@ export async function completeRegistration(
 }
 
 export async function verifyRegistrationPayment(reference: string) {
-  const transaction = await verifyPaystackTransaction(reference);
+  const merchant = await merchantForReference(reference);
+  if (!merchant) return null;
+  const transaction = await verifyPaystackTransaction(reference, merchant);
   if (transaction.status !== "success") return null;
   return completeRegistration(reference, transaction);
 }

@@ -1,11 +1,13 @@
 import Payment from "@/models/Payment";
 import { fulfillCompletedPayment } from "@/lib/payment-fulfillment";
 import { verifyPaystackTransaction } from "@/lib/paystack";
+import { storedMerchant } from "@/lib/paystack-routing";
 import { stripe } from "@/lib/stripe";
 
 type PaymentForRecovery = {
   provider: "stripe" | "paystack";
   providerReference: string;
+  paystackMerchant?: string;
   status: "pending" | "completed" | "failed" | "refunded";
 };
 
@@ -40,15 +42,18 @@ async function recoverPayment(payment: PaymentForRecovery) {
   }
 
   if (payment.provider === "paystack") {
-    return recoverPaystackPayment(payment.providerReference);
+    return recoverPaystackPayment(payment);
   }
 
   return recoverStripePayment(payment.providerReference);
 }
 
-async function recoverPaystackPayment(reference: string) {
+export async function recoverPaystackPayment(payment: PaymentForRecovery) {
   try {
-    const transaction = await verifyPaystackTransaction(reference);
+    const transaction = await verifyPaystackTransaction(
+      payment.providerReference,
+      storedMerchant(payment.paystackMerchant),
+    );
     if (transaction.status !== "success") return false;
     const result = await fulfillCompletedPayment({
       provider: "paystack",
