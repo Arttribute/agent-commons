@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Check, InfoIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, newAgentLook } from "@/lib/agent-look";
+import { notifyAgentsChanged, useNewAgentAvatar } from "@/hooks/use-agents";
 
 export default function ExternalAgentForm() {
   const router = useRouter();
@@ -27,10 +27,8 @@ export default function ExternalAgentForm() {
     persona: "",
     instructions: "",
   });
-  useEffect(() => {
-    const avatar = faceUrl(newAgentLook());
-    setAgentData((current) => current.avatar ? current : { ...current, avatar });
-  }, []);
+  const suggestion = useNewAgentAvatar(userAddress);
+  const avatar = agentData.avatar || suggestion;
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -50,9 +48,10 @@ export default function ExternalAgentForm() {
       const res = await fetch("/api/liaison", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(agentData),
+        body: JSON.stringify({ ...agentData, avatar }),
       });
       const data = await res.json();
+      if (res.ok) notifyAgentsChanged();
       setResult(data); // Store liaison details
       setToolSchema({
         info: {
@@ -140,10 +139,10 @@ export default function ExternalAgentForm() {
             <div className="flex items-center gap-2">
               {/* Avatar */}
               <AgentAvatarUploader
-              name={agentData.name}
-              avatarUrl={agentData.avatar}
-              onApply={(avatar, name) => setAgentData((current) => ({ ...current, avatar, name }))}
-            />
+                name={agentData.name}
+                avatarUrl={avatar}
+                onApply={(avatar, name) => setAgentData((current) => ({ ...current, avatar, name }))}
+              />
               <div className="w-full">
                 <Label htmlFor="name">{"Agent Name"}</Label>
                 <Input
@@ -187,7 +186,7 @@ export default function ExternalAgentForm() {
                 }
               </p>
             </div>
-            <Button type="submit" className="w-full" disabled={loading}>
+            <Button type="submit" className="w-full" disabled={loading || !avatar}>
               {loading ? "Registering Agent..." : "Register External Agent"}
             </Button>
           </form>

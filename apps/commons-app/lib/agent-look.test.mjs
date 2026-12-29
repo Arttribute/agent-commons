@@ -4,13 +4,13 @@ import { existsSync } from "node:fs";
 import { canvasSize } from "./commons-motion/pixels.ts";
 import { resolve } from "./commons-motion/look.ts";
 import {
-  accents, avatarSide, characters, defaultLook, faces, faceUrl, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
+  accents, avatarSide, characters, colors, defaultLook, faceColors, faces, faceUrl, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
 } from "./agent-look.ts";
 
-test("new and image-free agents start with the supplied plain neutral face and varied accents", () => {
+test("image-free agents start with the supplied plain neutral face and varied accents", () => {
   const looks = Array.from({ length: 256 }, (_, i) => defaultLook("agent-" + i));
   assert.deepEqual(looks[14], defaultLook("agent-14"));
-  for (const look of [...looks, newAgentLook()]) {
+  for (const look of looks) {
     assert.deepEqual(look, { ...presetLook("plain"), accent: look.accent });
     assert.equal(look.face, "sweet");
     assert.ok(accents.includes(look.accent));
@@ -19,6 +19,43 @@ test("new and image-free agents start with the supplied plain neutral face and v
   assert.equal(new Set(looks.map((look) => look.accent)).size, accents.length);
   for (const look of [...looks, shuffleLook(), ...characters.map((name) => presetLook(name))]) {
     assert.equal(look.paper, "#ffffff");
+  }
+});
+
+test("every recommended tint can start a new plain face and retains dark ink when saved", (t) => {
+  const choices = Object.values(faceColors).filter((color) => color !== colors.White);
+  const random = t.mock.method(Math, "random");
+  const seen = new Set();
+  for (let i = 0; i < choices.length; i++) {
+    random.mock.mockImplementation(() => (i + 0.5) / choices.length);
+    const look = newAgentLook();
+    seen.add(look.paper);
+    assert.deepEqual(look, { ...presetLook("plain"), paper: look.paper, accent: look.accent });
+    assert.equal(motionLook(look).colors.ink, colors.Ink);
+    assert.deepEqual(readLook(faceUrl(look)), look);
+    assert.ok(accents.includes(look.accent));
+  }
+  assert.deepEqual(seen, new Set(choices));
+});
+
+test("exclude the last created face color regardless of activity order or canceled drafts", (t) => {
+  const random = t.mock.method(Math, "random");
+  const saved = (paper, day) => ({
+    avatar: faceUrl({ ...presetLook("gamer"), paper }),
+    createdAt: "2026-11-0" + day + "T12:00:00Z",
+  });
+  for (const previous of Object.values(faceColors)) {
+    const agents = [saved(faceColors.Sky, 1), saved(previous.toUpperCase(), 3),
+      saved(faceColors.Honey, 2), { ...saved(faceColors.Aqua, 4), isSystemManaged: true }];
+    const seen = new Set();
+    for (let i = 0; i < 16; i++) {
+      random.mock.mockImplementation(() => i / 16);
+      const draft = newAgentLook(agents);
+      assert.notEqual(draft.paper, previous);
+      assert.deepEqual(newAgentLook(agents.toReversed()), draft);
+      seen.add(draft.paper);
+    }
+    assert.deepEqual(seen, new Set(Object.values(faceColors).filter((color) => color !== previous && color !== colors.White)));
   }
 });
 
@@ -95,4 +132,17 @@ test("Commons Copilot uses the exact plain preset and respects custom appearance
   }
   const custom = presetLook("musician");
   assert.deepEqual(readLook(faceUrl(custom)), custom);
+});
+
+test("common business uses the ZIP suit with a tie and preserves unrelated uploads", () => {
+  for (const icon of ["/business-copilot.png", "https://business.agentcommons.io/business-copilot.png",
+    "https://staging.business.agentcommons.io/business-copilot.png", "https://common-business.vercel.app/business-copilot.png"]) {
+    const look = readLook(icon);
+    assert.deepEqual(look, presetLook("suit"));
+    assert.equal(avatarSide(look), "left");
+    assert.equal(portrait(icon), undefined);
+  }
+  const upload = "https://cdn.example.org/business-copilot.png";
+  assert.equal(portrait(upload), upload);
+  assert.equal(readLook(upload), undefined);
 });

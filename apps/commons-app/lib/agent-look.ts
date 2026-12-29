@@ -1,14 +1,11 @@
+import { accents, colors, isBusinessIcon, still } from "@agent-commons/agent-core/avatar";
 import type { FaceName } from "./commons-motion/face";
 import { LOOKS, resolve, type Look, type LookPreset } from "./commons-motion/look.ts";
 
 export const faces = ["sweet", "sly", "bolt", "cool", "square", "singer", "clever"] as const;
 export const characters = Object.keys(LOOKS) as LookPreset[];
-// Accent swatches from the commons-motion demo. The face has its own color.
-export const colors = {
-  Pink: "#ff2e88", Red: "#ef3e4a", Orange: "#ff7a1a", Yellow: "#ffc21a", Green: "#1fae62",
-  Blue: "#2b7bff", Violet: "#8b5cf6", Ink: "#0d0b10", White: "#ffffff",
-};
-export const accents = Object.values(colors).slice(0, 7);
+export { accents, colors, faceColors, faceUrl, newAgentLook } from "@agent-commons/agent-core/avatar";
+
 export type Character = {
   preset: LookPreset;
   face: FaceName;
@@ -49,13 +46,9 @@ export function avatarSide({ preset, face, accent }: Pick<Character, "preset" | 
   return index % 2 === 1 ? "right" : "left";
 }
 
-export function newAgentLook(): Character {
-  return defaultLook(String(Math.random()));
-}
-
 /** Only the editor's Shuffle action opts into alternate faces. */
 export function shuffleLook(): Character {
-  return { ...newAgentLook(), face: faces[Math.floor(Math.random() * faces.length)] };
+  return { ...defaultLook(String(Math.random())), face: faces[Math.floor(Math.random() * faces.length)] };
 }
 
 export function inkFor(paper: string) {
@@ -73,21 +66,12 @@ export function motionLook(c: Character): Look {
   };
 }
 
-// The fragment carries the editable settings. Image-only clients request a
-// still of the base character exported by commons-motion, without the fragment.
-function still(preset: string, face: string) {
-  return "/agent-face/" + (preset === "plain" ? face : preset) + ".png";
-}
-export function faceUrl(c: Character) {
-  return still(c.preset, c.face) + "#v1-" + [c.preset, c.face, c.paper.slice(1), c.accent.slice(1), c.glasses,
-    c.decoration, +c.bolts, c.finish, c.tempo].join("-");
-}
-
 // The API and local profiles use these built-in image paths, including in
 // older records. A user upload with the same filename is still a photo.
 const copilotIcon = /^(?:https?:\/\/(?:(?:www|staging)\.)?agentcommons\.io\/|\/?)(?:commons-copilot\.png|ac-icon\.svg)(?:[?#]|$)/i;
 
 export function readLook(url?: string | null): Character | undefined {
+  if (isBusinessIcon(url)) return presetLook("suit");
   if (url && copilotIcon.test(url)) return presetLook("plain");
   if (!url?.startsWith("/agent-face/") || url.length > 128) return;
   const [image, value, extra] = url.split("#v1-");
@@ -102,6 +86,6 @@ export function readLook(url?: string | null): Character | undefined {
 }
 
 export function portrait(src?: string | null) {
-  if (!src || src.startsWith("/agent-face/") || copilotIcon.test(src) || /^(?:blob:|\/?placeholder\.svg(?:[?#]|$))/i.test(src)) return;
+  if (!src || src.startsWith("/agent-face/") || isBusinessIcon(src) || copilotIcon.test(src) || /^(?:blob:|\/?placeholder\.svg(?:[?#]|$))/i.test(src)) return;
   return /^(?:https?:\/\/|\/(?!\/)|data:image\/(?:png|gif|jpeg|webp);base64,)/i.test(src) ? src : undefined;
 }

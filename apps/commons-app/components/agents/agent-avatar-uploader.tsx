@@ -60,8 +60,9 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
   const toggle = (show: boolean) => {
     if (busy) return;
     if (show) {
-      setLook(current());
-      setView("face");
+      const initial = current();
+      setLook(initial);
+      setView(initial.preset === "suit" ? "body" : "face");
       setPhoto(portrait(avatarUrl));
       setDraft(name);
       setError("");
@@ -122,7 +123,10 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
               <p className="text-sm text-muted-foreground">This image stays still, even in live calls.</p>
               <Button type="button" variant="outline" disabled={busy} onClick={() => setPhoto(undefined)}>Use an animated face</Button>
             </div>
-          ) : <LookControls look={look} onChange={setLook} />}
+          ) : <LookControls look={look} onChange={(next) => {
+            if (next.preset === "suit" && look.preset !== "suit") setView("body");
+            setLook(next);
+          }} />}
         </div>
         {error && <p role="alert" className="px-5 py-2 text-sm text-destructive">{error}</p>}
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-3">

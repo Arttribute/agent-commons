@@ -1,5 +1,5 @@
 import { LocalCanvasRepository } from "./local-canvas";
-import { canvasContextRequest } from "@agent-commons/agent-core";
+import { canvasContextRequest, newAgentAvatar } from "@agent-commons/agent-core";
 import { renderCanvasImages } from "./local-canvas-images";
 import { localImageContext, LocalToolImageContext, withLocalImages, withToolImages } from "./local-vision";
 import { localToolFailureKey } from "./local-tool-failure";
@@ -695,7 +695,7 @@ export class PrivateLocalRuntime {
         state.agents.push({
           id: randomUUID(),
           name,
-          avatar: input.avatar,
+          avatar: input.avatar || newAgentAvatar(state.agents),
           description: input.description,
           persona: input.persona,
           copilotAccessMode: input.copilotAccessMode,

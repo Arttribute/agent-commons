@@ -5,7 +5,10 @@
   "type": "commonjs",
   "main": "./src/index.cjs",
   "types": "./src/index.d.cts",
-  "exports": { ".": { "types": "./src/index.d.cts", "require": "./src/index.cjs", "default": "./src/index.cjs" } },
+  "exports": {
+    ".": { "types": "./src/index.d.cts", "require": "./src/index.cjs", "default": "./src/index.cjs" },
+    "./avatar": { "types": "./src/avatar.d.cts", "require": "./src/avatar.cjs", "default": "./src/avatar.cjs" }
+  },
   "scripts": { "typecheck": "tsc --noEmit", "test": "node --test src/*.test.mjs" },
   "devDependencies": { "typescript": "^5" }
 }

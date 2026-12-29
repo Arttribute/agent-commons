@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, newAgentLook } from "@/lib/agent-look";
 import { PageTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +23,7 @@ import {
   type UpgradePrompt,
 } from "@/components/billing/upgrade-dialog";
 import { useEntitlements } from "@/hooks/use-entitlements";
-import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { notifyAgentsChanged, useNewAgentAvatar } from "@/hooks/use-agents";
 import { ModelField, needsOwnKey, providerName } from "@/components/agents/model-field";
 import { InfoHint } from "@/components/ui/info-hint";
 import { savedModelDefault, useModelCatalog } from "@/hooks/use-model-catalog";
@@ -61,10 +60,8 @@ export default function CreateAgentPage() {
     modelId: "",
     modelApiKey: "",
   });
-  useEffect(() => {
-    const avatar = faceUrl(newAgentLook());
-    setForm((current) => current.avatar ? current : { ...current, avatar });
-  }, []);
+  const suggestion = useNewAgentAvatar(userAddress);
+  const avatar = form.avatar || suggestion;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePrompt | null>(
@@ -94,7 +91,7 @@ export default function CreateAgentPage() {
   const choice = { provider: form.modelProvider, modelId: form.modelId.trim() };
   const ownKey = !local && needsOwnKey(models, choice);
   const canSubmit =
-    Boolean(form.name.trim()) && Boolean(userAddress) && !creating &&
+    Boolean(form.name.trim()) && Boolean(userAddress) && Boolean(avatar) && !creating &&
     (Boolean(choice.modelId) || form.modelProvider === "openai");
 
   const selectRuntime = (runtimeType: AgentRuntimeType) => {
@@ -133,7 +130,7 @@ export default function CreateAgentPage() {
       if (local) {
         const state = await window.agentCommonsLocal?.saveAgent({
           name: form.name.trim(),
-          avatar: form.avatar || undefined,
+          avatar,
           instructions: form.instructions.trim(),
           description: form.instructions.trim(),
           model: choice.modelId,
@@ -148,7 +145,7 @@ export default function CreateAgentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: form.name.trim(),
-          avatar: form.avatar || undefined,
+          avatar,
           description: form.instructions.trim() || undefined,
           instructions: form.instructions.trim() || undefined,
           mode: "userDriven",
@@ -225,7 +222,7 @@ export default function CreateAgentPage() {
           <div className="flex items-center gap-5">
             <AgentAvatarUploader
               name={form.name}
-              avatarUrl={form.avatar}
+              avatarUrl={avatar}
               onApply={(avatar, name) => setForm((current) => ({ ...current, avatar, name }))}
             />
             <div className="grid flex-1 gap-1.5">

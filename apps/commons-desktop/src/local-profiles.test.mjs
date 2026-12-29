@@ -47,7 +47,12 @@ test('account switching separates real local agents, files, canvas notes, secret
     assert.equal(runtime.preferences().pinnedAppIds, undefined);
     assert.throws(() => runtime.canvas.get(canvas.project.projectId), /not found/i);
     assert.throws(() => old.updateSettings({ defaultModel: 'late-write' }), /account changed/);
-    runtime.saveAgent({ name: 'B private agent', model: 'B-model', instructions: 'Private B' });
+    const auto = { name: 'B private agent', model: 'B-model', instructions: 'Private B' };
+    runtime.saveAgent(auto);
+    const first = runtime.state().agents.at(-1).avatar;
+    assert.match(first, /^\/agent-face\/sweet.png#v1-plain-sweet-/);
+    runtime.saveAgent({ ...auto, name: 'Another B agent' });
+    assert.notEqual(runtime.state().agents.at(-1).avatar.split('-')[4], first.split('-')[4]);
     runtime.close();
     runtime = new PrivateLocalRuntime(profiles.select(null), root);
     assert.equal(runtime.state().account, undefined);

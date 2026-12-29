@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { Check, Dices, Pipette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { characters, colors, faces, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
+import { characters, colors, faceColors, faces, inkFor, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
 import { CharacterCanvas } from "./character";
 
 export const labelOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -26,12 +26,54 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
   );
 }
 
-const presets = characters.map((preset) => presetLook(preset));
+function ColorRow({ label, palette, value, onChange, compact }: {
+  label: "Face color" | "Accent"; palette: Record<string, string>; value: string;
+  onChange: (color: string) => void; compact: boolean;
+}) {
+  const face = label === "Face color";
+  const options = Object.entries(palette);
+  const selected = options.find(([, color]) => color === value.toLowerCase())?.[0];
+  const swatch = "flex h-7 w-7 items-center justify-center rounded-full border border-foreground/25";
+  const ring = "ring-1 ring-foreground ring-offset-2 ring-offset-background";
+  const contrast = (color: string) => inkFor(color) === colors.Ink ? "text-black" : "text-white";
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground">{selected ?? value.toUpperCase()}</span>
+      </div>
+      <div role="group" aria-label={face ? "Recommended face colors" : label}
+        className={cn("grid grid-cols-5 gap-1", !compact && "sm:grid-cols-10")}>
+        {options.map(([name, color]) => (
+          <button key={name} type="button" aria-pressed={selected === name} aria-label={face ? name + " face" : name} title={name}
+            onClick={() => onChange(color)} className="flex min-h-9 items-center justify-center rounded-full">
+            <span style={{ backgroundColor: color }} className={cn(swatch, contrast(color), selected === name && ring)}>
+              {selected === name && <Check className="h-4 w-4" />}
+            </span>
+          </button>
+        ))}
+        <label title={face ? "Custom face color" : "Custom accent"}
+          className="relative flex min-h-9 cursor-pointer items-center justify-center rounded-full focus-within:ring-2 focus-within:ring-ring">
+          <span style={{ backgroundColor: selected ? undefined : value }}
+            className={cn(swatch, selected ? "border-dashed" : [contrast(value), ring])}>
+            <Pipette className="h-4 w-4" />
+          </span>
+          <input type="color" aria-label={face ? "Face color" : "Custom accent"} value={value}
+            onChange={(e) => onChange(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 const tile = "relative flex aspect-square min-w-0 items-center justify-center rounded-xl border border-border bg-muted p-1 transition-colors hover:border-foreground/40 aria-pressed:border-foreground aria-pressed:bg-background aria-pressed:ring-1 aria-pressed:ring-foreground";
 
 export function LookControls({ look, onChange, compact = false }: {
   look: Character; onChange: (look: Character) => void; compact?: boolean;
 }) {
+  const presets = useMemo(() => characters.map((preset) => ({
+    ...presetLook(preset), paper: look.paper, accent: look.accent,
+  })), [look.paper, look.accent]);
   const previews = useMemo(() => faces.map((face) => ({
     ...presetLook("plain"), face, paper: look.paper, accent: look.accent,
   })), [look.paper, look.accent]);
@@ -48,7 +90,7 @@ export function LookControls({ look, onChange, compact = false }: {
         <div role="group" aria-label="Character" className="grid grid-cols-5 gap-2">
           {presets.map((character) => (
             <button type="button" key={character.preset} aria-label={labelOf(character.preset)} title={labelOf(character.preset)}
-              aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange({ ...character, paper: look.paper, accent: look.accent })}>
+              aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange(character)}>
               <CharacterCanvas look={character} view="body" live={false} />
             </button>
           ))}
@@ -65,34 +107,8 @@ export function LookControls({ look, onChange, compact = false }: {
           ))}
         </div>
       </div>
-      <div>
-        <div className="mb-1 font-medium">Accent</div>
-        <div role="group" aria-label="Accent" className={cn("grid grid-cols-5 gap-1", !compact && "sm:grid-cols-10")}>
-          {Object.entries(colors).map(([name, color]) => (
-            <button key={name} type="button" aria-pressed={look.accent === color} aria-label={name} title={name}
-              onClick={() => set({ accent: color })} className="flex min-h-9 items-center justify-center rounded-full">
-              <span style={{ background: color }} className={cn("flex h-7 w-7 items-center justify-center rounded-full border border-foreground/25",
-                name === "White" || name === "Yellow" ? "text-black" : "text-white",
-                look.accent === color && "ring-1 ring-foreground ring-offset-2 ring-offset-background")}>
-                {look.accent === color && <Check className="h-4 w-4" />}
-              </span>
-            </button>
-          ))}
-          <label title="Custom accent" className="relative flex min-h-9 cursor-pointer items-center justify-center rounded-full focus-within:ring-2 focus-within:ring-ring">
-            <Pipette className="h-4 w-4" />
-            <input type="color" aria-label="Custom accent" value={look.accent} onChange={(e) => set({ accent: e.target.value })}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-          </label>
-        </div>
-        <div className="mt-2 flex items-center gap-3">
-          <label className="flex min-h-9 cursor-pointer items-center gap-2">
-            <span className="font-medium">Face color</span>
-            <input type="color" aria-label="Face color" value={look.paper} onChange={(e) => set({ paper: e.target.value })}
-              className="h-7 w-9 cursor-pointer rounded-md border border-border bg-background px-1" />
-          </label>
-          {look.paper !== colors.White && <button type="button" onClick={() => set({ paper: colors.White })} className="text-xs underline underline-offset-4">Reset to white</button>}
-        </div>
-      </div>
+      <ColorRow label="Face color" palette={faceColors} value={look.paper} compact={compact} onChange={(paper) => set({ paper })} />
+      <ColorRow label="Accent" palette={colors} value={look.accent} compact={compact} onChange={(accent) => set({ accent })} />
       <details className="group">
         <summary className="cursor-pointer py-1 font-medium">Accessories and motion</summary>
         <div className="mt-2 grid gap-3">
