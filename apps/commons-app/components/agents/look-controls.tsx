@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { Check, Dices, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { characters, colors, faces, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
+import { accents, characters, colors, faces, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
 import { CharacterCanvas } from "./character";
 
 export const labelOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -41,14 +41,14 @@ export function LookControls({ look, onChange, compact = false }: {
       <div>
         <div className="mb-1.5 flex items-center justify-between">
           <span className="font-medium">Character</span>
-          <Button type="button" variant="ghost" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => onChange(shuffleLook())}>
+          <Button type="button" variant="ghost" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => onChange({ ...shuffleLook(), paper: look.paper })}>
             <Dices strokeWidth={1.75} className="h-4 w-4" /> Shuffle
           </Button>
         </div>
         <div role="group" aria-label="Character" className="grid grid-cols-5 gap-2">
           {presets.map((character) => (
             <button type="button" key={character.preset} aria-label={labelOf(character.preset)} title={labelOf(character.preset)}
-              aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange(character)}>
+              aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange({ ...character, paper: look.paper, accent: look.accent })}>
               <CharacterCanvas look={character} view="body" live={false} />
             </button>
           ))}
@@ -70,7 +70,7 @@ export function LookControls({ look, onChange, compact = false }: {
         <div role="group" aria-label="Color" className={cn("grid grid-cols-6 gap-1", !compact && "sm:grid-cols-12")}>
           {Object.entries(colors).map(([name, paper], i) => (
             <button key={name} type="button" aria-pressed={look.paper === paper} aria-label={name} title={name}
-              onClick={() => set({ paper, accent: presetLook("plain", i).accent })} className="flex min-h-9 items-center justify-center rounded-full">
+              onClick={() => set({ paper, accent: accents[i] })} className="flex min-h-9 items-center justify-center rounded-full">
               <span style={{ background: paper }} className={cn("flex h-7 w-7 items-center justify-center rounded-full border border-black/10 text-stone-900",
                 look.paper === paper && "ring-1 ring-foreground ring-offset-2 ring-offset-background")}>
                 {look.paper === paper && <Check className="h-4 w-4" />}

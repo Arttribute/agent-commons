@@ -392,7 +392,8 @@ function FloatingCommonsCopilotInner() {
           <AgentAvatar
             agentId={copilot?.agentId}
             name={copilot?.name || "Commons Copilot"}
-            src={copilot?.avatar || "/commons-copilot.png"}
+            src={copilot?.avatar}
+            facing="left"
             size={isDevelopers ? 44 : 52}
           />
           {!isDevelopers && (
@@ -617,7 +618,7 @@ function FloatingCommonsCopilotInner() {
               <AgentAvatar
                 agentId={copilot.agentId}
                 name={copilot.name}
-                src={copilot.avatar || "/commons-copilot.png"}
+                src={copilot.avatar}
                 size={34}
               />
               <div className="min-w-0">

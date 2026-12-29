@@ -31,7 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 interface Agent {
   id: string;
   name: string;
-  avatar: string;
+  avatar?: string;
   owner: string;
   isOwned: boolean;
 }
@@ -54,7 +54,6 @@ const mockConnectedAgents: ConnectedAgent[] = [
   {
     id: "1",
     name: "Research Assistant",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "You",
     isOwned: true,
     instructions:
@@ -64,7 +63,6 @@ const mockConnectedAgents: ConnectedAgent[] = [
   {
     id: "2",
     name: "Code Helper",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "You",
     isOwned: true,
     instructions:
@@ -77,28 +75,24 @@ const mockAvailableAgents: Agent[] = [
   {
     id: "3",
     name: "Data Analyst",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "You",
     isOwned: true,
   },
   {
     id: "4",
     name: "Creative Writer",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "You",
     isOwned: true,
   },
   {
     id: "5",
     name: "Math Tutor",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "Sarah Johnson",
     isOwned: false,
   },
   {
     id: "6",
     name: "Language Translator",
-    avatar: "/placeholder.svg?height=40&width=40",
     owner: "Alex Chen",
     isOwned: false,
   },

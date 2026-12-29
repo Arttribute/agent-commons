@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 type Drawing = { agent: Agent; follow: typeof import("@/lib/commons-motion/follow").follow };
 
-export function CharacterCanvas({ look, view = "face", facing = "center", live = true, stage,
+export function CharacterCanvas({ look, view = "face", facing = "right", live = true, stage,
   voice = false, phase = "idle", className, interactive = false, approval = false }: {
   look: Character;
   view?: View;

@@ -19,9 +19,10 @@ export type AgentAvatarProps = {
   runState?: AgentRunState;
   live?: boolean;
   stage?: Presence;
+  facing?: "left" | "right";
 };
 
-export function AgentAvatar({ agentId, name, src, size = 40, className, bordered = true, runState, stage, live = true }: AgentAvatarProps) {
+export function AgentAvatar({ agentId, name, src, size = 40, className, bordered = true, runState, stage, facing, live = true }: AgentAvatarProps) {
   const [broken, setBroken] = useState<string>();
   const image = portrait(src);
   const look = useMemo(() => readLook(src) ?? defaultLook(agentId || name || "agent"), [src, agentId, name]);
@@ -37,7 +38,7 @@ export function AgentAvatar({ agentId, name, src, size = 40, className, bordered
   return (
     <span role="img" aria-label={name || "Agent"} style={dimensions}
       className={cn("inline-flex shrink-0 align-middle", className)}>
-      <CharacterCanvas look={look} stage={stage ?? active?.stage} voice={!!stage || active?.voice} live={live}
+      <CharacterCanvas facing={facing} look={look} stage={stage ?? active?.stage} voice={!!stage || active?.voice} live={live}
         phase={runState === "running" ? "thinking" : runState === "awaiting_input" ? "listening" : "idle"}
         approval={runState === "awaiting_approval"} />
     </span>

@@ -1,3 +1,4 @@
+import { AgentAvatar } from "@/components/agents/agent-avatar";
 import Image from "next/image";
 
 /**
@@ -9,19 +10,12 @@ const AGENTS = [
   {
     name: "Commons Copilot",
     role: "Builds and runs your agents",
-    image: "/commons-copilot.png",
-    // A line drawing with wide internal margins: it needs a tile behind it and
-    // room to sit larger inside one.
-    tile: "border border-stone-200 bg-stone-50",
-    zoom: "scale-[1.35]",
+    image: null,
   },
   {
     name: "CommonLab Copilot",
     role: "Designs and teaches courses",
     image: "/commonlab-icon.svg",
-    // The CommonLab mark is already a filled rounded square.
-    tile: "",
-    zoom: "",
   },
 ];
 
@@ -35,17 +29,11 @@ export function AgentsVisual() {
             key={agent.name}
             className="flex w-[186px] flex-col items-center rounded-xl border border-stone-200 bg-white px-4 py-5 shadow-card"
           >
-            <span
-              className={`flex h-14 w-14 items-center justify-center overflow-hidden rounded-[0.9rem] ${agent.tile}`}
-            >
-              <Image
-                src={agent.image}
-                alt=""
-                width={56}
-                height={56}
-                className={`h-full w-full object-contain ${agent.zoom}`}
-              />
-            </span>
+            {agent.image ? (
+              <Image src={agent.image} alt="" width={56} height={56} className="h-14 w-14 object-contain" />
+            ) : (
+              <AgentAvatar name={agent.name} size={56} />
+            )}
             <p className="mt-3 text-center text-[13px] font-medium leading-tight text-stone-900">
               {agent.name}
             </p>

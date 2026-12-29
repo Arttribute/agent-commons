@@ -5,7 +5,7 @@ export const faces = ["sweet", "sly", "bolt", "cool", "square", "singer", "cleve
 export const characters = ["plain", "angel", "devil", "auditor", "operator", "stargazer", "gamer", "suit", "musician", "host"] as const;
 export const colors = {
   Mint: "#87e5c4", Sky: "#91c6ff", Peach: "#ffac87", Lilac: "#c2a8ff", Lemon: "#ffda66",
-  Rose: "#ff9fbd", Aqua: "#77ddea", Lime: "#c2e574", Cloud: "#f9f9ff", Periwinkle: "#9eabff",
+  Rose: "#ff9fbd", Aqua: "#77ddea", Lime: "#c2e574", White: "#ffffff", Periwinkle: "#9eabff",
 };
 export const accents = ["#00886b", "#2154db", "#ee5324", "#713fc7", "#de8210", "#e82877", "#007ba3", "#53952f", "#ff3969", "#484bc5"];
 export type Character = {
@@ -20,12 +20,12 @@ export type Character = {
   tempo: "calm" | "steady" | "quick";
 };
 
-export function presetLook(preset: LookPreset, index = characters.indexOf(preset)): Character {
+export function presetLook(preset: LookPreset): Character {
   const face: Partial<Record<LookPreset, FaceName>> = {
     devil: "sly", operator: "bolt", stargazer: "bolt", gamer: "cool", suit: "square", musician: "singer", host: "clever",
   };
   return {
-    preset, face: face[preset] ?? "sweet", paper: Object.values(colors)[index], accent: accents[index],
+    preset, face: face[preset] ?? "sweet", paper: colors.White, accent: accents[characters.indexOf(preset)],
     glasses: preset === "host" ? "square" : preset === "gamer" ? "shades" : "none",
     decoration: preset === "angel" ? "halo" : preset === "devil" ? "horns" : "none",
     bolts: preset === "operator" || preset === "stargazer", finish: "clay", tempo: "steady",
@@ -37,7 +37,7 @@ export function defaultLook(id: string): Character {
   let hash = 2166136261;
   for (const letter of id) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
   const n = hash >>> 0;
-  return { ...presetLook("plain", n % accents.length), face: faces[(n >>> 12) % faces.length] };
+  return { ...presetLook("plain"), accent: accents[n % accents.length], face: faces[(n >>> 12) % faces.length] };
 }
 
 export function shuffleLook(): Character {

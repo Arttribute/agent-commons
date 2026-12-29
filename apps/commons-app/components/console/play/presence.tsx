@@ -23,7 +23,7 @@ export function PresencePlay({ projectId }: { projectId?: string }) {
   const state = useSyncExternalStore(stage.subscribe, stage.get, stage.get);
   const [look, setLook] = useKept(`character:${projectId}`, () => presetLook("plain"));
   const [view, setView] = useState<View>("face");
-  const [facing, setFacing] = useState<Facing>("center");
+  const [facing, setFacing] = useState<Facing>("left");
   const [tab, setTab] = useState<"expression" | "work" | "voice">("expression");
   const [phase, setPhase] = useState<PresencePhase>("idle");
   const [volume, setVolume] = useState(65);
@@ -90,7 +90,7 @@ call.on("ended", detach);` },
           <Choices label="View" value={view} options={["face", "body", "eyes"] as const} onChange={setView} />
           <Button variant="ghost" size="sm" onClick={reset} className="gap-1.5"><RotateCcw className="h-4 w-4" />Reset</Button>
         </div>
-        <div className="relative min-h-[120px] flex-1 overflow-hidden" style={{ background: `radial-gradient(ellipse closest-side, ${look.paper}55, transparent)` }}>
+        <div className="relative min-h-[120px] flex-1 overflow-hidden" style={{ background: `radial-gradient(ellipse closest-side, ${look.accent}13, transparent)` }}>
           <CharacterCanvas look={look} view={view} facing={facing} stage={stage} voice className="absolute inset-0 m-auto h-[92%] w-[95%] max-w-[36rem]" />
         </div>
         <p className="shrink-0 pb-3 text-center text-xs text-muted-foreground" role="status">

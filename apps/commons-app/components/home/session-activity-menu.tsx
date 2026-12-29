@@ -112,7 +112,7 @@ export function SessionActivityMenu({
             open && "bg-muted",
           )}
         >
-          <AgentAvatar agentId={leadAgent.agentId} runState={lead?.state} name={leadAgent.name} src={leadAgent.avatar} size={29} bordered={false} />
+          <AgentAvatar facing="left" agentId={leadAgent.agentId} runState={lead?.state} name={leadAgent.name} src={leadAgent.avatar} size={29} bordered={false} />
           <RunStatusDot state={lead?.state} />
         </button>
       </PopoverTrigger>
