@@ -83,7 +83,12 @@ export function faceUrl(c: Character) {
     c.decoration, +c.bolts, c.finish, c.tempo].join("-");
 }
 
+// The API and local profiles use these built-in image paths, including in
+// older records. A user upload with the same filename is still a photo.
+const copilotIcon = /^(?:https?:\/\/(?:(?:www|staging)\.)?agentcommons\.io\/|\/?)(?:commons-copilot\.png|ac-icon\.svg)(?:[?#]|$)/i;
+
 export function readLook(url?: string | null): Character | undefined {
+  if (url && copilotIcon.test(url)) return presetLook("plain");
   if (!url?.startsWith("/agent-face/") || url.length > 128) return;
   const [image, value, extra] = url.split("#v1-");
   if (!value || extra !== undefined) return;
@@ -97,6 +102,6 @@ export function readLook(url?: string | null): Character | undefined {
 }
 
 export function portrait(src?: string | null) {
-  if (!src || src.startsWith("/agent-face/") || /^(?:blob:|\/?(?:commons-copilot\.png|ac-icon\.svg|placeholder\.svg)(?:[?#]|$))/i.test(src)) return;
+  if (!src || src.startsWith("/agent-face/") || copilotIcon.test(src) || /^(?:blob:|\/?placeholder\.svg(?:[?#]|$))/i.test(src)) return;
   return /^(?:https?:\/\/|\/(?!\/)|data:image\/(?:png|gif|jpeg|webp);base64,)/i.test(src) ? src : undefined;
 }
