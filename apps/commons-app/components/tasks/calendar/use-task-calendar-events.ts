@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { Task } from "@agent-commons/sdk";
+import { pausedSchedule } from "../schedule";
 import type { CalendarEvent } from "./types";
 import { DEFAULT_EVENT_DURATION_MS } from "../../calendar/types";
 
@@ -29,6 +30,17 @@ export function deriveCalendarEvents(tasks: Task[]): CalendarEvent[] {
       : DEFAULT_EVENT_DURATION_MS;
 
     const isTerminal = TERMINAL_STATUSES.includes(task.status);
+
+    const paused = pausedSchedule(task);
+    if (paused) {
+      const start = toDate(paused.nextRunAt) ?? scheduledFor ?? toDate(paused.at);
+      if (start) events.push({
+        id: task.taskId, task, title: `Paused · ${task.title}`, status: "paused",
+        start, end: new Date(start.getTime() + durationMs), isRecurring: task.isRecurring,
+        isHistorical: false, isDraggable: false, isResizable: false,
+      });
+      continue;
+    }
 
     if (task.isRecurring) {
       // Recurring tasks show only their next upcoming run, never a
