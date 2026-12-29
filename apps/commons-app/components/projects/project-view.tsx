@@ -240,7 +240,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                         href={`/sessions/${encodeURIComponent(session.sessionId)}`}
                         className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
                       >
-                        <AgentAvatar name={agent?.name} src={agent?.avatar} size={22} />
+                        <AgentAvatar agentId={agent?.agentId} name={agent?.name} src={agent?.avatar} size={22} />
                         <span className="min-w-0 flex-1 truncate text-sm">{session.title && session.title !== "New chat" ? session.title : "Untitled chat"}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(session.updatedAt)}</span>
                       </Link>

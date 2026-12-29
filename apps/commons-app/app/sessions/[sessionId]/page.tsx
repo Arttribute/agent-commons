@@ -184,7 +184,7 @@ function SessionHeader({
             className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted"
             title="Agent details"
           >
-            <AgentAvatar name={agent.name} src={agent.avatar} size={24} />
+            <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={24} />
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium leading-tight">{title ?? agent.name}</span>
               {title && <span className="block truncate text-xs text-muted-foreground">{agent.name}</span>}

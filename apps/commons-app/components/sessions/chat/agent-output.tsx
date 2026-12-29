@@ -99,6 +99,7 @@ interface AgentOutputProps {
   /** The agent's persistent computer, used by the inline mini computer window. */
   computer?: AgentComputer | null;
   /** Agent identity for the small header above the response. */
+  agentId?: string;
   agentName?: string | null;
   agentAvatar?: string | null;
   /**
@@ -123,6 +124,7 @@ export default function AgentOutput({
   className,
   isStreaming,
   computer,
+  agentId,
   agentName,
   agentAvatar,
   showAgentHeader = false,
@@ -228,7 +230,7 @@ export default function AgentOutput({
     <div className={cn("prose dark:prose-invert max-w-none my-3", className)}>
       {showAgentHeader && (
         <div className="not-prose mb-2 flex items-center gap-2">
-          <AgentAvatar name={agentName} src={agentAvatar} size={20} />
+          <AgentAvatar agentId={agentId} live={!!isStreaming} name={agentName} src={agentAvatar} size={20} />
           {agentName && (
             <span className="text-xs text-muted-foreground">{agentName}</span>
           )}

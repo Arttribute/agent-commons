@@ -15,5 +15,5 @@ export default async function Page({ params }: Props) {
   const { kind } = await params;
   const item = playgrounds.find((entry) => entry.id === kind);
   if (!item) notFound();
-  return <Playground kind={item.id} catalog={await getCatalog()} />;
+  return <Playground kind={item.id} catalog={item.id === "presence" ? null : await getCatalog()} />;
 }

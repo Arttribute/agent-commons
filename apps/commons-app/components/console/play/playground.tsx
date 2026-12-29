@@ -12,7 +12,8 @@ export type PlayProps = { project: Project; catalog: Catalog };
 
 const Wait = () => <div className="p-6"><Waiting rows={3} /></div>;
 const load = (get: () => Promise<ComponentType<PlayProps>>) => dynamic(get, { loading: Wait });
-const views: Record<PlayId, ComponentType<PlayProps>> = {
+const PresencePlay = dynamic(() => import("./presence").then((file) => file.PresencePlay), { loading: Wait });
+const views: Record<Exclude<PlayId, "presence">, ComponentType<PlayProps>> = {
   chat: load(() => import("./chat").then((file) => file.ChatPlay)),
   images: load(() => import("./media").then((file) => file.ImagePlay)),
   video: load(() => import("./media").then((file) => file.VideoPlay)),
@@ -26,6 +27,7 @@ const views: Record<PlayId, ComponentType<PlayProps>> = {
 
 export function Playground({ kind, catalog }: { kind: PlayId; catalog: Catalog | null }) {
   const { project, can } = useConsole();
+  if (kind === "presence") return <PresencePlay key={project?.id} projectId={project?.id} />;
   const View = views[kind];
   if (project && catalog && can("playground.run")) return <View key={project.id} project={project} catalog={catalog} />;
   return (

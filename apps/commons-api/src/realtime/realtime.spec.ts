@@ -295,6 +295,7 @@ describe('realtime service', () => {
       settleCapability: jest.fn().mockResolvedValue(undefined),
     };
     const agents = {
+      getAgent: jest.fn(),
       partnerInstructions: jest.fn(),
       streamPartnerTurn: jest.fn(),
     };
@@ -312,6 +313,25 @@ describe('realtime service', () => {
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'k';
     global.fetch = fetchMock.mockReset() as any;
+  });
+
+  it('charges the signed-in agent owner at the same live rate, including expression checks', async () => {
+    const { service, agents, usage, follow } = setup();
+    agents.getAgent.mockResolvedValue({ ownerUserId: 'owner', name: 'Robin' });
+    fetchMock.mockResolvedValue(Response.json({
+      session: { id: 'live_2' }, transport: { sdp: 'answer' },
+    }));
+    await service.startForAgent(p, 'agent-1', { sdp, channel: 4 });
+    expect(agents.partnerInstructions).not.toHaveBeenCalled();
+    expect(usage.authorizeCapability).toHaveBeenCalledWith(expect.objectContaining({
+      principalId: 'owner', capability: 'realtime', estimatedCostUsd: callCost(600, 0.3),
+    }));
+    const row = follow.mock.calls[0][0];
+    expect(row).toMatchObject({ agent_id: 'agent-1', principal_id: 'owner', reservation_id: 'h' });
+    await (service as any).settle(row, { seconds: 90, checksUsd: 0.002, strikes: 0, turns: [] }, 'left');
+    expect(usage.settleCapability).toHaveBeenCalledWith(expect.objectContaining({
+      reservationId: 'h', capability: 'realtime', actualCostUsd: callCost(90, 0.002),
+    }));
   });
 
   it('holds the longest possible cost and returns only what a browser needs', async () => {

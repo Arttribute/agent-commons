@@ -180,7 +180,7 @@ export function SpaceAccessDialog({
               const isBusy = busy === agent.agentId;
               return (
                 <div key={agent.agentId} className="flex items-center gap-3 px-5 py-2.5">
-                  <AgentAvatar name={agent.name} src={agent.avatar} size={28} />
+                  <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={28} />
                   <p className="min-w-0 flex-1 truncate text-sm">{agent.name || "Untitled agent"}</p>
                   {isBusy ? (
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />

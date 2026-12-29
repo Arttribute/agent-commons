@@ -13,7 +13,8 @@ import {
   Globe,
 } from "lucide-react";
 import { useAudioLevel } from "@/hooks/use-audio-level";
-import { AudioVisualizer } from "./audio-visualizer";
+import { WorkspaceAgentAvatar } from "@/components/agents/workspace-agent-avatar";
+import { Presence } from "@agent-commons/sdk/presence";
 
 interface StreamCardProps {
   peer: {
@@ -68,6 +69,15 @@ export function StreamCard({
   // Determine if this participant is listening
   const isListening =
     !isActiveSpeaker && activeSpeakerId !== null && activeSpeakerId !== peer.id;
+
+  const [stage] = useState(() => new Presence());
+  const speaking = isLocalSpeaking || (peer.publish.audio && audioLevel > 0.02);
+  useEffect(() => {
+    if (peer.role !== "agent") return;
+    stage.levels.agent = audioLevel;
+    const phase = speaking ? "speaking" : isListening ? "listening" : "idle";
+    if (stage.get().phase !== phase) stage.set(phase);
+  }, [stage, peer.role, audioLevel, speaking, isListening]);
 
   // Handle video stream updates with proper cleanup
   useEffect(() => {
@@ -159,19 +169,6 @@ export function StreamCard({
     return colors[hash % colors.length];
   };
 
-  const getAgentColor = (id: string): string => {
-    const colors = [
-      "#8B5CF6", // purple-500
-      "#10B981", // green-500
-      "#F97316", // orange-500
-      "#EC4899", // pink-500
-      "#6366F1", // indigo-500
-      "#14B8A6", // teal-500
-    ];
-    const hash = id.split("").reduce((a, b) => a + b.charCodeAt(0), 0);
-    return colors[hash % colors.length];
-  };
-
   // Determine if we should show video
   const hasVideo = peer.stream &&
     peer.stream.getVideoTracks().length > 0 &&
@@ -219,15 +216,13 @@ export function StreamCard({
         />
       ) : (
         <div
-          className={`w-full h-full flex items-center justify-center ${getAvatarColor(peer.id)}`}
+          className={`w-full h-full flex items-center justify-center ${peer.role === "agent" ? "bg-muted" : getAvatarColor(peer.id)}`}
         >
           {peer.role === "agent" && !peer.isScreenShare && !peer.isUrlShare ? (
-            <AudioVisualizer
-              audioLevel={audioLevel}
-              isSpeaking={isLocalSpeaking || (peer.publish?.audio && audioLevel > 0.02)}
-              isListening={isListening}
+            <WorkspaceAgentAvatar
+              agentId={peer.id}
+              stage={stage}
               size={isMinimized ? 48 : isFocused ? 160 : 120}
-              baseColor={getAgentColor(peer.id)}
             />
           ) : (
             <div

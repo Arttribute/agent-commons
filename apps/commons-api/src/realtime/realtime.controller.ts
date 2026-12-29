@@ -11,6 +11,8 @@ import {
   Req,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { resolveCallerId } from '~/modules/auth/owner.guard';
+import { callOwner } from './agent-call';
 import {
   requireProject,
   type ProjectRequest,
@@ -30,6 +32,19 @@ export class RealtimeController {
   @Post()
   @Header('Cache-Control', 'no-store')
   async start(@Req() req: ProjectRequest, @Body() body: unknown) {
+    if (
+      req.principal?.principalType === 'service' &&
+      !req.principal.projectId
+    ) {
+      const owner = callOwner(req.principal, resolveCallerId(req));
+      const result = z
+        .object({ agentId: z.string().min(1).max(128) })
+        .passthrough()
+        .safeParse(body);
+      if (!result.success) throw new BadRequestException('Choose an agent');
+      const { agentId, ...offer } = result.data;
+      return { data: await this.realtime.startForAgent(owner, agentId, offer) };
+    }
     const p = requireProject(req, 'runtime:realtime');
     return { data: await this.realtime.start(p, body) };
   }
@@ -54,7 +69,10 @@ export class RealtimeController {
 
   @Delete(':id')
   async end(@Req() req: ProjectRequest, @Param('id') id: string) {
-    const p = requireProject(req, 'runtime:realtime');
+    const p =
+      req.principal?.principalType === 'service' && !req.principal.projectId
+        ? callOwner(req.principal, resolveCallerId(req))
+        : requireProject(req, 'runtime:realtime');
     return { data: await this.realtime.end(p, callId(id)) };
   }
 }

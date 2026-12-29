@@ -1,59 +1,46 @@
-import RandomAvatar from "@/components/account/random-avatar";
+"use client";
+
+import type { Presence } from "@agent-commons/sdk/presence";
+
+import { useMemo, useState } from "react";
+import { defaultLook, portrait, readLook } from "@/lib/agent-look";
+import { useAgentPresence } from "@/lib/agent-presence";
 import { cn } from "@/lib/utils";
+import type { AgentRunState } from "@/hooks/use-agent-activity";
+import { CharacterCanvas } from "./character";
 
 export type AgentAvatarProps = {
-  /** Agent display name — used for the generated fallback avatar and alt text. */
+  agentId?: string | null;
   name?: string | null;
-  /** Profile image URL. When present it is shown instead of the generated avatar. */
   src?: string | null;
-  /** Rendered width/height in pixels. */
   size?: number;
   className?: string;
-  /** Whether to render a subtle border around the avatar. */
   bordered?: boolean;
+  runState?: AgentRunState;
+  live?: boolean;
+  stage?: Presence;
 };
 
-/**
- * Canonical agent avatar. Renders the agent's uploaded profile image when one
- * exists, falling back to a deterministic generated avatar otherwise. Use this
- * everywhere an agent is represented so real profile images show consistently.
- */
-export function AgentAvatar({
-  name,
-  src,
-  size = 40,
-  className,
-  bordered = true,
-}: AgentAvatarProps) {
+export function AgentAvatar({ agentId, name, src, size = 40, className, bordered = true, runState, stage, live = true }: AgentAvatarProps) {
+  const [broken, setBroken] = useState<string>();
+  const image = portrait(src);
+  const look = useMemo(() => readLook(src) ?? defaultLook(agentId || name || "agent"), [src, agentId, name]);
+  const active = useAgentPresence(live ? agentId : null);
   const dimensions = { width: size, height: size };
-
-  if (src) {
+  if (image && image !== broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt={name || "agent"}
-        style={dimensions}
-        className={cn(
-          "shrink-0 rounded-full object-cover",
-          bordered && "ring-1 ring-border",
-          className,
-        )}
-      />
+      <img src={image} alt={name || "Agent"} style={dimensions} onError={() => setBroken(image)}
+        className={cn("shrink-0 rounded-full object-cover", bordered && "ring-1 ring-border", className)} />
     );
   }
-
   return (
-    <div
-      style={dimensions}
-      className={cn(
-        "shrink-0 overflow-hidden rounded-full",
-        bordered && "ring-1 ring-border",
-        className,
-      )}
-    >
-      <RandomAvatar size={size} username={name || "agent"} />
-    </div>
+    <span role="img" aria-label={name || "Agent"} style={dimensions}
+      className={cn("inline-flex shrink-0 align-middle", className)}>
+      <CharacterCanvas look={look} stage={stage ?? active?.stage} voice={!!stage || active?.voice} live={live}
+        phase={runState === "running" ? "thinking" : runState === "awaiting_input" ? "listening" : "idle"}
+        approval={runState === "awaiting_approval"} />
+    </span>
   );
 }
 

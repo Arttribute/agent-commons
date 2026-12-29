@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Observable } from 'rxjs';
 import { WebSocket } from 'ws';
+import { agentCall } from './agent-call';
 import { AgentService } from '~/agent/agent.service';
 import type { PartnerStreamEvent } from '~/agent/partner-turn';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
@@ -101,7 +102,17 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     return key;
   }
 
+  async startForAgent(owner: Project, agentId: string, body: unknown) {
+    const agent = await this.agents.getAgent({ agentId });
+    const request = agentCall(owner.principalId, agent, body);
+    return this.open(owner, request, agentId);
+  }
+
   async start(p: Project, body: unknown) {
+    return this.open(p, body);
+  }
+
+  private async open(p: Project, body: unknown, ownedAgentId?: string) {
     const parsed = callRequest.safeParse(body);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -191,7 +202,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       project_id: p.projectId,
       workspace_id: p.workspaceId ?? '',
       principal_id: p.principalId,
-      agent_id: call.agentId ?? null,
+      agent_id: ownedAgentId ?? call.agentId ?? null,
       model: call.model,
       status: 'live',
       config,

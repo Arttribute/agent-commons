@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+
 import { useAuth } from "@/context/AuthContext";
 import { normalizePrincipalId } from "@/lib/principal-id";
 import { DashboardSideBar } from "@/components/layout/dashboard-side-bar";
@@ -15,7 +17,6 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -35,7 +36,7 @@ interface WalletRecord {
 function AgentWalletRow({
   agent,
 }: {
-  agent: { agentId: string; name: string };
+  agent: { agentId: string; name: string; avatar?: string | null };
 }) {
   const [wallets, setWallets] = useState<WalletRecord[]>([]);
   // The list is unresolved the first time a row opens; start in loading state
@@ -106,9 +107,7 @@ function AgentWalletRow({
         className="w-full flex items-center justify-between px-4 py-3 bg-card hover:bg-accent/40 transition-colors"
       >
         <div className="flex items-center gap-3">
-          <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center">
-            <Bot className="h-4 w-4 text-muted-foreground" />
-          </div>
+          <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={32} />
           <div className="text-left">
             <p className="text-sm font-medium">{agent.name}</p>
             <p className="text-xs text-muted-foreground font-mono truncate max-w-[200px]">
@@ -263,6 +262,7 @@ export default function WalletsPage() {
                     key={agent.agentId}
                     agent={{
                       agentId: agent.agentId,
+                      avatar: agent.avatar,
                       name: agent.name || "Unnamed Agent",
                     }}
                   />

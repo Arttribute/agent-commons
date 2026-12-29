@@ -1,5 +1,7 @@
 "use client";
 
+import { presentRun } from "@/lib/agent-presence";
+
 import { useEffect, useState } from "react";
 import { useAgentContext } from "@/context/AgentContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
@@ -12,6 +14,7 @@ import { parseEventStream } from "@/lib/sse";
 import { useSessionRunStore } from "@/stores/session-run-store";
 
 type RecentRun = {
+  agentId?: string;
   runId: string;
   actionUrl?: string;
   sessionId?: string;
@@ -88,7 +91,7 @@ export function useSessionRunRecovery(sessionId: string, ready: boolean) {
         if (!streamResponse.ok) break;
         const previousSeq = lastSeq;
         try {
-          for await (const event of parseEventStream<ReplayedEvent>(streamResponse)) {
+          for await (const event of presentRun(run.agentId, parseEventStream<ReplayedEvent>(streamResponse))) {
             if (cancelled) return;
             if (typeof event.seq === "number" && event.seq <= lastSeq) continue;
             if (typeof event.seq === "number") lastSeq = event.seq;

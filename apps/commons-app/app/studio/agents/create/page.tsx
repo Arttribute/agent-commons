@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
-import ImageUploader from "@/components/agents/ImageUploader";
+import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
+import { faceUrl, shuffleLook } from "@/lib/agent-look";
 import { PageTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,10 @@ export default function CreateAgentPage() {
     modelId: "",
     modelApiKey: "",
   });
+  useEffect(() => {
+    const avatar = faceUrl(shuffleLook());
+    setForm((current) => current.avatar ? current : { ...current, avatar });
+  }, []);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePrompt | null>(
@@ -218,12 +223,10 @@ export default function CreateAgentPage() {
           )}
 
           <div className="flex items-center gap-5">
-            <ImageUploader
-              local={local}
-              onImageChange={(imageUrl) =>
-                setForm((f) => ({ ...f, avatar: imageUrl }))
-              }
-              defaultImage={form.avatar}
+            <AgentAvatarUploader
+              name={form.name}
+              avatarUrl={form.avatar}
+              onApply={(avatar, name) => setForm((current) => ({ ...current, avatar, name }))}
             />
             <div className="grid flex-1 gap-1.5">
               <Label htmlFor="agent-name">Name</Label>

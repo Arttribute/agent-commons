@@ -91,7 +91,7 @@ export function AgentsListPane({
   }, [agents, sessions, runs, query]);
 
   return (
-    <aside className={cn("flex h-full min-h-0 flex-col bg-white", className)} aria-label="Agents">
+    <aside className={cn("glass-pane flex h-full min-h-0 flex-col bg-white", className)} aria-label="Agents">
       <header className="flex h-14 shrink-0 items-center gap-1 px-2 sm:px-3">
         <MobileMenuButton />
         {searching ? (
@@ -206,7 +206,7 @@ export function AgentsListPane({
                     )}
                   >
                     <span className="relative shrink-0">
-                      <AgentAvatar name={agent.name} src={agent.avatar} size={PROFILE_ICON_SIZE} />
+                      <AgentAvatar agentId={agent.agentId} runState={run?.state} name={agent.name} src={agent.avatar} size={PROFILE_ICON_SIZE} />
                       <RunStatusDot state={run?.state} size="sm" />
                     </span>
                     <span className="flex min-h-9 min-w-0 flex-1 flex-col justify-center">

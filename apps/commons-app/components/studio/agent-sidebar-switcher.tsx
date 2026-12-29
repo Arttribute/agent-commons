@@ -70,7 +70,7 @@ export function AgentSidebarSwitcher({
             // the same 3px gap on its left, top and bottom.
             className="flex max-w-full items-center gap-2 rounded-full border border-border bg-background py-[3px] pl-[3px] pr-2.5 text-left transition-colors hover:bg-muted"
           >
-            <AgentAvatar name={current.name} src={current.avatar} size={22} />
+            <AgentAvatar agentId={current.id} name={current.name} src={current.avatar} size={22} />
             <span className="min-w-0 truncate text-sm font-medium leading-none">
               {current.name || "Select agent"}
             </span>
@@ -81,7 +81,7 @@ export function AgentSidebarSwitcher({
             type="button"
             className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted"
           >
-            <AgentAvatar name={current.name} src={current.avatar} size={28} />
+            <AgentAvatar agentId={current.id} name={current.name} src={current.avatar} size={28} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium leading-tight">{current.name}</p>
               <p className="truncate text-xs text-muted-foreground">
@@ -121,7 +121,7 @@ export function AgentSidebarSwitcher({
                   )}
                   onClick={() => openAgent(item.id)}
                 >
-                  <AgentAvatar name={item.name} src={item.avatar} size={28} />
+                  <AgentAvatar agentId={item.id} name={item.name} src={item.avatar} size={28} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{item.name}</span>
                     {item.modelId && (

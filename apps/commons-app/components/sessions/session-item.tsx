@@ -1,10 +1,11 @@
 "use client";
 
+import { WorkspaceAgentAvatar } from "@/components/agents/workspace-agent-avatar";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
-  Bot,
   Terminal,
   MoreVertical,
   Pencil,
@@ -356,7 +357,7 @@ export function SessionItem({
             {isCli ? (
               <Terminal className="h-4 w-4 text-muted-foreground" />
             ) : (
-              <Bot className="h-4 w-4 text-muted-foreground" />
+              <WorkspaceAgentAvatar agentId={session.agentId} size={32} live={false} />
             )}
           </div>
           <div className="min-w-0">

@@ -1,4 +1,7 @@
 "use client";
+
+import { Presence, activityKind } from "@agent-commons/sdk/presence";
+import { presentRun, sharePresence } from "@/lib/agent-presence";
 import { useState, useCallback, useRef, useEffect } from "react";
 import type { StreamEvent, ChatMessage } from "@agent-commons/sdk";
 import { parseEventStream } from "@/lib/sse";
@@ -95,6 +98,9 @@ export function useAgentStream(
       setStreaming(true);
       setError(null);
       abortRef.current = false;
+      const stage = new Presence();
+      stage.set("thinking");
+      const release = sharePresence(params.agentId, stage);
 
       // The proxy route runs on Vercel, which caps how long a single request
       // can live — far below how long an agent run can take. Every event from
@@ -126,14 +132,20 @@ export function useAgentStream(
                 }
                 const delta = event.content.slice(lastContent.length);
                 lastContent = event.content;
-                if (delta) optionsRef.current.onToken?.(delta);
+                if (delta) {
+                  stage.set("speaking");
+                  optionsRef.current.onToken?.(delta);
+                }
               }
             }
             if (event.type === "activity" && event.toolName && event.conversationId === currentConversationId) {
               const mapped = mapLocalTool(event.toolName, event.args ?? {}, event.result ?? event.detail ?? "");
               if (event.status === "running") {
+                stage.set("thinking");
+                stage.activity(mapped.name, { kind: activityKind(mapped.name), label: mapped.name });
                 optionsRef.current.onToolStart?.(mapped.name, JSON.stringify(mapped.args));
               } else {
+                stage.finish(mapped.name, event.status !== "error");
                 optionsRef.current.onTool?.({
                   type: "tool",
                   toolName: mapped.name,
@@ -182,13 +194,14 @@ export function useAgentStream(
           setError(message);
           optionsRef.current.onError?.(message);
         } finally {
+          release();
           setStreaming(false);
         }
         return;
       }
 
       const consume = async (res: Response) => {
-        for await (const event of parseEventStream<ResumableStreamEvent>(res)) {
+        for await (const event of presentRun(undefined, parseEventStream<ResumableStreamEvent>(res), stage)) {
           if (abortRef.current) return;
           if (event.runId) {
             runId = event.runId;
@@ -291,6 +304,7 @@ export function useAgentStream(
         optionsRef.current.onError?.(msg);
       } finally {
         if (runId) browserAttachedRunIds.delete(runId);
+        release();
         setStreaming(false);
       }
     },

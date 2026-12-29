@@ -368,10 +368,7 @@ export function SetupView({
                 avatarUrl={form.avatar}
                 size={96}
                 disabled={!isOwner}
-                onUploaded={(url, updated) => {
-                  setForm((f) => ({ ...f, avatar: url }));
-                  if (updated) onSaved(updated as CommonAgent);
-                }}
+                onApply={(avatar, name) => setForm((current) => ({ ...current, name, avatar }))}
               />
               <Badge
                 variant={form.a2aEnabled ? "default" : "secondary"}

@@ -8,7 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { WorkspaceAgentAvatar } from "@/components/agents/workspace-agent-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Send, UserPlus, Loader2 } from "lucide-react";
 
@@ -336,11 +336,7 @@ export default function SpaceMessageInput({
                   onClick={() => handleMentionSelect(member)}
                   className="w-full flex items-center gap-3 p-2.5 hover:bg-muted/50 rounded-lg text-left transition-colors"
                 >
-                  <Avatar className="h-8 w-8 ring-2 ring-white shadow-sm">
-                    <AvatarFallback className="bg-purple-500 text-white text-xs font-semibold">
-                      {member.memberId.charAt(0).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
+                  <WorkspaceAgentAvatar agentId={member.memberId} size={32} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-muted-foreground truncate">
                       {member.memberId.slice(0, 12)}...

@@ -257,6 +257,7 @@ export default function AgentsShowcase({
                       aria-label={agent.name}
                     >
                       <AgentAvatar
+                        agentId={agent.agentId}
                         name={agent.name}
                         src={agent.avatar}
                         size={58}

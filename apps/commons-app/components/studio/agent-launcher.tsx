@@ -129,6 +129,7 @@ export function StudioAgentLauncher({
   return (
     <div className="flex w-full flex-col">
       <ChatInputBox
+        callAgent={selectedAgent}
         agentId={selectedAgentId}
         sessionId=""
         userId={userAddress}

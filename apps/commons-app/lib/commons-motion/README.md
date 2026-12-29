@@ -1,0 +1,1 @@
+Canvas renderer from the supplied commons-motion source. The app uses the drawing modules directly. Agent Commons SDK Presence and Realtime handle events and audio. See components/agents/character.tsx for the adapter and lib/agent-look.ts for saved appearance options.

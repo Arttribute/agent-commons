@@ -1,11 +1,12 @@
 "use client";
+
+import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Bot,
   Calendar,
   Check,
   Filter,
@@ -267,6 +268,7 @@ function TaskActions({
 function TaskRow({
   task,
   agentName,
+  agentImage,
   isActing,
   onOpen,
   onExecute,
@@ -277,6 +279,7 @@ function TaskRow({
 }: {
   task: Task;
   agentName: string;
+  agentImage?: string | null;
   isActing: boolean;
   onOpen: (taskId: string) => void;
   onExecute: (taskId: string) => void;
@@ -305,7 +308,7 @@ function TaskRow({
         {task.title}
       </span>
       <span className="hidden shrink-0 items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground sm:flex">
-        <Bot className="h-3 w-3" />
+        <AgentAvatar agentId={task.agentId} name={agentName} src={agentImage} size={16} live={false} />
         <span className="max-w-[120px] truncate">{agentName}</span>
       </span>
       <span
@@ -329,6 +332,7 @@ function TaskRow({
 function TaskBoardCard({
   task,
   agentName,
+  agentImage,
   isActing,
   onOpen,
   onExecute,
@@ -339,6 +343,7 @@ function TaskBoardCard({
 }: {
   task: Task;
   agentName: string;
+  agentImage?: string | null;
   isActing: boolean;
   onOpen: (taskId: string) => void;
   onExecute: (taskId: string) => void;
@@ -370,7 +375,7 @@ function TaskBoardCard({
           onChange={(priority) => onSetPriority(task.taskId, priority)}
         />
         <span className="flex min-w-0 items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground">
-          <Bot className="h-3 w-3 shrink-0" />
+          <AgentAvatar agentId={task.agentId} name={agentName} src={agentImage} size={16} live={false} />
           <span className="truncate">{agentName}</span>
         </span>
         <span
@@ -446,6 +451,7 @@ export function TaskManagementView({
   const tasks = useMemo(() => project
     ? allTasks.filter(t => project.taskIds.has(t.taskId) || project.sessionIds.has(t.sessionId))
     : allTasks, [allTasks, project]);
+  const agentImages = useMemo(() => new Map(agents.map((agent) => [agent.agentId, agent.avatar])), [agents]);
   const agentMap = useMemo(
     () => new Map(agents.map((agent) => [agent.agentId, agent.name])),
     [agents]
@@ -832,6 +838,7 @@ export function TaskManagementView({
               <TaskRow
                 key={task.taskId}
                 task={task}
+                agentImage={agentImages.get(task.agentId)}
                 agentName={agentMap.get(task.agentId) ?? "Unknown agent"}
                 isActing={actionLoading === task.taskId || schedule.pending === task.taskId}
                 onOpen={openTask}
@@ -863,6 +870,7 @@ export function TaskManagementView({
                       <TaskBoardCard
                         key={task.taskId}
                         task={task}
+                        agentImage={agentImages.get(task.agentId)}
                         agentName={agentMap.get(task.agentId) ?? "Unknown agent"}
                         isActing={actionLoading === task.taskId || schedule.pending === task.taskId}
                         onOpen={openTask}

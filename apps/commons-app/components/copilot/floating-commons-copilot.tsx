@@ -208,7 +208,7 @@ function FloatingCommonsCopilotInner() {
         setCopilot({
           agentId: agent.id,
           name: agent.name,
-          avatar: agent.avatar || "/commons-copilot.png",
+          avatar: agent.avatar,
           modelId: agent.model || state.settings.defaultModel,
           copilotAccessMode: agent.copilotAccessMode ?? "confirm",
           copilotScopes: agent.copilotScopes ?? [],
@@ -254,6 +254,8 @@ function FloatingCommonsCopilotInner() {
 
   useEffect(() => {
     loadCopilot();
+    window.addEventListener("commons-agents-changed", loadCopilot);
+    return () => window.removeEventListener("commons-agents-changed", loadCopilot);
   }, [loadCopilot, authState.userId]);
 
   useEffect(() => {
@@ -388,6 +390,7 @@ function FloatingCommonsCopilotInner() {
           )}
         >
           <AgentAvatar
+            agentId={copilot?.agentId}
             name={copilot?.name || "Commons Copilot"}
             src={copilot?.avatar || "/commons-copilot.png"}
             size={isDevelopers ? 44 : 52}
@@ -612,6 +615,7 @@ function FloatingCommonsCopilotInner() {
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 transition hover:bg-muted"
             >
               <AgentAvatar
+                agentId={copilot.agentId}
                 name={copilot.name}
                 src={copilot.avatar || "/commons-copilot.png"}
                 size={34}

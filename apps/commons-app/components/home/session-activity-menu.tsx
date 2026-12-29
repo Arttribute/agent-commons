@@ -75,7 +75,7 @@ export function SessionActivityMenu({
           className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted"
         >
           <span className="relative shrink-0">
-            <AgentAvatar name={agent?.name} src={agent?.avatar} size={28} />
+            <AgentAvatar agentId={agent?.agentId ?? session.agentId} runState={run?.state} name={agent?.name} src={agent?.avatar} size={28} />
             <RunStatusDot state={run?.state} size="sm" />
           </span>
           <span className="min-w-0 flex-1">
@@ -112,7 +112,7 @@ export function SessionActivityMenu({
             open && "bg-muted",
           )}
         >
-          <AgentAvatar name={leadAgent.name} src={leadAgent.avatar} size={29} bordered={false} />
+          <AgentAvatar agentId={leadAgent.agentId} runState={lead?.state} name={leadAgent.name} src={leadAgent.avatar} size={29} bordered={false} />
           <RunStatusDot state={lead?.state} />
         </button>
       </PopoverTrigger>

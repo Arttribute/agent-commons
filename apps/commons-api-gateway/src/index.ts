@@ -405,7 +405,7 @@ export function createGatewayApp() {
       principal.scopes.some(scope => /^(runtime|distribution|storage|billing):/.test(scope));
     if ((c.req.path.startsWith("/v1/storage/") || c.req.path === "/v1/project-billing" || c.req.path === "/v1/project-usage") && !restricted)
       return refuse(403, { type: "permission_error", message: "Use a scoped project credential" });
-    const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path);
+    const required = restricted ? partnerScope(c.req.method, c.req.path) : requiredScope(c.req.method, c.req.path, principal.credentialType === "oauth" && principal.actorType === "service");
     const granted = new Set(principal.scopes);
     if ((restricted && !required && c.req.path !== "/v1/identity") || (required && !granted.has(required))) {
       return refuse(403, {
@@ -706,7 +706,12 @@ const ROUTE_SCOPES = {
   usage: ["usage:read", "billing:read", "people:credits"],
 };
 
-function requiredScope(method: string, path: string) {
+export function requiredScope(method: string, path: string, service = false) {
+  // The signed-in Commons app runs its own agent over voice. Only its
+  // delegated service can open/end calls with agents:run. Project keys
+  // still require runtime:realtime, as do transcript and steering requests.
+  if (service && ((method === "POST" && path === "/v1/realtime/calls") ||
+    (method === "DELETE" && /^\/v1\/realtime\/calls\/[0-9a-f-]{36}$/.test(path)))) return "agents:run";
   if (path === "/v1/chat/completions") return "runtime:chat";
   if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
   if (path.startsWith("/v1/runtime/media")) return "runtime:media";

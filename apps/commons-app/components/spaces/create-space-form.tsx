@@ -225,7 +225,7 @@ export function CreateSpaceForm({ creatorId, onCreated }: Props) {
                     aria-label={`Select ${a.name}`}
                     disabled={showAgentsLoading}
                   />
-                  <AgentAvatar name={a.name} src={(a as any).avatar} size={32} />
+                  <AgentAvatar agentId={a.agentId} name={a.name} src={(a as any).avatar} size={32} />
                   <div className="flex flex-col flex-1 min-w-0">
                     <span className="text-sm font-medium text-muted-foreground truncate">
                       {a.name}

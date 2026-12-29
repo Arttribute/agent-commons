@@ -30,6 +30,7 @@ const playgrounds = {
   video: ["Video", "Plan a video request", "Help me describe the shot, camera motion and duration for a video request."],
   speech: ["Voice and music", "Choose an audio model", "Help me choose a model for speech, transcription or music and explain the inputs it needs."],
   live: ["Live call", "Reduce voice latency", "Help me measure and reduce the delay before a live voice reply starts."],
+  presence: ["Presence", "Animate a character", "Show me how to follow a live call or a streamed run with the Presence SDK."],
   checks: ["Checks", "Write a yes or no check", "Help me turn a rule into a clear yes or no check with positive and negative test cases."],
   agents: ["Agents", "Continue an agent session", "Show me how to keep an agent conversation going across API calls using its session ID."],
   computers: ["Computers", "Connect an agent computer", "Walk me through using an agent computer and checking that it is ready before sending a command."],
