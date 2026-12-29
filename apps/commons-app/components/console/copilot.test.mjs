@@ -67,3 +67,18 @@ test("the page context excludes account records and arbitrary filter values", ()
   });
   assert.doesNotMatch(JSON.stringify(result), /private-/);
 });
+
+test("Logs keeps project API requests separate from personal agent and workflow activity", () => {
+  assert.equal(page("/logs").context.routeName, "Developers · Logs · API requests");
+  for (const [view, title, starter] of [
+    ["agents", "Agents", "Trace an agent session"],
+    ["workflows", "Workflows", "Find a failed step"],
+  ]) {
+    const logs = page("/logs", { view });
+    assert.equal(logs.subtitle, "Logs · " + title);
+    assert.equal(logs.context.routeName, "Developers · Logs · " + title);
+    assert.deepEqual(logs.context.developer, {});
+    assert.equal(labels(logs)[0], starter);
+    assert.equal(labels(logs).includes("Fix a 401 error"), false);
+  }
+});

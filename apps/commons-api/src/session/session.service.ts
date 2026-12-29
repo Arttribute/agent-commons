@@ -334,7 +334,7 @@ export class SessionService {
       columns: {
         ...sessionSummaryColumns,
       },
-      orderBy: (s) => [desc(s.updatedAt), desc(s.createdAt)],
+      orderBy: (s) => [sql`${s.updatedAt} desc nulls last`, desc(s.createdAt), desc(s.sessionId)],
     });
     return sessions;
   }
@@ -390,15 +390,37 @@ export class SessionService {
     agentId: string;
     initiator: string;
     commonsSurface?: boolean;
+    messageActivity?: boolean;
   }) {
     const { agentId } = props;
     const initiator = props.initiator.toLowerCase();
+    const byMessage = props.commonsSurface && props.messageActivity;
     const sessions = await this.db.query.session.findMany({
       where: (s) => and(eq(s.agentId, agentId), eq(s.initiator, initiator), props.commonsSurface ? commonsSessionPredicate(s) : undefined),
-      columns: {
-        ...sessionSummaryColumns,
-      },
-      orderBy: (s) => [desc(s.updatedAt), desc(s.createdAt)],
+      columns: sessionSummaryColumns,
+      // Only the Recent chats panel needs to inspect history. Never return
+      // transcript content or treat a title change as a conversation turn.
+      extras: byMessage ? (s) => ({
+        lastMessageAt: sql<string | null>`(
+          select case when m->>'timestamp' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]'
+                        and pg_input_is_valid(m->>'timestamp', 'timestamptz')
+                      then to_char((m->>'timestamp')::timestamptz at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') end
+          from jsonb_array_elements(
+            case when jsonb_typeof(${s.history}) = 'array' then ${s.history} else '[]'::jsonb end
+          ) with ordinality as entries(m, i)
+          where m->>'role' in ('human', 'user', 'ai', 'assistant')
+            and (jsonb_typeof(m->'content') = 'string' and btrim(m->>'content') <> ''
+              or jsonb_typeof(m->'content') = 'array' and m->'content' <> '[]'::jsonb
+              or jsonb_typeof(m#>'{metadata,attachments}') = 'array' and m#>'{metadata,attachments}' <> '[]'::jsonb)
+          order by i desc limit 1
+        )`.as('last_message_at'),
+      }) : undefined,
+      orderBy: (s) => [
+        ...(byMessage ? [sql`last_message_at desc nulls last`] : []),
+        sql`${s.updatedAt} desc nulls last`,
+        desc(s.createdAt),
+        desc(s.sessionId),
+      ],
     });
     return sessions;
   }

@@ -28,7 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import { SkillIcon } from "@/components/skills/skill-icon";
-import { formatDistanceToNow } from "date-fns";
+import Link from "next/link";
 import {
   Area,
   AreaChart,
@@ -165,13 +165,6 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 function shortId(id?: string) {
   if (!id) return "";
   return id.length > 14 ? `${id.slice(0, 7)}...${id.slice(-5)}` : id;
-}
-
-function relative(value?: string | null) {
-  if (!value) return "No date";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "No date";
-  return formatDistanceToNow(date, { addSuffix: true });
 }
 
 function formFromAgent(agent: CommonAgent) {
@@ -1456,24 +1449,6 @@ export function SkillsView({
 
 type ObservabilityRange = "1h" | "12h" | "24h" | "7d" | "30d";
 
-type ObservabilityLog = {
-  id: string;
-  logId: string;
-  action: string;
-  status: string;
-  message: string;
-  timestamp: string;
-  createdAt: string;
-  responseTimeMs: number;
-  sessionId?: string | null;
-  tools?: Array<{
-    name: string;
-    status: string;
-    summary?: string;
-    duration?: number;
-  }>;
-};
-
 type ObservabilityToolCall = {
   id: string;
   logId?: string;
@@ -1538,7 +1513,6 @@ type ObservabilityPayload = {
     tasksCompleted: number;
     tasksFailed: number;
   }>;
-  logs: ObservabilityLog[];
   toolCalls: ObservabilityToolCall[];
   embeddedToolCalls: ObservabilityToolCall[];
   toolRollups: Array<{
@@ -1705,10 +1679,7 @@ function EmptyObservabilityState({ text }: { text: string }) {
 
 export function ObservabilityView({ agentId }: { agentId: string }) {
   const [range, setRange] = useState<ObservabilityRange>("24h");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [payload, setPayload] = useState<ObservabilityPayload | null>(null);
-  const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
@@ -1722,11 +1693,6 @@ export function ObservabilityView({ agentId }: { agentId: string }) {
       const data = await res.json();
       const nextPayload = (data.data ?? data) as ObservabilityPayload;
       setPayload(nextPayload);
-      setSelectedLogId((current) => {
-        if (current && nextPayload.logs?.some((log) => log.id === current))
-          return current;
-        return nextPayload.logs?.[0]?.id ?? null;
-      });
     } finally {
       setLoading(false);
     }
@@ -1737,30 +1703,14 @@ export function ObservabilityView({ agentId }: { agentId: string }) {
   }, [load]);
 
   const summary = payload?.summary;
-  const logs = payload?.logs ?? [];
   const toolCalls = payload?.toolCalls?.length
     ? payload.toolCalls
     : (payload?.embeddedToolCalls ?? []);
-  const selectedLog =
-    logs.find((log) => log.id === selectedLogId) ?? logs[0] ?? null;
   const chartData = (payload?.timeline ?? []).map((point) => ({
     ...point,
     time: compactTime(point.bucket),
   }));
 
-  const filteredLogs = useMemo(() => {
-    const needle = searchTerm.trim().toLowerCase();
-    return logs.filter((log) => {
-      const status = String(log.status || "info").toLowerCase();
-      if (statusFilter !== "all" && statusFilter !== status) return false;
-      if (!needle) return true;
-      return `${log.action} ${log.message} ${log.sessionId ?? ""} ${status}`
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [logs, searchTerm, statusFilter]);
-
-  const selectedLogTools = selectedLog?.tools ?? [];
   const recentTasks = payload?.tasks?.recent ?? [];
   const failedTasks = recentTasks
     .filter((task) => statusIsBad(task.status))
@@ -1778,7 +1728,10 @@ export function ObservabilityView({ agentId }: { agentId: string }) {
             failures.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" className="h-9">
+            <Link href={`/developers/logs?view=agents&agent=${encodeURIComponent(agentId)}&range=${range}`}>View logs</Link>
+          </Button>
           <Select
             value={range}
             onValueChange={(value) => setRange(value as ObservabilityRange)}
@@ -2103,203 +2056,6 @@ export function ObservabilityView({ agentId }: { agentId: string }) {
                 )}
               </div>
             </div>
-          </Panel>
-        </div>
-
-        <div className="grid min-h-[520px] gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <Panel
-            title="Execution logs"
-            action={
-              <div className="flex items-center gap-2">
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="h-8 w-[128px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All statuses</SelectItem>
-                    <SelectItem value="success">Success</SelectItem>
-                    <SelectItem value="warning">Warning</SelectItem>
-                    <SelectItem value="error">Error</SelectItem>
-                    <SelectItem value="failed">Failed</SelectItem>
-                    <SelectItem value="running">Running</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            }
-          >
-            <div className="relative mb-3">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search action, message, session, or status..."
-                className="h-9 pl-8"
-              />
-            </div>
-            <ScrollArea className="h-[420px] pr-3">
-              {filteredLogs.length ? (
-                <div className="space-y-2">
-                  {filteredLogs.map((log) => (
-                    <button
-                      key={log.id}
-                      type="button"
-                      onClick={() => setSelectedLogId(log.id)}
-                      className={cn(
-                        "w-full rounded-lg border border-border bg-background p-3 text-left transition hover:bg-muted/40",
-                        selectedLog?.id === log.id &&
-                          "border-primary/50 bg-primary/5",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {log.action || "Agent event"}
-                          </p>
-                          <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-                            {log.message || "No message recorded"}
-                          </p>
-                        </div>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "shrink-0 rounded-md",
-                            observabilityStatusClass(log.status),
-                          )}
-                        >
-                          {log.status}
-                        </Badge>
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>{compactTime(log.createdAt)}</span>
-                        <span>{formatMs(log.responseTimeMs)}</span>
-                        {log.sessionId && (
-                          <span>Session {shortId(log.sessionId)}</span>
-                        )}
-                        {!!log.tools?.length && (
-                          <span>{log.tools.length} tool events</span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <EmptyObservabilityState
-                  text={
-                    loading
-                      ? "Loading observability data..."
-                      : "No logs match the current filters."
-                  }
-                />
-              )}
-            </ScrollArea>
-          </Panel>
-
-          <Panel title="Event inspector">
-            {selectedLog ? (
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between gap-3">
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "rounded-md",
-                        observabilityStatusClass(selectedLog.status),
-                      )}
-                    >
-                      {statusIsBad(selectedLog.status) ? (
-                        <XCircle className="mr-1 h-3 w-3" />
-                      ) : (
-                        <CheckCircle2 className="mr-1 h-3 w-3" />
-                      )}
-                      {selectedLog.status}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {relative(selectedLog.createdAt)}
-                    </span>
-                  </div>
-                  <h3 className="mt-3 text-base font-semibold">
-                    {selectedLog.action || "Agent event"}
-                  </h3>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {selectedLog.message ||
-                      "No message was recorded for this event."}
-                  </p>
-                </div>
-
-                <div className="grid gap-2 text-sm">
-                  <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
-                    <span className="text-muted-foreground">Response time</span>
-                    <span className="font-medium">
-                      {formatMs(selectedLog.responseTimeMs)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
-                    <span className="text-muted-foreground">Log ID</span>
-                    <span className="font-mono text-xs">
-                      {shortId(selectedLog.logId)}
-                    </span>
-                  </div>
-                  {selectedLog.sessionId && (
-                    <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
-                      <span className="text-muted-foreground">Session</span>
-                      <span className="font-mono text-xs">
-                        {shortId(selectedLog.sessionId)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
-                    Tools in this event
-                  </p>
-                  {selectedLogTools.length ? (
-                    <div className="space-y-2">
-                      {selectedLogTools.map((tool, index) => (
-                        <div
-                          key={`${tool.name}-${index}`}
-                          className="rounded-md border border-border p-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-medium">
-                              {tool.name}
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                "rounded-md",
-                                observabilityStatusClass(tool.status),
-                              )}
-                            >
-                              {tool.status}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {tool.summary ||
-                              `${formatMs(tool.duration)} recorded duration`}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-                      No embedded tool data on this log.
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
-                    Raw event
-                  </p>
-                  <pre className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 text-xs">
-                    {JSON.stringify(selectedLog, null, 2)}
-                  </pre>
-                </div>
-              </div>
-            ) : (
-              <EmptyObservabilityState text="Select a log to inspect it." />
-            )}
           </Panel>
         </div>
 

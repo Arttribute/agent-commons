@@ -39,6 +39,29 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect(await service.getSessionsByInitiator({ initiator: 'usr_alice' })).toHaveLength(4);
   });
 
+  it('orders Copilot recents by real turns, leaving empty and damaged sessions last', async () => {
+    await client.unsafe(`
+      insert into session (agent_id,initiator,initiator_type,title,history,updated_at) values
+        ('active_agent','usr_recent','web','Empty','[]',null),
+        ('active_agent','usr_recent','web','Invalid','{}',now()),
+        ('active_agent','usr_recent','web','Bad time','[{"role":"user","content":"Hi","timestamp":"2026-13-54T22:00:00Z"}]',now()),
+        ('active_agent','usr_recent','web','No turn','[{"role":"system","content":"Agent","timestamp":"2026-12-11T10:00:00Z"}]',now()),
+        ('active_agent','usr_recent','web','Renamed today','[{"role":"human","content":"Hi","timestamp":"2026-01-01T00:00:00Z"}]',now()),
+        ('active_agent','usr_recent','web','New chat','[{"role":"user","content":"Hello","timestamp":"2026-02-01T00:00:00Z"},{"role":"ai","content":"Hi","timestamp":"2026-03-01T12:00:00Z"},{"role":"tool","timestamp":"2026-03-02T12:00:00Z"}]',null),
+        ('active_agent','usr_recent','cli','Other product','[{"role":"user","content":"Hello","timestamp":"2026-07-01T00:00:00Z"}]',now());
+    `);
+    const scope = { agentId: 'active_agent', initiator: 'usr_recent', commonsSurface: true };
+    const sessions = await service.getSessionsByAgentAndInitiator({ ...scope, messageActivity: true });
+    expect(sessions).toHaveLength(6);
+    expect(sessions.slice(0, 2).map((row) => row.title)).toEqual(['New chat', 'Renamed today']);
+    expect(sessions[0]).toHaveProperty('lastMessageAt', '2026-03-01T12:00:00.000Z');
+    for (const row of sessions.slice(2)) expect(row).toHaveProperty('lastMessageAt', null);
+    for (const row of sessions) expect(row).not.toHaveProperty('history');
+    const ordinary = await service.getSessionsByAgentAndInitiator(scope);
+    expect(ordinary[0]).not.toHaveProperty('lastMessageAt');
+    expect(ordinary[0].updatedAt).not.toBeNull();
+  });
+
   it('applies the same product boundary to personalized chat suggestions', async () => {
     const invoke = jest.fn().mockResolvedValue({ content: '{"suggestions":[{"text":"Research a topic","kind":"research"}]}' });
     const suggestions = new SessionSuggestionsService(db, { build: () => ({ invoke }) } as any);
