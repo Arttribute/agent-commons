@@ -1677,7 +1677,7 @@ function EmptyObservabilityState({ text }: { text: string }) {
   );
 }
 
-export function ObservabilityView({ agentId }: { agentId: string }) {
+export function ObservabilityView({ agentId, workspaceId }: { agentId: string; workspaceId?: string | null }) {
   const [range, setRange] = useState<ObservabilityRange>("24h");
   const [payload, setPayload] = useState<ObservabilityPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1730,7 +1730,7 @@ export function ObservabilityView({ agentId }: { agentId: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" className="h-9">
-            <Link href={`/developers/logs?view=agents&agent=${encodeURIComponent(agentId)}&range=${range}`}>View logs</Link>
+            <Link href={`/developers/logs?view=agents&workspace=${encodeURIComponent(workspaceId || "personal")}&agent=${encodeURIComponent(agentId)}&range=${range}`}>View logs</Link>
           </Button>
           <Select
             value={range}

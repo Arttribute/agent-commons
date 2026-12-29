@@ -55,7 +55,9 @@ export function TestPanel({ workflowId }: TestPanelProps) {
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("run");
   const [open, setOpen] = useState(false);
-  const { nodes, edges } = useWorkflowStore();
+  const { nodes, edges, workflow } = useWorkflowStore();
+  const logWorkspace = workflow?.workflowId === workflowId && workflow.ownerType === "user" && workflow.ownerId?.startsWith("wsp_")
+    ? workflow.ownerId : "personal";
 
   const { execution: streamExecution, done: streamDone } = useWorkflowExecutionStream(
     pendingExecutionId ? workflowId : undefined,
@@ -349,7 +351,7 @@ export function TestPanel({ workflowId }: TestPanelProps) {
           </TabsList>
           <Button asChild size="sm" variant="outline" className="h-8 text-xs">
             <Link
-              href={`/developers/logs?view=workflows&workflow=${encodeURIComponent(workflowId)}`}
+              href={`/developers/logs?view=workflows&workspace=${encodeURIComponent(logWorkspace)}&workflow=${encodeURIComponent(workflowId)}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open workflow logs in a new tab"
