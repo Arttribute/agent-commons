@@ -116,7 +116,7 @@ export function AutomationVisual() {
       <div className="absolute left-[46%] top-[28%] h-48 w-48 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-100/50 blur-3xl" />
       <div className="absolute bottom-[18%] left-[16%] h-28 w-28 rounded-full bg-brand-lilac/15 blur-3xl" />
 
-      <div className="pointer-events-none absolute left-0 top-0 z-20 flex items-center gap-1 rounded-2xl border border-stone-200 bg-white/95 p-1.5 shadow-floating backdrop-blur">
+      <div className="pointer-events-none absolute left-0 top-0 z-20 flex items-center gap-1 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-floating clay-panel">
         <span className="flex h-9 items-center gap-2 rounded-xl px-3 text-xs font-medium text-stone-800">
           <Workflow className="h-4 w-4 text-stone-500" />
           Support triage
@@ -155,7 +155,7 @@ export function AutomationVisual() {
         <TasksVisual />
       </div>
 
-      <div className="pointer-events-none absolute bottom-1 right-0 z-20 hidden items-center gap-2 rounded-xl border border-stone-200 bg-white/95 px-3 py-2 text-[10px] font-medium text-emerald-700 shadow-card backdrop-blur sm:flex">
+      <div className="pointer-events-none absolute bottom-1 right-0 z-20 hidden items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 text-[10px] font-medium text-emerald-700 shadow-card clay-panel sm:flex">
         <Check className="h-3.5 w-3.5" /> 24 runs completed
       </div>
     </div>

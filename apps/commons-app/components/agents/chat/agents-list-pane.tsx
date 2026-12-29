@@ -91,7 +91,7 @@ export function AgentsListPane({
   }, [agents, sessions, runs, query]);
 
   return (
-    <aside className={cn("glass-pane flex h-full min-h-0 flex-col bg-white", className)} aria-label="Agents">
+    <aside className={cn("clay-pane flex h-full min-h-0 flex-col bg-white", className)} aria-label="Agents">
       <header className="flex h-14 shrink-0 items-center gap-1 px-2 sm:px-3">
         <MobileMenuButton />
         {searching ? (

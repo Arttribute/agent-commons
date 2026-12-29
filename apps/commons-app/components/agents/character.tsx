@@ -2,18 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Presence } from "@agent-commons/sdk/presence";
-import type { Agent, Phase, View, Facing } from "@/lib/commons-motion/agent";
-import { resolve } from "@/lib/commons-motion/look";
-import { motionLook, type Character } from "@/lib/agent-look";
+import type { Agent, Phase, View } from "@/lib/commons-motion/agent";
+import { avatarSide, motionLook, type AvatarSide, type Character } from "@/lib/agent-look";
 import { cn } from "@/lib/utils";
 
 type Drawing = { agent: Agent; follow: typeof import("@/lib/commons-motion/follow").follow };
 
-export function CharacterCanvas({ look, view = "face", facing = resolve({ preset: look.preset }).build?.facing ?? "left", live = true, stage,
+export function CharacterCanvas({ look, view = "face", facing = avatarSide(look), live = true, stage,
   voice = false, phase = "idle", className, interactive = false, approval = false }: {
   look: Character;
   view?: View;
-  facing?: Facing;
+  facing?: AvatarSide;
   live?: boolean;
   stage?: Presence;
   voice?: boolean;
@@ -49,7 +48,8 @@ export function CharacterCanvas({ look, view = "face", facing = resolve({ preset
   }, [drawing, look, interactive]);
   useEffect(() => { drawing?.agent.setView(view); }, [drawing, view]);
   useEffect(() => {
-    if (drawing && facing !== drawing.agent.facing) drawing.agent.setFacing(facing);
+    // The animated turn passes through a straight-on pose. Switch sides directly.
+    if (drawing && facing !== drawing.agent.facing) drawing.agent.setFacing(facing, true);
   }, [drawing, facing]);
   useEffect(() => {
     if (!drawing) return;

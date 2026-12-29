@@ -1320,7 +1320,7 @@ export default function ChatInputBox({
     <ComposerSurface
       ref={containerRef}
       className={cn(
-        !isDragging && "glass-accent",
+        !isDragging && "clay-composer",
         "relative rounded-2xl bg-white border border-stone-300 shadow-composer transition-colors",
         compact && "rounded-[22px] border-border shadow-card",
         isDragging && "border-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/20",

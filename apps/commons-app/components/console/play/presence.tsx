@@ -6,8 +6,8 @@ import { RotateCcw } from "lucide-react";
 import { CharacterCanvas } from "@/components/agents/character";
 import { Choices, labelOf, LookControls } from "@/components/agents/look-controls";
 import { Button } from "@/components/ui/button";
-import { presetLook } from "@/lib/agent-look";
-import { MOODS, type View, type Facing } from "@/lib/commons-motion/agent";
+import { avatarSide, presetLook, type AvatarSide } from "@/lib/agent-look";
+import { MOODS, type View } from "@/lib/commons-motion/agent";
 import { WORK, type WorkKind } from "@/lib/commons-motion/work";
 import { ConsoleLink } from "../context";
 import { useKept } from "./call";
@@ -23,7 +23,8 @@ export function PresencePlay({ projectId }: { projectId?: string }) {
   const state = useSyncExternalStore(stage.subscribe, stage.get, stage.get);
   const [look, setLook] = useKept(`character:${projectId}`, () => presetLook("plain"));
   const [view, setView] = useState<View>("face");
-  const [facing, setFacing] = useState<Facing>("left");
+  const [side, setFacing] = useState<AvatarSide>();
+  const facing = side ?? avatarSide(look);
   const [tab, setTab] = useState<"expression" | "work" | "voice">("expression");
   const [phase, setPhase] = useState<PresencePhase>("idle");
   const [volume, setVolume] = useState(65);
@@ -46,6 +47,7 @@ export function PresencePlay({ projectId }: { projectId?: string }) {
   };
   const reset = () => {
     stage.reset();
+    setFacing(undefined);
     setPhase("idle");
     setVolume(65);
     setTone(40);
@@ -82,7 +84,7 @@ call.on("ended", detach);` },
       ]}
       settings={<>
         <LookControls look={look} onChange={setLook} compact />
-        <div><p className="mb-2 text-sm font-medium">Facing</p><Choices label="Facing" options={["left", "center", "right"] as const} value={facing} onChange={setFacing} /></div>
+        <div><p className="mb-2 text-sm font-medium">Facing</p><Choices label="Facing" options={["left", "right"] as const} value={facing} onChange={setFacing} /></div>
         <ConsoleLink className="block text-sm underline underline-offset-4" href="/developers/play/live">Try a metered live call</ConsoleLink>
       </>}>
       <div className="flex min-h-0 flex-1 flex-col">

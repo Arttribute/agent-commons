@@ -10,6 +10,10 @@ import { type Part, beziersTo, REST, RAISED, armAngle, liftFor, shoulder, drawAr
 import { drawLaptop, drawPad, drawTool, type ToolName } from './tools';
 import { WORK, drawWork, kindForTool, swing, tipAt, type WorkKind, type WorkStage } from './work';
 
+// The drawing is mirrored for right-facing poses. Limit head movement toward
+// the camera so even a strong expression keeps the side of the head visible.
+const posedYaw = (rest: number, motion: number) => Math.min(rest * .7, rest + motion);
+
 /** Which way the mascot is turned, as you see it on the screen. The supplied drawings face left. */
 export type Facing = 'left' | 'center' | 'right';
 /** eyes: only the eyes, for small places. face: the head. body: everything. */
@@ -407,8 +411,8 @@ export class Agent {
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = k * k * (3 - 2 * k); g.drawImage(p, 0, 0); g.restore();
   }
   /** The head as it stands on the body right now. */
-  private headAt(b: BodyAt) { const x = this.pose.x, tn = this.turn(), q = restOf(tn), o = headShift(tn); return { x: x[HX] + o[0] + x[LEAN] + b.hip, y: x[HY] + o[1] + b.y + x[SINK], yaw: q.yaw + x[YAW], pitch: q.pitch + x[NOD], roll: q.roll + x[ROLL] }; }
-  private shoulders(b: BodyAt) { const B = rig.b; hold.at = null; if (B?.collar) { hold.at = collarOn(B, headView(this.headAt(b)), b.turn); return { L: chestAt(B, b, mix(-.86, -.8, b.turn), .16), R: chestAt(B, b, mix(.86, .8, b.turn), .16) }; } if (B && !B.torso) { const x = this.pose.x, tn = this.turn(), q = restOf(tn), o = headShift(tn), v = headView({ x: x[HX] + o[0] + x[LEAN], y: x[HY] + o[1] + b.y + x[SINK], yaw: q.yaw + x[YAW], pitch: q.pitch + x[NOD], roll: q.roll + x[ROLL] * .4 }), w = B.head.w / 2; return { L: v.P(-w * .98, 128, 280), R: v.P(w * .97, mix(128, 62, tn), 280) }; } return { L: warp(b, ...shoulder('L', this.rise[0], b.turn)), R: warp(b, ...shoulder('R', this.rise[1], b.turn)) }; }
+  private headAt(b: BodyAt) { const x = this.pose.x, tn = this.turn(), q = restOf(tn), o = headShift(tn); return { x: x[HX] + o[0] + x[LEAN] + b.hip, y: x[HY] + o[1] + b.y + x[SINK], yaw: posedYaw(q.yaw, x[YAW]), pitch: q.pitch + x[NOD], roll: q.roll + x[ROLL] }; }
+  private shoulders(b: BodyAt) { const B = rig.b; hold.at = null; if (B?.collar) { hold.at = collarOn(B, headView(this.headAt(b)), b.turn); return { L: chestAt(B, b, mix(-.86, -.8, b.turn), .16), R: chestAt(B, b, mix(.86, .8, b.turn), .16) }; } if (B && !B.torso) { const x = this.pose.x, tn = this.turn(), q = restOf(tn), o = headShift(tn), v = headView({ x: x[HX] + o[0] + x[LEAN], y: x[HY] + o[1] + b.y + x[SINK], yaw: posedYaw(q.yaw, x[YAW]), pitch: q.pitch + x[NOD], roll: q.roll + x[ROLL] * .4 }), w = B.head.w / 2; return { L: v.P(-w * .98, 128, 280), R: v.P(w * .97, mix(128, 62, tn), 280) }; } return { L: warp(b, ...shoulder('L', this.rise[0], b.turn)), R: warp(b, ...shoulder('R', this.rise[1], b.turn)) }; }
   private bodyAt(): BodyAt { const x = this.pose.x, s = x[STAND], air = 1 - s, calm = this.reduced ? 0 : 1, up = Math.min(0, this.hop.x[0]), bob = (Math.sin(this.t * 1.55) * 7 * calm - 0) * air, kick = Math.sin(this.t * 1.55 - .9) * 5 * air * calm; return { hip: this.weight.x[0] * (rig.b ? rig.b.torso ? 13 : 0 : 10) * (1 - air * .6), turn: clamp(this.turn() * (1 - x[YAW] * .9)), x: 0, y: bob + up, lean: x[LEAN], sink: x[SINK], stand: s, footL: [kick * .8, kick * .5], footR: [kick * .5, -kick * .5] }; }
 
   // ---- Drawing --------------------------------------------------------------------------------------------------------------------
@@ -442,7 +446,7 @@ export class Agent {
       if (pr > .02 && (j ?? this.ghost)) { const p = (j ?? this.ghost)!.p, w = 170; g.globalAlpha = clamp(pr); line(g, 'rgba(128,128,136,.35)', 11, -w / 2, 94, w / 2, 94); if (p > .01) line(g, l.colors.accent, 11, -w / 2, 94, -w / 2 + w * p, 94); g.globalAlpha = 1; }
       if (this.ask) this.badge(g, 178, -66, .62); this.drawBits(g); this.drawZ(g, 150, -40, .55); return;
     }
-    const x = this.pose.x, body = this.bodyAt(), face = this.view === 'face', by = face ? this.hop.x[0] * .4 : body.y; const q0 = restOf(tn), h = this.headNow = { x: x[HX] + headShift(tn)[0] + (face ? 0 : x[LEAN] + body.hip), y: x[HY] + headShift(tn)[1] + by + (face ? 0 : x[SINK]), yaw: q0.yaw + x[YAW], pitch: q0.pitch + x[NOD], roll: q0.roll + x[ROLL] * (B && !B.torso ? .4 : 1) }, v = headView(h);
+    const x = this.pose.x, body = this.bodyAt(), face = this.view === 'face', by = face ? this.hop.x[0] * .4 : body.y; const q0 = restOf(tn), h = this.headNow = { x: x[HX] + headShift(tn)[0] + (face ? 0 : x[LEAN] + body.hip), y: x[HY] + headShift(tn)[1] + by + (face ? 0 : x[SINK]), yaw: posedYaw(q0.yaw, x[YAW]), pitch: q0.pitch + x[NOD], roll: q0.roll + x[ROLL] * (B && !B.torso ? .4 : 1) }, v = headView(h);
     if (this.rings) this.drawRings(g, v);
     if (face) { this.headParts(g, v, l, f, h.roll, tn); const F = this.frameBox; if (this.ask) { const k = B ? (F[2] - F[0]) / 640 : 1; this.badge(g, B ? F[2] - 58 * k : 872, B ? F[1] + 60 * k : 246, 1.1 * k); }; this.drawBits(g); this.drawZ(g, B ? F[2] - 90 : 850, B ? F[1] + 130 : 262, 1); return; }
 

@@ -23,7 +23,7 @@ export default function SpaceAuthPlaceholder({
   if (!walletAddress) {
     return (
       <div className="w-full h-full flex items-center justify-center">
-        <div className="max-w-md p-6 rounded-lg text-center border bg-white/50 backdrop-blur">
+        <div className="max-w-md p-6 rounded-lg text-center border bg-white clay-panel">
           <h3 className="text-lg font-semibold mb-2">
             Sign in to join this space
           </h3>

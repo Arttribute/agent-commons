@@ -570,7 +570,7 @@ export function CanvasViewer({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="pointer-events-auto flex h-10 max-w-[280px] items-center gap-2 rounded-xl border border-stone-200/80 bg-white/95 pl-3 pr-2 text-sm text-stone-900 shadow-floating backdrop-blur hover:bg-white"
+                    className="pointer-events-auto flex h-10 max-w-[280px] items-center gap-2 rounded-xl border border-stone-200 bg-white pl-3 pr-2 text-sm text-stone-900 shadow-floating clay-panel hover:bg-white"
                   >
                     <ArtifactIcon artifact={artifactLike} className="h-4 w-4 shrink-0 text-stone-500" strokeWidth={1.75} />
                     <span className="min-w-0 truncate">{preview?.name ?? known?.name ?? "Opening…"}</span>

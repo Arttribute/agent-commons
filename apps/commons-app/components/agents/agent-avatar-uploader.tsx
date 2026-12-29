@@ -104,7 +104,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
           </span>
         </button>
       </DialogTrigger>
-      <DialogContent overlayClassName="z-[85] bg-black/50 backdrop-blur-sm" className="z-[86] flex max-h-[92dvh] w-[calc(100%-2rem)] max-w-[32rem] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:rounded-3xl" onOpenAutoFocus={(event) => event.preventDefault()}>
+      <DialogContent overlayClassName="z-[85] bg-black/50" className="z-[86] flex max-h-[92dvh] w-[calc(100%-2rem)] max-w-[32rem] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:rounded-3xl" onOpenAutoFocus={(event) => event.preventDefault()}>
         <div className="relative flex shrink-0 flex-col items-center gap-2 border-b border-border px-5 pb-4 pt-3"
           style={{ background: photo ? undefined : `radial-gradient(ellipse at top, ${look.accent}18, transparent 75%)` }}>
           <DialogTitle className="sr-only">Customize agent</DialogTitle>

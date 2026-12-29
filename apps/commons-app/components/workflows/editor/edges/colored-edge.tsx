@@ -75,7 +75,7 @@ export const ColoredEdge = memo(
               }}
               className="nodrag nopan"
             >
-              <div className="flex items-center gap-1 rounded-full border border-border/70 bg-background/95 px-2 py-0.5 text-[10px] font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
+              <div className="flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground shadow-card clay-panel">
                 <span
                   className="h-1.5 w-1.5 rounded-full"
                   style={{

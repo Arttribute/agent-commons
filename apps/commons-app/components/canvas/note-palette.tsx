@@ -36,7 +36,7 @@ export function NotePalette({
 
   return (
     <div
-      className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-stone-200/80 bg-white/95 p-1 shadow-floating backdrop-blur"
+      className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-stone-200 bg-white p-1 shadow-floating clay-panel"
       style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
     >
       <button

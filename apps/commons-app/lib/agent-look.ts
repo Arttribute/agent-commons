@@ -38,6 +38,15 @@ export function defaultLook(id: string): Character {
   return { ...presetLook("plain"), accent: accents[n % accents.length], face: faces[(n >>> 12) % faces.length] };
 }
 
+export type AvatarSide = "left" | "right";
+
+/** Keep the supplied pose for each character. Plain faces alternate between
+ * the two three-quarter poses and keep their direction after saving. */
+export function avatarSide({ preset, face }: Pick<Character, "preset" | "face">): AvatarSide {
+  if (preset !== "plain") return resolve({ preset }).build?.facing ?? "left";
+  return faces.indexOf(face) % 2 === 1 ? "right" : "left";
+}
+
 export function shuffleLook(): Character {
   return defaultLook(String(Math.random()));
 }
