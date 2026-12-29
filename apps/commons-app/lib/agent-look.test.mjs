@@ -60,7 +60,7 @@ test("preserve permanent photos, reject malformed faces, temporary previews and 
     assert.equal(readLook(photo), undefined);
   }
   const url = faceUrl(presetLook("plain"));
-  for (const value of [null, "", "/commons-copilot.png", "/ac-icon.svg", "blob:tmp", "javascript:void(0)",
+  for (const value of [null, "", "blob:tmp", "javascript:void(0)",
     url.replace("sweet", "unknown"), url.replace("ffffff", 'ff0000"'), url.replace(".png", "-etc.png"), url + "#v1-x",
   ]) {
     assert.equal(readLook(value), undefined);
@@ -77,4 +77,22 @@ test("small controls are supersampled and previews never undershoot the display 
       assert.ok(width >= size * density && height >= size / 2 * density);
     }
   }
+});
+
+test("Commons Copilot uses the exact plain preset and respects custom appearances", () => {
+  for (const icon of [
+    "/commons-copilot.png", "commons-copilot.png?v=1", "/ac-icon.svg",
+    "https://www.agentcommons.io/commons-copilot.png", "https://staging.agentcommons.io/ac-icon.svg",
+  ]) {
+    const look = readLook(icon);
+    assert.deepEqual(look, presetLook("plain"));
+    assert.equal(avatarSide(look), "left");
+    assert.equal(portrait(icon), undefined);
+  }
+  for (const photo of ["/photos/commons-copilot.png", "https://cdn.example.org/commons-copilot.png"]) {
+    assert.equal(portrait(photo), photo);
+    assert.equal(readLook(photo), undefined);
+  }
+  const custom = presetLook("musician");
+  assert.deepEqual(readLook(faceUrl(custom)), custom);
 });
