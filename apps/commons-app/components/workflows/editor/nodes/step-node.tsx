@@ -84,7 +84,7 @@ export const StepNode = memo(({ id, data, selected, type }: NodeProps<StepNodeDa
             name={data.label}
             src={data.agentAvatar}
             size={23}
-            className="pointer-events-none absolute -right-2 -top-2 border-2 border-background shadow-sm"
+            className="pointer-events-none absolute -right-2 -top-2"
           />
         )}
 
@@ -131,7 +131,7 @@ export const StepNode = memo(({ id, data, selected, type }: NodeProps<StepNodeDa
           blocks the canvas; only the Details button takes pointer events. */}
       <div
         className={cn(
-          "pointer-events-none mt-1.5 flex max-w-[200px] flex-col gap-0.5 rounded-lg border border-border bg-background px-2 py-1.5 shadow-card clay-panel transition-opacity duration-150",
+          "pointer-events-none mt-1.5 flex max-w-[200px] flex-col gap-0.5 rounded-lg border border-border/70 bg-background/95 px-2 py-1.5 shadow-sm backdrop-blur-sm transition-opacity duration-150",
           selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}
       >

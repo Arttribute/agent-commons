@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import {
   getIntenseGradientForKey,
   getShapesForKey,
@@ -112,7 +113,10 @@ export function SpaceCard({ space }: SpaceCardProps) {
               {(space.members || []).slice(0, 3).map((m, idx) => (
                 <div
                   key={`${m.memberType}-${m.memberId}-${idx}`}
-                  className="inline-flex items-center justify-center rounded-full shadow-sm transition-transform hover:scale-110 hover:z-10 border border-border bg-white p-0.5"
+                  className={cn(
+                    "inline-flex items-center justify-center transition-transform hover:scale-110 hover:z-10",
+                    m.memberType !== "agent" && "rounded-full border border-border bg-white p-0.5 shadow-sm",
+                  )}
                   style={{ width: 26, height: 26, zIndex: 3 - idx }}
                 >
                   {m.memberType === "agent"

@@ -9,7 +9,6 @@ import {
   Loader2,
   MessageSquarePlus,
   Settings2,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { CommonAgent } from "@/types/agent";
@@ -18,7 +17,7 @@ import { AgentProvider, useAgentContext } from "@/context/AgentContext";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { localConversationToSession } from "@/lib/local-agent-adapter";
-import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { AgentAvatar, FloatingAgentAvatar } from "@/components/agents/agent-avatar";
 import { CharacterCanvas } from "@/components/agents/character";
 import { presetLook } from "@/lib/agent-look";
 import { useAgentPresence } from "@/lib/agent-presence";
@@ -397,8 +396,8 @@ function FloatingCommonsCopilotInner() {
           className={cn(
             "fixed z-40 transition motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             isDevelopers
-              ? "bottom-3 right-3 h-14 w-14 rounded-xl drop-shadow-md dark:drop-shadow-[0_1px_3px_rgba(255,255,255,0.3)] sm:bottom-4 sm:right-4 sm:h-[76px] sm:w-[76px]"
-              : "bottom-5 right-5 rounded-full border border-border bg-background p-1 shadow-lg hover:shadow-xl",
+              ? "bottom-3 right-3 h-12 w-12 rounded-xl drop-shadow-md dark:drop-shadow-[0_1px_3px_rgba(255,255,255,0.3)] sm:bottom-4 sm:right-4 sm:h-[60px] sm:w-[60px]"
+              : "bottom-5 right-5 inline-flex rounded-lg p-1",
             // On phones a chat's composer owns the bottom edge.
             pathname.startsWith("/sessions/") && "max-md:hidden",
           )}
@@ -406,18 +405,11 @@ function FloatingCommonsCopilotInner() {
           {isDevelopers ? (
             <DeveloperCopilot agentId={copilot?.agentId} />
           ) : (
-            <AgentAvatar
+            <FloatingAgentAvatar
               agentId={copilot?.agentId}
               name={copilot?.name || "Commons Copilot"}
               src={copilot?.avatar}
-              facing="left"
-              size={52}
             />
-          )}
-          {!isDevelopers && (
-            <span className="absolute -left-1 -top-1 rounded-full bg-foreground p-1 text-background shadow">
-              <Sparkles className="h-3 w-3" />
-            </span>
           )}
           {pending.length > 0 && (
             <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">

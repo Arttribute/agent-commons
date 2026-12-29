@@ -15,7 +15,7 @@ export default async function PlansPage() {
   return (
     <div className="min-h-screen bg-background">
       {/* Minimal top bar: back button left, brand top right */}
-      <div className="sticky top-0 z-10 flex items-center justify-between bg-background px-4 py-3 clay-panel">
+      <div className="sticky top-0 z-10 flex items-center justify-between bg-background/95 px-4 py-3 backdrop-blur">
         <BackButton />
         <CommonsLogo className="mr-2 h-8 w-auto shrink-0 rounded-md object-contain" />
       </div>

@@ -92,7 +92,7 @@ function DragItem({ node, hideBadge }: { node: PaletteNode; hideBadge?: boolean 
         )}
       >
         {node.dragData.agentId || node.agentAvatar ? (
-          <AgentAvatar agentId={node.dragData.agentId} name={node.label} src={node.agentAvatar} size={14} bordered={false} />
+          <AgentAvatar agentId={node.dragData.agentId} name={node.label} src={node.agentAvatar} size={14} />
         ) : node.brand ? (
           <node.brand.icon
             size={14}

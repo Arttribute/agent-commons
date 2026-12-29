@@ -326,7 +326,7 @@ export function MediaStage({
         className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center px-4 transition-[padding] duration-200"
         style={{ paddingRight: Math.max(16, dockInset) }}
       >
-        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-stone-200 bg-white p-2 shadow-floating clay-panel">
+        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-stone-200/80 bg-white/95 p-2 shadow-floating backdrop-blur">
           <div className="flex items-center gap-1.5 px-1 pb-2">
             <button
               type="button"

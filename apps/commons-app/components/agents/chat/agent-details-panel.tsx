@@ -54,7 +54,7 @@ function Row({ icon: Icon, label, value, onClick }: { icon: LucideIcon; label: s
 }
 
 function RowGroup({ children }: { children: React.ReactNode }) {
-  return <ul className="clay-panel divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-white shadow-card">{children}</ul>;
+  return <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-white">{children}</ul>;
 }
 
 function formatInterval(seconds?: number) {
@@ -174,7 +174,7 @@ export function AgentDetailsPanel({
         </div>
 
         <div className="sticky top-0 z-10 bg-page px-4 pb-3">
-          <div className="flex gap-1 rounded-full bg-muted p-1 shadow-field" role="tablist" aria-label="Agent info">
+          <div className="flex gap-1 rounded-full bg-muted p-1" role="tablist" aria-label="Agent info">
             {TABS.map(([key, label]) => (
               <button
                 key={key}
@@ -184,7 +184,7 @@ export function AgentDetailsPanel({
                 onClick={() => onTab(key)}
                 className={cn(
                   "flex-1 rounded-full px-3 py-1 text-xs transition-colors",
-                  tab === key ? "clay-control bg-background font-medium" : "text-muted-foreground hover:text-foreground",
+                  tab === key ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
@@ -198,7 +198,7 @@ export function AgentDetailsPanel({
             <button
               type="button"
               onClick={() => onOpenSection("instructions")}
-              className="clay-panel block w-full rounded-xl border border-border bg-white shadow-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+              className="block w-full rounded-xl border border-border bg-white px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
             >
               <span className="flex items-center justify-between text-xs text-muted-foreground">
                 Instructions

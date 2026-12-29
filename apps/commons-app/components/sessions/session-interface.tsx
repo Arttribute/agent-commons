@@ -576,7 +576,7 @@ export default function SessionInterfaceImproved({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
               <div className="w-full max-w-[46rem]">
-                <div className="mb-6 flex items-center gap-4">
+                <div className="mb-6 flex flex-col items-center gap-4 text-center">
                   <AgentAvatar
                     agentId={agentId}
                     name={agent?.name}
@@ -639,7 +639,7 @@ export default function SessionInterfaceImproved({
                   <div className="space-y-6">
                     {composerVariant === "compact" ? (
                       // A new chat introduces the agent, like opening a contact.
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-col items-center gap-3 text-center">
                         <AgentAvatar agentId={agentId} name={agent?.name} src={(agent as any)?.avatar} size={64} />
                         <div className="max-w-sm">
                           <p className="text-base font-medium">{agent?.name}</p>
@@ -649,7 +649,7 @@ export default function SessionInterfaceImproved({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-4">
+                      <div className="flex flex-col items-center gap-4 text-center">
                         <AgentAvatar
                           agentId={agentId}
                           name={agent?.name}
@@ -668,7 +668,7 @@ export default function SessionInterfaceImproved({
                         // Narrow surfaces stack starters one per row; chat
                         // surfaces wrap them as pills; wide surfaces use the
                         // centered layout above instead.
-                        className={composerVariant === "compact" ? "flex flex-wrap gap-2" : "grid w-full grid-cols-1 gap-2"}
+                        className={composerVariant === "compact" ? "flex flex-wrap justify-center gap-2" : "grid w-full grid-cols-1 gap-2"}
                       >
                         {conversationStarters.map((starter) => (
                           <button

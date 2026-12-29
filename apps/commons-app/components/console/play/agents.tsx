@@ -120,7 +120,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
           {failed ? <Problem retry={reload}>{failed}</Problem> : !agents ? <Waiting rows={3} />
             : !agent ? <Empty bare icon={Bot} title="Create your first agent" docs="agents" action={<Button className="h-9 rounded-lg" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} />New agent</Button>}>An agent has instructions, tools and a memory of its own. Your app sends it messages and gets answers back.</Empty>
             : !talk.turns.length && <Starters title={`Run ${agent.name}`} text="Watch it think, use its tools and answer." items={["What can you help me with?", "Find three recent articles about solar power in Kenya and sum them up.", "Write a short plan for launching a newsletter, then turn it into a checklist."]} onPick={(idea) => { setDraft(idea); box.current?.focus(); }} />}
-          {talk.turns.map((turn) => turn.role === "user" ? <p key={turn.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-indigo-100 px-4 py-2.5 text-sm leading-6 text-stone-900 dark:bg-secondary dark:text-secondary-foreground">{turn.text}</p> : (
+          {talk.turns.map((turn) => turn.role === "user" ? <p key={turn.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-indigo-100 px-4 py-2.5 text-sm leading-6 text-stone-900 dark:bg-indigo-950/60 dark:text-stone-100">{turn.text}</p> : (
             <div key={turn.id} className="space-y-3">
               {turn.steps.length > 0 && <ol className="space-y-1">{turn.steps.map((step) => <StepRow key={step.id} step={step} />)}</ol>}
               {turn.text && <Answer>{turn.text}</Answer>}

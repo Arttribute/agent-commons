@@ -1339,7 +1339,7 @@ export function SkillsView({
             />
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex rounded-lg bg-muted p-1 shadow-field">
+            <div className="flex rounded-lg bg-muted p-1">
               {(["assigned", "all"] as const).map((value) => (
                 <button
                   key={value}
@@ -1348,7 +1348,7 @@ export function SkillsView({
                   className={cn(
                     "rounded-md px-3 py-1.5 text-xs capitalize",
                     view === value
-                      ? "clay-control bg-background font-medium"
+                      ? "bg-background font-medium shadow-sm"
                       : "text-muted-foreground",
                   )}
                 >

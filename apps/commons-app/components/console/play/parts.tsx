@@ -67,7 +67,7 @@ export function ModelPicker({ catalog, kinds, value, onChange, className, label 
     // so the drawer lets wheel and touch gestures reach the model list.
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={`${label}: ${chosen?.name ?? "choose"}`} className={cn("clay-control flex h-9 min-w-0 items-center gap-2 rounded-lg border border-input bg-white px-2.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
+        <button type="button" aria-label={`${label}: ${chosen?.name ?? "choose"}`} className={cn("flex h-9 min-w-0 items-center gap-2 rounded-lg border border-input bg-white px-2.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
           {chosen && <MakerIcon maker={chosen.maker} size={16} />}<span className="min-w-0 flex-1 truncate text-left">{chosen?.name ?? "Choose a model"}</span><ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </button>
       </PopoverTrigger>

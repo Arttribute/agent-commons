@@ -103,7 +103,7 @@ function PortList({
       </div>
 
       {ports.length === 0 ? (
-        <p className="px-1 py-1.5 text-[11px] text-muted-foreground">{emptyText}</p>
+        <p className="px-1 py-1.5 text-[11px] text-muted-foreground/70">{emptyText}</p>
       ) : (
         <div className="mt-1 space-y-0.5">
           {ports.map((port) => {

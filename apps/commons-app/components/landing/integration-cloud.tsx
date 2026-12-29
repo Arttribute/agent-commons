@@ -74,7 +74,7 @@ export function IntegrationCloud() {
         </span>
       ))}
 
-      <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1.5 text-[10px] font-medium text-stone-500 shadow-card clay-panel">
+      <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-stone-200 bg-white/90 px-3 py-1.5 text-[10px] font-medium text-stone-500 shadow-sm backdrop-blur">
         Add your own with MCP or API
       </div>
     </div>

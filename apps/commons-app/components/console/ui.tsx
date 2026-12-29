@@ -122,7 +122,7 @@ export function Table({ head, children, min = "40rem", label }: {
   head: (string | { label: string; right?: boolean; hide?: boolean })[]; children: React.ReactNode; min?: string; label: string;
 }) {
   return (
-    <div className="clay-panel relative overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-white shadow-card">
+    <div className="relative overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-white shadow-card">
       <table aria-label={label} className="w-full text-left text-sm" style={{ minWidth: min }}>
         <thead className="text-xs text-muted-foreground">
           <tr>{head.map((cell, i) => {

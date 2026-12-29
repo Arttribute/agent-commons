@@ -353,13 +353,13 @@ export function SessionItem({
         className="group flex cursor-pointer items-center justify-between rounded-lg border border-border bg-card p-4 transition-all hover:border-foreground/20 hover:bg-accent/40"
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
-            {isCli ? (
+          {isCli ? (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
               <Terminal className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <WorkspaceAgentAvatar agentId={session.agentId} size={32} live={false} />
-            )}
-          </div>
+            </div>
+          ) : (
+            <WorkspaceAgentAvatar agentId={session.agentId} size={32} live={false} />
+          )}
           <div className="min-w-0">
             {titleNode}
             <p className="mt-0.5 truncate text-xs text-muted-foreground">

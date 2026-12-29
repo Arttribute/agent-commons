@@ -29,7 +29,7 @@
   font-size: 1.15rem;
 }
 .tiptap p.is-editor-empty:first-child::before {
-  color: hsl(var(--muted-foreground));
+  color: #a8a29e;
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -165,7 +165,9 @@ body {
 }
 
 @layer base {
-  /* Light mode keeps the warm paper color used for document surfaces. */
+  /* shadcn "stone" base palette — warm neutrals matching the stone-50
+     page backgrounds, so muted/accent hovers, skeletons and borders all
+     sit on the same hue. */
   :root {
     --page: 60 14.3% 98.8%;
     --sidebar: 0 0% 100%;
@@ -181,56 +183,44 @@ body {
     --secondary: 60 4.8% 95.9%;
     --secondary-foreground: 24 9.8% 10%;
     --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5% 38%;
+    --muted-foreground: 25 5.3% 44.7%;
     --accent: 60 4.8% 95.9%;
     --accent-foreground: 24 9.8% 10%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 60 9.1% 97.8%;
-    --border: 24 6% 81%;
-    --input: 24 6% 76%;
+    --border: 20 5.9% 87%;
+    --input: 20 5.9% 87%;
     --ring: 20 14.3% 4.1%;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
-    --radius: 0.75rem;
-    --rim: rgb(255 255 255 / 0.92);
-    --gloss: rgb(255 255 255 / 0.55);
-    --shade: rgb(54 50 84 / 0.06);
-    --depth: rgb(37 34 52 / 0.12);
-    --recess: rgb(45 40 60 / 0.055);
+    --radius: 0.625rem;
   }
   .dark {
-    color-scheme: dark;
-    /* Near-black canvas with a trace of warmth on raised surfaces. */
-    --page: 30 16.67% 2.35%;
-    --sidebar: var(--page);
-    --background: var(--page);
-    --foreground: 30 5% 93.3%;
-    --rim: rgb(255 255 255 / 0.12);
-    --gloss: rgb(255 255 255 / 0.055);
-    --shade: rgb(0 0 0 / 0.16);
-    --depth: rgb(0 0 0 / 0.38);
-    --recess: rgb(0 0 0 / 0.2);
-    --surface-white: 23 22 21;
-    --card: 30 4.5% 8.6%;
-    --card-foreground: var(--foreground);
-    --popover: 30 4% 11.4%;
-    --popover-foreground: var(--foreground);
-    --primary: var(--foreground);
-    --primary-foreground: 30 4.5% 8.6%;
-    --secondary: 30 4% 15.5%;
-    --secondary-foreground: var(--foreground);
-    --muted: 30 4% 11.4%;
-    --muted-foreground: 30 2% 70%;
-    --accent: var(--muted);
-    --accent-foreground: var(--foreground);
+    --page: 30 7% 12%;
+    --sidebar: 30 7% 9%;
+    --surface-white: 36 34 32;
+    --background: 30 7% 12%;
+    --foreground: 60 9.1% 97.8%;
+    --card: 30 6% 14%;
+    --card-foreground: 60 9.1% 97.8%;
+    --popover: 30 6% 16%;
+    --popover-foreground: 60 9.1% 97.8%;
+    --primary: 60 9.1% 97.8%;
+    --primary-foreground: 24 9.8% 10%;
+    --secondary: 12 6.5% 15.1%;
+    --secondary-foreground: 60 9.1% 97.8%;
+    --muted: 30 6% 17%;
+    --muted-foreground: 24 5.4% 63.9%;
+    --accent: 30 6% 20%;
+    --accent-foreground: 60 9.1% 97.8%;
     --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 30 3% 20%;
-    --input: 30 3% 28%;
-    --ring: 30 2% 83%;
+    --destructive-foreground: 60 9.1% 97.8%;
+    --border: 30 6% 26%;
+    --input: 30 6% 26%;
+    --ring: 24 5.7% 82.9%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -245,9 +235,6 @@ body {
   }
   body {
     @apply bg-background text-foreground;
-  }
-  input::placeholder, textarea::placeholder {
-    color: hsl(var(--muted-foreground));
   }
 }
 
@@ -307,7 +294,7 @@ body {
 
   /* Floating panel chrome for editor overlays (palette rail, toolbar, console) */
   .floating-panel {
-    @apply rounded-2xl border border-border bg-background shadow-floating;
+    @apply rounded-2xl border border-border bg-background/95 shadow-lg backdrop-blur-sm;
   }
 }
 
@@ -342,8 +329,8 @@ body {
 .react-flow__controls {
   overflow: hidden;
   border-radius: 0.75rem;
-  border: 1px solid hsl(var(--border));
-  @apply shadow-floating;
+  border: 1px solid hsl(var(--border) / 0.7);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
 }
 .react-flow__controls-button {
   background: hsl(var(--background));
@@ -367,8 +354,8 @@ body {
 .react-flow__minimap {
   overflow: hidden;
   border-radius: 0.75rem;
-  border: 1px solid hsl(var(--border));
-  @apply shadow-floating;
+  border: 1px solid hsl(var(--border) / 0.7);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
   background: hsl(var(--background));
 }
 .react-flow__minimap-mask {
@@ -392,11 +379,11 @@ body {
 .text-shimmer {
   background-image: linear-gradient(
     90deg,
-    hsl(var(--muted-foreground) / 0.84) 0%,
-    hsl(var(--muted-foreground) / 0.84) 42%,
+    hsl(var(--muted-foreground) / 0.55) 0%,
+    hsl(var(--muted-foreground) / 0.55) 42%,
     hsl(var(--foreground)) 50%,
-    hsl(var(--muted-foreground) / 0.84) 58%,
-    hsl(var(--muted-foreground) / 0.84) 100%
+    hsl(var(--muted-foreground) / 0.55) 58%,
+    hsl(var(--muted-foreground) / 0.55) 100%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -463,230 +450,163 @@ body {
   --surface-stone-100: 245 245 244;
   --surface-stone-200: 231 229 228;
   --surface-stone-300: 214 211 209;
-  --text-stone-400: 137 131 127;
-  --text-stone-500: 106 99 94;
-  --text-stone-600: 82 78 73;
+  --text-stone-400: 168 162 158;
+  --text-stone-500: 120 113 108;
+  --text-stone-600: 87 83 78;
   --text-stone-700: 68 64 60;
   --text-stone-800: 41 37 36;
   --text-stone-900: 28 25 23;
   --text-stone-950: 12 10 9;
   --border-stone-50: 242 242 241;
-  --border-stone-100: 232 232 231;
-  --border-stone-200: 210 208 207;
-  --border-stone-300: 201 198 196;
-  --border-stone-400: 163 157 153;
+  --border-stone-100: 237 237 236;
+  --border-stone-200: 223 221 220;
+  --border-stone-300: 206 203 201;
+  --border-stone-400: 160 154 150;
   --surface-gray-50: 249 250 251;
   --surface-gray-100: 243 244 246;
   --surface-gray-200: 229 231 235;
   --surface-gray-300: 209 213 219;
-  --text-gray-400: 125 132 144;
-  --text-gray-500: 93 100 114;
-  --text-gray-600: 70 80 94;
+  --text-gray-400: 156 163 175;
+  --text-gray-500: 107 114 128;
+  --text-gray-600: 75 85 99;
   --text-gray-700: 55 65 81;
   --text-gray-800: 31 41 55;
   --text-gray-900: 17 24 39;
   --text-gray-950: 3 7 18;
   --border-gray-50: 241 242 243;
-  --border-gray-100: 230 231 233;
-  --border-gray-200: 208 210 214;
-  --border-gray-300: 196 200 206;
-  --border-gray-400: 151 158 170;
+  --border-gray-100: 235 236 238;
+  --border-gray-200: 221 223 227;
+  --border-gray-300: 201 205 211;
+  --border-gray-400: 148 155 167;
   --surface-zinc-50: 250 250 250;
   --surface-zinc-100: 244 244 245;
   --surface-zinc-200: 228 228 231;
   --surface-zinc-300: 212 212 216;
-  --text-zinc-400: 144 144 153;
-  --text-zinc-500: 99 99 108;
-  --text-zinc-600: 77 77 86;
+  --text-zinc-400: 161 161 170;
+  --text-zinc-500: 113 113 122;
+  --text-zinc-600: 82 82 91;
   --text-zinc-700: 63 63 70;
   --text-zinc-800: 39 39 42;
   --text-zinc-900: 24 24 27;
   --text-zinc-950: 9 9 11;
   --border-zinc-50: 242 242 242;
-  --border-zinc-100: 231 231 232;
-  --border-zinc-200: 207 207 210;
-  --border-zinc-300: 199 199 203;
-  --border-zinc-400: 156 156 165;
+  --border-zinc-100: 236 236 237;
+  --border-zinc-200: 220 220 223;
+  --border-zinc-300: 204 204 208;
+  --border-zinc-400: 153 153 162;
   --surface-neutral-50: 250 250 250;
   --surface-neutral-100: 245 245 245;
   --surface-neutral-200: 229 229 229;
   --surface-neutral-300: 212 212 212;
-  --text-neutral-400: 132 132 132;
-  --text-neutral-500: 101 101 101;
-  --text-neutral-600: 77 77 77;
+  --text-neutral-400: 163 163 163;
+  --text-neutral-500: 115 115 115;
+  --text-neutral-600: 82 82 82;
   --text-neutral-700: 64 64 64;
   --text-neutral-800: 38 38 38;
   --text-neutral-900: 23 23 23;
   --text-neutral-950: 10 10 10;
   --border-neutral-50: 242 242 242;
-  --border-neutral-100: 232 232 232;
-  --border-neutral-200: 208 208 208;
-  --border-neutral-300: 199 199 199;
-  --border-neutral-400: 158 158 158;
+  --border-neutral-100: 237 237 237;
+  --border-neutral-200: 221 221 221;
+  --border-neutral-300: 204 204 204;
+  --border-neutral-400: 155 155 155;
   --surface-slate-50: 248 250 252;
   --surface-slate-100: 241 245 249;
   --surface-slate-200: 226 232 240;
   --surface-slate-300: 203 213 225;
-  --text-slate-400: 117 132 153;
-  --text-slate-500: 86 102 125;
-  --text-slate-600: 66 80 100;
+  --text-slate-400: 148 163 184;
+  --text-slate-500: 100 116 139;
+  --text-slate-600: 71 85 105;
   --text-slate-700: 51 65 85;
   --text-slate-800: 30 41 59;
   --text-slate-900: 15 23 42;
   --text-slate-950: 2 6 23;
   --border-slate-50: 240 242 244;
-  --border-slate-100: 228 232 236;
-  --border-slate-200: 205 211 219;
-  --border-slate-300: 190 200 212;
-  --border-slate-400: 143 158 179;
+  --border-slate-100: 233 237 241;
+  --border-slate-200: 218 224 232;
+  --border-slate-300: 195 205 217;
+  --border-slate-400: 140 155 176;
  }
  .dark {
-  --surface-stone-50: 7 6 5;
-  --surface-stone-100: 30 29 28;
-  --surface-stone-200: 41 40 38;
-  --surface-stone-300: 56 54 53;
-  --text-stone-400: 163 161 160;
-  --text-stone-500: 180 179 177;
-  --text-stone-600: 192 191 190;
-  --text-stone-700: 209 208 207;
-  --text-stone-800: 226 225 224;
-  --text-stone-900: 239 238 237;
-  --text-stone-950: 246 245 244;
-  --border-stone-50: 35 33 32;
-  --border-stone-100: 43 41 40;
-  --border-stone-200: 53 51 49;
-  --border-stone-300: 67 65 63;
-  --border-stone-400: 87 85 83;
-  --surface-gray-50: 7 6 5;
-  --surface-gray-100: 30 29 28;
-  --surface-gray-200: 41 40 38;
-  --surface-gray-300: 56 54 53;
-  --text-gray-400: 163 161 160;
-  --text-gray-500: 180 179 177;
-  --text-gray-600: 192 191 190;
-  --text-gray-700: 209 208 207;
-  --text-gray-800: 226 225 224;
-  --text-gray-900: 239 238 237;
-  --text-gray-950: 246 245 244;
-  --border-gray-50: 35 33 32;
-  --border-gray-100: 43 41 40;
-  --border-gray-200: 53 51 49;
-  --border-gray-300: 67 65 63;
-  --border-gray-400: 87 85 83;
-  --surface-zinc-50: 7 6 5;
-  --surface-zinc-100: 30 29 28;
-  --surface-zinc-200: 41 40 38;
-  --surface-zinc-300: 56 54 53;
-  --text-zinc-400: 163 161 160;
-  --text-zinc-500: 180 179 177;
-  --text-zinc-600: 192 191 190;
-  --text-zinc-700: 209 208 207;
-  --text-zinc-800: 226 225 224;
-  --text-zinc-900: 239 238 237;
-  --text-zinc-950: 246 245 244;
-  --border-zinc-50: 35 33 32;
-  --border-zinc-100: 43 41 40;
-  --border-zinc-200: 53 51 49;
-  --border-zinc-300: 67 65 63;
-  --border-zinc-400: 87 85 83;
-  --surface-neutral-50: 7 6 5;
-  --surface-neutral-100: 30 29 28;
-  --surface-neutral-200: 41 40 38;
-  --surface-neutral-300: 56 54 53;
-  --text-neutral-400: 163 161 160;
-  --text-neutral-500: 180 179 177;
-  --text-neutral-600: 192 191 190;
-  --text-neutral-700: 209 208 207;
-  --text-neutral-800: 226 225 224;
-  --text-neutral-900: 239 238 237;
-  --text-neutral-950: 246 245 244;
-  --border-neutral-50: 35 33 32;
-  --border-neutral-100: 43 41 40;
-  --border-neutral-200: 53 51 49;
-  --border-neutral-300: 67 65 63;
-  --border-neutral-400: 87 85 83;
-  --surface-slate-50: 7 6 5;
-  --surface-slate-100: 30 29 28;
-  --surface-slate-200: 41 40 38;
-  --surface-slate-300: 56 54 53;
-  --text-slate-400: 163 161 160;
-  --text-slate-500: 180 179 177;
-  --text-slate-600: 192 191 190;
-  --text-slate-700: 209 208 207;
-  --text-slate-800: 226 225 224;
-  --text-slate-900: 239 238 237;
-  --text-slate-950: 246 245 244;
-  --border-slate-50: 35 33 32;
-  --border-slate-100: 43 41 40;
-  --border-slate-200: 53 51 49;
-  --border-slate-300: 67 65 63;
-  --border-slate-400: 87 85 83;
+  --surface-stone-50: 31 29 27;
+  --surface-stone-100: 44 41 38;
+  --surface-stone-200: 54 51 48;
+  --surface-stone-300: 62 58 54;
+  --text-stone-400: 176 169 163;
+  --text-stone-500: 176 169 163;
+  --text-stone-600: 176 169 163;
+  --text-stone-700: 245 245 244;
+  --text-stone-800: 245 245 244;
+  --text-stone-900: 245 245 244;
+  --text-stone-950: 245 245 244;
+  --border-stone-50: 70 66 62;
+  --border-stone-100: 70 66 62;
+  --border-stone-200: 70 66 62;
+  --border-stone-300: 70 66 62;
+  --border-stone-400: 70 66 62;
+  --surface-gray-50: 31 29 27;
+  --surface-gray-100: 44 41 38;
+  --surface-gray-200: 54 51 48;
+  --surface-gray-300: 62 58 54;
+  --text-gray-400: 176 169 163;
+  --text-gray-500: 176 169 163;
+  --text-gray-600: 176 169 163;
+  --text-gray-700: 245 245 244;
+  --text-gray-800: 245 245 244;
+  --text-gray-900: 245 245 244;
+  --text-gray-950: 245 245 244;
+  --border-gray-50: 70 66 62;
+  --border-gray-100: 70 66 62;
+  --border-gray-200: 70 66 62;
+  --border-gray-300: 70 66 62;
+  --border-gray-400: 70 66 62;
+  --surface-zinc-50: 31 29 27;
+  --surface-zinc-100: 44 41 38;
+  --surface-zinc-200: 54 51 48;
+  --surface-zinc-300: 62 58 54;
+  --text-zinc-400: 176 169 163;
+  --text-zinc-500: 176 169 163;
+  --text-zinc-600: 176 169 163;
+  --text-zinc-700: 245 245 244;
+  --text-zinc-800: 245 245 244;
+  --text-zinc-900: 245 245 244;
+  --text-zinc-950: 245 245 244;
+  --border-zinc-50: 70 66 62;
+  --border-zinc-100: 70 66 62;
+  --border-zinc-200: 70 66 62;
+  --border-zinc-300: 70 66 62;
+  --border-zinc-400: 70 66 62;
+  --surface-neutral-50: 31 29 27;
+  --surface-neutral-100: 44 41 38;
+  --surface-neutral-200: 54 51 48;
+  --surface-neutral-300: 62 58 54;
+  --text-neutral-400: 176 169 163;
+  --text-neutral-500: 176 169 163;
+  --text-neutral-600: 176 169 163;
+  --text-neutral-700: 245 245 244;
+  --text-neutral-800: 245 245 244;
+  --text-neutral-900: 245 245 244;
+  --text-neutral-950: 245 245 244;
+  --border-neutral-50: 70 66 62;
+  --border-neutral-100: 70 66 62;
+  --border-neutral-200: 70 66 62;
+  --border-neutral-300: 70 66 62;
+  --border-neutral-400: 70 66 62;
+  --surface-slate-50: 31 29 27;
+  --surface-slate-100: 44 41 38;
+  --surface-slate-200: 54 51 48;
+  --surface-slate-300: 62 58 54;
+  --text-slate-400: 176 169 163;
+  --text-slate-500: 176 169 163;
+  --text-slate-600: 176 169 163;
+  --text-slate-700: 245 245 244;
+  --text-slate-800: 245 245 244;
+  --text-slate-900: 245 245 244;
+  --text-slate-950: 245 245 244;
+  --border-slate-50: 70 66 62;
+  --border-slate-100: 70 66 62;
+  --border-slate-200: 70 66 62;
+  --border-slate-300: 70 66 62;
+  --border-slate-400: 70 66 62;
  }
-}
-
-/* A narrow highlight and a soft lower edge give controls the same light
-   direction as the characters. Leave document and message surfaces flat. */
-@layer components {
-  .clay-pane {
-    background-image:
-      radial-gradient(ellipse 120% 36% at 16% 0%, var(--gloss), transparent),
-      linear-gradient(165deg, transparent 2%, var(--shade) 46%, transparent 85%);
-    box-shadow: inset 0 1px 1px var(--rim), inset -1px 0 var(--rim),
-      inset -10px -6px 24px -20px var(--depth);
-  }
-
-  .floating-panel, .clay-panel {
-    background-image: linear-gradient(160deg, var(--gloss), transparent 48%),
-      linear-gradient(to top, var(--shade), transparent 14px);
-  }
-
-  :where(button, a, select):where(.border):where(.bg-background, .bg-white),
-  .clay-control,
-  .clay-label,
-  .clay-selected,
-  .clay-pane [aria-current="page"] {
-    background-image:
-      radial-gradient(ellipse 78% 70% at 28% 0%, var(--gloss), transparent),
-      linear-gradient(to bottom, transparent 48%, var(--shade));
-    @apply shadow-control;
-  }
-
-  .clay-solid {
-    background-image:
-      radial-gradient(ellipse 75% 65% at 28% 0%, rgb(255 255 255 / 0.21), transparent),
-      linear-gradient(to bottom, rgb(255 255 255 / 0.04), transparent 60%, rgb(0 0 0 / 0.12));
-    @apply shadow-solid;
-  }
-
-  .clay-selected, .clay-pane [aria-current="page"] {
-    @apply shadow-selected;
-  }
-
-  .dark .clay-label {
-    background-image: none;
-    @apply shadow-none;
-  }
-
-  :where(input, textarea):where(.border):where(.bg-background, .bg-white),
-  .clay-field {
-    @apply shadow-field;
-  }
-
-  .clay-control:active:not(:disabled),
-  .clay-solid:active:not(:disabled) {
-    @apply shadow-field;
-  }
-}
-
-/* Restore the compact or full Tailwind shadow over the UI package default. */
-.ac-composer.clay-composer {
-  border-color: hsl(var(--input));
-  border-radius: 1.375rem;
-  background-color: hsl(var(--card));
-  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
-  background-image: linear-gradient(158deg, var(--gloss), transparent 55%),
-    linear-gradient(to top, var(--shade), transparent 12px);
-}
-.ac-composer.clay-composer:focus-within {
-  border-color: hsl(var(--foreground) / 0.58);
 }
