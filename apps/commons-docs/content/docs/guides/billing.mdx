@@ -10,8 +10,9 @@ There are two ways to pay, and you can use both:
 | **Developer balance** | Apps you build | Add dollars, pay the listed price for each call. No subscription |
 | **Plan and credits** | You and your own agents | A monthly allowance of credits, plus one-time packs |
 
-An app pays from the developer balance when it holds money, and from credits
-otherwise. [Pay as you go](/docs/guides/scaling#pay-as-you-go) covers adding
+An app pays from the developer balance once you have added money, and from
+credits before that. Building your own app? The balance gives you the lowest
+prices. [Pay as you go](/docs/guides/scaling#pay-as-you-go) covers prices, adding
 money, automatic top-up and budgets. The rest of this page is about plans and
 credits.
 
@@ -26,9 +27,9 @@ credits.
 | Plan | Price | Monthly credits | Model tiers | Computers | Concurrent runs |
 |---|---|---|---|---|---|
 | **Free** | $0 | — | fast, standard, local | — | 2 |
-| **Builder** (`plus`) | $20 | 27,000 | + frontier | 1 agent, 1 running · starter, standard | 4 |
-| **Pro** (`pro`) | $50 | 70,000 | + frontier | 3 agents, 2 running · + performance | 8 |
-| **Scale** (`max`) | $150 | 215,000 | + frontier | 10 agents, 5 running · + GPU | 16 |
+| **Builder** (`plus`) | $20 | 33,000 | + frontier | 1 agent, 1 running · starter, standard | 4 |
+| **Pro** (`pro`) | $50 | 83,000 | + frontier | 3 agents, 2 running · + performance | 8 |
+| **Scale** (`max`) | $150 | 250,000 | + frontier | 10 agents, 5 running · + GPU | 16 |
 
 ```bash
 agc billing status
@@ -57,13 +58,14 @@ concrete limits the platform enforces:
 
 ## Top-ups
 
-One-time packs, with a volume bonus on the larger ones.
+One-time packs for the months that need more. A dollar buys about the same
+number of credits in a pack as in a plan.
 
 | Pack | Price | Credits |
 |---|---|---|
-| `small` | $10 | 13,000 |
-| `medium` | $50 | 66,000 |
-| `large` | $100 | 134,000 |
+| `small` | $10 | 16,500 |
+| `medium` | $50 | 83,000 |
+| `large` | $100 | 166,000 |
 
 ```bash
 agc billing topup medium
@@ -109,7 +111,7 @@ await commons.credits.claimCampaign({ campaignKey: campaigns[0].key });
 | Consumption | Notes |
 |---|---|
 | Model tokens | Priced per provider and model tier |
-| Compute time | Billed while a cloud computer is awake — sleeping storage is not |
+| Compute time | A minute awake uses 2 credits for `starter`, 4 for `standard`, 8 for `performance` and 60 for `gpu`. A sleeping computer uses none |
 | Metered capabilities | Image generation, transcription, and similar |
 | Heartbeat runs | Each beat is a full run |
 

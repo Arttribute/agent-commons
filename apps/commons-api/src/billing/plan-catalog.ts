@@ -3,14 +3,14 @@
  * shape is versioned and reviewable; Stripe price IDs come from env so staging
  * uses test prices and production uses live prices.
  *
- * Product-facing tiers (reviewed 2026-12-26):
+ * Product-facing tiers (reviewed 2026-12-29):
  *   free     $0     daily earned credits, no persistent computer
- *   builder  $20   27,000 credits, 1 computer-enabled agent
- *   pro      $50   70,000 credits, 3 computer-enabled agents
- *   scale   $150  215,000 credits, 10 computer-enabled agents
+ *   builder  $20   33,000 credits, 1 computer-enabled agent
+ *   pro      $50   83,000 credits, 3 computer-enabled agents
+ *   scale   $150  250,000 credits, 10 computer-enabled agents
  *
- * 2,000 credits buy one dollar of provider cost, so every plan and pack keeps
- * at least a quarter of its net price even when all of its credits are spent.
+ * 2,000 credits buy one dollar of provider cost. A dollar buys about the same
+ * number of credits in every plan and pack.
  *
  * The stable internal keys remain plus/pro/max so existing Stripe subscriptions
  * continue to resolve. The UI only exposes Builder/Pro/Scale names.
@@ -64,7 +64,7 @@ export const PLANS: Record<PlanKey, Plan> = {
   plus: {
     key: 'plus',
     name: 'Builder',
-    monthlyCredits: 27_000,
+    monthlyCredits: 33_000,
     priceUsd: 20,
     stripePriceEnv: 'STRIPE_PRICE_PLUS',
     entitlements: {
@@ -79,7 +79,7 @@ export const PLANS: Record<PlanKey, Plan> = {
   pro: {
     key: 'pro',
     name: 'Pro',
-    monthlyCredits: 70_000,
+    monthlyCredits: 83_000,
     priceUsd: 50,
     stripePriceEnv: 'STRIPE_PRICE_PRO',
     entitlements: {
@@ -94,7 +94,7 @@ export const PLANS: Record<PlanKey, Plan> = {
   max: {
     key: 'max',
     name: 'Scale',
-    monthlyCredits: 215_000,
+    monthlyCredits: 250_000,
     priceUsd: 150,
     stripePriceEnv: 'STRIPE_PRICE_MAX',
     entitlements: {
@@ -123,21 +123,21 @@ export const TOPUP_PACKS: Record<string, TopupPack> = {
     key: 'small',
     name: '$10 credit pack',
     priceUsd: 10,
-    credits: 13_000,
+    credits: 16_500,
     stripePriceEnv: 'STRIPE_PRICE_TOPUP_SMALL',
   },
   medium: {
     key: 'medium',
     name: '$50 credit pack',
     priceUsd: 50,
-    credits: 66_000,
+    credits: 83_000,
     stripePriceEnv: 'STRIPE_PRICE_TOPUP_MEDIUM',
   },
   large: {
     key: 'large',
     name: '$100 credit pack',
     priceUsd: 100,
-    credits: 134_000,
+    credits: 166_000,
     stripePriceEnv: 'STRIPE_PRICE_TOPUP_LARGE',
   },
 };

@@ -1,31 +1,22 @@
-"use client";
-
-import { CommonsLogo } from "@/components/layout/commons-logo";
-
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import type { Metadata } from "next";
+import { DeveloperPrices } from "@/components/billing/developer-prices";
 import { PlansGrid } from "@/components/billing/plans-grid";
+import { CommonsLogo } from "@/components/layout/commons-logo";
+import { getCatalog } from "@/lib/catalog";
+import { BackButton } from "./back-button";
 
-export default function PlansPage() {
-  const router = useRouter();
+export const metadata: Metadata = {
+  title: "Pricing",
+  description: "Plans with credits for your own agents, and pay-as-you-go prices for the apps you build.",
+};
 
-  function goBack() {
-    // Return to wherever the user came from; fall back to home.
-    if (window.history.length > 1) router.back();
-    else router.push("/");
-  }
-
+export default async function PlansPage() {
+  const catalog = await getCatalog();
   return (
     <div className="min-h-screen bg-background">
       {/* Minimal top bar: back button left, brand top right */}
       <div className="sticky top-0 z-10 flex items-center justify-between bg-background/95 px-4 py-3 backdrop-blur">
-        <button
-          onClick={goBack}
-          aria-label="Back"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+        <BackButton />
         <CommonsLogo className="mr-2 h-8 w-auto shrink-0 rounded-md object-contain" />
       </div>
 
@@ -38,11 +29,18 @@ export default function PlansPage() {
             Every plan includes unlimited agents. Credits cover their work;
             plans set persistent computer slots and parallel usage.
           </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Building your own app?{" "}
+            <a href="#apps" className="font-medium text-foreground underline underline-offset-4">
+              Pay as you go instead
+            </a>
+          </p>
         </div>
 
         <div className="mt-10">
           <PlansGrid showTopups />
         </div>
+        <DeveloperPrices catalog={catalog} />
       </div>
     </div>
   );

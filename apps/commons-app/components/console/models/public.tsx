@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LandingNav } from "@/components/landing/landing-nav";
 import { Button } from "@/components/ui/button";
-import type { Catalog } from "@/lib/catalog";
+import { volumeText, type Catalog } from "@/lib/catalog";
 import { Empty } from "../ui";
 import { ModelCatalog } from "./catalog";
 import { ModelDetail } from "./detail";
@@ -34,7 +34,7 @@ export function PublicModels({ catalog, id }: { catalog: Catalog; id?: string })
         {model ? <ModelDetail model={model} link={link} play={(path) => path} others={catalog.models.filter((item) => item.kind === model.kind && item.id !== model.id)} /> : <>
           <div className="mb-8 flex flex-wrap items-end justify-between gap-5">
             <div><h1 className="text-2xl font-medium tracking-tight sm:text-3xl">Models</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{catalog.models.length} models from {catalog.makers.length} makers behind one key. Chat, images, video, voice, music and live calls. Prices are what you pay, in US dollars.</p></div>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{catalog.models.length} models from {catalog.makers.length} makers behind one key. Chat, images, video, voice, music and live calls. Prices are what you pay, in US dollars. {volumeText(catalog.volume)}</p></div>
             <Button asChild className="h-9 rounded-lg"><Link href="/developers/start">Get an API key</Link></Button>
           </div>
           <ModelCatalog catalog={catalog} link={link} />

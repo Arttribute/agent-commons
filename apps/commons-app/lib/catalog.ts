@@ -19,7 +19,14 @@ export type Computer = { id: string; vcpu: number; memoryGb: number; storageGb: 
 export type Catalog = {
   currency: string; defaultModel: string; makers: { id: string; name: string }[]; models: CatalogModel[];
   computers: Computer[]; storage: { perGbMonth: number; freeGb: number; transferPerGb: number };
+  /** How much lower model and media prices are above each monthly amount. */
+  volume: { fromUsd: number; discount: number }[];
 };
+
+/** One sentence about how prices drop as an account spends more in a month. */
+export const volumeText = (volume: Catalog["volume"]) =>
+  volume.length ? `Model and media prices drop by ${volume.map(({ fromUsd, discount }, index) =>
+    `${Number((discount * 100).toFixed(1))}% ${index ? "after" : "once you spend"} $${fromUsd.toLocaleString("en-US")}${index ? "" : " in a month"}`).join(", and by ")}.` : "";
 
 /** The catalog changes with a release, so a few minutes of reuse costs nothing. */
 export async function getCatalog(): Promise<Catalog | null> {
