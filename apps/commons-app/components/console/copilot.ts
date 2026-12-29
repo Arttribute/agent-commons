@@ -75,12 +75,14 @@ function welcome({ pathname, view, moving, workspace, project }: Selection) {
         debug, estimate);
     }
     case "logs":
-      if (view === "agents") return screen("Logs · Agents", "Which agent run needs help?",
-        ask("Trace an agent session", "Help me find a session in the Agents tab of Logs and follow its tool calls."),
+      if (workspace && !workspace.permissions.includes("logs.read")) return workspaceScreen("Logs", "Need access to logs?",
+        ask("Request log access", "What role do I need to view logs in this workspace, and who can change my access?"), roles);
+      if (view === "agents") return workspaceScreen("Logs · Agents", "Which agent run needs help?",
+        ask("Trace an agent session", "Help me check the selected workspace and find an agent session and its tool calls in Logs."),
         ask("Debug a failed tool", "Help me narrow down a failed agent tool call. Ask for a redacted error and the tool name."),
         ask("Find a slow tool", "How can I compare tool durations with the agent's total response time?"));
-      if (view === "workflows") return screen("Logs · Workflows", "Where did the workflow stop?",
-        ask("Find a failed step", "Walk me through a failed run in the Workflows tab of Logs to find the first failed step."),
+      if (view === "workflows") return workspaceScreen("Logs · Workflows", "Where did the workflow stop?",
+        ask("Find a failed step", "Help me find a failed run in the selected workspace and identify the first failed step in Workflow logs."),
         ask("Check for an approval", "How do I tell whether a workflow is waiting for approval or has failed?"),
         ask("Plan a safe retry", "Help me check which steps finished and avoid repeating side effects before retrying a workflow."));
       return screen("Logs · API requests", "Which request needs help?", debug, unauthorized, throttled,
@@ -137,17 +139,9 @@ function welcome({ pathname, view, moving, workspace, project }: Selection) {
 export function developerCopilot(selection: Selection) {
   const { pathname, project, workspace } = selection;
   const { title, greeting, conversationStarters, workspacePage } = welcome(selection);
-  if (pathname === "/developers/logs" && (selection.view === "agents" || selection.view === "workflows")) {
-    return {
-      pathname,
-      subtitle: title,
-      welcome: { greeting, conversationStarters },
-      context: { routeName: `Developers · ${title}`, developer: {} },
-    };
-  }
   const activeProject = workspacePage ? undefined : project;
   const name = activeProject?.name || workspace?.name;
-  const section = title.split(" · ")[0];
+  const section = pathname === "/developers/logs" && workspacePage ? title : title.split(" · ")[0];
   return {
     pathname,
     subtitle: name ? `${section} · ${name}` : title,

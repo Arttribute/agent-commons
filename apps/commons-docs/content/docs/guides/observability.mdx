@@ -34,8 +34,15 @@ npx -y @agent-commons/cli requests stats --range 7d
 
 ## Inspect an agent or workflow run
 
-The other two tabs show activity from your Agent Commons account across
-projects. Changing the developer project only affects **API requests**.
+**Agents** and **Workflows** show activity across projects in the selected
+workspace. Choose a different workspace with the switcher in the upper left.
+Switching keeps the current tab and clears the filters. Only **API requests**
+is limited to a single project.
+
+Select your personal workspace for your own Studio runs, including older agents
+without a workspace. A team workspace shows only its own activity. All three tabs
+require permission to read logs. A billing-only role does not include this
+permission.
 
 - In [Agents](https://www.agentcommons.io/developers/logs?view=agents), search
   by agent, session ID or tool. Expand an entry to see tool calls and durations.

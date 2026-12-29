@@ -23,7 +23,9 @@ const times = [
 const spans: Record<string, number> = { "1h": 3_600_000, "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 };
 
 export function Logs() {
-  const { project, can } = useConsole();
+  const { workspace, project, can } = useConsole();
+  const [wantedWorkspace] = useParam("workspace");
+  const [wantedProject] = useParam("project");
   const [view, setView] = useParam("view", "requests");
   const activity = view === "agents" || view === "workflows" ? view : null;
   const tabs = <Tabs label="Log views" value={activity ?? "requests"} onChange={setView} items={[
@@ -32,25 +34,31 @@ export function Logs() {
     { id: "workflows", label: "Workflows" },
   ]} />;
 
-  if (activity) return <ActivityLogs key={activity} view={activity} tabs={tabs} />;
-  if (!project || !can("logs.read")) {
+  // A stale link must never fall back to showing a different account's activity.
+  const unavailable = (wantedWorkspace && (wantedWorkspace === "personal"
+    ? workspace?.kind !== "personal" : wantedWorkspace !== workspace?.id))
+    || (wantedProject && wantedProject !== project?.id);
+  if (!workspace || unavailable || !can("logs.read") || (!activity && !project)) {
     return (
       <Page title="Logs" tabs={tabs} docs="logs" fill>
         <div className="overflow-auto px-4 py-5 sm:px-8">
-          <Gate>
-            <Empty bare title="API request logs are restricted">
-              Ask a workspace admin for access. You can still view your own agents and workflows.
-            </Empty>
+          <Gate need="workspace">
+            {!workspace || unavailable ? (
+              <Empty bare title="These logs are unavailable">Choose an accessible workspace and project from the switcher.</Empty>
+            ) : !can("logs.read") ? (
+              <Empty bare title="Log access is restricted">Ask an admin of {workspace.name} for access to logs.</Empty>
+            ) : <Gate>{null}</Gate>}
           </Gate>
         </div>
       </Page>
     );
   }
-  return <Requests key={project.id} project={project} tabs={tabs} />;
+  if (activity) return <ActivityLogs key={`${workspace.id}/${activity}`} workspace={workspace} view={activity} tabs={tabs} />;
+  return project && <Requests key={`${workspace.id}/${project.id}`} project={project} tabs={tabs} />;
 }
 
 function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }) {
-  const { can } = useConsole();
+  const { can, workspace } = useConsole();
   const [status, setStatus] = useParam("status");
   const [source, setSource] = useParam("source");
   const [keyId, setKeyId] = useParam("key");
@@ -73,10 +81,10 @@ function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }
   }, [typed, words, setWords]);
 
   const filters = useMemo(() => {
-    const query = new URLSearchParams({ projectId: project.id, limit: "50" });
+    const query = new URLSearchParams({ projectId: project.id, workspaceId: project.workspaceId, limit: "50" });
     for (const [name, value] of Object.entries({ status, source, keyId, q: words })) if (value) query.set(name, value);
     return query;
-  }, [project.id, status, source, keyId, words]);
+  }, [project.id, project.workspaceId, status, source, keyId, words]);
 
   const load = useCallback(async (cursor?: string) => {
     const mine = ++turn.current;
@@ -88,6 +96,11 @@ function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }
       const response = await fetch(`/api/developers/logs?${query}`, { cache: "no-store" });
       const body = await response.json().catch(() => ({}));
       if (mine !== turn.current) return;
+      if (response.status === 401 || response.status === 403) {
+        setRows(null);
+        setNext(null);
+        setLive(false);
+      }
       if (!response.ok) throw new Error(reason(body, "The logs could not be loaded."));
       setRows((now) => (cursor ? [...(now ?? []), ...body.data.requests] : body.data.requests));
       setNext(body.data.next);
@@ -116,7 +129,10 @@ function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }
         </Button>
         <Button variant="outline" size="icon" className="h-9 w-9 rounded-lg bg-white" aria-label="Refresh" onClick={() => void load()}><RefreshCw className={cn(busy === "first" && "animate-spin")} strokeWidth={1.75} /></Button>
       </>}>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3 pt-4 sm:px-8">
+      <p className="shrink-0 px-4 pt-4 text-sm text-muted-foreground [overflow-wrap:anywhere] sm:px-8">
+        API requests for <strong className="font-medium text-foreground">{project.name}</strong> in <strong className="font-medium text-foreground">{workspace?.name}</strong>.
+      </p>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 sm:px-8">
         <label className="relative w-full sm:w-64"><span className="sr-only">Search requests</span>
           <Search aria-hidden className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
           <Input className="h-9 rounded-lg bg-white pl-8" value={typed} placeholder="Path, error or request ID" onChange={(event) => setTyped(event.target.value)} /></label>
@@ -162,7 +178,7 @@ function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }
         {next && <div className="flex justify-center p-4"><Button variant="outline" className="h-9 rounded-lg bg-white" disabled={busy === "more"} onClick={() => void load(next)}>{busy === "more" && <Loader2 className="animate-spin" />}Load older requests</Button></div>}
       </div>
       <Drawer wide open={Boolean(open)} onOpenChange={(value) => { if (!value) setOpen(null); }} title="Request">
-        {open && <Detail key={open} projectId={project.id} requestId={open} known={selected} />}
+        {open && <Detail key={open} project={project} requestId={open} known={selected} />}
       </Drawer>
     </Page>
   );
@@ -189,8 +205,8 @@ const help: { when: (row: LogRow) => boolean; text: string; href?: string; docs:
 
 const places: Record<string, string> = { "/developers/credits": "Open app credits", "/developers/limits": "Open limits", "/developers/billing": "Open billing", "/developers/keys": "Open API keys" };
 
-function Detail({ projectId, requestId, known }: { projectId: string; requestId: string; known?: LogRow }) {
-  const found = useLoad<LogRow>(known ? null : `/api/developers/logs?projectId=${projectId}&requestId=${encodeURIComponent(requestId)}`);
+function Detail({ project, requestId, known }: { project: Project; requestId: string; known?: LogRow }) {
+  const found = useLoad<LogRow>(known ? null : `/api/developers/logs?projectId=${project.id}&workspaceId=${project.workspaceId}&requestId=${encodeURIComponent(requestId)}`);
   const row = known ?? found.data;
   if (!row) return found.error ? <Problem retry={found.reload}>{found.error}</Problem> : <Waiting rows={3} />;
   const advice = row.statusCode >= 400 ? help.find((item) => item.when(row)) : undefined;

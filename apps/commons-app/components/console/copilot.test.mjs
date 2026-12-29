@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { developerCopilot } from "./copilot.ts";
 
-const workspace = { name: "Team A", permissions: ["keys.create", "projects.manage"], role: "admin" };
+const workspace = { name: "Team A", permissions: ["keys.create", "projects.manage", "logs.read"], role: "admin" };
 const project = { name: "Weather", environment: "production" };
 const page = (path, options = {}) => developerCopilot({
   pathname: "/developers" + path, view: null, moving: false, workspace, project, ...options,
@@ -68,16 +68,24 @@ test("the page context excludes account records and arbitrary filter values", ()
   assert.doesNotMatch(JSON.stringify(result), /private-/);
 });
 
-test("Logs keeps project API requests separate from personal agent and workflow activity", () => {
+test("Logs keeps project API requests separate from workspace agent and workflow activity", () => {
   assert.equal(page("/logs").context.routeName, "Developers · Logs · API requests");
   for (const [view, title, starter] of [
     ["agents", "Agents", "Trace an agent session"],
     ["workflows", "Workflows", "Find a failed step"],
   ]) {
     const logs = page("/logs", { view });
-    assert.equal(logs.subtitle, "Logs · " + title);
+    assert.equal(logs.subtitle, "Logs · " + title + " · Team A");
     assert.equal(logs.context.routeName, "Developers · Logs · " + title);
-    assert.deepEqual(logs.context.developer, {});
+    assert.equal(logs.context.developer.workspace, "Team A");
+    assert.equal(logs.context.developer.role, "admin");
+    assert.equal(logs.context.developer.project, undefined);
+    assert.equal(logs.context.developer.environment, undefined);
+    const changed = page("/logs", { view, workspace: { ...workspace, name: "Team B" } });
+    assert.equal(changed.context.developer.workspace, "Team B");
+    assert.doesNotMatch(JSON.stringify(changed), /Team A|Weather|production/);
+    const denied = page("/logs", { view, workspace: { ...workspace, permissions: [] } });
+    assert.equal(labels(denied)[0], "Request log access");
     assert.equal(labels(logs)[0], starter);
     assert.equal(labels(logs).includes("Fix a 401 error"), false);
   }

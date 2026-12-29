@@ -52,6 +52,7 @@ export async function forWorkspace(
   if (!response) return { refused: refuse("Commons Identity is not answering. Try again in a moment.", 503) };
   if (!response.ok) return { refused: await relay(response) };
   const { data } = (await response.json()) as { data: { id: string; kind: string; permissions: string[] } };
+  if (data.id !== workspaceId) return { refused: refuse("Workspace does not match the request.", 403) };
   if (!data.permissions.includes(permission))
     return { refused: refuse("Your role does not allow this. Ask an owner or admin of the workspace.", 403) };
   return { access: data.kind === "personal" ? {} : { principalId: data.id } };

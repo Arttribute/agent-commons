@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { proxyBackend } from "@/lib/backend-proxy";
 import { identityPlatformFetch } from "@/lib/identity-platform";
-import { forProject, relay } from "@/lib/developer-api";
+import { forProject, refuse, relay } from "@/lib/developer-api";
 
 type Entry = { requestId: string };
 type Call = { requestId: string };
@@ -14,9 +14,14 @@ export async function GET(request: NextRequest) {
   const query = new URLSearchParams(request.nextUrl.search);
   const projectId = query.get("projectId");
   query.delete("projectId");
+  const workspaceId = query.get("workspaceId");
+  query.delete("workspaceId");
   const requestId = query.get("requestId");
   const { access, refused } = await forProject(projectId, "logs.read");
   if (!access) return refused;
+  if (workspaceId !== null && access.project.workspaceId !== workspaceId) {
+    return refuse("This project is no longer in the selected workspace. Refresh the console.", 403);
+  }
 
   const logs = await identityPlatformFetch(
     requestId

@@ -14,9 +14,10 @@ import { useState } from "react";
 
 interface AgentMetricsProps {
   agentId: string;
+  workspaceId?: string | null;
 }
 
-export function AgentMetrics({ agentId }: AgentMetricsProps) {
+export function AgentMetrics({ agentId, workspaceId }: AgentMetricsProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -37,7 +38,7 @@ export function AgentMetrics({ agentId }: AgentMetricsProps) {
             <div className="flex items-center justify-between gap-3 py-3">
               <h2 className="mr-auto text-sm font-medium">Tool usage</h2>
               <Button asChild variant="outline" size="sm">
-                <Link href={`/developers/logs?view=agents&agent=${encodeURIComponent(agentId)}`}>View agent logs</Link>
+                <Link href={`/developers/logs?view=agents&workspace=${encodeURIComponent(workspaceId || "personal")}&agent=${encodeURIComponent(agentId)}`}>View agent logs</Link>
               </Button>
               <DrawerClose asChild>
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Close">
