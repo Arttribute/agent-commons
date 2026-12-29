@@ -500,7 +500,7 @@ function StreamingSteps({ activities, thinking }: { activities: StreamActivity[]
       className="flex w-full items-center gap-2.5 text-left" title={open ? "Hide steps" : "Show all steps"}>
       <Icon className={cn("h-3.5 w-3.5 shrink-0", current?.status === "failed" ? "text-red-500" : "text-muted-foreground/70")} />
       <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5", running ? "text-shimmer" : "text-muted-foreground")}>
-        {current?.title ?? "Thinking…"}{current?.detail && <span className={running ? undefined : "text-muted-foreground/60"}> · {current.detail}</span>}
+        {current?.title ?? "Thinking…"}{current?.detail && <span className={running ? undefined : "text-muted-foreground"}> · {current.detail}</span>}
       </span>
       <ChevronDown className={cn("h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform", open && "rotate-180")} />
     </button>
@@ -590,7 +590,7 @@ function ActivityList({
 
 function ActivityEntry({ activity, running }: { activity?: StreamActivity; running: boolean }) {
   const label = <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5", running ? "text-shimmer" : "text-muted-foreground")}>
-    {activity?.title ?? "Thinking…"}{activity?.detail && <span className={running ? undefined : "text-muted-foreground/60"}> · {activity.detail}</span>}
+    {activity?.title ?? "Thinking…"}{activity?.detail && <span className={running ? undefined : "text-muted-foreground"}> · {activity.detail}</span>}
   </span>;
   const payload = activity?.payload;
   const hasDetails = Boolean(activity?.detail || payload);

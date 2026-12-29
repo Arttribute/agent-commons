@@ -155,7 +155,7 @@ export const Answer = memo(function Answer({ children }: { children: string }) {
           const language = /language-(\w+)/.exec(className ?? "")?.[1];
           if (!language && !text.includes("\n")) return <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]">{text}</code>;
           const known = language === "json" ? "json" : language === "python" || language === "py" ? "python" : /^(bash|sh|shell|zsh)$/.test(language ?? "") ? "bash" : "typescript";
-          return <div className="my-3 overflow-x-auto rounded-xl bg-stone-950 text-stone-100"><Code code={text} language={known} /></div>;
+          return <div className="my-3 overflow-x-auto rounded-xl bg-stone-950 dark:bg-background text-stone-100"><Code code={text} language={known} /></div>;
         },
       }}>{children}</ReactMarkdown>
     </div>

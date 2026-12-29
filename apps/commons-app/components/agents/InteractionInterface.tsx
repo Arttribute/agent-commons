@@ -120,7 +120,7 @@ export function InteractionInterface({
         <div className="flex gap-2 items-end rounded-xl border border-border bg-background shadow-sm px-3 py-2">
           <textarea
             placeholder="Ask me something..."
-            className="flex-1 text-sm resize-none focus:outline-none bg-transparent placeholder:text-muted-foreground/60 min-h-[36px] max-h-32"
+            className="flex-1 text-sm resize-none focus:outline-none bg-transparent placeholder:text-muted-foreground min-h-[36px] max-h-32"
             value={input}
             rows={1}
             onChange={(e) => setInput(e.target.value)}

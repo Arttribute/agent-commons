@@ -181,7 +181,7 @@ body {
     --secondary: 60 4.8% 95.9%;
     --secondary-foreground: 24 9.8% 10%;
     --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5.3% 44.7%;
+    --muted-foreground: 25 5% 38%;
     --accent: 60 4.8% 95.9%;
     --accent-foreground: 24 9.8% 10%;
     --destructive: 0 84.2% 60.2%;
@@ -203,32 +203,32 @@ body {
   }
   .dark {
     color-scheme: dark;
-    --page: 231 45% 7%;
-    --sidebar: 233 45% 9%;
-    --rim: rgb(198 216 255 / 0.15);
-    --gloss: rgb(172 195 255 / 0.1);
+    --page: 232 36% 3.5%;
+    --sidebar: 232 30% 5%;
+    --rim: rgb(192 211 255 / 0.14);
+    --gloss: rgb(165 190 255 / 0.085);
     --shade: rgb(2 4 17 / 0.22);
     --depth: rgb(1 3 15 / 0.48);
     --recess: rgb(1 3 15 / 0.32);
-    --surface-white: 21 26 46;
-    --background: 231 41% 9%;
+    --surface-white: 15 18 29;
+    --background: 232 32% 5%;
     --foreground: 227 65% 97%;
-    --card: 228 37% 13%;
+    --card: 230 32% 8.5%;
     --card-foreground: var(--foreground);
-    --popover: 229 35% 15%;
+    --popover: 231 28% 11%;
     --popover-foreground: var(--foreground);
     --primary: 227 70% 96%;
     --primary-foreground: 231 46% 10%;
-    --secondary: 228 31% 19%;
+    --secondary: 230 24% 14%;
     --secondary-foreground: var(--foreground);
-    --muted: 229 31% 17%;
-    --muted-foreground: 225 24% 72%;
-    --accent: 230 38% 24%;
+    --muted: 231 24% 12%;
+    --muted-foreground: 225 24% 70%;
+    --accent: 231 32% 18%;
     --accent-foreground: var(--foreground);
     --destructive: 350 71% 42%;
     --destructive-foreground: 0 0% 100%;
-    --border: 228 21% 33%;
-    --input: 226 25% 41%;
+    --border: 229 18% 28%;
+    --input: 226 22% 36%;
     --ring: 178 69% 76%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -244,6 +244,9 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+  }
+  input::placeholder, textarea::placeholder {
+    color: hsl(var(--muted-foreground));
   }
 }
 
@@ -388,11 +391,11 @@ body {
 .text-shimmer {
   background-image: linear-gradient(
     90deg,
-    hsl(var(--muted-foreground) / 0.55) 0%,
-    hsl(var(--muted-foreground) / 0.55) 42%,
+    hsl(var(--muted-foreground) / 0.84) 0%,
+    hsl(var(--muted-foreground) / 0.84) 42%,
     hsl(var(--foreground)) 50%,
-    hsl(var(--muted-foreground) / 0.55) 58%,
-    hsl(var(--muted-foreground) / 0.55) 100%
+    hsl(var(--muted-foreground) / 0.84) 58%,
+    hsl(var(--muted-foreground) / 0.84) 100%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -459,9 +462,9 @@ body {
   --surface-stone-100: 245 245 244;
   --surface-stone-200: 231 229 228;
   --surface-stone-300: 214 211 209;
-  --text-stone-400: 168 162 158;
-  --text-stone-500: 120 113 108;
-  --text-stone-600: 87 83 78;
+  --text-stone-400: 137 131 127;
+  --text-stone-500: 106 99 94;
+  --text-stone-600: 82 78 73;
   --text-stone-700: 68 64 60;
   --text-stone-800: 41 37 36;
   --text-stone-900: 28 25 23;
@@ -475,9 +478,9 @@ body {
   --surface-gray-100: 243 244 246;
   --surface-gray-200: 229 231 235;
   --surface-gray-300: 209 213 219;
-  --text-gray-400: 156 163 175;
-  --text-gray-500: 107 114 128;
-  --text-gray-600: 75 85 99;
+  --text-gray-400: 125 132 144;
+  --text-gray-500: 93 100 114;
+  --text-gray-600: 70 80 94;
   --text-gray-700: 55 65 81;
   --text-gray-800: 31 41 55;
   --text-gray-900: 17 24 39;
@@ -491,9 +494,9 @@ body {
   --surface-zinc-100: 244 244 245;
   --surface-zinc-200: 228 228 231;
   --surface-zinc-300: 212 212 216;
-  --text-zinc-400: 161 161 170;
-  --text-zinc-500: 113 113 122;
-  --text-zinc-600: 82 82 91;
+  --text-zinc-400: 144 144 153;
+  --text-zinc-500: 99 99 108;
+  --text-zinc-600: 77 77 86;
   --text-zinc-700: 63 63 70;
   --text-zinc-800: 39 39 42;
   --text-zinc-900: 24 24 27;
@@ -507,9 +510,9 @@ body {
   --surface-neutral-100: 245 245 245;
   --surface-neutral-200: 229 229 229;
   --surface-neutral-300: 212 212 212;
-  --text-neutral-400: 163 163 163;
-  --text-neutral-500: 115 115 115;
-  --text-neutral-600: 82 82 82;
+  --text-neutral-400: 132 132 132;
+  --text-neutral-500: 101 101 101;
+  --text-neutral-600: 77 77 77;
   --text-neutral-700: 64 64 64;
   --text-neutral-800: 38 38 38;
   --text-neutral-900: 23 23 23;
@@ -523,9 +526,9 @@ body {
   --surface-slate-100: 241 245 249;
   --surface-slate-200: 226 232 240;
   --surface-slate-300: 203 213 225;
-  --text-slate-400: 148 163 184;
-  --text-slate-500: 100 116 139;
-  --text-slate-600: 71 85 105;
+  --text-slate-400: 117 132 153;
+  --text-slate-500: 86 102 125;
+  --text-slate-600: 66 80 100;
   --text-slate-700: 51 65 85;
   --text-slate-800: 30 41 59;
   --text-slate-900: 15 23 42;
@@ -539,22 +542,22 @@ body {
  /* Existing stone, gray, zinc, neutral and slate utilities all use the
     same night palette. Preserve the shade hierarchy for tables and dividers. */
  .dark {
-  --night-surface-50: 12 15 30;
-  --night-surface-100: 26 31 54;
-  --night-surface-200: 35 42 69;
-  --night-surface-300: 49 58 89;
-  --night-text-400: 158 168 198;
-  --night-text-500: 171 182 211;
-  --night-text-600: 192 202 228;
+  --night-surface-50: 9 11 18;
+  --night-surface-100: 18 21 34;
+  --night-surface-200: 27 32 49;
+  --night-surface-300: 40 46 67;
+  --night-text-400: 153 163 193;
+  --night-text-500: 166 177 206;
+  --night-text-600: 187 197 223;
   --night-text-700: 214 222 245;
   --night-text-800: 229 235 255;
   --night-text-900: 241 244 255;
   --night-text-950: 247 249 255;
-  --night-border-50: 44 51 77;
-  --night-border-100: 53 61 89;
-  --night-border-200: 66 74 102;
-  --night-border-300: 82 93 130;
-  --night-border-400: 107 121 160;
+  --night-border-50: 35 41 59;
+  --night-border-100: 43 50 71;
+  --night-border-200: 57 64 88;
+  --night-border-300: 73 84 117;
+  --night-border-400: 100 114 155;
  }
 
 }
@@ -565,8 +568,8 @@ body {
   /* Keep the light at the edges of the workspace and leave the reading area clear. */
   .dark :where(.h-app, .h-full, .h-screen, .min-h-screen).bg-page {
     background-image:
-      radial-gradient(ellipse 80% 58% at 90% -14%, rgb(83 84 203 / 0.18), transparent 84%),
-      radial-gradient(ellipse 60% 52% at 0% 110%, rgb(22 146 176 / 0.09), transparent 80%);
+      radial-gradient(ellipse 80% 58% at 90% -14%, rgb(79 79 200 / 0.135), transparent 84%),
+      radial-gradient(ellipse 60% 52% at 0% 110%, rgb(22 146 176 / 0.065), transparent 80%);
   }
 
   .clay-panel {
@@ -594,6 +597,12 @@ body {
 
   .clay-selected, .glass-pane [aria-current="page"] {
     @apply shadow-selected;
+  }
+
+  .dark .clay-selected, .dark .glass-pane [aria-current="page"] {
+    background-image:
+      radial-gradient(ellipse 85% 90% at 20% 0, rgb(118 196 255 / 0.15), transparent),
+      linear-gradient(110deg, rgb(113 120 255 / 0.1), transparent 85%);
   }
 
   .dark .clay-label {
@@ -624,6 +633,11 @@ body {
   border-color: hsl(var(--foreground) / 0.58);
 }
 
+.dark .ac-composer.glass-accent:focus-within {
+  border-color: hsl(var(--ring) / 0.6);
+  box-shadow: var(--tw-shadow), 0 0 0 3px hsl(var(--ring) / 0.045), 0 8px 32px rgb(83 91 255 / 0.08);
+}
+
 /* Keep the surface opaque wherever a backdrop can't be sampled. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
@@ -642,8 +656,8 @@ body {
 
     .dark .glass-pane {
       background-image:
-        radial-gradient(ellipse 135% 65% at 0 0, rgb(78 94 209 / 0.19), transparent 80%),
-        linear-gradient(155deg, rgb(137 220 255 / 0.045), transparent 52%, rgb(115 92 229 / 0.07));
+        radial-gradient(ellipse 135% 65% at 0 0, rgb(83 98 223 / 0.15), transparent 80%),
+        linear-gradient(155deg, rgb(137 220 255 / 0.025), transparent 52%, rgb(115 92 229 / 0.05));
     }
 
     .dark .ac-composer.glass-accent {
