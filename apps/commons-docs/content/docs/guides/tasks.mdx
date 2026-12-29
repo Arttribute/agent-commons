@@ -95,6 +95,18 @@ await commons.tasks.reschedule(taskId, { scheduledFor: new Date('2026-09-10T06:0
 await commons.tasks.update(taskId, { cronExpression: '0 6 * * 1-5' });
 ```
 
+## Pause and resume a schedule
+
+In [Scheduled tasks](https://www.agentcommons.io/studio/tasks), open the task's
+menu and choose **Pause schedule**. You can also open the task or its calendar
+event. Pausing keeps the task, its schedule and previous results. A run already
+in progress can finish.
+
+Use the **Paused** status filter to find the task again. Choose **Resume schedule**
+to restore a future run. Recurring tasks skip missed runs and continue at the
+next occurrence. If a one-time task's date has passed, choose **Resume and run
+now** to queue it, or **Keep paused** to leave it alone.
+
 ## Run, watch, cancel
 
 ```bash

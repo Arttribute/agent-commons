@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScheduleControl } from "../schedule-control";
 import { statusConfig } from "../status-config";
 import type { CalendarEvent } from "./types";
 
@@ -30,6 +31,7 @@ export function TaskEventPopover({
   onEdit,
   onExecute,
   onCancel,
+  onSchedule,
   onDelete,
   onOpenTask,
 }: {
@@ -40,6 +42,7 @@ export function TaskEventPopover({
   onEdit: (taskId: string) => void;
   onExecute: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onSchedule: (task: CalendarEvent["task"]) => void;
   onDelete: (taskId: string) => void;
   onOpenTask: (taskId: string) => void;
 }) {
@@ -64,7 +67,7 @@ export function TaskEventPopover({
             <Badge variant="secondary">{priorityLabel(task.priority)}</Badge>
           </div>
           <p className="text-muted-foreground">
-            {event.isRecurring ? "Next run: " : "Scheduled: "}
+            {event.status === "paused" ? "Paused for " : event.isRecurring ? "Next run " : "Scheduled for "}
             {format(event.start, "EEE, MMM d 'at' h:mm a")}
             {" – "}
             {format(event.end, "h:mm a")}
@@ -73,13 +76,14 @@ export function TaskEventPopover({
 
         <DialogFooter className="flex-row flex-wrap items-center gap-2 sm:justify-between">
           <div className="flex flex-wrap gap-1.5">
-            {task.status === "pending" && (
+            <ScheduleControl task={task} busy={isActing} onSchedule={onSchedule} />
+            {task.status === "pending" && event.status !== "paused" && (
               <Button variant="outline" size="sm" disabled={isActing} onClick={() => onExecute(task.taskId)}>
                 {isActing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 Execute
               </Button>
             )}
-            {task.status === "running" && (
+            {task.status === "running" && event.status !== "paused" && (
               <Button variant="outline" size="sm" disabled={isActing} onClick={() => onCancel(task.taskId)}>
                 <XCircle className="h-3.5 w-3.5" />
                 Cancel

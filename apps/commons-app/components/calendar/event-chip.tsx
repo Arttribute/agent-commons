@@ -13,6 +13,7 @@ const DOT_CLASS: Record<string, string> = {
   running: "bg-amber-500",
   completed: "bg-emerald-500",
   failed: "bg-red-500",
+  paused: "bg-amber-600",
   cancelled: "bg-muted-foreground",
 };
 
@@ -23,6 +24,7 @@ const CHIP_CLASS: Record<string, string> = {
   running: "bg-amber-500/10 hover:bg-amber-500/20",
   completed: "bg-emerald-500/10 hover:bg-emerald-500/20",
   failed: "bg-red-500/10 hover:bg-red-500/20",
+  paused: "bg-amber-500/5 hover:bg-amber-500/15",
   cancelled: "bg-muted hover:bg-muted/80",
 };
 

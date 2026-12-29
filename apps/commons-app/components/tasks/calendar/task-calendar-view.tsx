@@ -15,6 +15,7 @@ export function TaskCalendarView({
   onOpenTask,
   onExecute,
   onCancel,
+  onSchedule,
   onDelete,
   onCreateAt,
   rescheduleTask,
@@ -26,6 +27,7 @@ export function TaskCalendarView({
   onOpenTask: (taskId: string) => void;
   onExecute: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onSchedule: (task: Task) => void;
   onDelete: (taskId: string) => void;
   onCreateAt: (date: Date) => void;
   rescheduleTask: (taskId: string, patch: { scheduledFor?: Date; estimatedDuration?: number }) => Promise<Task | null>;
@@ -105,6 +107,10 @@ export function TaskCalendarView({
           onExecute={(taskId) => {
             onExecute(taskId);
             setSelectedTaskId(null);
+          }}
+          onSchedule={(task) => {
+            setSelectedTaskId(null);
+            onSchedule(task);
           }}
           onCancel={(taskId) => {
             onCancel(taskId);
