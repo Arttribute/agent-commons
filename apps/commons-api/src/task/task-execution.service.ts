@@ -7,7 +7,7 @@ import {
   forwardRef,
   Inject,
 } from '@nestjs/common';
-import { eq, and } from 'drizzle-orm';
+import { eq, ne, and, notInArray, sql } from 'drizzle-orm';
 import { DatabaseService } from '../modules/database';
 import { WorkflowService } from '../tool/workflow.service';
 import { WorkflowExecutorService } from '../tool/workflow-executor.service';
@@ -19,6 +19,7 @@ import * as schema from '../../models/schema';
 export interface TaskExecutionResult {
   taskId: string;
   status: 'completed' | 'failed';
+  skipped?: boolean;
   resultContent?: any;
   summary?: string;
   errorMessage?: string;
@@ -152,6 +153,13 @@ export class TaskExecutionService {
     return task;
   }
 
+  async setSchedulePaused(taskId: string, paused: boolean, runIfOverdue?: boolean) {
+    if (typeof paused !== 'boolean' || (runIfOverdue !== undefined && typeof runIfOverdue !== 'boolean')) {
+      throw new BadRequestException('Choose whether to pause or resume the schedule.');
+    }
+    return this.scheduler.setSchedulePaused(taskId, paused, runIfOverdue);
+  }
+
   /**
    * Reschedule a task's upcoming run and/or resize its estimated duration —
    * used by the calendar view's drag-to-reschedule and resize interactions.
@@ -181,6 +189,7 @@ export class TaskExecutionService {
 
     let scheduledFor: Date | undefined;
     if (params.scheduledFor !== undefined) {
+      if (task.metadata?.schedulePause) throw new ConflictException('Resume the schedule before moving it.');
       scheduledFor = new Date(params.scheduledFor);
       assertNotInPast(scheduledFor);
 
@@ -198,26 +207,21 @@ export class TaskExecutionService {
       }
     }
 
-    await this.db
-      .update(schema.task)
-      .set({
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx.update(schema.task).set({
         ...(scheduledFor && task.isRecurring && { nextRunAt: scheduledFor }),
         ...(scheduledFor && !task.isRecurring && { scheduledFor, nextRunAt: scheduledFor }),
         ...(params.estimatedDuration !== undefined && { estimatedDuration: params.estimatedDuration }),
         updatedAt: new Date(),
-      })
-      .where(eq(schema.task.taskId, taskId));
-
-    let rescheduledRun: { runId: string; created: boolean } | null = null;
-    if (scheduledFor) {
-      rescheduledRun = await this.scheduler.rescheduleUpcomingRun(taskId, scheduledFor);
-    }
-
-    const updated = await this.db.query.task.findFirst({
-      where: (t: any) => eq(t.taskId, taskId),
+      }).where(and(eq(schema.task.taskId, taskId),
+        scheduledFor ? sql`${schema.task.metadata}->'schedulePause' is null` : undefined,
+        eq(schema.task.status, task.status),
+      )).returning();
+      if (!updated) throw new ConflictException('The task has changed. Refresh and try again.');
+      const rescheduledRun = scheduledFor
+        ? await this.scheduler.rescheduleUpcomingRun(taskId, scheduledFor, tx) : null;
+      return { task: updated, rescheduledRun };
     });
-
-    return { task: updated!, rescheduledRun };
   }
 
   // ── Execution ─────────────────────────────────────────────────────────────
@@ -233,6 +237,9 @@ export class TaskExecutionService {
 
       if (!task) throw new NotFoundException(`Task ${taskId} not found`);
 
+      if (task.metadata?.schedulePause || task.status === 'cancelled') {
+        return { taskId, status: 'failed', skipped: true, errorMessage: 'Task is paused or cancelled', duration: Date.now() - startTime };
+      }
       if (task.status === 'running') {
         this.logger.warn(`Task ${taskId} already running`);
         return { taskId, status: 'failed', errorMessage: 'Task already running', duration: Date.now() - startTime };
@@ -245,8 +252,14 @@ export class TaskExecutionService {
         }
       }
 
-      await this.db.update(schema.task).set({ status: 'running', actualStart: new Date() })
-        .where(eq(schema.task.taskId, taskId));
+      // Dependency checks can take time. Claim only if the schedule is still active.
+      const [claimed] = await this.db.update(schema.task).set({ status: 'running', actualStart: new Date() })
+        .where(and(eq(schema.task.taskId, taskId), notInArray(schema.task.status, ['running', 'cancelled']),
+          sql`${schema.task.metadata}->'schedulePause' is null`))
+        .returning({ taskId: schema.task.taskId });
+      if (!claimed) {
+        return { taskId, status: 'failed', skipped: true, errorMessage: 'Task is no longer available to run', duration: Date.now() - startTime };
+      }
 
       let result: any;
       let summary: string;
@@ -319,7 +332,8 @@ export class TaskExecutionService {
 
   async getNextExecutableTask(agentId: string, sessionId: string) {
     const tasks = await this.db.query.task.findMany({
-      where: (t: any) => and(eq(t.agentId, agentId), eq(t.sessionId, sessionId), eq(t.status, 'pending')),
+      where: (t) => and(eq(t.agentId, agentId), eq(t.sessionId, sessionId), eq(t.status, 'pending'),
+        sql`${t.metadata}->'schedulePause' is null`),
       orderBy: (t: any, { desc, asc }: any) => [desc(t.priority), asc(t.createdAt)],
     });
 
@@ -439,7 +453,7 @@ export class TaskExecutionService {
         completedAt: result.status === 'completed' ? new Date() : undefined,
         updatedAt: new Date(),
       })
-      .where(eq(schema.task.taskId, taskId));
+      .where(and(eq(schema.task.taskId, taskId), ne(schema.task.status, 'cancelled')));
   }
 }
 

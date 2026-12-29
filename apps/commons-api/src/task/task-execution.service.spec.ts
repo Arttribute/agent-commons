@@ -13,6 +13,7 @@ import { of, throwError } from 'rxjs';
 
 function makeDb() {
   return {
+    transaction(fn: (db: unknown) => unknown) { return fn(this); },
     query: {
       task: { findFirst: jest.fn(), findMany: jest.fn() },
       workflowExecution: { findFirst: jest.fn() },
@@ -30,7 +31,7 @@ function makeDb() {
     }),
     update: jest.fn().mockReturnValue({
       set: jest.fn().mockReturnValue({
-        where: jest.fn().mockResolvedValue(undefined),
+        where: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ taskId: 'task-1' }]) }),
       }),
     }),
     delete: jest.fn().mockReturnValue({
@@ -246,7 +247,7 @@ describe('TaskExecutionService', () => {
       expect(db.update).toHaveBeenCalled();
       const setArgs = (db.update as jest.Mock).mock.results[0].value.set.mock.calls[0][0];
       expect(setArgs).toEqual(expect.objectContaining({ scheduledFor: newTime, nextRunAt: newTime }));
-      expect(scheduler.rescheduleUpcomingRun).toHaveBeenCalledWith('task-1', newTime);
+      expect(scheduler.rescheduleUpcomingRun).toHaveBeenCalledWith('task-1', newTime, db);
       expect(result.rescheduledRun).toEqual({ runId: 'run-1', created: false });
     });
 
