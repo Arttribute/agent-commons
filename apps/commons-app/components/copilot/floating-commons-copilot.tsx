@@ -20,7 +20,7 @@ import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { localConversationToSession } from "@/lib/local-agent-adapter";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import SessionInterface from "@/components/sessions/session-interface";
-import SessionsList from "@/components/sessions/sessions-list";
+import { RecentChats } from "./recent-chats";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -113,7 +113,6 @@ function FloatingCommonsCopilotInner() {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"chat" | "sessions" | "settings">("chat");
   const [sessionId, setSessionId] = useState("");
-  const [sessions, setSessions] = useState<any[]>([]);
   const [loadingSession, setLoadingSession] = useState(false);
   const [changes, setChanges] = useState<CopilotChange[]>([]);
   const [saving, setSaving] = useState(false);
@@ -248,26 +247,6 @@ function FloatingCommonsCopilotInner() {
     const payload = await response.json();
     setChanges(payload?.data ?? []);
   }, [authenticated, isLocal]);
-
-  const loadSessions = useCallback(async () => {
-    if (!copilot?.agentId) return;
-    if (isLocal) {
-      const bridge = window.agentCommonsLocal;
-      if (!bridge) return;
-      const state = await bridge.getState();
-      setSessions(state.conversations
-        .filter((item) => item.agentId === copilot.agentId)
-        .map((item) => localConversationToSession(item)));
-      return;
-    }
-    const response = await fetch(
-      `/api/sessions/list?agentId=${encodeURIComponent(copilot.agentId)}`,
-      { cache: "no-store" }
-    );
-    if (!response.ok) return;
-    const payload = await response.json();
-    setSessions(payload?.data ?? []);
-  }, [copilot?.agentId, isLocal]);
 
   useEffect(() => {
     if (isLocal && open && copilot?.agentId) void window.agentCommonsLocal?.warmModel?.(copilot.agentId).catch(() => undefined);
@@ -522,6 +501,7 @@ function FloatingCommonsCopilotInner() {
           throw new Error(payload?.message || "Could not load chat");
         history = (payload?.data ?? payload)?.history;
       }
+      if (!Array.isArray(history)) throw new Error("Missing chat history");
       setSessionHistory(id, normalizeSessionHistory(history));
       activateSession(id);
       setInputText("");
@@ -653,10 +633,7 @@ function FloatingCommonsCopilotInner() {
               label="Recent chats"
               disabled={creatingSession || loadingSession}
               active={view === "sessions"}
-              onClick={() => {
-                setView("sessions");
-                loadSessions();
-              }}
+              onClick={() => setView("sessions")}
               icon={<Clock3 className="h-4 w-4" />}
               badge={pending.length}
             />
@@ -690,7 +667,6 @@ function FloatingCommonsCopilotInner() {
                 onSessionCreated={(createdSessionId) => {
                   setSessionId(createdSessionId);
                   recentExternalIntentRef.current = null;
-                  loadSessions();
                 }}
                 isLoadingSession={loadingSession}
                 allowComputer={false}
@@ -715,21 +691,14 @@ function FloatingCommonsCopilotInner() {
 
             {view === "sessions" && (
               <ScrollArea className="h-full">
-                <div className="p-3">
-                  <div className="px-2 pb-2 pt-1">
-                    <h2 className="text-sm font-medium">Recent chats</h2>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Continue an earlier Copilot session.
-                    </p>
-                  </div>
-                  <SessionsList
-                    sessions={sessions}
-                    currentSessionId={sessionId}
-                    onSelect={(id) => void openSession(id)}
-                    emptyLabel="No previous chats yet."
-                    attentionSessionIds={attentionSessionIds}
-                  />
-                </div>
+                <RecentChats
+                  key={copilot.agentId}
+                  agentId={copilot.agentId}
+                  local={isLocal}
+                  currentSessionId={sessionId}
+                  attentionSessionIds={attentionSessionIds}
+                  onSelect={openSession}
+                />
               </ScrollArea>
             )}
 

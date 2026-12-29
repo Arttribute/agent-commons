@@ -18,6 +18,7 @@ test("projects and customize sections resolve to their navigation entries", asyn
   assert.equal(navigationSection("/studio/tools/t1"), "customize");
   assert.equal(navigationSection("/studio/customize/skills/s1"), "customize");
   assert.equal(navigationSection("/sessions/s1"), "agents");
+  assert.equal(workspacePaths.logs, "/developers/logs");
   assert.equal(workspacePaths.workflows, "/studio/customize/workflows");
   assert.equal(isLockedStudioDetailRoute("/studio/customize/skills/s1"), true);
 });

@@ -119,7 +119,7 @@ export class SessionSuggestionsService {
       where: (s) => and(eq(s.initiator, owner), commonsSessionPredicate(s)),
       columns: { sessionId: true, title: true, agentId: true, projectId: true, createdAt: true, updatedAt: true },
       extras: { contextExcerpt: sql<string>`coalesce((select string_agg(concat(message->>'role', ': ', left(message->>'content', 800)), E'\n' order by ord) from (select message, ord from jsonb_array_elements(case when jsonb_typeof(${schema.session.history}) = 'array' then ${schema.session.history} else '[]'::jsonb end) with ordinality as h(message, ord) where message->>'role' in ('human','user','ai','assistant') order by ord desc limit 6) recent), '')`.as('context_excerpt') },
-      orderBy: (s) => [desc(s.updatedAt), desc(s.createdAt)],
+      orderBy: (s) => [sql`${s.updatedAt} desc nulls last`, desc(s.createdAt), desc(s.sessionId)],
       limit: 25,
     });
     const titled = sessions.filter((session) => session.title && !GENERIC_TITLES.has(session.title.trim().toLowerCase()));

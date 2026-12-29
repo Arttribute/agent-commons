@@ -24,7 +24,7 @@ export const navigation: { label?: string; items: NavItem[] }[] = [
   {
     label: "Observe",
     items: [
-      { href: "/developers/logs", label: "Logs", icon: ScrollText, needs: "logs.read", words: "requests errors" },
+      { href: "/developers/logs", label: "Logs", icon: ScrollText, words: "requests errors agents workflows" },
       { href: "/developers/usage", label: "Usage", icon: ChartNoAxesColumn, needs: "usage.read", words: "traffic spending people latency metrics" },
       { href: "/developers/limits", label: "Limits", icon: CircleGauge, needs: "usage.read", words: "budget rate" },
     ],

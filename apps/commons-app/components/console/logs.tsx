@@ -12,8 +12,9 @@ import { cn } from "@/lib/utils";
 import { ConsoleLink, useConsole, useParam, type Project } from "./context";
 import { Code, costOf, modelOf, shortPath, tokensOf, type LogRow } from "./log-row";
 import { type ApiKey } from "./keys";
+import { ActivityLogs } from "./activity-logs";
 import { Pick } from "./pick";
-import { CopyButton, Drawer, Empty, Gate, Id, Page, Tag, Waiting, ago, bytes, duration, when } from "./ui";
+import { CopyButton, Drawer, Empty, Gate, Id, Page, Tabs, Tag, Waiting, ago, bytes, duration, when } from "./ui";
 
 const statuses = [{ id: "", label: "All" }, { id: "2xx", label: "Succeeded" }, { id: "error", label: "Failed" }] as const;
 const times = [
@@ -22,13 +23,33 @@ const times = [
 const spans: Record<string, number> = { "1h": 3_600_000, "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 };
 
 export function Logs() {
-  const { project } = useConsole();
-  return project
-    ? <Requests key={project.id} project={project} />
-    : <Page title="Logs" docs="logs"><Gate>{null}</Gate></Page>;
+  const { project, can } = useConsole();
+  const [view, setView] = useParam("view", "requests");
+  const activity = view === "agents" || view === "workflows" ? view : null;
+  const tabs = <Tabs label="Log views" value={activity ?? "requests"} onChange={setView} items={[
+    { id: "requests", label: "API requests" },
+    { id: "agents", label: "Agents" },
+    { id: "workflows", label: "Workflows" },
+  ]} />;
+
+  if (activity) return <ActivityLogs key={activity} view={activity} tabs={tabs} />;
+  if (!project || !can("logs.read")) {
+    return (
+      <Page title="Logs" tabs={tabs} docs="logs" fill>
+        <div className="overflow-auto px-4 py-5 sm:px-8">
+          <Gate>
+            <Empty bare title="API request logs are restricted">
+              Ask a workspace admin for access. You can still view your own agents and workflows.
+            </Empty>
+          </Gate>
+        </div>
+      </Page>
+    );
+  }
+  return <Requests key={project.id} project={project} tabs={tabs} />;
 }
 
-function Requests({ project }: { project: Project }) {
+function Requests({ project, tabs }: { project: Project; tabs: React.ReactNode }) {
   const { can } = useConsole();
   const [status, setStatus] = useParam("status");
   const [source, setSource] = useParam("source");
@@ -88,7 +109,7 @@ function Requests({ project }: { project: Project }) {
   const filtered = Boolean(status || source || keyId || time || words);
   const selected = rows?.find((row) => row.requestId === open);
   return (
-    <Page title="Logs" docs="logs" fill hint="Every request made with this project's keys, a few seconds after it happens. We keep what was called and what it cost, never the content of a message."
+    <Page title="Logs" docs="logs" tabs={tabs} fill hint="Every request made with this project's keys, a few seconds after it happens. We keep what was called and what it cost, never the content of a message."
       actions={<>
         <Button variant="outline" className="h-9 rounded-lg bg-white" aria-pressed={live} onClick={() => setLive(!live)}>
           {live ? <Pause strokeWidth={1.75} /> : <Play strokeWidth={1.75} />}{live ? "Pause" : "Follow live"}

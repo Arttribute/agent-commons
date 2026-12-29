@@ -13,7 +13,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { WorkflowRunsPanel } from "./workflow-runs-panel";
+import Link from "next/link";
 import { WorkflowIntegrationsPanel } from "./workflow-integrations-panel";
 import { WorkflowResult } from "@/components/workflows/result/workflow-result";
 import { TrajectoryView } from "@/components/provenance/trajectory-view";
@@ -341,13 +341,20 @@ export function TestPanel({ workflowId }: TestPanelProps) {
       {open && (
       <div className="floating-panel pointer-events-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-border p-1.5">
-          <TabsList className="grid h-8 w-full grid-cols-4">
+        <div className="flex items-center gap-2 border-b border-border p-1.5">
+          <TabsList className="grid h-8 min-w-0 flex-1 grid-cols-3">
             <TabsTrigger value="run" className="text-xs">Run</TabsTrigger>
-            <TabsTrigger value="logs" className="text-xs">Logs</TabsTrigger>
             <TabsTrigger value="provenance" className="text-xs">Provenance</TabsTrigger>
             <TabsTrigger value="integrations" className="text-xs">Integrations</TabsTrigger>
           </TabsList>
+          <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+            <Link
+              href={`/developers/logs?view=workflows&workflow=${encodeURIComponent(workflowId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open workflow logs in a new tab"
+            >Logs</Link>
+          </Button>
         </div>
 
         <TabsContent value="run" className="m-0 flex min-h-0 flex-1 flex-col">
@@ -532,13 +539,6 @@ export function TestPanel({ workflowId }: TestPanelProps) {
               {loading ? "Starting…" : pendingExecutionId ? "Running…" : "Run workflow"}
             </Button>
           </div>
-        </TabsContent>
-
-        <TabsContent value="logs" className="m-0 min-h-0 flex-1">
-          <WorkflowRunsPanel
-            workflowId={workflowId}
-            refreshKey={`${execution?.executionId ?? ""}:${execution?.status ?? ""}`}
-          />
         </TabsContent>
 
         <TabsContent value="provenance" className="m-0 min-h-0 flex-1 overflow-hidden">
