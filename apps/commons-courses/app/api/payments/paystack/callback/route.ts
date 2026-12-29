@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { createAccountToken } from "@/lib/account-tokens";
 import { connectDB } from "@/lib/db";
 import { fulfillCompletedPayment } from "@/lib/payment-fulfillment";
+import { merchantForReference } from "@/lib/paystack-payment";
 import { verifyPaystackTransaction } from "@/lib/paystack";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 
@@ -17,7 +18,9 @@ export async function GET(req: NextRequest) {
 
   let transaction;
   try {
-    transaction = await verifyPaystackTransaction(reference);
+    const merchant = await merchantForReference(reference);
+    if (!merchant) return redirectError(req, "unknown_reference");
+    transaction = await verifyPaystackTransaction(reference, merchant);
   } catch (err) {
     console.error("Paystack callback verification failed", { reference, err });
     return redirectError(req, "provider_verify_failed");
