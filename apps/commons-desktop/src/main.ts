@@ -32,7 +32,7 @@ import {
   type WorkflowInput,
   type WorkspacePreferences,
 } from "@agent-commons/desktop-contract";
-import { ensureLocalPreview, isCharacterAvatar, PrivateLocalRuntime } from "./runtime";
+import { ensureLocalPreview, PrivateLocalRuntime } from "./runtime";
 import { LocalProfiles } from "./local-profiles";
 import { buildDirSnapshot, buildLocalToolsManifest, runLocalTool } from "../../../packages/agc-cli/src/local-tools";
 import { resolveWorkspaceRoute, workspacePaths, workspaceModeSwitchPath } from "../../commons-app/lib/workspace-routes";
@@ -428,7 +428,6 @@ const AGENT_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "im
 
 async function cacheCloudAgentAvatar(cloudSession: Electron.Session, source: string | undefined, signal: AbortSignal) {
   if (!source) return "";
-  if (isCharacterAvatar(source)) return source;
   if (source.startsWith("data:")) {
     const match = /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml));base64,([a-z0-9+/=]+)$/i.exec(source);
     return match && AGENT_AVATAR_TYPES.has(match[1].toLowerCase()) && match[2].length < MAX_AGENT_AVATAR_BYTES * 1.4
