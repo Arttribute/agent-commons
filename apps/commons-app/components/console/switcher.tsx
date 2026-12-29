@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Check, ChevronsUpDown, Plus, User, Users } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -13,6 +14,7 @@ const short = { production: "Live", staging: "Staging", development: "Dev" } as 
 /** Which workspace and project everything on screen belongs to. */
 export function Switcher({ onPicked }: { onPicked?: () => void }) {
   const { workspaces, projects, workspace, project, choose, loading } = useConsole();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [making, setMaking] = useState(false);
   if (loading && !workspace) return <div aria-hidden className="h-[52px] animate-pulse rounded-lg bg-muted" />;
@@ -51,7 +53,7 @@ export function Switcher({ onPicked }: { onPicked?: () => void }) {
                       </CommandItem>
                     ))}
                     {!inside.length && (
-                      <CommandItem value={`${space.name} ${space.id}`} onSelect={() => pick({ workspace: space.id }, "/developers/projects")} className="gap-2 rounded-md text-muted-foreground">
+                      <CommandItem value={`${space.name} ${space.id}`} onSelect={() => pick({ workspace: space.id }, pathname === "/developers/logs" ? undefined : "/developers/projects")} className="gap-2 rounded-md text-muted-foreground">
                         <Check className={cn("h-4 w-4 shrink-0", !project && space.id === workspace.id ? "opacity-100" : "opacity-0")} strokeWidth={1.75} />No projects yet
                       </CommandItem>
                     )}

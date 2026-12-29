@@ -63,14 +63,16 @@ export function ModelPicker({ catalog, kinds, value, onChange, className, label 
   const chosen = models.find((model) => model.id === value);
   const makers = catalog.makers.filter((maker) => models.some((model) => model.maker === maker.id));
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // The menu is portalled outside the drawer. Give it its own scroll lock
+    // so the drawer lets wheel and touch gestures reach the model list.
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" aria-label={`${label}: ${chosen?.name ?? "choose"}`} className={cn("flex h-9 min-w-0 items-center gap-2 rounded-lg border border-input bg-white px-2.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
           {chosen && <MakerIcon maker={chosen.maker} size={16} />}<span className="min-w-0 flex-1 truncate text-left">{chosen?.name ?? "Choose a model"}</span><ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] rounded-xl p-0 shadow-floating">
-        <Command className="rounded-xl" filter={(text, search) => (text.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}>
+      <PopoverContent align="start" collisionPadding={8} className="w-80 max-w-[calc(100vw-2rem)] rounded-xl p-0 shadow-floating">
+        <Command className="max-h-[var(--radix-popover-content-available-height)] rounded-xl" filter={(text, search) => (text.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}>
           {models.length > 6 && <CommandInput placeholder="Find a model" />}
           <CommandList className="max-h-[min(24rem,55dvh)] overscroll-contain">
             <CommandEmpty>No model matches that.</CommandEmpty>

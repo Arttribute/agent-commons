@@ -132,7 +132,7 @@ export function AgentSectionScreen({
           </div>
         );
       case "observability":
-        return <ObservabilityView agentId={agentId} />;
+        return <ObservabilityView agentId={agentId} workspaceId={agent.workspaceId} />;
       case "usage":
         return <UsageView agentId={agentId} />;
       case "wallet":

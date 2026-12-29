@@ -79,7 +79,14 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     void reload();
   }, [reload]);
 
-  const wanted = { project: query.get("project") ?? undefined, workspace: query.get("workspace") ?? undefined };
+  const requestedSpace = query.get("workspace");
+  // Deep links from personal Studio must not inherit the last developer team.
+  const wanted = {
+    project: query.get("project") ?? undefined,
+    workspace: pathname === "/developers/logs" && requestedSpace === "personal"
+      ? data.workspaces.find((space) => space.kind === "personal")?.id
+      : requestedSpace ?? undefined,
+  };
   const { workspace, project, siblings } = useMemo(() => {
     const active = data.projects.filter((item) => item.status === "active");
     const byId = (id?: string) => (id ? active.find((item) => item.id === id) : undefined);
@@ -122,11 +129,14 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const choose = useCallback<Console["choose"]>((next, path) => {
     const [base, search = ""] = (path ?? pathname).split("?");
     const params = new URLSearchParams(search);
+    // Keep the current log view, but never carry a different workspace's
+    // request ID, source, search terms or filters through the switcher.
+    if (!path && pathname === "/developers/logs" && (view === "agents" || view === "workflows")) params.set("view", view);
     if (next.project) params.set("project", next.project);
     else if (next.workspace) params.set("workspace", next.workspace);
     setLast(next);
     router.push(`${base}?${params}`);
-  }, [pathname, router]);
+  }, [pathname, router, view]);
 
   const can = useCallback((permission: Permission) => {
     const held = workspace?.permissions ?? [];

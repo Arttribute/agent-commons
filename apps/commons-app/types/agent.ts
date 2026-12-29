@@ -22,6 +22,7 @@ export interface Resource {
 
 export interface CommonAgent {
   agentId: string;
+  workspaceId?: string | null;
   name: string;
   avatar?: string;
   persona: string;
