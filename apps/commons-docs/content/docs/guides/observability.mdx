@@ -6,14 +6,14 @@ description: Follow every request, find out why one failed and see what your app
 Every call made with a project key is recorded, including the ones that were
 refused. You do not have to add anything to your code.
 
-Logs hold the route, status, time, size, key and error of a request. They never
-hold prompts, answers or files.
+[Logs](https://www.agentcommons.io/developers/logs) opens on **API requests**
+for the selected developer project. These entries show the route, status, time,
+size, key and error. They never hold prompts, answers or files.
 
 ## Find a request
 
-Open [Logs](https://www.agentcommons.io/developers/logs). Filter by status, key,
-route or time, and select a request to see its details. New ones appear within a
-few seconds.
+In **API requests**, filter by status, key, route or time, then select a request
+to see its details. New requests appear within a few seconds.
 
 Every response has an `x-request-id` header. Keep it in your own logs, then
 search for it here:
@@ -31,6 +31,16 @@ npx -y @agent-commons/cli requests --status error   # only failures
 npx -y @agent-commons/cli requests --follow         # as they happen
 npx -y @agent-commons/cli requests stats --range 7d
 ```
+
+## Inspect an agent or workflow run
+
+The other two tabs show activity from your Agent Commons account across
+projects. Changing the developer project only affects **API requests**.
+
+- In [Agents](https://www.agentcommons.io/developers/logs?view=agents), search
+  by agent, session ID or tool. Expand an entry to see tool calls and durations.
+- In [Workflows](https://www.agentcommons.io/developers/logs?view=workflows),
+  filter by workflow or status. Expand a run to see its steps and errors.
 
 ## Watch the trend
 
@@ -70,6 +80,7 @@ const { data: page } = await commons.developer.logs(projectId, { status: "error"
 
 ## What an agent did
 
-A request log shows that an agent ran. To see each step, tool and source, open
-the agent in the web app under **Activity**, or read the run's
-[provenance](/docs/guides/provenance) with the `traceId` from its answer.
+An API request can include an agent run. Open the agent’s **Activity** page for
+performance and usage trends. Select **View logs** to inspect that agent’s
+events in Logs. For sources, read the run’s [provenance](/docs/guides/provenance)
+with the `traceId` from its answer.

@@ -91,6 +91,8 @@ describe('CopilotService', () => {
     expect(prompt).toContain('"project":"Example app"');
     expect(prompt).toContain('"environment":"staging"');
     expect(prompt).toContain('/developers/billing');
+    expect(prompt).toContain('/developers/logs?view=agents');
+    expect(prompt).toContain('/developers/logs?view=workflows');
     expect(prompt).not.toContain('private-');
   });
 

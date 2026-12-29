@@ -6,6 +6,9 @@ const desktopBundle = process.env.COMMONS_DESKTOP_BUNDLE_APP === "1";
 const nextConfig = {
   outputFileTracingRoot: resolve(process.cwd(), "../.."),
   ...(desktopBundle ? { output: "standalone" as const } : {}),
+  async redirects() {
+    return [{ source: "/logs", destination: "/developers/logs", permanent: true }];
+  },
   transpilePackages: ["@agent-commons/ui"],
   images: {
     remotePatterns: [

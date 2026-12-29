@@ -16,7 +16,7 @@ export const workspacePaths: Record<WorkspaceSection, string> = {
   sessions: "/sessions",
   settings: "/settings",
   apps: "/library?tab=apps",
-  logs: "/logs",
+  logs: "/developers/logs",
   spaces: "/spaces",
   developers: "/developers",
 };

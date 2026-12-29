@@ -75,7 +75,15 @@ function welcome({ pathname, view, moving, workspace, project }: Selection) {
         debug, estimate);
     }
     case "logs":
-      return screen("Logs", "Which request needs help?", debug, unauthorized, throttled,
+      if (view === "agents") return screen("Logs · Agents", "Which agent run needs help?",
+        ask("Trace an agent session", "Help me find a session in the Agents tab of Logs and follow its tool calls."),
+        ask("Debug a failed tool", "Help me narrow down a failed agent tool call. Ask for a redacted error and the tool name."),
+        ask("Find a slow tool", "How can I compare tool durations with the agent's total response time?"));
+      if (view === "workflows") return screen("Logs · Workflows", "Where did the workflow stop?",
+        ask("Find a failed step", "Walk me through a failed run in the Workflows tab of Logs to find the first failed step."),
+        ask("Check for an approval", "How do I tell whether a workflow is waiting for approval or has failed?"),
+        ask("Plan a safe retry", "Help me check which steps finished and avoid repeating side effects before retrying a workflow."));
+      return screen("Logs · API requests", "Which request needs help?", debug, unauthorized, throttled,
         ask("Trace a slow request", "Which timing fields should I check in Logs to isolate a slow API request?"));
     case "usage":
       if (view === "spending") return screen("Usage · Spending", "What’s driving your costs?",
@@ -129,6 +137,14 @@ function welcome({ pathname, view, moving, workspace, project }: Selection) {
 export function developerCopilot(selection: Selection) {
   const { pathname, project, workspace } = selection;
   const { title, greeting, conversationStarters, workspacePage } = welcome(selection);
+  if (pathname === "/developers/logs" && (selection.view === "agents" || selection.view === "workflows")) {
+    return {
+      pathname,
+      subtitle: title,
+      welcome: { greeting, conversationStarters },
+      context: { routeName: `Developers · ${title}`, developer: {} },
+    };
+  }
   const activeProject = workspacePage ? undefined : project;
   const name = activeProject?.name || workspace?.name;
   const section = title.split(" · ")[0];

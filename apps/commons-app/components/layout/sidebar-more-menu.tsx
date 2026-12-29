@@ -5,7 +5,7 @@ import { Logs, Earth, Code2 } from "lucide-react";
 import { WorkspaceMoreMenu } from "./workspace-navigation";
 
 const MORE_ITEMS = [
-  { key: "logs", label: "Logs", icon: Logs, path: "/logs" },
+  { key: "logs", label: "Logs", icon: Logs, path: "/developers/logs" },
   { key: "spaces", label: "Spaces", icon: Earth, path: "/spaces" },
   { key: "developers", label: "Developers", icon: Code2, path: "/developers" },
 ];

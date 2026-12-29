@@ -4,7 +4,7 @@ import { requireCurrentCommonsUser } from "@/lib/current-user";
 
 const baseUrl = process.env.NEXT_PUBLIC_NEST_API_BASE_URL;
 
-// GET /api/sessions/list?agentId=<id>&initiatorId=<address>
+// GET /api/sessions/list?agentId=<id>&activity=messages
 export async function GET(request: NextRequest) {
   if (!baseUrl) {
     return NextResponse.json(
@@ -23,7 +23,9 @@ export async function GET(request: NextRequest) {
     );
   }
   const initiatorId = user.userId;
-  const url = `${baseUrl}/v1/sessions/list/${encodeURIComponent(agentId)}/${encodeURIComponent(initiatorId)}?surface=agent-commons`;
+  const query = new URLSearchParams({ surface: "agent-commons" });
+  if (searchParams.get("activity") === "messages") query.set("activity", "messages");
+  const url = `${baseUrl}/v1/sessions/list/${encodeURIComponent(agentId)}/${encodeURIComponent(initiatorId)}?${query}`;
   try {
     const res = await fetch(url, { cache: "no-store", headers: await backendAuthHeaders() });
     const data = await res.json().catch(() => ({ error: "Bad JSON" }));

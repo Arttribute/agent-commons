@@ -143,6 +143,7 @@ export class SessionController {
     @Param('initiator') initiator: string,
     @Req() req: Request,
     @Query('surface') surface?: string,
+    @Query('activity') activity?: string,
   ) {
     this.assertInitiatorAccess(initiator, req);
     const scopedCaller = this.scopedCaller(req);
@@ -153,6 +154,7 @@ export class SessionController {
       agentId,
       initiator,
       commonsSurface: surface === 'agent-commons',
+      messageActivity: activity === 'messages',
     });
     return { data: sessions };
   }

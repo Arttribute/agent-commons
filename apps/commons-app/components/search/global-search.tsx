@@ -47,7 +47,7 @@ const NAV_ITEMS = [
   { label: "Workflows", path: "/studio/customize/workflows", icon: Workflow, keywords: "workflows automation" },
   { label: "Spaces", path: "/spaces", icon: Earth, keywords: "spaces rooms live" },
   { label: "Library", path: "/library", icon: LibraryBig, keywords: "library files documents collections" },
-  { label: "Logs", path: "/logs", icon: Logs, keywords: "logs activity" },
+  { label: "Logs", path: "/developers/logs", icon: Logs, keywords: "logs activity requests agents workflows errors" },
   { label: "Wallets", path: "/wallets", icon: Wallet, keywords: "wallets usdc payments" },
 ];
 

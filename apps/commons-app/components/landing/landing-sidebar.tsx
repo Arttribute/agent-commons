@@ -69,7 +69,7 @@ export function LandingSidebar() {
           ))}
 
           <Link
-            href={signInTo("/logs")}
+            href={signInTo("/developers/logs")}
             className="flex h-9 w-full items-center gap-2 rounded-md px-2 text-sm text-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
           >
             <MoreHorizontal className="h-4 w-4 shrink-0" strokeWidth={1.75} />

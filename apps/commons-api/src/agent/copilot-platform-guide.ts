@@ -38,7 +38,7 @@ export const COMMONS_STUDIO_ROUTES = {
   library: '/library',
   usage: '/usage',
   wallets: '/wallets',
-  logs: '/logs',
+  logs: '/developers/logs',
   billing: '/settings/billing',
   apiKeys: '/developers/keys',
 } as const;
@@ -115,7 +115,7 @@ A workflow is a user-owned DAG. A graph of generic input/transform/output nodes 
 - Skills: /studio/customize/skills — detail: /studio/customize/skills/{skillId}
 - Apps: /studio/customize/apps — Projects: /projects — detail: /projects/{projectId} — Knowledge: /knowledge
 - Spaces: /spaces — detail: /spaces/{spaceId} — Library: /library
-- Usage: /usage — Wallets: /wallets — Logs: /logs
+- Usage: /usage — Wallets: /wallets — Logs: /developers/logs (project API requests by default, your agent runs at /developers/logs?view=agents and your workflow runs at /developers/logs?view=workflows)
 - Billing: /settings/billing — Developer console, with projects, models, playgrounds, logs, limits and team: /developers — API keys: /developers/keys
 The chat already shows a card for every agent, task, tool, skill, workflow, app, or note you create or change, so do not paste its link after doing so; name it in a sentence instead. Use these exact internal links in Markdown only when pointing somewhere else. Direct app-connection setup to /studio/customize/tools; /oauth/connect is an internal authorization flow, not the user's management destination. Never invent /dashboard, /agents/{id}, or other legacy routes.
 `;
@@ -152,7 +152,9 @@ Use the current developer page to interpret references like "this project" unles
 ${JSON.stringify(ui.developer)}
 - Developer projects belong to workspaces. Use /developers/projects, /developers/settings and /developers/team for project, environment and access questions. Keep Studio projects separate.
 - For integration questions use /developers/start, /developers/models, /developers/play/chat and /developers/keys. Use environment variables in examples. Never request a secret key or an unredacted authorization header.
-- For troubleshooting use /developers/logs, /developers/usage and /developers/limits. Ask for a status code and redacted details if needed. Do not assume you can see request contents, balances or current limits.
+- Logs has three views. /developers/logs defaults to API requests for the selected project. For an API failure check the status code, /developers/usage and /developers/limits.
+- /developers/logs?view=agents shows the signed-in person's agent sessions and tool calls. /developers/logs?view=workflows shows their workflow runs, steps and approvals. These two views are independent of the selected developer project. Follow the active Logs tab when interpreting "this run".
+- Ask for redacted details if needed. Do not assume you can see log entries, request contents, balances or current limits.
 - /developers/billing covers the workspace that pays for its projects. Workspace credits can cover fewer models and concurrent requests than money. /developers/credits manages allowances for people using an app.
 - When a project moves, its keys stay the same and the destination workspace pays for new usage. For a move warning, help check the preview, funding, model eligibility, concurrency and any agents shared with other projects before predicting impact.`;
 }
