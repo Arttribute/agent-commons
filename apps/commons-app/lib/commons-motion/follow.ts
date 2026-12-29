@@ -1,6 +1,7 @@
 import { progressOf, type Presence, type PresenceState } from "@agent-commons/sdk/presence";
 import { MOODS, type Agent, type Mood, type Phase } from "./agent";
-import { clamp } from "./springs";
+import { Shaper, TextMouth } from "./lipsync";
+import { followWords } from "../agent-presence";
 import { WORK, kindForTool, type WorkKind } from "./work";
 
 const phases: Record<string, Phase> = {
@@ -12,7 +13,9 @@ const phases: Record<string, Phase> = {
 // shouldn't cause the surrounding conversation to render again.
 export function follow(agent: Agent, stage: Presence, voice: boolean) {
   let job: string | undefined;
-  let peak = 0.12;
+  const shaper = new Shaper();
+  const text = new TextMouth();
+  const unsubscribe = !voice && followWords(stage, (delta) => text.say(delta));
   let last = 0;
   agent.setMouthSource((now) => {
     const { activity, phase } = stage.get();
@@ -23,20 +26,16 @@ export function follow(agent: Agent, stage: Presence, voice: boolean) {
       if (progress !== undefined) agent.setProgress(progress);
     }
     if (phase !== "speaking") return null;
-    if (!voice) {
-      const beat = now / 78;
-      return { open: 0.4 + 0.3 * Math.sin(beat) + 0.15 * Math.sin(beat * 2.35), wide: 0.3, round: 0.25, active: true };
-    }
+    if (!voice) return text.sample(now);
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    peak = Math.max(volume, peak * (1 - 0.12 * dt), 0.12);
-    const open = clamp((volume - 0.02) / (peak * 0.8));
-    return { open: open ** 0.72, wide: clamp((tone - 0.42) * 2.6), round: clamp((0.3 - tone) * 3.4), active: open > 0 };
+    return shaper.next(volume, tone, dt);
   });
   let feeling = stage.get().expression;
   const change = ({ phase, activity, expression }: PresenceState) => {
     if (feeling && !expression) agent.clearMood();
     feeling = expression;
+    if (phase !== "speaking") text.stop();
     if (activity && activity.id !== job) {
       job = activity.id;
       const kind = activity.kind === "audio" ? "music" : activity.kind;
@@ -72,6 +71,7 @@ export function follow(agent: Agent, stage: Presence, voice: boolean) {
   const expression = stage.get().expression;
   if (expression) express(expression);
   return () => {
+    if (unsubscribe) unsubscribe();
     off.forEach((stop) => stop());
     job = undefined;
     agent.makeEnd();

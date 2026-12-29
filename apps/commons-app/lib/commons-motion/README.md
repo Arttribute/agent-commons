@@ -1,1 +1,7 @@
-Canvas renderer from the supplied commons-motion source. The app uses the drawing modules directly. Agent Commons SDK Presence and Realtime handle events and audio. See components/agents/character.tsx for the adapter and lib/agent-look.ts for saved appearance options.
+# Commons Motion
+
+The drawings, expressions, movement, mouth shapes and work scenes here come from the supplied `commons-motion.zip`. Local renderer changes limit work on small or hidden canvases, expose the existing audio Shaper to SDK levels, and adapt imports and types to the app. The mood module includes only the text cues used by the app.
+
+`follow.ts` connects Commons SDK Presence events, stream tokens and Realtime audio levels to the renderer. The SDK owns the transport. The appearance options come from `resolve` and the accent swatches in the archive demo.
+
+The 192 px transparent PNGs in `public/agent-face` are still exports for image-only clients. In a browser, use a 192 by 192 CSS pixel canvas at 1x, construct the supplied `Agent` with `{ view: "face", live: false, look }`, export the canvas as PNG and destroy the agent. Render each key of `FACES` with `{ preset: "plain", face }` and each other key of `LOOKS` with `{ preset }`. The URL fragment holds the editable options for the interactive renderer.

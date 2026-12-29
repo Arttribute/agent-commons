@@ -285,7 +285,7 @@ type CloudAgentSnapshot = {
 };
 
 // Local avatars also accept a versioned Commons character, never a remote URL.
-export const isCharacterAvatar = (value: string) => /^\/agent-face\/v1-[a-z0-9-]{1,90}\.svg$/.test(value);
+export const isCharacterAvatar = (value: string) => /^\/agent-face\/[a-z]{1,12}\.png#v1-[a-z0-9-]{1,90}$/.test(value);
 
 export class PrivateLocalRuntime {
   private readonly activeConversations = new Set<string>();

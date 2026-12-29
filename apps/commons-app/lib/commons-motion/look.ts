@@ -1,4 +1,4 @@
-import { CAST, type Build, type CastName, type PropName } from './cast';
+import { CAST, type Build, type CastName, type PropName } from './cast.ts';
 import type { FaceName } from './face';
 import type { ToolName } from './tools';
 

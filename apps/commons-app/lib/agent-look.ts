@@ -1,13 +1,14 @@
 import type { FaceName } from "./commons-motion/face";
-import type { Look, LookPreset } from "./commons-motion/look";
+import { LOOKS, resolve, type Look, type LookPreset } from "./commons-motion/look.ts";
 
 export const faces = ["sweet", "sly", "bolt", "cool", "square", "singer", "clever"] as const;
-export const characters = ["plain", "angel", "devil", "auditor", "operator", "stargazer", "gamer", "suit", "musician", "host"] as const;
+export const characters = Object.keys(LOOKS) as LookPreset[];
+// Accent swatches from the commons-motion demo. The face has its own color.
 export const colors = {
-  Mint: "#87e5c4", Sky: "#91c6ff", Peach: "#ffac87", Lilac: "#c2a8ff", Lemon: "#ffda66",
-  Rose: "#ff9fbd", Aqua: "#77ddea", Lime: "#c2e574", White: "#ffffff", Periwinkle: "#9eabff",
+  Pink: "#ff2e88", Red: "#ef3e4a", Orange: "#ff7a1a", Yellow: "#ffc21a", Green: "#1fae62",
+  Blue: "#2b7bff", Violet: "#8b5cf6", Ink: "#0d0b10", White: "#ffffff",
 };
-export const accents = ["#00886b", "#2154db", "#ee5324", "#713fc7", "#de8210", "#e82877", "#007ba3", "#53952f", "#ff3969", "#484bc5"];
+export const accents = Object.values(colors).slice(0, 7);
 export type Character = {
   preset: LookPreset;
   face: FaceName;
@@ -21,14 +22,11 @@ export type Character = {
 };
 
 export function presetLook(preset: LookPreset): Character {
-  const face: Partial<Record<LookPreset, FaceName>> = {
-    devil: "sly", operator: "bolt", stargazer: "bolt", gamer: "cool", suit: "square", musician: "singer", host: "clever",
-  };
+  const look = resolve({ preset });
   return {
-    preset, face: face[preset] ?? "sweet", paper: colors.White, accent: accents[characters.indexOf(preset)],
-    glasses: preset === "host" ? "square" : preset === "gamer" ? "shades" : "none",
-    decoration: preset === "angel" ? "halo" : preset === "devil" ? "horns" : "none",
-    bolts: preset === "operator" || preset === "stargazer", finish: "clay", tempo: "steady",
+    preset, face: look.face, paper: look.colors.paper, accent: look.colors.accent,
+    glasses: look.glasses ?? "none", decoration: look.halo ? "halo" : look.horns ? "horns" : "none",
+    bolts: look.bolts, finish: look.finish, tempo: "steady",
   };
 }
 
@@ -47,7 +45,7 @@ export function shuffleLook(): Character {
 export function inkFor(paper: string) {
   const rgb = parseInt(paper.slice(1), 16);
   const light = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255);
-  return light < 110 ? "#faf8ff" : "#171521";
+  return light < 110 ? colors.White : colors.Ink;
 }
 
 export function motionLook(c: Character): Look {
@@ -59,19 +57,23 @@ export function motionLook(c: Character): Look {
   };
 }
 
-// Use a versioned image URL so older clients that only know how to render
-// an <img> still have a face. Only the options below may enter the renderer.
-export const facePath = "/agent-face/v1-";
+// The fragment carries the editable settings. Image-only clients request a
+// still of the base character exported by commons-motion, without the fragment.
+function still(preset: string, face: string) {
+  return "/agent-face/" + (preset === "plain" ? face : preset) + ".png";
+}
 export function faceUrl(c: Character) {
-  return facePath + [c.preset, c.face, c.paper.slice(1), c.accent.slice(1), c.glasses,
-    c.decoration, +c.bolts, c.finish, c.tempo].join("-") + ".svg";
+  return still(c.preset, c.face) + "#v1-" + [c.preset, c.face, c.paper.slice(1), c.accent.slice(1), c.glasses,
+    c.decoration, +c.bolts, c.finish, c.tempo].join("-");
 }
 
 export function readLook(url?: string | null): Character | undefined {
-  if (!url?.startsWith(facePath) || !url.endsWith(".svg") || url.length > 110) return;
-  const parts = url.slice(facePath.length, -4).split("-");
+  if (!url?.startsWith("/agent-face/") || url.length > 128) return;
+  const [image, value, extra] = url.split("#v1-");
+  if (!value || extra !== undefined) return;
+  const parts = value.split("-");
   const [preset, face, paper, accent, glasses, decoration, bolts, finish, tempo] = parts;
-  if (parts.length !== 9 || !characters.some((x) => x === preset) || !faces.some((x) => x === face)
+  if (parts.length !== 9 || image !== still(preset, face) || !characters.some((x) => x === preset) || !faces.some((x) => x === face)
     || ![paper, accent].every((color) => /^[a-f\d]{6}$/i.test(color))
     || !["none", "square", "shades"].includes(glasses) || !["none", "halo", "horns"].includes(decoration)
     || !["0", "1"].includes(bolts) || !["clay", "flat"].includes(finish) || !["calm", "steady", "quick"].includes(tempo)) return;

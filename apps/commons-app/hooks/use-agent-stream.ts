@@ -1,7 +1,7 @@
 "use client";
 
 import { Presence, activityKind } from "@agent-commons/sdk/presence";
-import { presentRun, sharePresence } from "@/lib/agent-presence";
+import { presentRun, sendWords, sharePresence } from "@/lib/agent-presence";
 import { useState, useCallback, useRef, useEffect } from "react";
 import type { StreamEvent, ChatMessage } from "@agent-commons/sdk";
 import { parseEventStream } from "@/lib/sse";
@@ -134,6 +134,7 @@ export function useAgentStream(
                 lastContent = event.content;
                 if (delta) {
                   stage.set("speaking");
+                  sendWords(stage, delta);
                   optionsRef.current.onToken?.(delta);
                 }
               }

@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Presence } from "@agent-commons/sdk/presence";
 import type { Agent, Phase, View, Facing } from "@/lib/commons-motion/agent";
+import { resolve } from "@/lib/commons-motion/look";
 import { motionLook, type Character } from "@/lib/agent-look";
 import { cn } from "@/lib/utils";
 
 type Drawing = { agent: Agent; follow: typeof import("@/lib/commons-motion/follow").follow };
 
-export function CharacterCanvas({ look, view = "face", facing = "right", live = true, stage,
+export function CharacterCanvas({ look, view = "face", facing = resolve({ preset: look.preset }).build?.facing ?? "left", live = true, stage,
   voice = false, phase = "idle", className, interactive = false, approval = false }: {
   look: Character;
   view?: View;
@@ -32,7 +33,7 @@ export function CharacterCanvas({ look, view = "face", facing = "right", live = 
     void Promise.all([import("@/lib/commons-motion/agent"), import("@/lib/commons-motion/follow")]).then(([motion, { follow }]) => {
       if (stopped) return;
       const { look, view, facing, live } = initial.current;
-      agent = new motion.Agent(node, { view, facing, live, look: motionLook(look), sleepAfter: 0, mouth: "always" });
+      agent = new motion.Agent(node, { view, facing, live, look: motionLook(look), sleepAfter: 0 });
       setDrawing({ agent, follow });
     });
     return () => { stopped = true; agent?.destroy(); };
