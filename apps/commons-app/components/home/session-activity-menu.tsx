@@ -108,7 +108,7 @@ export function SessionActivityMenu({
           aria-label={`${triggerLabel}. Show chats`}
           title={triggerLabel}
           className={cn(
-            "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-background shadow-card transition-colors hover:bg-muted",
+            "clay-control relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-background shadow-card transition-colors hover:bg-muted",
             open && "bg-muted",
           )}
         >

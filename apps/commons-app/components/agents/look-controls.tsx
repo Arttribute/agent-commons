@@ -18,7 +18,7 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
       {options.map((option) => (
         <button type="button" key={option} aria-pressed={option === value} onClick={() => onChange(option)}
           className={cn("min-h-9 rounded-lg border px-2.5 text-xs transition-colors",
-            option === value ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted")}>
+            option === value ? "clay-solid border-foreground bg-foreground text-background" : "clay-control border-border bg-background hover:bg-muted")}>
           {labelOf(option)}
         </button>
       ))}
@@ -27,7 +27,7 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
 }
 
 const presets = characters.map((preset) => presetLook(preset));
-const tile = "relative flex aspect-square min-w-0 items-center justify-center rounded-xl border border-transparent bg-muted p-1 transition-colors hover:border-foreground/40 aria-pressed:border-foreground aria-pressed:bg-background aria-pressed:ring-1 aria-pressed:ring-foreground";
+const tile = "clay-panel relative flex aspect-square min-w-0 items-center justify-center rounded-xl border border-border bg-muted p-1 transition-colors hover:border-foreground/40 aria-pressed:border-foreground aria-pressed:bg-background aria-pressed:ring-1 aria-pressed:ring-foreground";
 
 export function LookControls({ look, onChange, compact = false }: {
   look: Character; onChange: (look: Character) => void; compact?: boolean;

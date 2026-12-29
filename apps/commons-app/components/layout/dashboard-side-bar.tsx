@@ -231,7 +231,7 @@ export function DashboardSideBar({ username }: { username: string }) {
                     key={key}
                     className={cn(
                       "rounded-md p-1.5 text-foreground/70 hover:bg-accent hover:text-foreground",
-                      activeSection === key && "bg-accent text-accent-foreground",
+                      activeSection === key && "clay-selected bg-accent text-accent-foreground",
                     )}
                     aria-label={label}
                     title={label}

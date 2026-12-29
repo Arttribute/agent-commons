@@ -99,7 +99,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
         <button type="button" className="group relative inline-flex shrink-0 rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Customize agent" title="Customize agent">
           {avatar}
-          <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border border-border bg-background shadow-card transition-colors group-hover:bg-muted">
+          <span className="clay-control absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border border-border bg-background shadow-card transition-colors group-hover:bg-muted">
             <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
           </span>
         </button>

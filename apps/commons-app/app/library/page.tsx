@@ -378,7 +378,7 @@ export default function LibraryPage() {
             </header>
 
             <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-stone-100 p-1">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-stone-100 p-1 shadow-field">
                 {tabs.map(([id, label, Icon]) => (
                   <button
                     key={id}
@@ -386,7 +386,7 @@ export default function LibraryPage() {
                     className={cn(
                       "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm",
                       view === id
-                        ? "bg-white font-medium shadow-sm"
+                        ? "clay-control bg-white font-medium"
                         : "text-stone-500 hover:text-stone-900",
                     )}
                   >
@@ -706,7 +706,7 @@ function Artifact({
       </div>
     );
   return (
-    <article className="group overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+    <article className="clay-panel group overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-card transition hover:-translate-y-0.5 hover:shadow-md">
       <button
         type="button"
         onClick={onOpen}

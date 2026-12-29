@@ -69,7 +69,7 @@ export function ProjectChip({
           <button
             type="button"
             className={cn(
-              "flex max-w-[240px] items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-600 shadow-card hover:text-stone-900",
+              "clay-control flex max-w-[240px] items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-600 shadow-card hover:text-stone-900",
               className,
             )}
           >
