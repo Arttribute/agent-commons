@@ -225,6 +225,9 @@ jobs:
       - name: Test appearance preferences and attributable sharing
         run: node --experimental-strip-types --test apps/commons-app/lib/appearance.test.mjs apps/commons-app/lib/referrals.test.mjs
 
+      - name: Test scheduled task pause and resume controls
+        run: node --experimental-strip-types --test apps/commons-app/components/tasks/schedule.test.mjs
+
       - name: Test log workspace access and Copilot context
         run: node --experimental-strip-types --test apps/commons-app/app/api/developers/logs/activity/route.test.mjs apps/commons-app/components/console/copilot.test.mjs
 

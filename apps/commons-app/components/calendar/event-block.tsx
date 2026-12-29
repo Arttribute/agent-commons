@@ -13,6 +13,7 @@ const BLOCK_CLASS: Record<string, string> = {
   running: "bg-amber-500/10 border-amber-500/30 border-l-amber-500",
   completed: "bg-emerald-500/10 border-emerald-500/30 border-l-emerald-500",
   failed: "bg-red-500/10 border-red-500/30 border-l-red-500",
+  paused: "bg-amber-500/5 border-dashed border-amber-500/40 border-l-amber-600",
   cancelled: "bg-muted border-border border-l-muted-foreground/40",
 };
 

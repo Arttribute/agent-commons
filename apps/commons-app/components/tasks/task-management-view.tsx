@@ -40,6 +40,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CreateTaskDialog } from "./create-task-dialog";
 import { TaskCalendarView } from "./calendar/task-calendar-view";
+import { ScheduleControl, useScheduleControl } from "./schedule-control";
+import { isActiveTask, pausedSchedule, taskStatus, type TaskStatus } from "./schedule";
 import { statusConfig, statusOrder } from "./status-config";
 import { useAgents } from "@/hooks/use-agents";
 import { useTasks } from "@/hooks/use-tasks";
@@ -47,7 +49,7 @@ import { cn } from "@/lib/utils";
 import type { Task } from "@agent-commons/sdk";
 
 type ViewMode = "list" | "board" | "calendar";
-type StatusFilter = "all" | "active" | Task["status"];
+type StatusFilter = "all" | "active" | TaskStatus;
 type PriorityFilter = "all" | "none" | "high" | "medium" | "low";
 type GroupBy = "status" | "agent" | "priority";
 type Ordering = "priority" | "created" | "scheduled";
@@ -67,8 +69,7 @@ function priorityFilterValue(priority?: number | null): PriorityFilter {
 }
 
 function taskDate(task: Task) {
-  const t = task as Task & { scheduledFor?: string; nextRunAt?: string };
-  return t.scheduledFor || t.nextRunAt || task.createdAt;
+  return pausedSchedule(task)?.at || task.nextRunAt || task.scheduledFor || task.createdAt;
 }
 
 function relativeDate(value?: string | null) {
@@ -86,7 +87,7 @@ function shortDate(value?: string | null) {
   return format(date, "MMM d");
 }
 
-function StatusDot({ status }: { status: Task["status"] }) {
+function StatusDot({ status }: { status: TaskStatus }) {
   const config = statusConfig[status] ?? statusConfig.pending;
   const Icon = config.icon;
   return <Icon className={cn("h-4 w-4 shrink-0", config.className)} />;
@@ -194,21 +195,27 @@ function TaskActions({
   isActing,
   onExecute,
   onCancel,
+  onSchedule,
   onDelete,
 }: {
   task: Task;
   isActing: boolean;
   onExecute: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onSchedule: (task: Task) => void;
   onDelete: (taskId: string) => void;
 }) {
   return (
-    <DropdownMenu>
+    // Pausing can move this card to another column and unmount its menu.
+    // The menu must not leave the document locked when the card moves.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild onClick={(event) => event.stopPropagation()}>
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+          aria-label={`Actions for ${task.title}`}
+          disabled={isActing}
+          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
         >
           {isActing ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -218,7 +225,8 @@ function TaskActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {task.status === "pending" && (
+        <ScheduleControl task={task} busy={isActing} menu onSchedule={onSchedule} />
+        {task.status === "pending" && !pausedSchedule(task) && (
           <DropdownMenuItem
             onClick={(event) => {
               event.stopPropagation();
@@ -229,7 +237,7 @@ function TaskActions({
             Execute
           </DropdownMenuItem>
         )}
-        {task.status === "running" && (
+        {task.status === "running" && !pausedSchedule(task) && (
           <DropdownMenuItem
             onClick={(event) => {
               event.stopPropagation();
@@ -263,6 +271,7 @@ function TaskRow({
   onOpen,
   onExecute,
   onCancel,
+  onSchedule,
   onDelete,
   onSetPriority,
 }: {
@@ -272,6 +281,7 @@ function TaskRow({
   onOpen: (taskId: string) => void;
   onExecute: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onSchedule: (task: Task) => void;
   onDelete: (taskId: string) => void;
   onSetPriority: (taskId: string, priority: number) => void;
 }) {
@@ -283,14 +293,14 @@ function TaskRow({
       className="group flex h-10 w-full cursor-pointer items-center gap-2.5 border-b border-border/50 px-4 text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
       onClick={() => onOpen(task.taskId)}
       onKeyDown={(event) => {
-        if (event.key === "Enter") onOpen(task.taskId);
+        if (event.key === "Enter" && event.currentTarget === event.target) onOpen(task.taskId);
       }}
     >
       <PriorityControl
         priority={task.priority}
         onChange={(priority) => onSetPriority(task.taskId, priority)}
       />
-      <StatusDot status={task.status} />
+      <StatusDot status={taskStatus(task)} />
       <span className="min-w-0 flex-1 truncate" title={task.description || task.title}>
         {task.title}
       </span>
@@ -300,15 +310,16 @@ function TaskRow({
       </span>
       <span
         className="w-14 shrink-0 text-right text-xs text-muted-foreground"
-        title={relativeDate(date)}
+        title={pausedSchedule(task) ? "Schedule paused" : relativeDate(date)}
       >
-        {shortDate(date)}
+        {pausedSchedule(task) ? <span className="font-medium text-amber-700 dark:text-amber-400">Paused</span> : shortDate(date)}
       </span>
       <TaskActions
         task={task}
         isActing={isActing}
         onExecute={onExecute}
         onCancel={onCancel}
+        onSchedule={onSchedule}
         onDelete={onDelete}
       />
     </div>
@@ -322,6 +333,7 @@ function TaskBoardCard({
   onOpen,
   onExecute,
   onCancel,
+  onSchedule,
   onDelete,
   onSetPriority,
 }: {
@@ -331,6 +343,7 @@ function TaskBoardCard({
   onOpen: (taskId: string) => void;
   onExecute: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onSchedule: (task: Task) => void;
   onDelete: (taskId: string) => void;
   onSetPriority: (taskId: string, priority: number) => void;
 }) {
@@ -347,6 +360,7 @@ function TaskBoardCard({
           isActing={isActing}
           onExecute={onExecute}
           onCancel={onCancel}
+          onSchedule={onSchedule}
           onDelete={onDelete}
         />
       </div>
@@ -361,9 +375,9 @@ function TaskBoardCard({
         </span>
         <span
           className="ml-auto shrink-0 text-[11px] text-muted-foreground"
-          title={relativeDate(date)}
+          title={pausedSchedule(task) ? "Schedule paused" : relativeDate(date)}
         >
-          {shortDate(date)}
+          {pausedSchedule(task) ? <span className="font-medium text-amber-700 dark:text-amber-400">Paused</span> : shortDate(date)}
         </span>
       </div>
     </div>
@@ -424,10 +438,11 @@ export function TaskManagementView({
   }, [onRegisterCreate]);
 
   const { agents } = useAgents(userAddress);
-  const { tasks: allTasks, loading, refresh, updateTask, rescheduleTask, error } = useTasks(
+  const { tasks: allTasks, loading, refresh, updateTask, rescheduleTask, replaceTask, error } = useTasks(
     agentId ? { agentId } : { ownerId: userAddress, ownerType: "user" }
   );
 
+  const schedule = useScheduleControl(replaceTask);
   const tasks = useMemo(() => project
     ? allTasks.filter(t => project.taskIds.has(t.taskId) || project.sessionIds.has(t.sessionId))
     : allTasks, [allTasks, project]);
@@ -442,12 +457,13 @@ export function TaskManagementView({
     return counts;
   }, [tasks]);
 
+  const pausedCount = tasks.filter(pausedSchedule).length;
   const filteredTasks = useMemo(() => {
     return tasks
       .filter((task) => {
         if (statusFilter === "active") {
-          if (["completed", "failed", "cancelled"].includes(task.status)) return false;
-        } else if (statusFilter !== "all" && task.status !== statusFilter) {
+          if (!isActiveTask(task)) return false;
+        } else if (statusFilter !== "all" && taskStatus(task) !== statusFilter) {
           return false;
         }
         if (!hideAgentFilter && selectedAgent !== "all" && task.agentId !== selectedAgent) return false;
@@ -473,7 +489,7 @@ export function TaskManagementView({
           ? agentMap.get(task.agentId) ?? "Unknown agent"
           : groupBy === "priority"
             ? priorityLabel(task.priority)
-            : task.status;
+            : taskStatus(task);
       groups.set(key, [...(groups.get(key) ?? []), task]);
     }
 
@@ -546,6 +562,7 @@ export function TaskManagementView({
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-background">
+      {schedule.confirmation}
       <div className="border-b border-border/70 px-2 py-2 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -565,6 +582,17 @@ export function TaskManagementView({
             >
               Active
             </Button>
+            {(pausedCount > 0 || statusFilter === "paused") && (
+              <Button
+                variant={statusFilter === "paused" ? "secondary" : "outline"}
+                size="sm"
+                className="h-8 rounded-md"
+                aria-pressed={statusFilter === "paused"}
+                onClick={() => setStatusFilter("paused")}
+              >
+                Paused <span className="tabular-nums text-muted-foreground">{pausedCount}</span>
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="h-8 rounded-md">
@@ -775,10 +803,11 @@ export function TaskManagementView({
           <TaskCalendarView
             tasks={filteredTasks}
             agentMap={agentMap}
-            actionLoading={actionLoading}
+            actionLoading={schedule.pending ?? actionLoading}
             onOpenTask={openTask}
             onExecute={handleExecute}
             onCancel={handleCancel}
+            onSchedule={schedule.toggle}
             onDelete={handleDelete}
             onCreateAt={project?.schedule ?? openCreateAt}
             rescheduleTask={rescheduleTask}
@@ -804,10 +833,11 @@ export function TaskManagementView({
                 key={task.taskId}
                 task={task}
                 agentName={agentMap.get(task.agentId) ?? "Unknown agent"}
-                isActing={actionLoading === task.taskId}
+                isActing={actionLoading === task.taskId || schedule.pending === task.taskId}
                 onOpen={openTask}
                 onExecute={handleExecute}
                 onCancel={handleCancel}
+                onSchedule={schedule.toggle}
                 onDelete={handleDelete}
                 onSetPriority={handleSetPriority}
               />
@@ -823,7 +853,7 @@ export function TaskManagementView({
                   className="flex max-h-full min-w-[280px] flex-1 flex-col rounded-lg bg-muted/25"
                 >
                   <div className="flex h-11 items-center gap-2 px-3 text-sm font-medium">
-                    {groupBy === "status" && <StatusDot status={group as Task["status"]} />}
+                    {groupBy === "status" && <StatusDot status={group as TaskStatus} />}
                     <span>{label}</span>
                     <span className="text-muted-foreground">{items.length}</span>
                     <MoreHorizontal className="ml-auto h-4 w-4 text-muted-foreground" />
@@ -834,10 +864,11 @@ export function TaskManagementView({
                         key={task.taskId}
                         task={task}
                         agentName={agentMap.get(task.agentId) ?? "Unknown agent"}
-                        isActing={actionLoading === task.taskId}
+                        isActing={actionLoading === task.taskId || schedule.pending === task.taskId}
                         onOpen={openTask}
                         onExecute={handleExecute}
                         onCancel={handleCancel}
+                        onSchedule={schedule.toggle}
                         onDelete={handleDelete}
                         onSetPriority={handleSetPriority}
                       />

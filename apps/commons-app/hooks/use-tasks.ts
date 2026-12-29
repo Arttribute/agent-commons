@@ -5,6 +5,20 @@ import { useState, useEffect, useCallback } from "react";
 import type { Task, CreateTaskParams } from "@agent-commons/sdk";
 import { parseEventStream } from "@/lib/sse";
 
+export async function patchTaskSchedule(
+  taskId: string,
+  patch: { scheduledFor?: Date; estimatedDuration?: number } | { paused: boolean; runIfOverdue: boolean },
+): Promise<Task> {
+  const res = await desktopApiFetch(`/api/tasks/${encodeURIComponent(taskId)}/schedule`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.data) {
+    throw new Error(body.message || body.error?.message || "Could not update this schedule. Please try again.");
+  }
+  return body.data;
+}
+
 export function useTasks(filter: { sessionId?: string; agentId?: string; ownerId?: string; ownerType?: 'user' | 'agent' }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
@@ -81,25 +95,23 @@ export function useTasks(filter: { sessionId?: string; agentId?: string; ownerId
     }
   }, []);
 
+  const replaceTask = useCallback((updated: Task) => {
+    setTasks((current) => current.map((task) => task.taskId === updated.taskId ? updated : task));
+  }, []);
+
   const rescheduleTask = useCallback(async (
     taskId: string,
     patch: { scheduledFor?: Date; estimatedDuration?: number },
   ): Promise<Task | null> => {
     try {
-      const res = await desktopApiFetch(`/api/tasks/${taskId}/schedule`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || "Failed to reschedule task");
-      setTasks((p) => p.map((t) => (t.taskId === taskId ? data.data : t)));
-      return data.data as Task;
+      const updated = await patchTaskSchedule(taskId, patch);
+      replaceTask(updated);
+      return updated;
     } catch (err: any) {
       setError(err.message);
       return null;
     }
-  }, []);
+  }, [replaceTask]);
 
   const key = taskFilterKey(filter);
   return {
@@ -111,6 +123,7 @@ export function useTasks(filter: { sessionId?: string; agentId?: string; ownerId
     cancelTask,
     updateTask,
     rescheduleTask,
+    replaceTask,
   };
 }
 

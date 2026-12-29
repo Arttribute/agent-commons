@@ -1,4 +1,6 @@
 "use client";
+import { ScheduleControl, useScheduleControl } from "@/components/tasks/schedule-control";
+import { pausedSchedule } from "@/components/tasks/schedule";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 
 
@@ -167,6 +169,7 @@ export default function TaskDetailPage({
   const router = useRouter();
 
   const [task, setTask] = useState<Task | null>(null);
+  const schedule = useScheduleControl(setTask);
   const [loading, setLoading] = useState(true);
   const [agentName, setAgentName] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -266,12 +269,14 @@ export default function TaskDetailPage({
     );
   }
 
+  const paused = pausedSchedule(task);
   const StatusIcon = statusIcons[task.status] ?? Circle;
   const t = task as any; // access extra fields safely
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-5xl mx-auto px-6 py-6 space-y-6">
+      {schedule.confirmation}
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
 
         {/* ── Header ── */}
         <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -287,10 +292,13 @@ export default function TaskDetailPage({
             <div>
               <h1 className="text-lg font-medium leading-tight">{task.title}</h1>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
-                <Badge className={`text-xs ${statusColors[task.status]}`}>
-                  <StatusIcon className="h-3 w-3 mr-1" />
-                  {task.status}
-                </Badge>
+                {paused && <Badge variant="outline" className="text-xs text-amber-700 dark:text-amber-400">Paused</Badge>}
+                {(!paused || task.status !== "pending") && (
+                  <Badge className={`text-xs ${statusColors[task.status]}`}>
+                    <StatusIcon className="h-3 w-3 mr-1" />
+                    {task.isRecurring && ["completed", "failed"].includes(task.status) ? "Last run " : ""}{task.status}
+                  </Badge>
+                )}
                 {t.isRecurring && (
                   <Badge variant="outline" className="text-xs">Recurring</Badge>
                 )}
@@ -305,13 +313,14 @@ export default function TaskDetailPage({
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center gap-2 shrink-0">
-            {task.status === "pending" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ScheduleControl task={task} busy={Boolean(actionLoading || schedule.pending)} onSchedule={schedule.toggle} />
+            {task.status === "pending" && !paused && (
               <Button
                 size="sm"
                 variant="default"
                 onClick={handleExecute}
-                disabled={!!actionLoading}
+                disabled={Boolean(actionLoading || schedule.pending)}
               >
                 {actionLoading === "execute" ? (
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -321,12 +330,12 @@ export default function TaskDetailPage({
                 Execute
               </Button>
             )}
-            {task.status === "running" && (
+            {task.status === "running" && !paused && (
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleCancel}
-                disabled={!!actionLoading}
+                disabled={Boolean(actionLoading || schedule.pending)}
               >
                 {actionLoading === "cancel" ? (
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -338,9 +347,10 @@ export default function TaskDetailPage({
             )}
             <Button
               size="sm"
-              variant="destructive"
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
               onClick={handleDelete}
-              disabled={!!actionLoading}
+              disabled={Boolean(actionLoading || schedule.pending)}
             >
               {actionLoading === "delete" ? (
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -352,13 +362,18 @@ export default function TaskDetailPage({
           </div>
         </div>
 
+        {paused && <p className="rounded-lg bg-muted px-4 py-3 text-sm" role="status">
+          {task.status === "running" ? "The current run will finish. Future runs are paused."
+            : task.isRecurring ? "This schedule is paused. Resuming skips missed runs."
+            : "This task is paused. If its scheduled time passes, you can choose whether to run it when you resume."}
+        </p>}
         <Separator />
 
         {/* ── Two-column layout ── */}
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
 
           {/* ── Left column (2/3) ── */}
-          <div className="col-span-2 space-y-5">
+          <div className="md:col-span-2 space-y-5">
 
             {/* Description */}
             {task.description && (
@@ -500,7 +515,7 @@ export default function TaskDetailPage({
                 <TimingRow label="Started" value={t.actualStart} />
                 <TimingRow label="Completed" value={t.actualEnd ?? t.completedAt} />
                 <TimingRow label="Last Run" value={t.lastRunAt} />
-                <TimingRow label="Next Run" value={t.nextRunAt} />
+                {paused ? <TimingRow label="Paused" value={paused.at} /> : <TimingRow label="Next Run" value={t.nextRunAt} />}
                 {t.estimatedDuration && (
                   <div className="flex justify-between text-xs py-0.5">
                     <span className="text-muted-foreground">Est. Duration</span>
