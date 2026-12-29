@@ -42,6 +42,8 @@ export interface OwnerResourceOptions {
   idParam?: string;
   /** Body field holding the resource ID for routes without an ID parameter. */
   idBody?: string;
+  /** Private activity requires the effective owner even for metadata readers. */
+  privateLogs?: boolean;
 }
 
 /**
@@ -130,6 +132,16 @@ export class OwnerGuard implements CanActivate {
       throw new NotFoundException(`${opts.table} ${resourceId} not found`);
     }
 
+    if (opts.privateLogs) {
+      // Service access to agent metadata must not grant access to log contents.
+      // A moved agent may still have the old account in its legacy owner field.
+      const account = owner?.ownerUserId || owner?.legacyOwner;
+      if (!account || account !== callerId ||
+          (principal?.projectId && owner?.workspaceId && owner.workspaceId !== principal.workspaceId)) {
+        throw new ForbiddenException('You do not own these logs');
+      }
+      return true;
+    }
     // Platform resources (owner=null) are world-readable, but only platform
     // admin credentials may mutate them.
     if (owner === undefined) return true;
