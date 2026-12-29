@@ -23,7 +23,12 @@ test('account switching separates real local agents, files, canvas notes, secret
   let runtime = new PrivateLocalRuntime(root);
   try {
     runtime.syncAccount(accountA);
-    runtime.saveAgent({ name: 'A private agent', model: 'A-model', instructions: 'Private A' });
+    const avatar = '/agent-face/sweet.png#v1-plain-sweet-ffffff-2b7bff-none-none-0-clay-steady';
+    const agentA = { name: 'A private agent', model: 'A-model', instructions: 'Private A', avatar };
+    runtime.saveAgent(agentA);
+    for (const invalid of ['https://example.invalid' + avatar, '/agent-face/../other.png#v1-test']) {
+      assert.throws(() => runtime.saveAgent({ ...agentA, avatar: invalid }), /Local agent images/);
+    }
     runtime.updateSettings({ defaultModel: 'A-default', webSearchApiKey: 'A-private-key' });
     runtime.syncPreferences({ pinnedAppIds: { value: ['A-app'], updatedAt: 123 } }, 'private-local');
     const [file] = runtime.importLibraryFiles([{ name: 'A-private.txt', mimeType: 'text/plain', bytes: Buffer.from('Account A only') }]);
@@ -50,6 +55,7 @@ test('account switching separates real local agents, files, canvas notes, secret
     assert.ok(!runtime.state().agents.some((agent) => agent.name.includes('private agent')));
     runtime.close();
     runtime = new PrivateLocalRuntime(profiles.select(accountA.userId), root);
+    assert.equal(runtime.state().agents.find((agent) => agent.name === 'A private agent').avatar, avatar);
     assert.equal(runtime.state().settings.defaultModel, 'A-default');
     assert.equal(runtime.state().settings.webSearchApiKey, 'A-private-key');
     assert.deepEqual(runtime.preferences().pinnedAppIds.value, ['A-app']);

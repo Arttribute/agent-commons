@@ -284,6 +284,9 @@ type CloudAgentSnapshot = {
   isDefault?: boolean;
 };
 
+// Local avatars also accept a versioned Commons character, never a remote URL.
+export const isCharacterAvatar = (value: string) => /^\/agent-face\/[a-z]{1,12}\.png#v1-[a-z0-9-]{1,90}$/.test(value);
+
 export class PrivateLocalRuntime {
   private readonly activeConversations = new Set<string>();
   private readonly activeInferenceTargets = new Map<string, { endpoint: string; model: string }>();
@@ -670,7 +673,7 @@ export class PrivateLocalRuntime {
     }
     const name = input.name.trim();
     if (!name) throw new Error("Agent name is required");
-    if (input.avatar && input.avatar !== "/commons-copilot.png" && (!/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(input.avatar) || input.avatar.length > 1_400_000)) {
+    if (input.avatar && input.avatar !== "/commons-copilot.png" && !isCharacterAvatar(input.avatar) && (!/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(input.avatar) || input.avatar.length > 1_400_000)) {
       throw new Error("Local agent images must be PNG, JPEG, WebP, or GIF and smaller than 1 MB.");
     }
     return this.change((state) => {
