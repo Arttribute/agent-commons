@@ -281,8 +281,14 @@ export class TaskController {
   @OwnerOnly({ table: 'task', idParam: 'taskId' })
   async rescheduleTask(
     @Param('taskId') taskId: string,
-    @Body() body: { scheduledFor?: Date; estimatedDuration?: number },
+    @Body() body: { scheduledFor?: Date; estimatedDuration?: number; paused?: boolean; runIfOverdue?: boolean },
   ) {
+    if (body.paused !== undefined) {
+      if (body.scheduledFor !== undefined || body.estimatedDuration !== undefined) {
+        throw new BadRequestException('Change the schedule and pause state separately.');
+      }
+      return { data: await this.taskExecution.setSchedulePaused(taskId, body.paused, body.runIfOverdue) };
+    }
     const result = await this.taskExecution.rescheduleTask(taskId, body);
     return { data: result.task, rescheduledRun: result.rescheduledRun };
   }
