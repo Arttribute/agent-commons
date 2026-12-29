@@ -126,3 +126,18 @@ The current app now has primitives for:
 The next production step is to add an educator onboarding UI and a payout ledger
 so finance can reconcile every payment, refund, platform fee, and educator
 balance without reading raw webhook logs.
+
+## Kenyan collections
+
+CommonLab sends new KES Paystack checkouts to Vokali Limited using
+`PAYSTACK_VOKALI_SECRET_KEY`. Keep `PAYSTACK_SECRET_KEY` for historical
+references, the two December 2026 AI Kids Hacker Camp cohorts, and the
+existing non-KES Paystack route. A new cohort uses the normal route.
+Stripe stays with Arttribute Labs.
+
+The stored payment determines which key verifies a callback, webhook, or
+recovery attempt. An unmarked payment predates the migration. Never replace
+the old key with the new one. Match educator split accounts to the collecting
+merchant before enabling sales. Register a separate Paystack endpoint for
+`charge.success` at `/api/payments/webhook` on the CommonLab production host.
+Other products sharing the merchant have their own endpoints.

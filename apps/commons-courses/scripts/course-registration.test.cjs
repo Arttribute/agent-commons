@@ -63,6 +63,7 @@ require.extensions[".ts"] = (mod, file) =>
     file,
   );
 process.env.PAYSTACK_SECRET_KEY = "sk_test_registration_verification_only";
+process.env.PAYSTACK_VOKALI_SECRET_KEY = "sk_test_vokali_registration_only";
 const paystack = require("../lib/paystack.ts");
 const {
   reconcileRegistrationPayments,
@@ -619,7 +620,7 @@ test("the Paystack client rejects a success for a different reference", async (t
     Response.json({ status: true, data: verified("different-reference") }),
   );
   await assert.rejects(
-    paystack.verifyPaystackTransaction("expected-reference"),
+    paystack.verifyPaystackTransaction("expected-reference", "legacy"),
     /different transaction reference/,
   );
 });
@@ -680,6 +681,7 @@ test("admin diagnostics use the provider transaction ID and never fulfill or dis
     assert.equal(result.headers.get("Cache-Control"), "no-store");
     const summary = await result.json();
     assert.equal(summary.providerStatus, "success");
+    assert.equal(summary.merchant, "vokali");
     assert.equal(summary.webhook.delivery.responseCode, 500);
     assert.equal(summary.webhook.delivery.toCommonLab, false);
     assert.equal(summary.webhook.enabledCommonLabEndpoint, true);
@@ -710,7 +712,7 @@ test("only a signed Paystack success can recover a registration without custom m
       data: verified(p.reference),
     });
     const signature = crypto
-      .createHmac("sha512", process.env.PAYSTACK_SECRET_KEY)
+      .createHmac("sha512", process.env.PAYSTACK_VOKALI_SECRET_KEY)
       .update(body)
       .digest("hex");
     const webhook = (sig) =>
@@ -722,6 +724,11 @@ test("only a signed Paystack success can recover a registration without custom m
         }),
       );
     assert.equal((await webhook("invalid")).status, 400);
+    const otherMerchant = crypto
+      .createHmac("sha512", process.env.PAYSTACK_SECRET_KEY)
+      .update(body)
+      .digest("hex");
+    assert.equal((await webhook(otherMerchant)).status, 400);
     assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 0);
     assert.equal((await webhook(signature)).status, 200);
     assert.equal((await webhook(signature)).status, 200);
@@ -1064,4 +1071,47 @@ test("enabled installment plans still reject a count below two", async () => {
   created.installmentPlan = { enabled: false, installmentCount: 8 };
   await created.validate();
   assert.equal(created.installmentPlan.installmentCount, 8);
+});
+
+test("ordinary KES course checkouts reject mismatched transactions before enrollment", async () => {
+  const c = await course({ registration: { enabled: false } });
+  const user = await User.create({
+    name: "Test",
+    email: "ordinary@example.invalid",
+  });
+  const ref = "ac-" + crypto.randomUUID();
+  await Payment.create({
+    provider: "paystack",
+    userId: user._id,
+    courseId: c._id,
+    providerReference: ref,
+    amount: 10,
+    currency: "kes",
+    paystackMerchant: "vokali",
+    paymentPlan: "installment",
+    installmentNumber: 1,
+  });
+  const settle = (change) =>
+    fulfillCompletedPayment({
+      provider: "paystack",
+      providerReference: ref,
+      verified: verified(ref, change),
+    });
+  for (const change of [
+    { amount: 1 },
+    { domain: "live" },
+    { status: "failed" },
+    { currency: "USD" },
+    { reference: "another" },
+    { subaccount: { subaccount_code: "wrong" } },
+  ])
+    assert.equal((await settle(change)).fulfilled, false);
+  assert.equal(
+    (await Payment.findOne({ providerReference: ref })).status,
+    "pending",
+  );
+  assert.equal(await Enrollment.countDocuments({ courseId: c._id }), 0);
+  assert.equal((await settle({})).fulfilled, true);
+  assert.equal((await settle({})).fulfilled, true);
+  assert.equal((await Enrollment.findOne({ courseId: c._id })).paidAmount, 10);
 });
