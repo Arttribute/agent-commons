@@ -305,7 +305,7 @@ body {
 
   /* Floating panel chrome for editor overlays (palette rail, toolbar, console) */
   .floating-panel {
-    @apply rounded-2xl border border-border bg-background/95 shadow-lg backdrop-blur-sm;
+    @apply rounded-2xl border border-border bg-background shadow-floating;
   }
 }
 
@@ -625,7 +625,15 @@ body {
 /* A narrow highlight and a soft lower edge give controls the same light
    direction as the characters. Leave document and message surfaces flat. */
 @layer components {
-  .clay-panel {
+  .clay-pane {
+    background-image:
+      radial-gradient(ellipse 120% 36% at 16% 0%, var(--gloss), transparent),
+      linear-gradient(165deg, transparent 2%, var(--shade) 46%, transparent 85%);
+    box-shadow: inset 0 1px 1px var(--rim), inset -1px 0 var(--rim),
+      inset -10px -6px 24px -20px var(--depth);
+  }
+
+  .floating-panel, .clay-panel {
     background-image: linear-gradient(160deg, var(--gloss), transparent 48%),
       linear-gradient(to top, var(--shade), transparent 14px);
   }
@@ -634,7 +642,7 @@ body {
   .clay-control,
   .clay-label,
   .clay-selected,
-  .glass-pane [aria-current="page"] {
+  .clay-pane [aria-current="page"] {
     background-image:
       radial-gradient(ellipse 78% 70% at 28% 0%, var(--gloss), transparent),
       linear-gradient(to bottom, transparent 48%, var(--shade));
@@ -648,7 +656,7 @@ body {
     @apply shadow-solid;
   }
 
-  .clay-selected, .glass-pane [aria-current="page"] {
+  .clay-selected, .clay-pane [aria-current="page"] {
     @apply shadow-selected;
   }
 
@@ -669,39 +677,14 @@ body {
 }
 
 /* Restore the compact or full Tailwind shadow over the UI package default. */
-.ac-composer.glass-accent {
+.ac-composer.clay-composer {
   border-color: hsl(var(--input));
   border-radius: 1.375rem;
+  background-color: hsl(var(--card));
   box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   background-image: linear-gradient(158deg, var(--gloss), transparent 55%),
     linear-gradient(to top, var(--shade), transparent 12px);
 }
-.ac-composer.glass-accent:focus-within {
+.ac-composer.clay-composer:focus-within {
   border-color: hsl(var(--foreground) / 0.58);
-}
-
-/* Keep the surface opaque wherever a backdrop can't be sampled. */
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  @media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-    .glass-pane, .glass-accent, .clay-toast {
-      -webkit-backdrop-filter: blur(18px) saturate(115%);
-      backdrop-filter: blur(18px) saturate(115%);
-    }
-
-    .glass-pane {
-      background-color: hsl(var(--sidebar) / 0.84);
-      background-image:
-        radial-gradient(ellipse 95% 46% at 10% 0%, rgb(79 217 198 / 0.09), transparent),
-        linear-gradient(155deg, rgb(255 255 255 / 0.05), transparent 52%, rgb(145 154 250 / 0.05));
-      box-shadow: inset -1px 0 var(--rim), inset -8px 0 18px -18px var(--depth);
-    }
-
-    .clay-toast {
-      background-color: hsl(var(--popover) / 0.94);
-    }
-
-    .ac-composer.glass-accent {
-      background-color: hsl(var(--background) / 0.9);
-    }
-  }
 }

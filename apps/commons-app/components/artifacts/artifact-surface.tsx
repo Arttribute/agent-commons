@@ -389,7 +389,7 @@ function ArtifactPreviewBody({ preview }: { preview: ArtifactPreview }) {
   if (kind === "audio" && inlineUrl) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-gradient-to-br from-amber-50 to-orange-100 p-8">
-        <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white/80 p-6 shadow-xl backdrop-blur">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-floating clay-panel">
           <ArtifactIcon
             artifact={preview}
             className="mx-auto mb-5 h-10 w-10 text-amber-600"

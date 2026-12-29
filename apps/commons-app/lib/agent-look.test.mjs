@@ -3,7 +3,7 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import { resolve } from "./commons-motion/look.ts";
 import {
-  accents, characters, defaultLook, faces, faceUrl, motionLook, portrait, presetLook, readLook, shuffleLook,
+  accents, avatarSide, characters, defaultLook, faces, faceUrl, motionLook, portrait, presetLook, readLook, shuffleLook,
 } from "./agent-look.ts";
 
 test("image-free agents get a repeatable selection with a range of white faces and accents", () => {
@@ -15,6 +15,16 @@ test("image-free agents get a repeatable selection with a range of white faces a
     assert.equal(look.paper, "#ffffff");
   }
   assert.ok(looks.every((look) => look.preset === "plain"));
+});
+
+test("avatars keep a three-quarter pose across random defaults, character changes and saved looks", () => {
+  const defaults = Array.from({ length: 256 }, (_, id) => defaultLook(String(id)));
+  assert.deepEqual(new Set(defaults.map(avatarSide)), new Set(["left", "right"]));
+  for (const look of [...defaults, ...characters.map(presetLook)]) {
+    const side = avatarSide(look);
+    assert.ok(side === "left" || side === "right");
+    assert.equal(avatarSide(readLook(faceUrl(look))), side);
+  }
 });
 
 test("a new agent, the character grid and custom edits round trip through avatar storage", () => {

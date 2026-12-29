@@ -105,7 +105,7 @@ export function TeamVisual() {
         </ReactFlow>
       </ReactFlowProvider>
 
-      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-2xl border border-stone-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur">
+      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-3 py-2.5 shadow-lg clay-panel">
         <Users className="h-4 w-4 text-stone-500" />
         <span className="text-xs font-semibold text-stone-800">
           Launch team

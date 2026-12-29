@@ -22,7 +22,7 @@ export function ChromeGroup({
   return (
     <div
       className={cn(
-        "pointer-events-auto flex items-center gap-0.5 rounded-xl border border-stone-200/80 bg-white/95 p-1 shadow-floating backdrop-blur",
+        "pointer-events-auto flex items-center gap-0.5 rounded-xl border border-stone-200 bg-white p-1 shadow-floating clay-panel",
         className,
       )}
     >

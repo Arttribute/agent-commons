@@ -37,7 +37,7 @@ export function AgentsPagination({
     "flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-border/60 bg-white/80 py-1 pl-1 pr-2.5 shadow-sm backdrop-blur">
+    <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-white py-1 pl-1 pr-2.5 shadow-card clay-panel">
       <button
         type="button"
         className={arrowClass}

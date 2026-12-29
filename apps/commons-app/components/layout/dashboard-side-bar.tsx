@@ -192,7 +192,7 @@ export function DashboardSideBar({ username }: { username: string }) {
       </MobileNavDrawer>
       <div
         className={cn(
-          "hidden h-full flex-col border-r border-border glass-pane bg-sidebar transition-all duration-300 md:flex",
+          "hidden h-full flex-col border-r border-border clay-pane bg-sidebar transition-all duration-300 md:flex",
           sidebarOpen ? "w-[290px] min-w-[290px]" : "w-[60px] min-w-[60px]",
         )}
       >
@@ -272,7 +272,7 @@ export function MobileMenuButton({ className }: { className?: string }) {
 /** The default phone header for pages that do not bring their own. */
 function MobileTopBar() {
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 glass-pane bg-sidebar px-2 md:hidden">
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 clay-pane bg-sidebar px-2 md:hidden">
       <MobileMenuButton />
       <Link href="/new" aria-label="Agent Commons" className="flex min-w-0 flex-1 items-center">
         <CommonsLogo className="h-7 w-auto rounded-md object-contain" />
@@ -296,7 +296,7 @@ function MobileNavDrawer({ open, onOpenChange, children }: { open: boolean; onOp
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => event.preventDefault()}
-          className="fixed inset-0 z-[80] flex h-app flex-col glass-pane bg-sidebar pt-[env(safe-area-inset-top)] pb-safe duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left motion-reduce:animate-none md:hidden"
+          className="fixed inset-0 z-[80] flex h-app flex-col clay-pane bg-sidebar pt-[env(safe-area-inset-top)] pb-safe duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left motion-reduce:animate-none md:hidden"
         >
           <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
           {children}

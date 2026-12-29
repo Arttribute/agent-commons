@@ -3,7 +3,7 @@
 import type { Presence } from "@agent-commons/sdk/presence";
 
 import { useMemo, useState } from "react";
-import { defaultLook, portrait, readLook } from "@/lib/agent-look";
+import { defaultLook, portrait, readLook, type AvatarSide } from "@/lib/agent-look";
 import { useAgentPresence } from "@/lib/agent-presence";
 import { cn } from "@/lib/utils";
 import type { AgentRunState } from "@/hooks/use-agent-activity";
@@ -19,7 +19,7 @@ export type AgentAvatarProps = {
   runState?: AgentRunState;
   live?: boolean;
   stage?: Presence;
-  facing?: "left" | "right";
+  facing?: AvatarSide;
 };
 
 export function AgentAvatar({ agentId, name, src, size = 40, className, bordered = true, runState, stage, facing, live = true }: AgentAvatarProps) {
