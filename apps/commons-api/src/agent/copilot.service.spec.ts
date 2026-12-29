@@ -93,6 +93,7 @@ describe('CopilotService', () => {
     expect(prompt).toContain('/developers/billing');
     expect(prompt).toContain('/developers/logs?view=agents');
     expect(prompt).toContain('/developers/logs?view=workflows');
+    expect(prompt).toContain('Personal activity stays in the personal workspace');
     expect(prompt).not.toContain('private-');
   });
 

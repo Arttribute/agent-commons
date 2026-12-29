@@ -4,7 +4,7 @@ import { OwnerGuard, OwnerOnly } from '~/modules/auth';
 
 @Controller({ version: '1', path: 'logs' })
 @UseGuards(OwnerGuard)
-@OwnerOnly({ table: 'agent', idParam: 'agentId' })
+@OwnerOnly({ table: 'agent', idParam: 'agentId', privateLogs: true })
 export class LogController {
   constructor(private readonly logService: LogService) {}
 
