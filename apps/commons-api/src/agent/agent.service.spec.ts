@@ -1,4 +1,55 @@
+import { withBusinessAvatar } from './agent-appearance';
 import { AgentService } from './agent.service';
+
+describe('Agent avatar recommendations', () => {
+  const service = Object.create(AgentService.prototype) as AgentService;
+  const findFirst = jest.fn();
+  Object.assign(service, { db: { query: { agent: { findFirst } } } });
+
+  it('keeps explicit colors, uploaded portraits and the built-in Copilot without looking up a sibling', async () => {
+    findFirst.mockClear();
+    for (const avatar of ['/agent-face/sweet.png#v1-plain-sweet-ff96c4-2b7bff-none-none-0-clay-steady', '/photos/custom.png']) {
+      await expect(service.avatarForNewAgent({ owner: 'me', avatar })).resolves.toBe(avatar);
+    }
+    await expect(service.avatarForNewAgent({ owner: 'me', isSystemManaged: true })).resolves.toBe('/commons-copilot.png');
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('uses the supplied suit for Common Business profiles and honors a later choice', async () => {
+    const suit = '/agent-face/suit.png#v1-suit-square-';
+    const business = { metadata: { application: 'common-business' } };
+    expect(await service.avatarForNewAgent(business)).toContain(suit);
+    const legacy = { instructions: 'You are Ava, an internal business agent for Bakery.\nHelp the team.' };
+    for (const profile of [
+      legacy, { instructions: '[common-business tenant:abc member:xyz mode:live] Business workspace' },
+      { avatar: 'https://business.agentcommons.io/business-copilot.png' },
+    ]) {
+      expect(withBusinessAvatar(profile)).toHaveProperty('avatar', expect.stringContaining(suit));
+    }
+    const ordinary = { instructions: 'You are a business consultant.' };
+    expect(withBusinessAvatar(ordinary)).toBe(ordinary);
+    for (const avatar of ['/photos/business-copilot.png', '/agent-face/sweet.png#v1-plain-sweet-ffffff-2b7bff-none-none-0-clay-steady']) {
+      expect(await service.avatarForNewAgent({ ...business, avatar })).toBe(avatar);
+      expect(withBusinessAvatar({ ...legacy, avatar }).avatar).toBe(avatar);
+    }
+  });
+
+  it('uses a different neutral face color even when the random sample repeats', async () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      findFirst.mockResolvedValueOnce(undefined);
+      const first = await service.avatarForNewAgent({ ownerUserId: 'me' });
+      findFirst.mockResolvedValueOnce({ avatar: first });
+      const second = await service.avatarForNewAgent({ ownerUserId: 'me' });
+      const pattern = /^\/agent-face\/sweet\.png#v1-plain-sweet-([a-f0-9]{6})-/;
+      expect(first).toMatch(pattern);
+      expect(second).toMatch(pattern);
+      expect(first.match(pattern)?.[1]).not.toEqual(second.match(pattern)?.[1]);
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
 
 describe('AgentService computer-backed runtime plan enforcement', () => {
   function serviceWithPlanGate(error: Error) {

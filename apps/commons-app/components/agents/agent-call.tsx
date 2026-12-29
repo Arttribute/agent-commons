@@ -45,7 +45,7 @@ export function AgentCall({ agentId, agent, sessionId, disabled }: {
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (!next) call.stop();
-      else setView("face");
+      else setView(look.preset === "suit" ? "body" : "face");
       setOpen(next);
     }}>
       <DialogTrigger asChild>

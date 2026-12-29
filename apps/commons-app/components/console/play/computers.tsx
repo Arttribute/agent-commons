@@ -103,7 +103,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
     <PlayFrame kind="computers" code={computerSamples(id ?? "AGENT_ID", command.trim() || [...mine].reverse().find((line) => line.kind === "run")?.asked || "python3 --version")}
       settings={<>
         <Field label="Agent" docs="computers" hint="Each agent has one computer of its own. Its files stay when it sleeps."><div className="flex gap-2">{agent ? <Pick label="Agent" className="min-w-0 flex-1" value={agent.agentId} onChange={(next) => setAsked(next)} options={(agents ?? []).map((item) => ({ id: item.agentId, label: item.name }))} /> : <span className="flex h-9 flex-1 items-center text-sm text-muted-foreground">No agents yet</span>}
-          <Button variant="outline" size="icon" aria-label="New agent" title="New agent" className="h-9 w-9 shrink-0 rounded-lg bg-white" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} /></Button></div></Field>
+          <Button variant="outline" size="icon" aria-label="New agent" title="New agent" disabled={!agents && !failed} className="h-9 w-9 shrink-0 rounded-lg bg-white" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} /></Button></div></Field>
         {setup?.enabled && chosen && <dl className="space-y-3 text-sm">
           <div><dt className="text-xs text-muted-foreground">Size</dt><dd className="mt-1">{sizeName(chosen.id)}<span className="block text-xs leading-5 text-muted-foreground">{sizeText(chosen)}</span></dd></div>
           <div><dt className="text-xs text-muted-foreground">Price</dt><dd className="mt-1">{money(chosen.usdPerHour)} an hour while awake</dd></div>
@@ -156,7 +156,7 @@ export function ComputersPlay({ project, catalog }: PlayProps) {
             )}
           </>
         )}
-      <AgentForm open={creating} onOpenChange={setCreating} call={call} catalog={catalog} onSaved={(made) => { put(made); setAsked(made.agentId); }} />
+      <AgentForm agents={agents} open={creating} onOpenChange={setCreating} call={call} catalog={catalog} onSaved={(made) => { put(made); setAsked(made.agentId); }} />
     </PlayFrame>
   );
 }

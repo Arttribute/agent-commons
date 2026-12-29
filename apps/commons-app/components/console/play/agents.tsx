@@ -2,7 +2,8 @@
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, newAgentLook } from "@/lib/agent-look";
+import { newAgentAvatar } from "@agent-commons/agent-core/avatar";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
 import { presentRun } from "@/lib/agent-presence";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import { PlayError, events, useKept, usePlayCall, type PlayCall, type Receipt } 
 import { Answer, ErrorNote, ModelPicker, PlayFrame, playComposer, ReceiptLine, SideNote, Starters, startModel, useFollow } from "./parts";
 import type { PlayProps } from "./playground";
 
-export type Agent = { agentId: string; avatar?: string | null; name: string; instructions?: string | null; modelId?: string | null; modelProvider?: string | null; isSystemManaged?: boolean };
+export type Agent = { agentId: string; createdAt?: string; avatar?: string | null; name: string; instructions?: string | null; modelId?: string | null; modelProvider?: string | null; isSystemManaged?: boolean };
 
 /** The project's agents, shared by the playgrounds that need one. */
 export function useAgents(call: PlayCall) {
@@ -106,7 +107,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
       actions={talk.turns.length > 0 && agent && <Button variant="ghost" className="h-9 rounded-lg px-2.5 text-muted-foreground" onClick={() => { abort.current?.abort(); setTalks((now) => ({ ...now, [agent.agentId]: { turns: [] } })); }}><RotateCcw strokeWidth={1.75} />New session</Button>}
       settings={<>
         <Field label="Agent"><div className="flex gap-2">{agent && <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={36} />}{agent ? <Pick label="Agent" className="min-w-0 flex-1" value={agent.agentId} onChange={(id) => setAsked(id)} options={(agents ?? []).map((item) => ({ id: item.agentId, label: item.name }))} /> : <span className="flex h-9 flex-1 items-center text-sm text-muted-foreground">No agents yet</span>}
-          <Button variant="outline" size="icon" aria-label="New agent" title="New agent" className="h-9 w-9 shrink-0 rounded-lg bg-white" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} /></Button></div></Field>
+          <Button variant="outline" size="icon" aria-label="New agent" title="New agent" disabled={!agents && !failed} className="h-9 w-9 shrink-0 rounded-lg bg-white" onClick={() => setCreating(true)}><Plus strokeWidth={1.75} /></Button></div></Field>
         {agent && <dl className="space-y-3 text-sm"><div><dt className="text-xs text-muted-foreground">ID</dt><dd className="mt-1"><Id value={agent.agentId} /></dd></div>
           <div><dt className="text-xs text-muted-foreground">Model</dt><dd className="mt-1">{catalog.models.find((model) => model.id === agent.modelId)?.name ?? agent.modelId ?? "Default"}</dd></div>
           {agent.instructions && <div><dt className="text-xs text-muted-foreground">Instructions</dt><dd className="mt-1 line-clamp-6 whitespace-pre-wrap leading-6">{agent.instructions}</dd></div>}</dl>}
@@ -138,7 +139,7 @@ export function AgentsPlay({ project, catalog }: PlayProps) {
           {live ? <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Square className="h-3 w-3 fill-current" /></button>
             : <button type="submit" aria-label="Send" disabled={!draft.trim()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-30"><ArrowUp className="h-4 w-4" strokeWidth={2} /></button>}
         </form></div>}
-      <AgentForm open={form !== null} agent={form === "edit" ? agent : undefined} onOpenChange={(open) => { if (!open) setForm(null); }} call={call} catalog={catalog} onSaved={(saved) => { put(saved); setAsked(saved.agentId); }} />
+      <AgentForm agents={agents} open={form !== null} agent={form === "edit" ? agent : undefined} onOpenChange={(open) => { if (!open) setForm(null); }} call={call} catalog={catalog} onSaved={(saved) => { put(saved); setAsked(saved.agentId); }} />
     </PlayFrame>
   );
 }
@@ -163,7 +164,7 @@ const starters = [
 ];
 
 /** Makes an agent, or changes one. */
-export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; agent?: Agent; call: PlayCall; catalog: PlayProps["catalog"]; onSaved: (agent: Agent) => void }) {
+export function AgentForm({ open, onOpenChange, agents, agent, call, catalog, onSaved }: { open: boolean; agents: Agent[] | null; onOpenChange: (open: boolean) => void; agent?: Agent; call: PlayCall; catalog: PlayProps["catalog"]; onSaved: (agent: Agent) => void }) {
   const kinds = useMemo<ModelKind[]>(() => ["text"], []);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState<string | null>();
@@ -173,7 +174,7 @@ export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }:
   const [error, setError] = useState<PlayError | null>(null);
   useEffect(() => {
     if (!open) return;
-    setAvatar(agent ? agent.avatar : faceUrl(newAgentLook()));
+    setAvatar(agent ? agent.avatar : newAgentAvatar(agents ?? []));
     setName(agent?.name ?? ""); setInstructions(agent ? agent.instructions ?? "" : starters[0].text);
     setModel((agent ? agent.modelId : startModel(catalog, kinds)?.id) ?? ""); setError(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,6 +186,7 @@ export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }:
       const uses = agent && agent.modelId === model ? {} : { modelProvider: picked?.host ?? picked?.maker ?? "openai", modelId: model };
       const response = await call(agent ? `agents/${agent.agentId}` : "agents", { method: agent ? "PUT" : "POST", body: JSON.stringify({ name: name.trim(), avatar, instructions: instructions.trim(), ...uses }) });
       onSaved((await response.json()).data);
+      notifyAgentsChanged();
       onOpenChange(false);
     } catch (cause) {
       setError(cause instanceof PlayError ? cause : new PlayError(`The agent could not be ${agent ? "saved" : "created"}. Try again.`, 0, null, null));

@@ -50,6 +50,7 @@ import {
   InferInsertModel,
   InferSelectModel,
   inArray,
+  like,
   or,
   sql,
 } from 'drizzle-orm';
@@ -106,6 +107,8 @@ import { durableRole, restoreSessionMessages } from '~/session/session-history';
 import { filterPlatformToolsForAgent } from './copilot-tool-policy';
 import { selectModelTools } from './model-tool-selection';
 import { MAX_CONSECUTIVE_TOOL_SCHEMA_FAILURES, nextToolSchemaFailureCount } from './tool-schema-retry';
+import { isBusinessAgent } from './agent-appearance';
+import { isBusinessIcon, newAgentAvatar, suitAvatar } from '@agent-commons/agent-core/avatar';
 import { DATA_EXECUTION_CONTRACT, requiresComputedData, shouldOfferCreativeMedia, requiresNativeImageGeneration, AUTONOMOUS_EXECUTION_CONTRACT, buildAgentIdentityPrompt, buildWorkspaceModeContext } from '@agent-commons/agent-core';
 
 const got = import('got');
@@ -295,8 +298,37 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /* ─────────────────────────  CREATE & GET AGENT  ───────────────────────── */
+  /** API and Copilot-created agents without an editor preview use the
+   * same recommendation as the web form. Explicit choices always win. */
+  async avatarForNewAgent(input: Pick<typeof schema.agent.$inferInsert,
+    'ownerUserId' | 'owner' | 'workspaceId' | 'avatar' | 'instructions' | 'isSystemManaged' | 'isDefault'>
+    & { metadata?: Record<string, unknown> }) {
+    if (isBusinessIcon(input.avatar)) return suitAvatar();
+    if (input.avatar) return input.avatar;
+    if (input.isSystemManaged || input.isDefault) return COMMONS_COPILOT_AVATAR;
+    const owner = input.ownerUserId ?? input.owner;
+    const workspace = input.workspaceId;
+    const preset = isBusinessAgent(input) ? 'suit' : 'plain';
+    if (!owner && !workspace) return newAgentAvatar([], preset);
+    const last = await this.db.query.agent.findFirst({
+      columns: { avatar: true },
+      where: (t) => and(
+        or(
+          owner ? eq(t.ownerUserId, owner) : undefined,
+          owner ? eq(t.owner, owner) : undefined,
+          workspace ? eq(t.workspaceId, workspace) : undefined,
+        ),
+        eq(t.isSystemManaged, false),
+        eq(t.isDefault, false),
+        like(t.avatar, '/agent-face/%.png#v1-%'),
+      ),
+      orderBy: (t) => [desc(t.createdAt)],
+    });
+    return newAgentAvatar(last ? [last] : [], preset);
+  }
+
   async createAgent(props: {
-    value: Except<InferInsertModel<typeof schema.agent>, 'agentId'>;
+    value: Except<InferInsertModel<typeof schema.agent>, 'agentId'> & { metadata?: Record<string, unknown> };
     commonsOwned?: boolean;
   }) {
     const agentId = uuidv4();
@@ -304,7 +336,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       ? '0xD9303DFc71728f209EF64DD1AD97F5a557AE0Fab'
       : (props.value.owner as string);
 
-    const insertValue = { ...props.value };
+    const { metadata, ...insertValue } = props.value;
     insertValue.modelProvider ??= 'openai';
     insertValue.modelId ??= DEFAULT_MODEL_ID;
     if (insertValue.modelApiKey) {
@@ -329,6 +361,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     insertValue.runtimeCapabilities ??= RUNTIME_CAPABILITIES[runtimeType];
     insertValue.runtimeUpdatedAt ??= new Date();
 
+    insertValue.avatar = await this.avatarForNewAgent({ ...insertValue, metadata, owner: agentOwner });
     const [agentEntry] = await this.db
       .insert(schema.agent)
       .values({

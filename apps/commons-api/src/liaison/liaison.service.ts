@@ -46,6 +46,7 @@ export class LiaisonService {
    */
   async createLiaisonAgent(props: {
     name: string;
+    avatar?: string;
     owner: string;
     externalOwner: string;
     persona?: string;
@@ -71,6 +72,7 @@ export class LiaisonService {
         agentId,
         owner: props.owner,
         name: props.name,
+        avatar: await this.agentService.avatarForNewAgent(props),
         persona: props.persona ?? '',
         instructions: props.instructions ?? '',
         isLiaison: true,
