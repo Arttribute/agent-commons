@@ -82,7 +82,7 @@ export function LivePlay({ project, catalog }: PlayProps) {
         </div>
         {error && <ErrorNote error={error} className="mt-6 w-full max-w-xl" />}
         {turns.length > 0 && <div {...follow} className="mt-6 min-h-0 w-full max-w-2xl flex-1 space-y-3 overflow-y-auto overscroll-contain" aria-label="Captions">
-          {turns.map((turn) => <p key={turn.id} className={cn("w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-6", turn.who === "user" ? "ml-auto bg-indigo-100 text-stone-900 dark:bg-indigo-950/60 dark:text-stone-100" : "bg-muted")}>{turn.text}{turn.interrupted && <span className="ml-2 text-xs text-muted-foreground">cut short</span>}</p>)}
+          {turns.map((turn) => <p key={turn.id} className={cn("w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-6", turn.who === "user" ? "ml-auto bg-indigo-100 text-stone-900 dark:bg-secondary dark:text-secondary-foreground" : "bg-muted")}>{turn.text}{turn.interrupted && <span className="ml-2 text-xs text-muted-foreground">cut short</span>}</p>)}
         </div>}
       </div>
     </PlayFrame>

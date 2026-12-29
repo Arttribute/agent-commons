@@ -257,7 +257,7 @@ function Column({ pane, model, many, picker, onRemove, onResults, onAnswer, name
           {pane.turns.map((turn, i) => turn.role === "user" ? (
             <div key={turn.id} className="ml-auto w-fit max-w-[85%]">
               {turn.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">{turn.images.map((url, at) => <img key={at} src={url} alt="" className="max-h-40 rounded-xl border border-border" />)}</div>}
-              <p className="whitespace-pre-wrap break-words rounded-2xl bg-indigo-100 px-4 py-2.5 text-sm leading-6 text-stone-900 dark:bg-indigo-950/60 dark:text-stone-100">{turn.text}</p>
+              <p className="whitespace-pre-wrap break-words rounded-2xl bg-indigo-100 px-4 py-2.5 text-sm leading-6 text-stone-900 dark:bg-secondary dark:text-secondary-foreground">{turn.text}</p>
             </div>
           ) : (
             <div key={turn.id} className="space-y-3">
