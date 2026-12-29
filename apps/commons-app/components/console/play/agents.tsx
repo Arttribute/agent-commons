@@ -2,7 +2,7 @@
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, shuffleLook } from "@/lib/agent-look";
+import { faceUrl, newAgentLook } from "@/lib/agent-look";
 import { presentRun } from "@/lib/agent-presence";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -173,7 +173,7 @@ export function AgentForm({ open, onOpenChange, agent, call, catalog, onSaved }:
   const [error, setError] = useState<PlayError | null>(null);
   useEffect(() => {
     if (!open) return;
-    setAvatar(agent ? agent.avatar : faceUrl(shuffleLook()));
+    setAvatar(agent ? agent.avatar : faceUrl(newAgentLook()));
     setName(agent?.name ?? ""); setInstructions(agent ? agent.instructions ?? "" : starters[0].text);
     setModel((agent ? agent.modelId : startModel(catalog, kinds)?.id) ?? ""); setError(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps

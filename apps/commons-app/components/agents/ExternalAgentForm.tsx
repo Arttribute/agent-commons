@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Check, InfoIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { faceUrl, shuffleLook } from "@/lib/agent-look";
+import { faceUrl, newAgentLook } from "@/lib/agent-look";
 
 export default function ExternalAgentForm() {
   const router = useRouter();
@@ -28,7 +28,7 @@ export default function ExternalAgentForm() {
     instructions: "",
   });
   useEffect(() => {
-    const avatar = faceUrl(shuffleLook());
+    const avatar = faceUrl(newAgentLook());
     setAgentData((current) => current.avatar ? current : { ...current, avatar });
   }, []);
 

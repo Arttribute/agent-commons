@@ -30,25 +30,32 @@ export function presetLook(preset: LookPreset): Character {
   };
 }
 
-/** Existing image-free agents keep the same random choice on every device, even after a rename. */
+/** The ZIP's plain look supplies the neutral resting face. Vary only the
+ * accent and side, keeping them stable across devices and renames. */
 export function defaultLook(id: string): Character {
   let hash = 2166136261;
   for (const letter of id) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
   const n = hash >>> 0;
-  return { ...presetLook("plain"), accent: accents[n % accents.length], face: faces[(n >>> 12) % faces.length] };
+  return { ...presetLook("plain"), accent: accents[n % accents.length] };
 }
 
 export type AvatarSide = "left" | "right";
 
-/** Keep the supplied pose for each character. Plain faces alternate between
- * the two three-quarter poses and keep their direction after saving. */
-export function avatarSide({ preset, face }: Pick<Character, "preset" | "face">): AvatarSide {
+/** Use the supplied character poses. For the neutral face the saved accent
+ * determines the side, so creation previews and saved avatars always agree. */
+export function avatarSide({ preset, face, accent }: Pick<Character, "preset" | "face" | "accent">): AvatarSide {
   if (preset !== "plain") return resolve({ preset }).build?.facing ?? "left";
-  return faces.indexOf(face) % 2 === 1 ? "right" : "left";
+  const index = face === "sweet" ? accents.indexOf(accent) : faces.indexOf(face);
+  return index % 2 === 1 ? "right" : "left";
 }
 
-export function shuffleLook(): Character {
+export function newAgentLook(): Character {
   return defaultLook(String(Math.random()));
+}
+
+/** Only the editor's Shuffle action opts into alternate faces. */
+export function shuffleLook(): Character {
+  return { ...newAgentLook(), face: faces[Math.floor(Math.random() * faces.length)] };
 }
 
 export function inkFor(paper: string) {
