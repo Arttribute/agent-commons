@@ -34,20 +34,14 @@ describe('Agent avatar recommendations', () => {
     }
   });
 
-  it('uses a different neutral face color even when the random sample repeats', async () => {
-    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
-    try {
-      findFirst.mockResolvedValueOnce(undefined);
-      const first = await service.avatarForNewAgent({ ownerUserId: 'me' });
-      findFirst.mockResolvedValueOnce({ avatar: first });
-      const second = await service.avatarForNewAgent({ ownerUserId: 'me' });
-      const pattern = /^\/agent-face\/sweet\.png#v1-plain-sweet-([a-f0-9]{6})-/;
-      expect(first).toMatch(pattern);
-      expect(second).toMatch(pattern);
-      expect(first.match(pattern)?.[1]).not.toEqual(second.match(pattern)?.[1]);
-    } finally {
-      random.mockRestore();
+  it('starts every ordinary agent with the plain white face without reading sibling agents', async () => {
+    findFirst.mockClear();
+    for (const input of [{}, { ownerUserId: 'me' }, { owner: 'me', workspaceId: 'team' }]) {
+      await expect(service.avatarForNewAgent(input)).resolves.toBe(
+        '/agent-face/sweet.png#v1-plain-sweet-ffffff-ff2e88-none-none-0-clay-steady',
+      );
     }
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
 
