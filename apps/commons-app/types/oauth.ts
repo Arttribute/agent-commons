@@ -8,6 +8,7 @@ export interface OAuthProvider {
   description: string;
   logoUrl: string;
   defaultScopes: string[];
+  pendingScopes?: string[];
   isActive: boolean;
   isPlatform: boolean;
 }

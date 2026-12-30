@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Loader2, Monitor } from "lucide-react";
+import { Check, FolderOpen, Globe2, Loader2, Monitor, SquareTerminal } from "lucide-react";
+import { useComputerTheme } from "@/components/computers/computer-theme";
+import { TrafficLights } from "@/components/computers/desktop-window";
+import { MacFileIcon, MacFolderIcon } from "@/components/computers/mac-icons";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { UpgradeDialog, upgradePromptFrom, type UpgradePrompt } from "@/components/billing/upgrade-dialog";
@@ -21,8 +25,54 @@ const permissions = [
   ["allowAgentStart", "Let me wake it when needed"],
 ] as const;
 
+// Render the workspace's own theme and icons with sample content. Preview
+// tabs are entirely local, separate from enabling or waking a computer.
+function WorkspacePreview() {
+  const { wallpaper, tokens, mode } = useComputerTheme();
+  const [view, setView] = useState("Files");
+  const tabs = { Files: FolderOpen, Browser: Globe2, Terminal: SquareTerminal };
+  return (
+    <div className="overflow-hidden rounded-xl border" aria-label="Computer preview" role="group">
+      <div className={cn("flex flex-wrap items-center justify-between gap-1 px-2 py-1 text-[11px]", tokens.panel)}>
+        <span className={tokens.textDim}>Preview</span>
+        <div className="flex items-center gap-0.5">
+          {Object.entries(tabs).map(([name, Icon]) => (
+            <button type="button" key={name} aria-pressed={view === name} onClick={() => setView(name)}
+              className={cn("flex items-center gap-1 rounded-md px-1.5 py-1.5", view === name ? tokens.switcherActive : tokens.switcherIdle)}>
+              <Icon className="size-3" />{name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div style={wallpaper} className="px-4 py-3 sm:px-10">
+        <div className={cn("overflow-hidden rounded-lg border shadow-sm", tokens.panel)}>
+          <div className={cn("flex items-center gap-3 border-b px-2.5 py-1 text-[11px]", tokens.topBar)}>
+            <TrafficLights tone={mode} />
+            {view === "Files" ? "Workspace" : view === "Browser" ? "agentcommons.io" : "Terminal"}
+          </div>
+          {view === "Files" ? (
+            <div className="flex h-16 items-center justify-evenly text-[11px]">
+              <span><MacFolderIcon className="mx-auto size-8" />Projects</span>
+              <span><MacFolderIcon className="mx-auto size-8" />Reports</span>
+              <span><MacFileIcon name="Notes.md" className="mx-auto size-8" />Notes.md</span>
+            </div>
+          ) : view === "Terminal" ? (
+            <pre className="h-16 bg-zinc-950 px-3 py-2 text-[11px] leading-5 text-zinc-100"><span className="text-emerald-300">workspace %</span> ls{"\n"}Projects   Reports   Notes.md</pre>
+          ) : (
+            <div className="grid h-16 place-content-center justify-items-center gap-1">
+              <span className="text-sm font-medium">Agent Commons</span>
+              <span className={cn("text-[11px]", tokens.textDim)}>Your workspace</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SetupComputer({
   local,
+  technical,
   agentId,
   sessionId,
   onAnswer,
@@ -147,8 +197,8 @@ export function SetupComputer({
   return (
     <>
       <p className="mb-3 max-w-xl text-sm leading-5 text-muted-foreground">
-        I recommend a dedicated computer for coding, testing and browser automation. It keeps my files between
-        sessions. Running it uses credits.
+        {technical ? "A separate workspace lets me run code, test changes and keep files between chats." :
+          "I can use connected apps without a computer. Add one if I’ll need a browser, files or a terminal."} Running it uses credits.
       </p>
       <div className="max-w-xl space-y-3 rounded-2xl border bg-card p-3.5">
         <div className="flex items-center gap-2 text-sm font-medium">
@@ -165,6 +215,7 @@ export function SetupComputer({
             </span>
           )}
         </div>
+        {!running && <WorkspacePreview />}
         {!draft && busy && (
           <p role="status" className="text-sm text-muted-foreground">
             Checking settings…
@@ -244,7 +295,7 @@ export function SetupComputer({
         disabled={busy}
         loading={!draft && busy}
         finish
-        answer={draft?.enabled ? "I’ve enabled your computer." : undefined}
+        answer={draft?.enabled ? `Computer enabled for ${permissions.slice(0, 3).filter(([key]) => draft[key]).map(([, name]) => name.toLowerCase()).join(", ")}. ${draft.allowAgentStart ? "You can wake it when needed." : "I’ll start it myself."}` : undefined}
       />
       <UpgradeDialog
         prompt={upgrade}

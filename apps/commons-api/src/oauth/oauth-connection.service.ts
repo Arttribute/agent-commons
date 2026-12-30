@@ -118,7 +118,7 @@ export class OAuthConnectionService {
         .returning();
 
       this.logger.log(
-        `Created OAuth connection ${connection.connectionId} for ${params.ownerType} ${params.ownerId}`,
+        `Created OAuth connection for ${params.ownerType}`,
       );
 
       return this.sanitizeConnection(connection);

@@ -4,9 +4,14 @@ import type { Tool } from "@/types/tool";
 /** Only the first conversation of a newly created agent gets a setup transcript.
  * Keep a local fallback for Private Local and older servers. Tools, tasks and computer settings are always
  * read from their own APIs. Never replay a mutation when resuming this chat. */
-export const setupSteps = ["purpose", "appearance", "tools", "routines", "computer"] as const;
+export const setupSteps = ["purpose", "appearance", "tools", "routines", "computer", "review"] as const;
 export type SetupStep = (typeof setupSteps)[number];
-export type SetupReply = { step: SetupStep; answer: string; after: number };
+export type SetupReply = { step: SetupStep; answer: string; after: number; review?: true };
+
+export function nextSetupStep(replies: SetupReply[]): SetupStep | undefined {
+  if (replies.length === 5 && !replies[4].review) return;
+  return setupSteps[replies.length];
+}
 
 export function setupKey(agentId: string, sessionId: string) {
   return `commons:setup:1:${encodeURIComponent(agentId)}:${encodeURIComponent(sessionId)}`;
@@ -18,6 +23,7 @@ export function readReplies(value: string | null): SetupReply[] {
     const data = JSON.parse(value ?? "[]");
     if (!Array.isArray(data)) return replies;
     for (const step of setupSteps) {
+      if (step !== nextSetupStep(replies)) break;
       const reply = data[replies.length];
       if (
         !reply ||

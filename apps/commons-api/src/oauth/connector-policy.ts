@@ -1,6 +1,19 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 const google = 'https://www.googleapis.com/auth/';
+// Only request Google scopes cleared for new grants on the public site.
+// Staging can demonstrate pending permissions with the test account.
+const publicWorkspaceScopes = new Set([
+  'openid', 'email', google + 'calendar.calendarlist.readonly',
+]);
+
+export function pendingWorkspaceScopes(providerKey: string, scopes: string[], origin = process.env.APP_ORIGIN) {
+  if (!['google_workspace', 'google', 'google_oauth'].includes(providerKey)) return [];
+  if (origin?.replace(/\/+$/, '') === 'https://staging.agentcommons.io') return [];
+  if (process.env.NODE_ENV !== 'production' && (!origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(origin))) return [];
+  return [...new Set(scopes.filter((scope) => !publicWorkspaceScopes.has(scope)))];
+}
+
 const alternatives: Record<string, string[]> = {
   'gmail.readonly': ['gmail.modify'],
   'gmail.send': ['gmail.compose', 'gmail.modify'],

@@ -15,6 +15,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { pendingWorkspaceScopes } from './connector-policy';
 import { OAuthProviderService } from './oauth-provider.service';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
@@ -121,6 +122,7 @@ export class OAuthController {
         typeof p.scopes === 'object' && p.scopes !== null
           ? (p.scopes as any).default || []
           : [],
+      pendingScopes: pendingWorkspaceScopes(p.providerKey, Object.values(p.scopes as Record<string, string[]> ?? {}).flat()),
       isActive: p.isActive,
       isPlatform: p.isPlatform,
     }));
@@ -164,6 +166,7 @@ export class OAuthController {
           provider.authorizationParams !== null
             ? (provider.authorizationParams as Record<string, any>)
             : {},
+        pendingScopes: pendingWorkspaceScopes(provider.providerKey, Object.values(provider.scopes as Record<string, string[]> ?? {}).flat()),
         isActive: provider.isActive,
         isPlatform: provider.isPlatform,
       },

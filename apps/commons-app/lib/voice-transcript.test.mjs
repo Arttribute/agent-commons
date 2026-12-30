@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatLines, nearLatest, withVoiceMessages, voiceLines } from "./voice-transcript.ts";
 
+test("hands-free history keeps the setup reply without its editing data", () => {
+  const text = "I’ll sort your inbox.";
+  assert.deepEqual(chatLines([{ role: "ai", content: text + '\n```commons-setup\n{"instructions":"Draft"}\n```' }]),
+    [{ role: "assistant", text }]);
+});
+
 test("hands-free mode keeps conversational scrollback", () => {
   const messages = [
     { role: "system", content: "private" }, { role: "tool", content: "tool result" },

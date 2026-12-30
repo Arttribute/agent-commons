@@ -7,8 +7,9 @@ describe('Agent action reviews', () => {
     const spec = { method: 'POST', authType: 'oauth2', oauthProviderKey: 'github', oauthScopes: ['repo'] };
     const tool = { name: 'create', apiSpec: spec, ownerType: 'platform', visibility: 'platform', toolId: 't' };
     const execute = jest.fn().mockResolvedValue([{ review_id: 'one' }]);
-    const assignment = { isEnabled: true, toolId: 't' };
-    const db = { execute, query: { agentTool: { findFirst: async () => assignment } } };
+    const assignment = { isEnabled: true, toolId: 't', agentId: 'agent' };
+    const agent = { ownerUserId: 'alice', owner: 'alice' };
+    const db = { execute, query: { agent: { findFirst: async () => agent }, agentTool: { findFirst: async () => assignment } } };
     const args = { title: 'Original' };
     const encryption = { encrypt: jest.fn(() => ({ encryptedValue: 'ciphertext' })),
       decrypt: () => JSON.stringify({ name: 'create', spec, args }) };
@@ -18,7 +19,7 @@ describe('Agent action reviews', () => {
       { getConnectionByOwner: async () => connection } as any, { getToolByName: async () => tool } as any,
       { invokeDynamicTool: invoke } as any, {} as any);
     const pending = [{ review_id: 'one', connection_id: 'c', assignment_id: 'assignment', payload: {} }];
-    return { service, pending, connection, invoke, execute, tool, assignment, encryption };
+    return { service, pending, connection, invoke, execute, tool, assignment, encryption, agent };
   };
 
   it('never executes a proposal, returns only a handle, and consumes the approved arguments once', async () => {
@@ -35,6 +36,15 @@ describe('Agent action reviews', () => {
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith(tool.apiSpec, { title: 'Original' },
       { expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true });
+  });
+
+  it('rejects a stale approval after a transfer even when the new account differs only by case', async () => {
+    const { service, execute, pending, agent, invoke } = setup();
+    execute.mockResolvedValue(pending);
+    agent.ownerUserId = 'Alice';
+    await expect(service.review('alice', 'one', 'preview')).rejects.toThrow();
+    await expect(service.review('alice', 'one', 'approve')).rejects.toThrow();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('rechecks the account and assignment at execution and never invokes a rejection', async () => {

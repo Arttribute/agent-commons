@@ -86,7 +86,7 @@ describe('AgentToolsController', () => {
   it('checks the stored approval before an OAuth read, even if the agent asks to auto-confirm', async () => {
     const target = controller as any;
     jest.spyOn(target, 'assertInternalCaller').mockImplementation(() => {});
-    target.agent = { getAgent: async () => ({ ownerUserId: 'owner' }) };
+    target.agent = { getAgent: async () => ({ ownerUserId: 'OwNeR', owner: 'former' }) };
     target.sessionService = { getSession: async () => ({ initiator: 'owner', agentId: 'agent' }) };
     target.mcpToolDiscovery = { getToolsByOwner: async () => [] };
     const spec = { authType: 'oauth2', oauthProviderKey: 'google_workspace', method: 'GET' };
@@ -102,18 +102,22 @@ describe('AgentToolsController', () => {
     });
     await expect(call()).resolves.toEqual({ connectorReviewId: 'pending' });
     expect(target.toolInvocation.invokeDynamicTool).not.toHaveBeenCalled();
+    expect(target.reviews.propose).toHaveBeenCalledWith('OwNeR', 'entry', tool, expect.anything());
     assignment.isEnabled = false;
     await expect(call()).rejects.toThrow(/not enabled/);
     assignment.isEnabled = true;
     assignment.approvalMode = 'automatic';
     await expect(call()).resolves.toBe('result');
     expect(target.toolInvocation.invokeDynamicTool).toHaveBeenCalledTimes(1);
+    expect(target.toolInvocation.invokeDynamicTool).toHaveBeenCalledWith(spec, expect.anything(), {
+      sessionInitiator: 'OwNeR', approved: true,
+    });
   });
 
   it('checks the stored MCP approval before transmitting tool inputs', async () => {
     const target = controller as any;
     jest.spyOn(target, 'assertInternalCaller').mockImplementation(() => {});
-    target.agent = { getAgent: async () => ({ ownerUserId: 'owner' }) };
+    target.agent = { getAgent: async () => ({ ownerUserId: 'OwNeR', owner: 'former' }) };
     target.sessionService = { getSession: async () => ({ initiator: 'owner', agentId: 'agent' }) };
     const tool = { toolName: 'read', serverId: 'server', approvalMode: 'never' };
     const invokeTool = jest.fn().mockResolvedValue('sent');
@@ -126,8 +130,18 @@ describe('AgentToolsController', () => {
     await expect(call()).rejects.toThrow(/disabled/);
     tool.approvalMode = 'request';
     await expect(call()).resolves.toBe('waiting');
+    expect(target.reviews.proposeMcp).toHaveBeenCalledWith('OwNeR', 'agent', tool, expect.anything());
     expect(invokeTool).not.toHaveBeenCalled();
     tool.approvalMode = 'automatic';
     await expect(call()).resolves.toBe('sent');
+    for (const session of [
+      { initiator: 'former', agentId: 'agent' },
+      { initiator: 'owner', agentId: 'other' },
+      { initiator: 'owner', agentId: 'agent', spaces: { spaceIds: ['team'] } },
+    ]) {
+      target.sessionService.getSession = async () => session;
+      await expect(call()).rejects.toThrow(/owner/);
+    }
+    expect(invokeTool).toHaveBeenCalledTimes(1);
   });
 });
