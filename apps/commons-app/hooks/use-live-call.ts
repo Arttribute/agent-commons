@@ -6,7 +6,7 @@ import { startLiveCall, type LiveCall, type LiveCallState, type LiveCallTicket, 
 import { sharePresence } from "@/lib/agent-presence";
 
 export const callLabels: Record<LiveCallState, string> = {
-  connecting: "Connecting", listening: "Listening", hearing: "Hearing you", thinking: "Thinking", speaking: "Speaking", ended: "Call ended",
+  connecting: "Connecting", listening: "Listening", hearing: "Hearing you", thinking: "Thinking", speaking: "Speaking", ended: "Voice session ended",
 };
 
 type Options = {
@@ -16,7 +16,7 @@ type Options = {
 };
 type Attempt = { controller: AbortController; release: () => void; live?: LiveCall };
 
-export function useLiveCall({ agentId, connect, close }: Options) {
+export function useLiveCall(options?: Options) {
   const [stage] = useState(() => new Presence());
   const [state, setState] = useState<LiveCallState | null>(null);
   const [turns, setTurns] = useState<LiveTurn[]>([]);
@@ -45,10 +45,13 @@ export function useLiveCall({ agentId, connect, close }: Options) {
       document.removeEventListener("visibilitychange", hide);
       stop();
     };
-  }, [agentId, stop]);
+  }, [options?.agentId, stop]);
 
-  async function start() {
-    if (current.current) return;
+  // A chat launcher chooses its agent in the click handler. Open audio from
+  // that gesture, before any async setup or React effects.
+  async function start(target = options) {
+    if (current.current || !target) return;
+    const { agentId, connect, close } = target;
     setState("connecting");
     setError(null);
     setReply(null);
@@ -105,11 +108,12 @@ export function useLiveCall({ agentId, connect, close }: Options) {
       live.on("caption", captions);
       live.on("blocked", captions);
       live.on("interrupted", captions);
+      captions();
       live.on("reply", ({ ms }) => { if (current.current === attempt) setReply(ms); });
       live.on("ended", ({ reason }) => {
         if (current.current !== attempt) return;
         stop();
-        if (reason === "connection") setError(new Error("The connection dropped. Check your network and call again."));
+        if (reason === "connection") setError(new Error("The connection dropped. Check your network and try again."));
         if (reason === "microphone") setError(new Error("The microphone was disconnected."));
       });
     } catch (cause) {
@@ -118,7 +122,7 @@ export function useLiveCall({ agentId, connect, close }: Options) {
       const name = cause instanceof Error ? cause.name : "";
       setError(name === "NotAllowedError" ? new Error("Allow microphone access for this site and try again.")
         : name === "NotFoundError" ? new Error("Connect a microphone and try again.")
-        : cause instanceof Error && !(cause instanceof DOMException) ? cause : new Error("Could not connect the call. Try again."));
+        : cause instanceof Error && !(cause instanceof DOMException) ? cause : new Error("Could not start voice mode. Try again."));
     }
   }
   function mute() {

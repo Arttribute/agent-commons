@@ -1,6 +1,7 @@
 "use client";
 
-import { AgentCall, type CallAgent } from "@/components/agents/agent-call";
+import { createPortal } from "react-dom";
+import { HandsFreeButton, VoiceRecap, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
 import { useEffect, useRef, useState } from "react";
 import { ComposerSurface } from "@agent-commons/ui";
@@ -140,7 +141,8 @@ export type ExternalComposerPrompt = {
 };
 
 export default function ChatInputBox({
-  callAgent,
+  voiceAgent,
+  voiceSessionId,
   agentId,
   sessionId,
   userId,
@@ -165,7 +167,8 @@ export default function ChatInputBox({
   hideThinking = false,
   variant = "default",
 }: {
-  callAgent?: CallAgent | null;
+  voiceAgent?: VoiceAgent | null;
+  voiceSessionId?: string;
   agentId: string;
   sessionId: string;
   userId: string;
@@ -214,6 +217,8 @@ export default function ChatInputBox({
   variant?: "default" | "compact";
 }) {
   const { mode } = useWorkspaceMode();
+  const dock = useHandsFreeDock();
+  const inVoice = Boolean(dock);
   const local = mode === "private-local";
   const isLaunchMode = Boolean(onLaunch);
   const accumulatedRef = useRef("");
@@ -303,7 +308,7 @@ export default function ChatInputBox({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [inVoice]);
 
   // The composer is locked while out of credits, so re-check the balance
   // whenever the user comes back (e.g. after topping up in another tab).
@@ -717,25 +722,27 @@ export default function ChatInputBox({
   const isUploading = attachments.some(
     (attachment) => attachment.status === "uploading",
   );
-  const liveCall = !local && agentId && callAgent && (
-    <AgentCall key={agentId + sessionId} agent={callAgent} agentId={agentId} sessionId={sessionId}
-      disabled={!!isLoading || isUploading || outOfCredits} />
-  );
   const canUseComputer = Boolean(
     allowComputer && computerConfig?.enabled && computerConfig?.allowUserSelect,
   );
   const uploadedAttachments = attachments.filter(
     (attachment) => attachment.status === "uploaded" && attachment.fileId,
   );
+  const handsFreeAgent = !local && agentId ? voiceAgent : null;
+  const showSend = !handsFreeAgent || Boolean(inputText.trim() || attachments.length || isLoading);
+  const handsFree = handsFreeAgent && (
+    <HandsFreeButton agent={handsFreeAgent} agentId={agentId} sessionId={voiceSessionId ?? sessionId}
+      primary={!showSend} disabled={!!isLoading || isUploading || outOfCredits} />
+  );
 
   // The compact composer grows with its text, up to a few lines.
   useEffect(() => {
-    if (variant !== "compact") return;
+    if (variant !== "compact" && !inVoice) return;
     const node = composerInputRef.current;
     if (!node) return;
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
-  }, [variant, inputText]);
+  }, [variant, inputText, inVoice]);
 
   useEffect(() => {
     if (!isLoading && restoreComposerFocusRef.current) {
@@ -809,6 +816,9 @@ export default function ChatInputBox({
     )
       return;
 
+    // A typed message (including files and tools) is a normal text turn.
+    // Release the mic and settle voice before handing it to the chat.
+    dock?.leave();
     const userMessage = baseText || "Please review the attached file(s).";
 
     if (isRunning && !onLaunch) {
@@ -1136,7 +1146,7 @@ export default function ChatInputBox({
     };
   }, []);
 
-  const compact = variant === "compact";
+  const compact = variant === "compact" || inVoice;
   const desktopAvailable = typeof window !== "undefined" && Boolean(window.agentCommonsDesktop);
   const thinkingLabel = THINKING_LEVELS.find((level) => level.key === thinkingLevel)?.label ?? "Auto";
   const chooseWorkspace = () =>
@@ -1316,9 +1326,16 @@ export default function ChatInputBox({
     </DropdownMenu>
   );
 
-  return (
+  const composer = (
     <ComposerSurface
       ref={containerRef}
+      onKeyDown={(event) => {
+        // Portal events bubble through the original chat, outside the voice panel.
+        if (dock && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          dock.leave();
+        }
+      }}
       className={cn(
         "relative rounded-2xl bg-white border border-stone-300 shadow-composer transition-colors",
         compact && "rounded-[22px] border-stone-200 shadow-card",
@@ -1413,6 +1430,7 @@ export default function ChatInputBox({
         </div>
       )}
       {headerSlot}
+      {!dock && handsFreeAgent && <VoiceRecap agentId={agentId} sessionId={voiceSessionId ?? sessionId} name={handsFreeAgent.name} />}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {attachments.map((attachment) => (
@@ -1455,7 +1473,7 @@ export default function ChatInputBox({
           })}
         </div>
       )}
-      {compact && voice.state === "idle" && ((canUseComputer && computerEnabled) || (!hideThinking && thinkingLevel !== "auto") || desktopWorkspace) && (
+      {!dock && compact && voice.state === "idle" && ((canUseComputer && computerEnabled) || (!hideThinking && thinkingLevel !== "auto") || desktopWorkspace) && (
         <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
           {canUseComputer && computerEnabled && (
             <ComposerOptionChip icon={Monitor} label="Agent computer" onRemove={() => setComputerEnabled(false)} disabled={!!isLoading} />
@@ -1495,7 +1513,7 @@ export default function ChatInputBox({
               autoCorrect="on"
               spellCheck
               enterKeyHint="send"
-              placeholder={isRunning ? "Add a prompt while the agent works…" : placeholder}
+              placeholder={dock ? "Type a message…" : isRunning ? "Add a prompt while the agent works…" : placeholder}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={(e) => {
@@ -1510,8 +1528,9 @@ export default function ChatInputBox({
                 }
               }}
               disabled={disabled || launching}
-              className="h-9 max-h-40 min-h-9 flex-1 rounded-none px-1.5 py-2 leading-5"
+              className="h-9 max-h-40 min-h-9 min-w-0 flex-1 rounded-none px-1.5 py-2 leading-5"
             />
+            {!dock && <>
             {footerLeft && <div className="min-w-0 self-center">{footerLeft}</div>}
             {footerEnd}
             <button
@@ -1527,8 +1546,11 @@ export default function ChatInputBox({
             >
               <Mic className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
-            {liveCall}
-            <ComposerSendButton
+            {handsFree}
+            </>}
+            {showSend && <ComposerSendButton
+              aria-label={dock ? "Send and switch to text chat" : "Send message"}
+              title={dock ? "Send and switch to text chat" : "Send message"}
               onClick={() => handleSend()}
               busy={Boolean((isLoading && !isRunning) || isUploading)}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full p-0"
@@ -1539,7 +1561,8 @@ export default function ChatInputBox({
                 isUploading ||
                 (!local && outOfCredits)
               }
-            />
+            />}
+            {dock?.controls}
           </div>
         </>
       ) : (
@@ -1692,8 +1715,8 @@ export default function ChatInputBox({
               >
                 <Mic className="h-4 w-4" />
               </button>
-              {liveCall}
-              <ComposerSendButton
+              {handsFree}
+              {showSend && <ComposerSendButton
                 onClick={() => handleSend()}
                 busy={Boolean((isLoading && !isRunning) || isUploading)}
                 disabled={
@@ -1703,13 +1726,15 @@ export default function ChatInputBox({
                   isUploading ||
                   (!local && outOfCredits)
                 }
-              />
+              />}
             </div>
           </div>
         </>
       )}
     </ComposerSurface>
   );
+  // Reuse the actual composer and its draft, attachments and send handler.
+  return dock ? createPortal(composer, dock.node) : composer;
 }
 
 function ComposerOptionChip({

@@ -1,5 +1,7 @@
 "use client";
 
+import { HandsFreeChat } from "@/components/agents/hands-free-chat";
+
 import { useRef, useEffect, useState, useMemo, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { purposeDraft, setupForSession, setupSteps, type SetupStep, type PurposeDraft } from "@/lib/agent-setup";
@@ -526,7 +528,7 @@ export default function SessionInterfaceImproved({
     </div>
   ) : (
     <ChatInputBox
-      callAgent={agent}
+      voiceAgent={agent}
       agentId={agentId}
       sessionId={sessionId}
       userId={userId || ""}
@@ -599,6 +601,7 @@ export default function SessionInterfaceImproved({
             <TrajectoryView sessionId={sessionId} />
           </div>
         )}
+        <HandsFreeChat scope={`${mode}:${agentId}:${sessionId}:${viewMode}`}>
         {showCenteredEmptyState ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
@@ -844,6 +847,7 @@ export default function SessionInterfaceImproved({
           childSessions={childSessions}
           spaces={spaces}
         />
+        </HandsFreeChat>
       </div>
 
       {allowComputer && computerOpen && (
