@@ -133,10 +133,7 @@ export class AgentToolsController {
       });
       const mcpTool = mcpTools.find((t) => t.toolName === functionName);
       if (mcpTool) {
-        const caller = await this.sessionCaller(metadata);
-        if (caller !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
-          throw new ForbiddenException('Only the agent owner can use these MCP connections.');
-        }
+        const caller = await this.sessionOwner(metadata, agent);
         if (mcpTool.approvalMode === 'never') throw new ForbiddenException('This action is disabled.');
         if (mcpTool.approvalMode !== 'automatic') {
           return this.reviews.proposeMcp(caller, agentId, mcpTool, args);
@@ -162,10 +159,7 @@ export class AgentToolsController {
       if (dbTool?.apiSpec?.authType === 'oauth2') {
         if (!isPlatformConnector(dbTool)) throw new ForbiddenException('Only platform actions can use a connected account.');
         const assignment = await this.assertAgentToolEnabled(dbTool.toolId, functionName, agentId);
-        const sessionInitiator = await this.sessionCaller(metadata);
-        if (sessionInitiator !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
-          throw new ForbiddenException('Only the agent owner can use account actions.');
-        }
+        const sessionInitiator = await this.sessionOwner(metadata, agent);
         const approval = agentApproval(assignment, dbTool.apiSpec);
         if (approval === 'never') throw new ForbiddenException('This action is disabled.');
         if (approval === 'request') {
@@ -288,13 +282,20 @@ export class AgentToolsController {
     return enabled;
   }
 
-  private async sessionCaller(metadata: { agentId: string; sessionId?: string; spaceId?: string }) {
+  private async sessionOwner(
+    metadata: { agentId: string; sessionId?: string; spaceId?: string },
+    agent: { ownerUserId?: string | null; owner?: string | null },
+  ) {
     if (!metadata.sessionId || metadata.spaceId) throw new ForbiddenException('Use a private session to access connected apps.');
     const session = await this.sessionService.getSession({ id: metadata.sessionId });
-    if (!session?.initiator || session.agentId !== metadata.agentId) {
-      throw new ForbiddenException('This session cannot use connected accounts.');
+    const account = agent.ownerUserId || agent.owner;
+    // SessionService stores a lowercase initiator for lookup. Account IDs retain
+    // their original case in OAuth connections and signed-in owner requests.
+    if (!session?.initiator || session.agentId !== metadata.agentId || session.spaces?.spaceIds?.length ||
+        !account || session.initiator.toLowerCase() !== account.toLowerCase()) {
+      throw new ForbiddenException('Only the agent owner can use connections in a private chat.');
     }
-    return session.initiator.toLowerCase();
+    return account;
   }
 
   /**
