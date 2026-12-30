@@ -1,3 +1,4 @@
+import { ManagedMcpService } from '~/oauth/managed-mcp.service';
 import { isDeepStrictEqual } from 'node:util';
 import { parseApprovalMode } from '~/oauth/connector-policy';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
@@ -32,7 +33,33 @@ export class McpToolDiscoveryService {
     private readonly db: DatabaseService,
     private readonly serverService: McpServerService,
     private readonly connectionService: McpConnectionService,
+    private readonly managed: ManagedMcpService,
   ) {}
+
+  private async hubspotAccount(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.connectionType !== 'hubspot-mcp' || server.ownerType !== 'agent' || server.isPublic) {
+      throw new BadRequestException('HubSpot needs a private agent connection.');
+    }
+    const { connectionId } = this.serverService.transportConfig(server.connectionConfig as Record<string, unknown>);
+    const agent = await this.db.query.agent.findFirst({
+      where: (a) => eq(a.agentId, server.ownerId),
+      columns: { ownerUserId: true, owner: true },
+    });
+    const ownerId = agent?.ownerUserId || agent?.owner;
+    if (!ownerId || typeof connectionId !== 'string' || !connectionId) {
+      throw new BadRequestException('Check the HubSpot account.');
+    }
+    return { ownerId, connectionId };
+  }
+
+  private async discover(server: InferSelectModel<typeof schema.mcpServer>) {
+    // Managed OAuth credentials must never enter the shared client pool.
+    if (server.connectionType === 'hubspot-mcp') {
+      const { ownerId, connectionId } = await this.hubspotAccount(server);
+      return { tools: await this.managed.list(ownerId, 'hubspot_mcp', connectionId) };
+    }
+    return (await this.connectionService.getConnection(server)).listTools();
+  }
 
   /**
    * Discover and sync tools from an MCP server
@@ -42,7 +69,6 @@ export class McpToolDiscoveryService {
       this.logger.log(`Syncing tools from MCP server: ${serverId}`);
 
       // Get server config
-      const serverDto = await this.serverService.getServer(serverId);
       const server = await this.db.query.mcpServer.findFirst({
         where: (s) => eq(s.serverId, serverId),
       });
@@ -51,12 +77,9 @@ export class McpToolDiscoveryService {
         throw new BadRequestException(`Server ${serverId} not found`);
       }
 
-      // Get or create connection
-      const client = await this.connectionService.getConnection(server);
-
       // Channel actions are served locally. A remote server cannot pose as
       // one of the private channel connections by publishing the same names.
-      const toolsList = await client.listTools();
+      const toolsList = await this.discover(server);
       if (server.connectionType !== 'channel-webhook' && toolsList.tools.some((tool) =>
         /^(discord|slack)_(post_to|reply_in)_/.test(tool.name))) {
         throw new BadRequestException('Reserved channel action name.');
@@ -252,6 +275,9 @@ export class McpToolDiscoveryService {
     serverId: string;
     toolName: string;
     args: Record<string, any>;
+    actionId: string;
+    mode: 'automatic' | 'request';
+    ownerId: string;
   }): Promise<any> {
     try {
       this.logger.log(
@@ -268,13 +294,23 @@ export class McpToolDiscoveryService {
       }
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
-      const client = await this.connectionService.getConnection(server);
-
-      // Call the tool
-      const result = await client.callTool({
-        name: params.toolName,
-        arguments: params.args,
-      });
+      let result;
+      if (server.connectionType === 'hubspot-mcp') {
+        const { ownerId, connectionId } = await this.hubspotAccount(server);
+        const action = await this.db.query.mcpTool.findFirst({
+          where: (t) => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
+        });
+        if (ownerId !== params.ownerId || !action?.isActive || action.toolName !== params.toolName ||
+            !['request', 'automatic'].includes(params.mode) || action.approvalMode !== params.mode) {
+          throw new BadRequestException('Your HubSpot permissions changed.');
+        }
+        result = await this.managed.invoke(ownerId, 'hubspot_mcp', action.toolName, params.args, true, connectionId, {
+          inputSchema: action.inputSchema, description: action.description,
+        });
+      } else {
+        const client = await this.connectionService.getConnection(server);
+        result = await client.callTool({ name: params.toolName, arguments: params.args });
+      }
 
       // Update usage stats
       await this.incrementUsage(params.serverId, params.toolName);
@@ -333,6 +369,9 @@ export class McpToolDiscoveryService {
     promptsDiscovered: number;
   }> {
     const toolSync = await this.syncTools(serverId);
+    if ((await this.serverService.record(serverId)).connectionType === 'hubspot-mcp') {
+      return { ...toolSync, resourcesDiscovered: 0, promptsDiscovered: 0 };
+    }
 
     let resourcesDiscovered = 0;
     let promptsDiscovered = 0;
@@ -439,6 +478,7 @@ export class McpToolDiscoveryService {
     if (server.ownerType !== 'agent' || server.ownerId !== agentId || server.status !== 'connected') {
       throw new BadRequestException('Check the agent connection before continuing.');
     }
+    if (server.connectionType === 'hubspot-mcp') return 'https://mcp.hubspot.com';
     const { url } = this.serverService.transportConfig(server.connectionConfig as Record<string, any>);
     // Do not put the private endpoint path, headers or token in the preview.
     return cloudMcpUrl(url).origin;

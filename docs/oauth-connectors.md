@@ -60,7 +60,9 @@ X_OAUTH_ENABLED=true
 ```
 
 Flags default to `false` so environments without an optional provider key still
-deploy. `APP_ORIGIN` defaults to the production or staging web domain and can
+deploy. Storing credentials alone does not register a new HubSpot app in the API.
+For an existing installation, disabling credentials on a new task does not revoke
+previous grants. Disable the saved provider and revoke those grants as well. `APP_ORIGIN` defaults to the production or staging web domain and can
 be overridden in CodeBuild.
 
 ## Google verification
@@ -195,6 +197,15 @@ ID and secret under `HUBSPOT_MCP_CLIENT_ID` and `HUBSPOT_MCP_CLIENT_SECRET` in t
 staging runtime secret, then set CodeBuild `HUBSPOT_MCP_ENABLED=true`. MCP requires
 PKCE and uses its published authorization server metadata at
 `https://mcp.hubspot.com/.well-known/oauth-authorization-server`.
+
+For the managed MCP connector, authorize the HubSpot account in Tools. Select
+an agent under **Agent approvals** and choose **Add HubSpot to this agent**.
+Discovery lists action definitions without calling a CRM operation. The
+agent stores a private, encrypted reference to the owner’s connection. A new
+transport resolves the current grant at invocation. Each action starts on Request.
+Use Never to disable an action completely. Automatic lets the agent send inputs
+and receive results without further approval. Tool changes require a new review.
+Remove the old agent connection before attaching a different account.
 
 For native CRM, register an OAuth app with redirect URL
 `https://staging.agentcommons.io/api/oauth/callback/hubspot` and scopes `oauth`,

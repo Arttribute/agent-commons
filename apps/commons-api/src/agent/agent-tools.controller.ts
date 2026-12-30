@@ -144,6 +144,7 @@ export class AgentToolsController {
         }
         return this.mcpToolDiscovery.invokeTool({
           serverId: mcpTool.serverId, toolName: mcpTool.toolName, args,
+          actionId: mcpTool.mcpToolId, mode: 'automatic', ownerId: caller,
         });
       }
 

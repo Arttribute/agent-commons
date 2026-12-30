@@ -32,6 +32,7 @@ export class McpServerService {
   private preset(config: Record<string, any>, connectionType: string): string | undefined {
     try {
       const settings = this.transportConfig(config);
+      if (connectionType === 'hubspot-mcp') return 'oauth:hubspot-mcp';
       if (connectionType === 'channel-webhook') return `channel:${channelDestination(settings).provider}`;
       const { url } = settings;
       return new Map([
@@ -66,7 +67,16 @@ export class McpServerService {
     dto: CreateMcpServerDto;
   }): Promise<McpServerResponseDto> {
     try {
-      if (params.dto.connectionType === 'channel-webhook') {
+      if (params.dto.connectionType === 'hubspot-mcp') {
+        const connectionId = params.dto.connectionConfig?.connectionId;
+        if (params.ownerType !== 'agent' || params.dto.isPublic || typeof connectionId !== 'string' ||
+            !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(connectionId)) {
+          throw new BadRequestException('Select a HubSpot account for this agent.');
+        }
+        // Store only a reference. The transport always resolves a current grant
+        // for the agent owner. An endpoint, headers or owner supplied here are ignored.
+        params.dto = { name: 'HubSpot MCP', connectionType: 'hubspot-mcp', connectionConfig: { connectionId }, isPublic: false };
+      } else if (params.dto.connectionType === 'channel-webhook') {
         if (params.ownerType !== 'agent' || params.dto.isPublic) {
           throw new BadRequestException('Channels belong to one private agent connection.');
         }
@@ -170,7 +180,7 @@ export class McpServerService {
   ): Promise<McpServerResponseDto> {
     try {
       const server = await this.record(serverId);
-      if (server.connectionType === 'channel-webhook') {
+      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType)) {
         throw new BadRequestException('Remove this connection and add a new one to change the destination.');
       }
       if (dto.connectionConfig) {

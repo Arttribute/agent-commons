@@ -27,14 +27,19 @@ export function AgentMcpSection({ agentId, template }: Props) {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const channel = template?.mcpTemplate?.connectionType === "channel-webhook";
-  const visibleServers = servers.filter((server) => channel ? server.presetId === template.id : server.connectionType !== "channel-webhook");
+  const hubspot = template?.authProviderKey === "hubspot_mcp";
+  const visibleServers = servers.filter((server) => channel || hubspot
+    ? server.presetId === template?.id
+    : server.connectionType !== "channel-webhook" && server.connectionType !== "hubspot-mcp");
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
     if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");
     setSyncing(server.serverId);
     try {
       const connected = await connectServer(server.serverId);
-      const result = connected?.connected && await syncTools(server.serverId);
+      const result = connected?.connected && (hubspot
+        ? { success: true, toolsDiscovered: connected.toolsDiscovered }
+        : await syncTools(server.serverId));
       if (!result || !result.success || !result.toolsDiscovered) {
         await deleteServer(server.serverId);
         throw new Error("No tools could be verified. Check the endpoint and credentials.");
@@ -63,6 +68,20 @@ export function AgentMcpSection({ agentId, template }: Props) {
 
   return (
     <div className="rounded-lg border border-border p-2">
+      {hubspot && !loading && !visibleServers.length && (
+        <div className="space-y-2 p-2">
+          <p className="text-xs text-muted-foreground">
+            Add this account to discover its actions. Each action starts on Request.
+            Approved results can reach the model and chat history.
+          </p>
+          <Button type="button" size="sm" disabled={!template.oauthConnectionId || !!syncing} onClick={() => {
+            void handleCreate({
+              name: "HubSpot MCP", connectionType: "hubspot-mcp",
+              connectionConfig: { connectionId: template.oauthConnectionId }, isPublic: false,
+            }).catch(() => toast({ title: "Couldn’t load HubSpot actions. Check your account access.", variant: "destructive" }));
+          }}>Add HubSpot to this agent</Button>
+        </div>
+      )}
       {template?.mcpTemplate && !loading && (channel || !servers.some((server) => server.presetId === template.id)) && (
         <div className="space-y-2 p-2">
           {!channel && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
@@ -85,7 +104,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
           </PresetAccess>
         </div>
       )}
-      <div className="flex items-center justify-between mb-2 px-1">
+      {!hubspot && <div className="flex items-center justify-between mb-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           {channel ? "Connected channels" : "MCP Servers"}
         </h3>
@@ -102,13 +121,13 @@ export function AgentMcpSection({ agentId, template }: Props) {
             }
           />}
         </div>
-      </div>
+      </div>}
 
       {loading ? (
         <div className="flex items-center justify-center py-3">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>
-      ) : !visibleServers.length && channel ? (
+      ) : !visibleServers.length && hubspot ? null : !visibleServers.length && channel ? (
         <p className="px-2 text-xs text-muted-foreground">No channels connected.</p>
       ) : visibleServers.length === 0 ? (
         <div className="text-center py-3">
@@ -178,7 +197,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
                   </Button>
                 </div>
               </div>
-              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} />}
+              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} channel={channel} />}
               </div>
             );
           })}
@@ -188,7 +207,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
   );
 }
 
-function McpActions({ serverId }: { serverId: string }) {
+function McpActions({ serverId, channel }: { serverId: string; channel: boolean }) {
   const { tools, loadTools, loading, error } = useMcpToolsForServer({ serverId });
   const [saving, setSaving] = useState("");
   const [failed, setFailed] = useState(false);
@@ -216,7 +235,9 @@ function McpActions({ serverId }: { serverId: string }) {
       {tools.length > 0 && <ApprovalKey />}
       <div className="divide-y divide-border">
         {tools.map((tool) => (
-          <ApprovalChoice key={tool.mcpToolId} label={tool.toolName} description={tool.description?.slice(0, 180)}
+          <ApprovalChoice key={tool.mcpToolId} label={channel
+            ? tool.toolName.includes("_post_to_") ? "Post a message" : "Reply in a thread"
+            : tool.toolName} description={tool.description?.slice(0, 180)}
             mode={tool.approvalMode ?? "request"} busy={saving === tool.mcpToolId} disabled={!!saving || loading}
             sensitive onChange={(mode) => void save(tool.mcpToolId, mode)} />
         ))}

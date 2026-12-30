@@ -375,6 +375,7 @@ describe('HubSpot MCP approval and token privacy', () => {
     expect(requests.every((request) => !request.url.includes('access') && !request.url.includes('secret'))).toBe(true);
     const stored = connections.createConnection.mock.calls[0][0];
     expect(stored.scopes).toEqual(['crm.objects.contacts.read']);
+    expect(stored.providerUserId).toBe('12:34');
     expect(stored.providerUserEmail).toBe('test@example.invalid');
     expect(stored.providerMetadata).not.toHaveProperty('token');
     expect(stored.providerMetadata).not.toHaveProperty('signed_access_token');
