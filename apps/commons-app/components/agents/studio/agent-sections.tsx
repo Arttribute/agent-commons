@@ -55,7 +55,7 @@ import {
 } from "@/components/agents/runtime-native-tooling";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
-import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
 import { creditLabel } from "@/lib/studio-pricing";
@@ -1116,22 +1116,19 @@ export function ToolsView({
                   <div className="space-y-3">
                     {permissionError && <p role="alert" className="text-sm text-destructive">{permissionError}</p>}
                     {selectedItem.connectionMode === "oauth" ? (
-                      <>
-                        <p className="text-xs text-muted-foreground">Choose when this agent may use each action. Request pauses for your approval in private chat.</p>
-                        <div className="divide-y divide-border">
-                          {itemTools(selectedItem).map((tool) => (
-                            <AgentAction
-                              key={tool.toolId}
-                              item={selectedItem}
-                              tool={tool}
-                              assignment={agentTools.find((entry) => entry.toolId === tool.toolId)}
-                              busy={toggling === tool.toolId}
-                              disabled={Boolean(toggling)}
-                              onChange={(mode) => void changeApproval(tool.toolId, mode)}
-                            />
-                          ))}
-                        </div>
-                      </>
+                      <ActionGroups item={selectedItem} tools={itemTools(selectedItem)}>
+                        {(tool) => (
+                          <AgentAction
+                            key={tool.toolId}
+                            item={selectedItem}
+                            tool={tool}
+                            assignment={agentTools.find((entry) => entry.toolId === tool.toolId)}
+                            busy={toggling === tool.toolId}
+                            disabled={Boolean(toggling)}
+                            onChange={(mode) => void changeApproval(tool.toolId, mode)}
+                          />
+                        )}
+                      </ActionGroups>
                     ) : (
                       <label className="flex items-center justify-between gap-3 text-sm">
                         Enabled for this agent

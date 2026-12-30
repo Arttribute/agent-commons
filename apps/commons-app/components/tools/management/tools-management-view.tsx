@@ -22,7 +22,7 @@ import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dial
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
-import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -313,12 +313,18 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
     <div className="divide-y divide-border">
       {error && <p role="alert" className="py-2 text-xs text-destructive">{error}</p>}
       {!assignments && !error && <Loader2 className="my-3 size-4 animate-spin" aria-label="Loading approvals" />}
-      {assignments && item.tools?.map((tool) => {
-        const entry = assignments.find((row) => row.toolId === tool.toolId);
-        return <AgentAction key={tool.toolId} tool={tool} item={item} assignment={entry}
-          busy={busy === tool.toolId} disabled={!!busy}
-          onChange={(mode) => void save(tool.toolId, mode, entry)} />;
-      })}
+      {assignments && (
+        <ActionGroups item={item} tools={item.tools ?? []}>
+          {(tool) => {
+            const entry = assignments.find((row) => row.toolId === tool.toolId);
+            return (
+              <AgentAction key={tool.toolId} tool={tool} item={item} assignment={entry}
+                busy={busy === tool.toolId} disabled={!!busy}
+                onChange={(mode) => void save(tool.toolId, mode, entry)} />
+            );
+          }}
+        </ActionGroups>
+      )}
     </div>
   );
 }
@@ -341,9 +347,7 @@ function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents
           <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
-        <p className="text-xs text-muted-foreground">{item.category === "google_workspace"
-          ? "Never blocks an action. Request asks each time. Only you can open the result in private chat."
-          : "Never blocks an action. Request asks each time in chat. Automatic runs without asking."}</p>
+        {!agentId && <p className="text-xs text-muted-foreground">Select an agent to view and change its action approvals.</p>}
         {agentId && <AgentApprovals key={agentId} agentId={agentId} item={item} />}
       </TabsContent>
     </Tabs>

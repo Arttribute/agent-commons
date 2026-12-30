@@ -209,3 +209,12 @@ export function effectiveActionMode(enabled: boolean, saved: ActionMode | null |
   if (privateOnly) return "request";
   return saved ?? (write ? "request" : "automatic");
 }
+
+/** Treat unknown operations as writes. HubSpot's contact search is a read-only POST. */
+export function isWriteAction(tool: Tool): boolean {
+  const spec = tool.apiSpec;
+  if (spec?.requiresConfirmation) return true;
+  const method = spec?.method?.toUpperCase();
+  if (method === "GET" || method === "HEAD") return false;
+  return !(method === "POST" && tool.name === "hubspot_search_contacts" && spec?.oauthProviderKey === "hubspot");
+}
