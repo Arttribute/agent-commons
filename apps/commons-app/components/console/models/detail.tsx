@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { AudioLines, Check, ChevronLeft, FileText, Image, Play, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, rate } from "@/components/developers/kit";
@@ -39,6 +40,15 @@ export function ModelDetail({ model, others, link, play }: {
   const note = accessNote[model.access];
   const ready = model.access === "ready";
   const example = model.studioCredits;
+  const creditGuide = useRef<HTMLElement>(null);
+  // On a first visit the router can resolve the fragment before this
+  // suspended model page mounts. Land on the explanation once it's here.
+  useEffect(() => {
+    const section = creditGuide.current;
+    if (!section || window.location.hash !== "#studio-credits") return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }, [model.id, example]);
   return (
     <div className="space-y-5">
       <Link href={link("")} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="h-4 w-4" strokeWidth={1.75} />All models</Link>
@@ -97,7 +107,7 @@ export function ModelDetail({ model, others, link, play }: {
             </Panel>
           )}
           {example && (
-            <section id="studio-credits" aria-label="How Studio credits work" className="scroll-mt-24">
+            <section ref={creditGuide} id="studio-credits" tabIndex={-1} aria-label="How Studio credits work" className="scroll-mt-24">
               <Panel title="How Studio credits work">
                 <div className="space-y-3 text-sm leading-6">
                   <p>Summarizing one page with {model.name} costs about <strong className="font-medium">{creditLabel(example.credits)}</strong> in Studio.</p>
