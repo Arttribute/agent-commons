@@ -97,7 +97,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'slack',
     displayName: 'Slack',
     description:
-      'Connect Slack for workspace messages, channels, files, and team updates.',
+      'List public Slack channels and post to channels the bot has joined.',
     logoUrl:
       'https://a.slack-edge.com/80588/marketing/img/icons/icon_slack_hash_colored.png',
     authUrl: 'https://slack.com/oauth/v2/authorize',
@@ -109,15 +109,6 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     scopes: {
       default: ['channels:read'],
       send: ['chat:write'],
-      messages: [
-        'channels:history',
-        'groups:history',
-        'im:history',
-        'mpim:history',
-      ],
-      files: ['files:read', 'files:write'],
-      users: ['users:read', 'users:read.email'],
-      commands: ['commands'],
     },
     authorizationParams: {},
     tokenParams: {},
@@ -127,7 +118,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'canva',
     displayName: 'Canva',
     description:
-      'Connect Canva to create, read, and export designs through Canva Connect APIs.',
+      'Search your own Canva designs or create a blank design.',
     logoUrl: 'https://static.canva.com/static/images/favicon-1.ico',
     authUrl: 'https://www.canva.com/api/oauth/authorize',
     tokenUrl: 'https://api.canva.com/rest/v1/oauth/token',
@@ -137,24 +128,26 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     clientSecretEnv: 'CANVA_OAUTH_CLIENT_SECRET',
     scopes: {
       default: ['profile:read', 'design:meta:read'],
-      designs: [
-        'profile:read',
-        'design:meta:read',
-        'design:content:read',
-        'design:content:write',
-      ],
-      assets: ['asset:read', 'asset:write'],
-      folders: ['folder:read', 'folder:write'],
+      create: ['design:content:write'],
     },
     authorizationParams: {},
     tokenParams: {},
     isPlatform: true,
   },
   {
+    providerKey: 'instagram', displayName: 'Instagram',
+    description: 'Publish a reviewed photo to a dedicated Instagram Professional profile.',
+    authUrl: 'https://www.instagram.com/oauth/authorize', tokenUrl: 'https://api.instagram.com/oauth/access_token',
+    userInfoUrl: 'https://graph.instagram.com/v27.0/me?fields=user_id,username',
+    clientIdEnv: 'INSTAGRAM_OAUTH_CLIENT_ID', clientSecretEnv: 'INSTAGRAM_OAUTH_CLIENT_SECRET',
+    scopes: { default: ['instagram_business_basic'], publish: ['instagram_business_content_publish'] },
+    authorizationParams: { enable_fb_login: '0', force_authentication: '1' }, tokenParams: {}, isPlatform: true,
+  },
+  {
     providerKey: 'x',
     displayName: 'X (Twitter)',
     description:
-      'Connect an X account so approved agents can read, search, publish, reply to, and delete posts.',
+      'Publish an individually reviewed update to a labeled X account.',
     logoUrl: 'https://abs.twimg.com/favicons/twitter.3.ico',
     authUrl: 'https://x.com/i/oauth2/authorize',
     tokenUrl: 'https://api.x.com/2/oauth2/token',

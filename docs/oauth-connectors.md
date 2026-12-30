@@ -16,6 +16,7 @@ token only into the provider request.
 | GitHub           | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/github`           | Uses a GitHub OAuth App. Its normal access token has no refresh token and is tested directly against `/user`. Native tools cover profiles, repositories, issues, and pull requests. |
 | Slack            | `SLACK_OAUTH_CLIENT_ID`, `SLACK_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/slack`            | Configure bot scopes and the redirect URL in the Slack app. Token rotation is supported.                      |
 | Canva            | `CANVA_OAUTH_CLIENT_ID`, `CANVA_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/canva`            | Enable Authorization Code with PKCE.                                                                          |
+| Instagram        | `INSTAGRAM_OAUTH_CLIENT_ID`, `INSTAGRAM_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/instagram` | Use Instagram Login with a Professional account and reviewed content publishing access. |
 | X                | `X_OAUTH_CLIENT_ID`, `X_OAUTH_CLIENT_SECRET`           | `/api/oauth/callback/x`                | Enable OAuth 2.0 Authorization Code with PKCE and offline access.                                             |
 
 Use separate provider apps for staging and production. Register the exact HTTPS
@@ -56,11 +57,14 @@ HUBSPOT_OAUTH_ENABLED=true
 GITHUB_OAUTH_ENABLED=true
 SLACK_OAUTH_ENABLED=true
 CANVA_OAUTH_ENABLED=true
-X_OAUTH_ENABLED=true
+X_OAUTH_ENABLED=false
+INSTAGRAM_OAUTH_ENABLED=false
 ```
 
 Flags default to `false` so environments without an optional provider key still
-deploy. `APP_ORIGIN` defaults to the production or staging web domain and can
+deploy. Storing credentials alone does not register a new HubSpot app in the API.
+For an existing installation, disabling credentials on a new task does not revoke
+previous grants. Disable the saved provider and revoke those grants as well. `APP_ORIGIN` defaults to the production or staging web domain and can
 be overridden in CodeBuild.
 
 ## Google verification
@@ -128,6 +132,39 @@ tool execution log for connected actions.
   Request. Expand Action approvals under the agent’s MCP server to change
   each action individually. Changing the server endpoint resets discovery.
 
+## Channel connections and Linear
+
+Use an agent’s Tools panel or Customize → Tools.
+
+- **Discord** and **Slack channel** use an incoming webhook for a single destination.
+  Follow the [Discord](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
+  or [Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
+  instructions. Use a text channel. Paste the URL only in the masked field and
+  give each channel a distinct label. The label is for display. Check the actual
+  destination in the provider before approving any message. The app validates
+  the URL format locally and never sends a test message during setup.
+- Each connection has two actions, post and reply in a thread. They start on
+  Request. Test Decline first. Approval sends to that webhook. For replies,
+  provide a Discord thread ID or a Slack parent message timestamp.
+  Remove the connection and revoke the webhook in the provider when finished.
+  No channel history, user login tokens or bot passwords are needed.
+- **Linear** uses the [official remote server](https://linear.app/docs/mcp).
+  Use a separate limited key per agent. Start with read permission and
+  the smallest set of teams. Set unrelated actions to Never and revoke the
+  key in Linear when decommissioning an agent.
+
+The API binds MCP presets to exact endpoints. New and existing custom labels
+cannot authenticate a preset. A channel uses a private, in-process MCP server
+so discovery, encrypted storage and review are shared with other agent tools.
+Only the posting action contacts the provider. Never paste a URL or key into
+chat, logs or an issue.
+
+The separate Slack OAuth connector lists public channels and can post via
+the installed bot. It requests `channels:read` and `chat:write`. The Canva
+connector requests profile, design metadata and design writing access for
+searching owned designs and creating blank designs. Both require approved
+provider applications and runtime credentials before they can be used.
+
 ## End-to-end smoke test
 
 For each provider:
@@ -163,6 +200,15 @@ staging runtime secret, then set CodeBuild `HUBSPOT_MCP_ENABLED=true`. MCP requi
 PKCE and uses its published authorization server metadata at
 `https://mcp.hubspot.com/.well-known/oauth-authorization-server`.
 
+For the managed MCP connector, authorize the HubSpot account in Tools. Select
+an agent under **Agent approvals** and choose **Add HubSpot to this agent**.
+Discovery lists action definitions without calling a CRM operation. The
+agent stores a private, encrypted reference to the owner’s connection. A new
+transport resolves the current grant at invocation. Each action starts on Request.
+Use Never to disable an action completely. Automatic lets the agent send inputs
+and receive results without further approval. Tool changes require a new review.
+Remove the old agent connection before attaching a different account.
+
 For native CRM, register an OAuth app with redirect URL
 `https://staging.agentcommons.io/api/oauth/callback/hubspot` and scopes `oauth`,
 `crm.objects.contacts.read`, and `crm.objects.contacts.write`. Store the two
@@ -175,3 +221,50 @@ note, read it back, test expired-token refresh, then disconnect and verify that
 further calls are blocked. Repeat with Desktop Private Local using its Connected
 Apps selection. Only approved connector requests cross the network; local chat
 inference remains local. Configure separate production apps after staging passes.
+
+## Social account registration and release
+
+Use [the Studio guide](https://docs.agentcommons.io/docs/guides/connections)
+and [the API reference](https://docs.agentcommons.io/docs/connectors) for
+end-user setup. A provider registration is separate from each agent’s grant.
+
+1. Create separate staging and production registrations. Register exactly
+   `https://staging.agentcommons.io/api/oauth/callback/instagram` and
+   `https://www.agentcommons.io/api/oauth/callback/instagram` in their respective
+   apps. Use the same paths ending in `/x` for X. Store only OAuth client
+   credentials in the matching runtime secret. Leave the build flags off
+   until the platform, privacy and billing requirements have been reviewed.
+2. For [Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login/),
+   have the business administrator configure an Instagram app with a test
+   Professional profile, valid support, privacy and deletion details and
+   the registered callback. Request `instagram_business_basic` and
+   `instagram_business_content_publish`. Complete the required app review
+   before external access. Use the short-lived token and reconnect at expiry.
+   The application does not send a client secret in an exchange URL.
+3. For [X OAuth](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token),
+   configure a confidential web app with PKCE. Check the account’s pricing
+   and spending controls before enabling it. A dedicated grant requests
+   `users.read`, `tweet.read`, `tweet.write` and `offline.access`.
+   The owner must set the automated label and link the managing account.
+   Only the bio disclosure and profile identity are checked through the API.
+4. With a consenting test operator, confirm that a missing bio label blocks
+   Request, Automatic is unavailable and rejection makes no publishing call.
+   For an authorized public test verify the prefix, target profile and exact
+   content. Inspect a test post on the provider before attempting another
+   publish after a timeout. Confirm that disabling or removing the connection
+   cancels pending drafts.
+5. Enable `INSTAGRAM_OAUTH_ENABLED` or `X_OAUTH_ENABLED` only for cleared
+   environments. Check the API gateway with a signed-in owner after release.
+   To shut down an existing provider, disable the stored provider and revoke
+   grants as well as removing its build flag. A transfer or deletion removes
+   local access. An operator can also revoke access at the provider.
+
+## Commons Copilot
+
+`prepareConnector` is restricted to private owner sessions with the default
+system Copilot. It returns a built-in catalog ID, optional owned agent ID,
+availability and a Studio link. Connection secrets, OAuth URLs, labels from
+provider accounts and review decisions stay out of tool output. The web app
+resolves setup controls from the signed-in catalog. Adding a connector means
+updating the API’s `copilot-connectors.ts`, the web `connector-setup.ts`
+allowlist, provider instructions and both test sets.

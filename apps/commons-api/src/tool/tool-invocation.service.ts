@@ -55,6 +55,9 @@ export class ToolInvocationService {
 
     const oauth = apiSpec.authType === 'oauth2';
     if (oauth && !apiSpec.oauthProviderKey) throw new BadRequestException('Missing provider.');
+    if (oauth && ['x', 'twitter', 'instagram'].includes(apiSpec.oauthProviderKey ?? '') && needsReview(apiSpec)) {
+      throw new ForbiddenException('Use the agent’s social account and review the labeled post before publishing.');
+    }
     if (oauth && requiresPrivateReview(apiSpec.oauthProviderKey) &&
         (context.privateReview !== true || context.approved !== true || !context.expectedConnectionId)) {
       throw new ForbiddenException('Approve this Google action in a private agent chat.');
@@ -78,6 +81,11 @@ export class ToolInvocationService {
       for (const [k, v] of Object.entries(queryParams)) {
         const value = this.replaceTemplate(v, parsedArgs, { encode: false });
         if (value !== '') url.searchParams.set(k, value);
+      }
+    }
+    if (oauth && apiSpec.oauthProviderKey === 'canva' && path === '/rest/v1/designs' && method.toUpperCase() === 'GET') {
+      if (typeof parsedArgs.query !== 'string' || !parsedArgs.query.trim() || parsedArgs.query.length > 255) {
+        throw new BadRequestException('Enter a Canva search term of up to 255 characters.');
       }
     }
     const google = oauth && apiSpec.oauthProviderKey === 'google_workspace';
@@ -158,6 +166,31 @@ export class ToolInvocationService {
     }
     if (response.status === 204) return { success: true };
     const data = await response.json();
+    const payload = data as Record<string, unknown> | null;
+    if (oauth && apiSpec.oauthProviderKey === 'slack') {
+      // Slack also reports failed writes as HTTP 200 with ok=false.
+      if (payload?.ok !== true) throw new BadRequestException('Slack rejected the request. Check the channel and bot permissions.');
+      if (path === '/api/conversations.list') {
+        if (!Array.isArray(payload.channels)) throw new BadRequestException('Slack did not return a channel list.');
+        return { channels: payload.channels.slice(0, 50)
+          .filter((channel) => typeof channel?.id === 'string' && typeof channel.name === 'string')
+          .map(({ id, name }) => ({ id, name })) };
+      }
+      if (path === '/api/chat.postMessage') return { posted: true, channel: parsedArgs.channel };
+    }
+    if (oauth && apiSpec.oauthProviderKey === 'canva' && path === '/rest/v1/designs') {
+      // Do not forward signed preview URLs, edit links, member details or pagination tokens.
+      const design = (value: unknown) => {
+        const row = value as Record<string, unknown> | null;
+        if (typeof row?.id !== 'string' || !row.id) throw new BadRequestException('Canva did not return a design ID.');
+        return { id: row.id, title: typeof row.title === 'string' ? row.title : undefined };
+      };
+      if (methodUpper === 'GET') {
+        if (!Array.isArray(payload?.items)) throw new BadRequestException('Canva did not return a design list.');
+        return { designs: payload.items.map(design) };
+      }
+      return { design: design(payload?.design) };
+    }
     return message ? gmailMessage(data, parsedArgs.format === 'full') : data;
   }
 
@@ -221,6 +254,24 @@ export class ToolInvocationService {
           .replace(/\//g, '_')
           .replace(/=+$/, '');
         return { raw };
+      }
+      case 'slackChannelMessage': {
+        if (typeof args.channel !== 'string' || !/^C[A-Z0-9]{8,31}$/.test(args.channel)) {
+          throw new BadRequestException('Choose a Slack channel by ID.');
+        }
+        if (typeof args.text !== 'string' || !args.text.trim() || args.text.length > 4000) {
+          throw new BadRequestException('Enter a Slack message of up to 4,000 characters.');
+        }
+        // No automatic mentions, link previews, substituted blocks or sender overrides.
+        const text = args.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return { channel: args.channel, text, mrkdwn: false, parse: 'none', unfurl_links: false, unfurl_media: false };
+      }
+      case 'canvaBlankDesign': {
+        if (!['doc', 'presentation', 'whiteboard'].includes(args.preset) ||
+            typeof args.title !== 'string' || !args.title.trim() || args.title.length > 255) {
+          throw new BadRequestException('Choose a Canva preset and a title of up to 255 characters.');
+        }
+        return { type: 'type_and_asset', design_type: { type: 'preset', name: args.preset }, title: args.title };
       }
       case 'xCreatePost': {
         const text = String(args.text ?? '').trim();

@@ -58,6 +58,7 @@ export async function DELETE(
       method: "DELETE",
       headers: await backendAuthHeaders(),
     });
+    if (res.status === 204) return new Response(null, { status: 204 });
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
   } catch (e: any) {

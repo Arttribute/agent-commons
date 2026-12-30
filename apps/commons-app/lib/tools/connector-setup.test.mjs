@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { connectorSetups, customizeToolsUrl, setupNames } from "./connector-setup.ts";
+import { buildToolCatalog } from "./catalog.ts";
+
+test("Copilot can open only built-in catalog forms and cannot prefill secrets or grants", () => {
+  const agentId = "66c15f4d-b8ff-4ec8-8bb3-52aa42062be2";
+  const value = { connectorSetup: { catalogId: "channel:discord", agentId, url: "https://example.org", approvalMode: "automatic" } };
+  assert.deepEqual(connectorSetups([
+    value, { toolData: JSON.stringify(value) }, { connectorSetup: { catalogId: "constructor" } },
+    { connectorSetup: { catalogId: "oauth:x", agentId: "../../agent" } }, "unrelated",
+  ]), [{ catalogId: "channel:discord", agentId }]);
+  const catalog = buildToolCatalog({ providers: [], connections: [], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] });
+  for (const key of Object.keys(setupNames)) assert.ok(catalog.some(item => item.id === key), key);
+});
+
+test("Studio redirects keep one supported setup and discard unrelated OAuth parameters", () => {
+  const tools = "/studio/customize/tools";
+  for (const id of Object.keys(setupNames)) {
+    assert.equal(customizeToolsUrl(`?code=example&app=${id}&state=example`),
+      `${tools}?app=${encodeURIComponent(id)}`);
+  }
+  for (const query of ["", "?app=constructor", "?app=//example.com", "?app=oauth:x&app=oauth:github"]) {
+    assert.equal(customizeToolsUrl(query), tools);
+  }
+});
+
+test("social profiles never reuse a personal X connection", () => {
+  const catalog = buildToolCatalog({ providers: [{ providerKey: "x", isActive: true }],
+    connections: [{ providerKey: "x", connectionId: "user", scopes: ["tweet.write"] }],
+    staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] });
+  const x = catalog.find(item => item.id === "oauth:x");
+  assert.equal(x.oauthConnectionId, undefined);
+  assert.equal(x.connectUrl, undefined);
+  assert.deepEqual(x.grantedScopes, []);
+  assert.deepEqual(x.tools, []);
+});

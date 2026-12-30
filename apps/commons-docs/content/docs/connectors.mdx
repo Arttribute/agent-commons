@@ -1,0 +1,197 @@
+---
+title: Connector and social APIs
+description: Use TypeScript or HTTP to discover providers, connect accounts, configure agent actions, propose social posts and collect one-time owner decisions.
+---
+
+Install `@agent-commons/sdk` and set `AGENT_COMMONS_API_KEY` on your server.
+This read-only example lists active providers and permissions awaiting review.
+It runs with a project key alone.
+
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY! });
+const { providers } = await commons.oauth.listProviders();
+console.table(providers.filter(p => p.isActive).map(p => ({
+  provider: p.providerKey,
+  pending: p.pendingScopes?.length ?? 0,
+})));
+```
+
+For account setup in Studio, see [Connect apps and set approvals](/docs/guides/connections).
+
+## Authenticate an owner
+
+Use `https://api.agentcommons.io` and `Authorization: Bearer <access-token>`.
+The provider catalog is public. Private operations need the [signed-in owner’s
+Commons access token](/docs/authentication#signing-in-as-yourself) with
+`agents:read` for reads and `agents:write` for changes. Supply that token as
+`apiKey` on a separate server-side SDK client. A project key with restricted
+runtime access cannot manage personal connections. An end-user header does
+not establish ownership.
+
+In the following examples `owner` is that client and `agentId` belongs to the
+signed-in user. Keep their access token, OAuth state, authorization URL,
+webhooks, review content and results out of logs and model prompts. Protect
+your own approval handler against cross-site requests.
+
+## Provider consent
+
+| Method and path | SDK |
+| --- | --- |
+| `GET /v1/oauth/providers` | `oauth.listProviders()` |
+| `GET /v1/oauth/providers/:key` | `oauth.getProvider(key)` |
+| `POST /v1/oauth/connect` | `oauth.connect({ providerKey, scopes })` |
+| `GET /v1/oauth/connections` | `oauth.listConnections()` |
+| `GET /v1/oauth/connections/:id/test` | `oauth.test(id)` |
+| `DELETE /v1/oauth/connections/:id` | `oauth.revoke(id)` |
+| `GET /v1/connected-apps` | `connectedApps.list()` |
+
+Look up the active provider and its `scopeGroups`. Show only available options.
+Omit `pendingScopes` from new Workspace grants. Send a specific scope list
+after the user chooses. For example, this function starts GitHub profile consent.
+
+```typescript
+import type { CommonsClient } from "@agent-commons/sdk";
+
+export async function startGitHub(owner: CommonsClient) {
+  const flow = await owner.oauth.connect({
+    providerKey: "github",
+    scopes: ["read:user"],
+  });
+  return flow.authorizationUrl;
+}
+```
+
+Redirect just that user to the URL. Agent Commons handles the registered
+callback. After consent, call `owner.oauth.listConnections()` to get the
+`connections` array and check the granted scopes. The callback does not send
+provider credentials to your code. One Google Workspace connection serves
+Gmail, Calendar, Drive and Sheets.
+
+| Provider key | Request |
+| --- | --- |
+| `google_workspace` | Select the URLs for the chosen actions from `scopeGroups`. Account identity is added during consent. |
+| `github` | `read:user` for profile access. Add `repo` only if needed. |
+| `slack` | `channels:read` for public channels and `chat:write` for posting where the bot is a member. |
+| `canva` | `profile:read`, `design:meta:read` for design search or `design:content:write` for creation. |
+| `hubspot_mcp` | Omit scopes. Let HubSpot determine account access, then add the MCP preset using the returned connection ID. |
+| `hubspot` | Use the account and CRM scopes shown for the separate native connector. |
+
+`connectedApps.list({ discover: true })` asks HubSpot MCP for tool definitions.
+See [HubSpot setup and removal](/docs/guides/hubspot) for an example.
+Workspace results can only be requested through private agent reviews.
+Use the [social routes](#social-accounts) for publishing consent.
+
+## Action permissions
+
+| Method and path | SDK |
+| --- | --- |
+| `GET /v1/agents/:agentId/tools` | `agents.listTools(agentId)` |
+| `POST /v1/agents/:agentId/tools` | `agents.addTool(agentId, { toolId, approvalMode })` |
+| `PATCH /v1/agents/tools/:id` | `agents.updateTool(id, { approvalMode })` |
+| `DELETE /v1/agents/tools/:id` | `agents.removeTool(id)` |
+| `PATCH /v1/mcp/tools/:mcpToolId` | `mcp.setApproval(mcpToolId, approvalMode)` |
+
+Use the assignment `id` from the `data` array to change an existing native
+action. For MCP use the `mcpToolId` from the server’s tool list. Set
+`approvalMode` explicitly to `never`, `request` or `automatic`. Automatic
+allows execution without an owner decision. Workspace and social publishing
+allow only Never and Request. The account must also have the necessary scopes.
+
+## MCP and channel setup
+
+To add a private channel, pass a webhook from your secret store and a label
+that is unique to this agent. The same method handles Slack and Discord.
+Creating and discovering the actions does not send a message.
+
+```typescript
+import type { CommonsClient } from "@agent-commons/sdk";
+
+export async function addUpdates(owner: CommonsClient, agentId: string, url: string) {
+  const server = await owner.mcp.addChannel(agentId, { channelLabel: "updates", url });
+  await owner.mcp.connect(server.serverId);
+  const synced = await owner.mcp.sync(server.serverId);
+  if (!synced.success) throw new Error("Check the channel configuration");
+  const { tools } = await owner.mcp.listTools(server.serverId);
+  return tools.map(({ mcpToolId, toolName, approvalMode }) =>
+    ({ mcpToolId, toolName, approvalMode }));
+}
+```
+
+For other services use `owner.mcp.addPreset(agentId, preset)`. For Linear
+pass `{ id: "linear", apiKey }`. For HubSpot pass
+`{ id: "hubspot-mcp", connectionId }`. Public documentation presets need
+only `id`, one of `deepwiki`, `microsoft-learn`, `aws-knowledge` or
+`cloudflare-docs`. Follow the same steps as above. HubSpot discovers tools
+during `connect` so skip `sync` for that preset.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | Create with `name`, `connectionType`, `connectionConfig` and `isPublic: false`. Use `channel-webhook` with `{ channelLabel, url }` or `hubspot-mcp` with `{ connectionId }`. |
+| `GET /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | List servers before creating another one. |
+| `POST /v1/mcp/servers/:id/connect` | Connect to the saved server. |
+| `POST /v1/mcp/servers/:id/sync` | Discover actions. Send `{}`. |
+| `GET /v1/mcp/servers/:id/tools` | Read `tools` and `total`. |
+| `DELETE /v1/mcp/servers/:id` | Remove this agent’s configuration. Revoke the upstream key separately. |
+
+Channel tools use `{ text }` or `{ text, threadId }`. The actions for a Slack
+webhook labeled `updates` are `slack_post_to_updates` and
+`slack_reply_in_updates`. Discord uses the `discord_` prefix.
+
+## Social accounts
+
+Use `x` or `instagram` for `:provider`. Each profile belongs to one agent.
+Check `enabled` before connecting. If `reconnect` is true, repeat consent.
+Instagram uses short-lived access. A platform registration can be pending
+even when the routes are available.
+
+| Method and path | SDK and body |
+| --- | --- |
+| `GET /v1/socials/:agentId` | `socials.list(agentId)` returns `profiles` with the handle, status, label and approval mode. |
+| `POST /v1/socials/:agentId/:provider/connect` | `socials.connect(agentId, provider)` starts browser consent for the selected agent. |
+| `PATCH /v1/socials/:agentId/:provider` | `socials.setApproval(agentId, provider, permission)` takes `{ approvalMode: "never" }` or `{ approvalMode: "request", labeled: true }`. |
+| `POST /v1/socials/:agentId/:provider/posts` | `socials.proposePost(agentId, provider, post)` creates a pending review. |
+| `DELETE /v1/socials/:agentId/:provider` | `socials.disconnect(agentId, provider)` removes the grant and pending publishing actions. |
+
+Only send `labeled: true` after the owner confirms the [profile disclosure](/docs/guides/connections#agent-social-accounts).
+The public bio must start with **AI agent**. X also requires the owner to
+configure the platform’s automated account label. The service adds **AI agent ·**
+to every post. Including this prefix, it accepts up to 280 Unicode code points
+for X or 2,200 for Instagram. Provider validation still applies.
+
+```typescript
+import type { CommonsClient } from "@agent-commons/sdk";
+
+export async function previewPhoto(owner: CommonsClient, agentId: string, imageUrl: string) {
+  const { profiles } = await owner.socials.list(agentId);
+  const profile = profiles.find(p => p.provider === "instagram");
+  if (!profile?.enabled || !profile.connected || profile.reconnect ||
+      profile.approvalMode !== "request") throw new Error("Check Instagram setup");
+  const pending = await owner.socials.proposePost(agentId, "instagram", {
+    text: "This week in the community",
+    imageUrl,
+  });
+  return owner.reviews.preview(pending.connectorReviewId);
+}
+```
+
+Use a public, stable HTTPS JPEG ending in `.jpg` or `.jpeg`. Signed URLs and
+fragments are rejected. Meta receives the image URL on approval. The app
+does not freeze the image contents. For X use
+`owner.socials.proposePost(agentId, "x", { text })`.
+
+## Owner reviews
+
+A pending response contains `requiresConfirmation: true` and a
+`connectorReviewId`. No post has been sent. API callers must display the
+review in their own signed-in interface. Never expose a decision handler as
+a model tool.
+
+1. Call `GET /v1/connected-apps/reviews/:id` or `owner.reviews.preview(id)`. Show the owner `title`, `account`, `args` and `expiresAt`. Render inputs as plain text. Do not automatically load external URLs.
+2. Only after an explicit choice, call `POST /v1/connected-apps/reviews/:id` with `{ "action": "approve" }` or `{ "action": "reject" }`. The SDK equivalent is `owner.reviews.decide(id, action)`.
+3. Handle `rejected` or `completed`. Keep any `result` private to the reviewer. A completed social post returns `result.postId`.
+
+Reviews expire after ten minutes and are single use. If the owner, permissions
+or connected profile changes, request a fresh review. On an uncertain network
+result, check the destination before creating another request.

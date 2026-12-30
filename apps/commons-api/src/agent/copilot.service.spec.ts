@@ -70,6 +70,14 @@ function makeHarness(
 }
 
 describe('CopilotService', () => {
+  it('restricts setup cards to the default Copilot in its owner session', async () => {
+    await expect(makeHarness().service.prepareConnector('copilot-1', 'other', 'linear')).rejects.toThrow(ForbiddenException);
+    await expect(makeHarness({ isDefault: false }).service.prepareConnector('copilot-1', 'user-1', 'linear')).rejects.toThrow(ForbiddenException);
+    await expect(makeHarness().service.prepareConnector('copilot-1', 'user-1', 'linear')).resolves.toMatchObject({
+      connectorSetup: { catalogId: 'mcp:linear' },
+    });
+  });
+
   it('uses only developer display labels as hints and keeps query values out of the prompt', async () => {
     const { service } = makeHarness();
     const prompt = await service.buildRunContext('copilot-1', 'user-1', {

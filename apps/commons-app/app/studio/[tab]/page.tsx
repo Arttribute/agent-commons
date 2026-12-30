@@ -5,6 +5,7 @@ import type { NextPage } from "next";
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import AgentsShowcase from "@/components/agents/AgentsShowcase";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
+import { customizeToolsUrl } from "@/lib/tools/connector-setup";
 import { ToolsManagementView } from "@/components/tools/management/tools-management-view";
 import { WorkflowsListView } from "@/components/workflows/workflows-list-view";
 import { CreateWorkflowDialog } from "@/components/workflows/create-workflow-dialog";
@@ -45,7 +46,9 @@ const StudioPage: NextPage = () => {
   // Tools, workflows, and skills live under Customize.
   useEffect(() => {
     if (!isCustomize && ["tools", "workflows", "skills", "apps"].includes(activeTab)) {
-      router.replace(`/studio/customize/${activeTab}`);
+      router.replace(activeTab === "tools"
+        ? customizeToolsUrl(window.location.search)
+        : `/studio/customize/${activeTab}`);
     }
   }, [activeTab, isCustomize, router]);
 
@@ -204,6 +207,9 @@ const StudioPage: NextPage = () => {
       router.push("/studio/agents/create");
     }
   };
+
+  // Only mount the catalog at its destination. It consumes the setup link on load.
+  if (!isCustomize && activeTab === "tools") return null;
 
   return (
     <div className="relative flex h-full min-w-0 flex-col bg-page">

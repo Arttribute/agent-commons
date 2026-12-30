@@ -133,3 +133,21 @@ describe('host navigation across API replicas', () => {
     } finally { await reader.onModuleDestroy(); }
   });
 });
+
+describe('one-time connector review indicators', () => {
+  it.each([true, false, null])('clears only settled connector prompts (settled %s)', async (settled) => {
+    const now = new Date().toISOString();
+    const db = { execute: jest.fn().mockResolvedValue([{
+      run_id: runId, agent_id: 'a1', session_id: 's1', state: 'awaiting_approval',
+      activity: 'A change is waiting for your review', done: true, reviews_finished: settled,
+      started_at: now, updated_at: now,
+    }]) };
+    const registry = new RunStreamRegistry(db as any);
+    try {
+      const [run] = await registry.listForInitiatorShared('owner');
+      expect(run.state).toBe(settled ? 'completed' : 'awaiting_approval');
+      expect(run.activity).toBe(settled ? undefined : 'A change is waiting for your review');
+      expect(run).not.toHaveProperty('reviews_finished');
+    } finally { await registry.onModuleDestroy(); }
+  });
+});

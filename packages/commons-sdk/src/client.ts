@@ -41,6 +41,16 @@ import {
   McpServer,
   McpResource,
   McpPrompt,
+  ApprovalMode,
+  ConnectorApp,
+  ConnectorPreview,
+  PendingReview,
+  SocialProvider,
+  SocialProfile,
+  SocialPermission,
+  SocialPost,
+  McpPreset,
+  McpToolDefinition,
   McpConnectionType,
   Skill,
   AgentSkill,
@@ -639,20 +649,28 @@ export class CommonsClient {
       /** Assign a tool to an agent. */
       addTool: (
         agentId: string,
-        params: { toolId: string; usageComments?: string },
+        params: { toolId: string; usageComments?: string; approvalMode?: ApprovalMode },
       ): Promise<{ data: any }> =>
         this.request("POST", `/v1/agents/${agentId}/tools`, params),
 
       /** Update an agent tool assignment. */
       updateTool: (
         assignmentId: string,
-        params: { usageComments?: string; enabled?: boolean },
-      ): Promise<{ data: any }> =>
-        this.request(
+        params: {
+          usageComments?: string;
+          approvalMode?: ApprovalMode;
+          isEnabled?: boolean;
+          /** @deprecated Use isEnabled. */
+          enabled?: boolean;
+        },
+      ): Promise<{ data: any }> => {
+        const { enabled, ...body } = params;
+        return this.request(
           "PATCH",
           `/v1/agents/tools/${encodeURIComponent(assignmentId)}`,
-          params,
-        ),
+          { ...body, isEnabled: body.isEnabled ?? enabled },
+        );
+      },
 
       /** Remove a tool assignment from an agent. */
       removeTool: (assignmentId: string): Promise<void> =>
@@ -1375,6 +1393,57 @@ export class CommonsClient {
   }
 
   // ── OAuth Connections ─────────────────────────────────────────────────────
+
+  /** Owner-authorized accounts and actions. Discovery asks the remote server for tool definitions. */
+  get connectedApps() {
+    return {
+      list: (options?: { discover?: boolean }): Promise<{ apps: ConnectorApp[] }> =>
+        this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : "")),
+    };
+  }
+
+  /** Render the preview privately. Only submit the owner's explicit decision. */
+  get reviews() {
+    const path = (id: string) => `/v1/connected-apps/reviews/${encodeURIComponent(id)}`;
+    return {
+      preview: (id: string): Promise<ConnectorPreview> => this.request("GET", path(id)),
+      decide: (
+        id: string,
+        action: "approve" | "reject",
+      ): Promise<{ status: "completed" | "rejected"; result?: unknown }> =>
+        this.request("POST", path(id), { action }),
+    };
+  }
+
+  /** Manage an agent's dedicated social accounts. Posting always requires an owner decision. */
+  get socials() {
+    const path = (agentId: string, provider?: SocialProvider) =>
+      `/v1/socials/${encodeURIComponent(agentId)}` + (provider ? "/" + encodeURIComponent(provider) : "");
+    return {
+      list: (agentId: string): Promise<{ profiles: SocialProfile[] }> =>
+        this.request("GET", path(agentId)),
+      connect: (
+        agentId: string,
+        provider: SocialProvider,
+      ): Promise<{ authorizationUrl: string; state: string }> =>
+        this.request("POST", path(agentId, provider) + "/connect"),
+      setApproval: (
+        agentId: string,
+        provider: SocialProvider,
+        permission: SocialPermission,
+      ): Promise<{ approvalMode: SocialPermission["approvalMode"] }> =>
+        this.request("PATCH", path(agentId, provider), permission),
+      /** Queue for review. Never publishes by itself. */
+      proposePost: <P extends SocialProvider>(
+        agentId: string,
+        provider: P,
+        post: SocialPost<P>,
+      ): Promise<PendingReview> =>
+        this.request("POST", path(agentId, provider) + "/posts", post),
+      disconnect: (agentId: string, provider: SocialProvider): Promise<{ disconnected: true }> =>
+        this.request("DELETE", path(agentId, provider)),
+    };
+  }
 
   get oauth() {
     return {
@@ -2149,6 +2218,43 @@ export class CommonsClient {
 
   get mcp() {
     return {
+      /** Save a private Discord or Slack incoming webhook. Call connect and sync next. */
+      addChannel: (
+        agentId: string,
+        { channelLabel, url }: { channelLabel: string; url: string },
+      ): Promise<McpServer> =>
+        this.mcp.createServer({
+          name: "Channel " + channelLabel,
+          connectionType: "channel-webhook",
+          connectionConfig: { channelLabel, url },
+          isPublic: false, ownerType: "agent", ownerId: agentId,
+        }),
+
+      /** Save a private server using a fixed provider address. No tools are invoked. */
+      addPreset: (agentId: string, preset: McpPreset): Promise<McpServer> => {
+        const owner = { ownerId: agentId, ownerType: "agent" as const, isPublic: false };
+        if (preset.id === "hubspot-mcp") {
+          return this.mcp.createServer({
+            ...owner, name: "HubSpot MCP", connectionType: "hubspot-mcp",
+            connectionConfig: { connectionId: preset.connectionId },
+          });
+        }
+        const [name, url] = {
+          "aws-knowledge": ["AWS Knowledge", "https://knowledge-mcp.global.api.aws"],
+          "cloudflare-docs": ["Cloudflare Docs", "https://docs.mcp.cloudflare.com/mcp"],
+          "deepwiki": ["DeepWiki", "https://mcp.deepwiki.com/mcp"],
+          "microsoft-learn": ["Microsoft Learn", "https://learn.microsoft.com/api/mcp"],
+          "linear": ["Linear", "https://mcp.linear.app/mcp"],
+        }[preset.id];
+        return this.mcp.createServer({
+          ...owner, name, connectionType: "streamable-http",
+          connectionConfig: preset.id === "linear" ? { url, apiKey: preset.apiKey } : { url },
+        });
+      },
+
+      setApproval: (toolId: string, approvalMode: ApprovalMode): Promise<McpToolDefinition> =>
+        this.request("PATCH", `/v1/mcp/tools/${encodeURIComponent(toolId)}`, { approvalMode }),
+
       /** List MCP servers for an owner. */
       listServers: (
         ownerId: string,
@@ -2156,7 +2262,7 @@ export class CommonsClient {
       ): Promise<{ servers: McpServer[]; total: number }> =>
         this.request(
           "GET",
-          `/v1/mcp/servers?ownerId=${ownerId}&ownerType=${ownerType}`,
+          `/v1/mcp/servers?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`,
         ),
 
       /** Create a new MCP server. */
@@ -2173,7 +2279,7 @@ export class CommonsClient {
         const { ownerId, ownerType, ...dto } = params;
         return this.request(
           "POST",
-          `/v1/mcp/servers?ownerId=${ownerId}&ownerType=${ownerType}`,
+          `/v1/mcp/servers?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`,
           dto,
         );
       },
@@ -2215,7 +2321,7 @@ export class CommonsClient {
       }> => this.request("GET", `/v1/mcp/servers/${serverId}/status`),
 
       /** Connect to an MCP server. */
-      connect: (serverId: string): Promise<{ connected: boolean }> =>
+      connect: (serverId: string): Promise<{ connected: boolean; toolsDiscovered: number }> =>
         this.request("POST", `/v1/mcp/servers/${serverId}/connect`),
 
       /** Disconnect from an MCP server. */
@@ -2226,23 +2332,24 @@ export class CommonsClient {
       sync: (
         serverId: string,
       ): Promise<{
+        success: boolean;
         toolsDiscovered: number;
         resourcesDiscovered: number;
         promptsDiscovered: number;
       }> => this.request("POST", `/v1/mcp/servers/${serverId}/sync`, {}),
 
       /** List tools discovered from an MCP server. */
-      listTools: (serverId: string): Promise<{ tools: any[]; total: number }> =>
+      listTools: (serverId: string): Promise<{ tools: McpToolDefinition[]; total: number }> =>
         this.request("GET", `/v1/mcp/servers/${serverId}/tools`),
 
       /** List all MCP tools across all servers for a given owner. */
       listToolsByOwner: (
         ownerId: string,
         ownerType: "user" | "agent",
-      ): Promise<{ tools: any[] }> =>
+      ): Promise<{ tools: McpToolDefinition[]; total: number }> =>
         this.request(
           "GET",
-          `/v1/mcp/tools?ownerId=${ownerId}&ownerType=${ownerType}`,
+          `/v1/mcp/tools?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`,
         ),
 
       /** List resources from an MCP server. */

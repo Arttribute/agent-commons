@@ -3,6 +3,7 @@ import { AgentModule } from '../agent';
 import { ToolController } from './tool.controller';
 import { DesktopSearchController } from './desktop-search.controller';
 import { ConnectorReviewService } from './connector-review.service';
+import { SocialsController } from './socials.controller';
 import { ConnectedAppsController } from './connected-apps.controller';
 import { WorkflowController } from './workflow.controller';
 import { ToolKeyController } from './tool-key.controller';
@@ -59,6 +60,7 @@ import { WalletModule } from '~/wallet/wallet.module';
   controllers: [
     DesktopSearchController,
     ConnectedAppsController,
+    SocialsController,
     ToolController,
     WorkflowController,
     ToolKeyController,

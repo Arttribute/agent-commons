@@ -722,6 +722,9 @@ export function requiredScope(method: string, path: string, service = false) {
   if (path.startsWith("/v1/distribution/")) {
     return path.endsWith("/claim") ? "distribution:claim" : "distribution:read";
   }
+  if (/^\/v1\/(?:socials|mcp|connected-apps|oauth)(?:\/|$)/.test(path)) {
+    return method === "GET" || method === "HEAD" ? "agents:read" : "agents:write";
+  }
   if (path.includes("/activity")) return "activity:read";
   if (path.startsWith("/v1/compute")) {
     return method === "GET" || method === "HEAD"

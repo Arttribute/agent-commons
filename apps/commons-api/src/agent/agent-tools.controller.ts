@@ -100,6 +100,15 @@ export class AgentToolsController {
       throw new BadRequestException(`Agent "${agentId}" not found`);
     }
 
+    // A setup request can never be shadowed by an MCP or custom tool. Pass
+    // only the fixed identifier and optional target, never arbitrary arguments.
+    if (functionName === 'prepareConnector') {
+      const ownerId = await this.sessionOwner(metadata, agent);
+      return this.commonToolService.prepareConnector({
+        connector: args?.connector, targetAgentId: args?.targetAgentId,
+      }, { agentId, ownerId });
+    }
+
     // Initialize execution logging
     const startTime = Date.now();
     let executionLogId: string | null = null;
@@ -131,7 +140,11 @@ export class AgentToolsController {
       const mcpTools = await this.mcpToolDiscovery.getToolsByOwner({
         ownerId: agentId, ownerType: 'agent',
       });
-      const mcpTool = mcpTools.find((t) => t.toolName === functionName);
+      const matchingTools = mcpTools.filter((t) => t.toolName === functionName);
+      if (matchingTools.length > 1) {
+        throw new ForbiddenException('Multiple connections offer this action. Remove or rename a duplicate before continuing.');
+      }
+      const [mcpTool] = matchingTools;
       if (mcpTool) {
         const caller = await this.sessionOwner(metadata, agent);
         if (mcpTool.approvalMode === 'never') throw new ForbiddenException('This action is disabled.');
@@ -140,6 +153,7 @@ export class AgentToolsController {
         }
         return this.mcpToolDiscovery.invokeTool({
           serverId: mcpTool.serverId, toolName: mcpTool.toolName, args,
+          actionId: mcpTool.mcpToolId, mode: 'automatic', ownerId: caller,
         });
       }
 

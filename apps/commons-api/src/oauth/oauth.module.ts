@@ -1,6 +1,7 @@
 // src/oauth/oauth.module.ts
 
 import { Module } from '@nestjs/common';
+import { SocialAccountService } from './social-account.service';
 import { OAuthController } from './oauth.controller';
 import { OAuthProviderService } from './oauth-provider.service';
 import { OAuthConnectionService } from './oauth-connection.service';
@@ -27,6 +28,7 @@ import { ManagedMcpService } from './managed-mcp.service';
   controllers: [OAuthController],
   providers: [
     ManagedMcpService,
+    SocialAccountService,
     OAuthProviderService,
     OAuthConnectionService,
     OAuthStateService,
@@ -35,6 +37,7 @@ import { ManagedMcpService } from './managed-mcp.service';
   ],
   exports: [
     ManagedMcpService,
+    SocialAccountService,
     OAuthProviderService,
     OAuthConnectionService,
     OAuthFlowService,

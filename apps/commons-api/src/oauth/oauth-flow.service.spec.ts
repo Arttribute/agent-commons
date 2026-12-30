@@ -34,6 +34,7 @@ describe('OAuthFlowService X OAuth', () => {
     consumeState: jest.fn().mockResolvedValue({
       ownerId: 'user-1',
       providerId: 'provider-x',
+      socialAgentId: 'agent-1',
       redirectUri: 'https://staging.agentcommons.io/api/oauth/callback/x',
       requestedScopes: [
         'tweet.read',
@@ -60,10 +61,19 @@ describe('OAuthFlowService X OAuth', () => {
     global.fetch = originalFetch;
   });
 
+  it('reserves write consent for a dedicated agent profile', async () => {
+    await expect(service.initiateFlow({
+      userId: 'user-1', providerKey: 'x', requestedScopes: ['tweet.write'],
+      redirectUri: 'https://staging.agentcommons.io/api/oauth/callback/x',
+    })).rejects.toThrow();
+    expect(stateService.createState).not.toHaveBeenCalled();
+  });
+
   it('creates an X authorization URL with PKCE and offline access', async () => {
     const result = await service.initiateFlow({
       userId: 'user-1',
       providerKey: 'x',
+      socialAgentId: 'agent-1',
       requestedScopes: [
         'tweet.read',
         'tweet.write',
@@ -121,6 +131,7 @@ describe('OAuthFlowService X OAuth', () => {
     expect(body.has('client_secret')).toBe(false);
     expect(connectionService.createConnection).toHaveBeenCalledWith(
       expect.objectContaining({
+        ownerType: 'agent', ownerId: 'agent-1', providerMetadata: { socialOwner: 'user-1' },
         providerUserId: '42',
         providerUserName: 'agentcommons',
         refreshToken: 'refresh',
@@ -371,10 +382,13 @@ describe('HubSpot MCP approval and token privacy', () => {
     await service.handleCallback({ code: 'code', state: 'state', redirectUri: 'https://ignored.example', expectedProviderKey: 'hubspot_mcp' });
     expect(requests[0].body.get('code_verifier')).toBe('verifier');
     expect(requests[0].body.get('client_secret')).toBe('secret');
-    expect(requests[1].body.get('access_token')).toBe('access');
+    expect(requests[1].body.get('token')).toBe('access');
+    expect(requests[1].body.has('access_token')).toBe(false);
+    expect(requests[1].body.get('token_type_hint')).toBe('access_token');
     expect(requests.every((request) => !request.url.includes('access') && !request.url.includes('secret'))).toBe(true);
     const stored = connections.createConnection.mock.calls[0][0];
     expect(stored.scopes).toEqual(['crm.objects.contacts.read']);
+    expect(stored.providerUserId).toBe('12:34');
     expect(stored.providerUserEmail).toBe('test@example.invalid');
     expect(stored.providerMetadata).not.toHaveProperty('token');
     expect(stored.providerMetadata).not.toHaveProperty('signed_access_token');

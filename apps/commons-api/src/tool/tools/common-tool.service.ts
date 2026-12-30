@@ -1,3 +1,4 @@
+import type { SetupConnector } from '~/agent/copilot-connectors';
 import { createHash } from "node:crypto";
 import { posix } from 'node:path';
 import {
@@ -59,7 +60,6 @@ import {
 } from '~/ui-plugin';
 import { BrainService } from '~/brain';
 import { CanvasService, MediaEditService, MediaService } from '~/media';
-import { ManagedMcpService } from '~/oauth/managed-mcp.service';
 import { speechVoice } from '~/audio/speech';
 import { currentMediaModel, DEFAULT_OPENAI_IMAGE_MODEL, MEDIA_MODEL_REGISTRY } from '~/media/media-model.registry';
 import { chatHistoryPage } from '~/session/chat-history-page';
@@ -79,10 +79,16 @@ type ToolExecutionMetadata = {
 };
 
 export interface CommonTool {
-  /** Discover the connected user's HubSpot MCP tools and their schemas. Connect through Studio → Tools first. */
-  listConnectedMcpTools(props: { provider?: 'hubspot_mcp'; agentId?: string }): Promise<any>;
-  /** Execute a discovered HubSpot MCP tool with its exact input schema. For write tools, review the exact action with the user and set confirmed=true only after approval. */
-  callConnectedMcpTool(props: { provider?: 'hubspot_mcp'; name: string; arguments: Record<string, any>; confirmed?: boolean; agentId?: string }): Promise<any>;
+  /**
+   * Prepare the secure Studio setup card for an app, channel or social account.
+   * Use only when the owner asks to connect or manage a service. Omit
+   * targetAgentId to let the user choose, or use a real agent ID from
+   * listCommonsResources. Never request tokens, webhook URLs or codes.
+   */
+  prepareConnector(props: {
+    connector: SetupConnector;
+    targetAgentId?: string;
+  }): Promise<Record<string, unknown>>;
 
   /**
    * Inspect the calling Commons Copilot owner's platform resources before
@@ -1382,20 +1388,7 @@ export class CommonToolService {
     private canvas: CanvasService,
     private arcade: ArcadeService,
     private mediaEdit: MediaEditService,
-    private managedMcp: ManagedMcpService,
   ) {}
-
-  async listConnectedMcpTools(props: { provider?: 'hubspot_mcp'; agentId?: string }, metadata?: ToolExecutionMetadata) {
-    const agentId = this.requireToolAgentId(props.agentId, metadata);
-    const ownerId = metadata?.ownerId || (await this.capabilityOwner(agentId)).principalId;
-    return this.managedMcp.list(ownerId, props.provider ?? 'hubspot_mcp');
-  }
-
-  async callConnectedMcpTool(props: { provider?: 'hubspot_mcp'; name: string; arguments: Record<string, any>; confirmed?: boolean; agentId?: string }, metadata?: ToolExecutionMetadata) {
-    const agentId = this.requireToolAgentId(props.agentId, metadata);
-    const ownerId = metadata?.ownerId || (await this.capabilityOwner(agentId)).principalId;
-    return this.managedMcp.invoke(ownerId, props.provider ?? 'hubspot_mcp', props.name, props.arguments, props.confirmed);
-  }
 
   private async capabilityOwner(agentId: string) {
     const agent = await this.db.query.agent.findFirst({
@@ -1412,6 +1405,14 @@ export class CommonToolService {
     if (!metadata?.ownerId || metadata.ownerId === owner.principalId) return owner;
     return { principalId: metadata.ownerId, workspaceId: null };
   }
+  async prepareConnector(
+    props: { connector: SetupConnector; targetAgentId?: string },
+    metadata?: ToolExecutionMetadata,
+  ) {
+    if (!metadata?.agentId || !metadata.ownerId) throw new BadRequestException('Use a private owner chat.');
+    return this.copilot.prepareConnector(metadata.agentId, metadata.ownerId, props.connector, props.targetAgentId);
+  }
+
   async listCommonsResources(
     props: {
       resourceTypes?: Array<

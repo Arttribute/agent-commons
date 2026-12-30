@@ -1,3 +1,4 @@
+import { channelDestination } from './channel-webhook';
 import { EncryptionService } from '~/modules/encryption';
 import {
   Injectable,
@@ -26,7 +27,25 @@ export class McpServerService {
     return { sealed: this.encryption.encrypt(JSON.stringify(config)) };
   }
 
-  // The transport is the only consumer of the decrypted credentials.
+  // Return a catalog identifier only for an exact official endpoint. A custom
+  // server's display name cannot establish its identity. Never return its URL.
+  private preset(config: Record<string, any>, connectionType: string): string | undefined {
+    try {
+      const settings = this.transportConfig(config);
+      if (connectionType === 'hubspot-mcp') return 'oauth:hubspot-mcp';
+      if (connectionType === 'channel-webhook') return `channel:${channelDestination(settings).provider}`;
+      const { url } = settings;
+      return new Map([
+        ['https://learn.microsoft.com/api/mcp', 'mcp:microsoft-learn'],
+        ['https://mcp.deepwiki.com/mcp', 'mcp:deepwiki'],
+        ['https://knowledge-mcp.global.api.aws', 'mcp:aws-knowledge'],
+        ['https://docs.mcp.cloudflare.com/mcp', 'mcp:cloudflare-docs'],
+        ['https://mcp.linear.app/mcp', 'mcp:linear'],
+      ]).get(url);
+    } catch { return undefined; }
+  }
+
+  // Decrypted credentials are for the transport only.
   transportConfig(config: Record<string, any>): Record<string, any> {
     if (!config.sealed) return config;
     const { encryptedValue, iv, tag } = config.sealed;
@@ -48,11 +67,24 @@ export class McpServerService {
     dto: CreateMcpServerDto;
   }): Promise<McpServerResponseDto> {
     try {
-      // Validate connection config based on type
-      this.validateConnectionConfig(
-        params.dto.connectionType,
-        params.dto.connectionConfig,
-      );
+      if (params.dto.connectionType === 'hubspot-mcp') {
+        const connectionId = params.dto.connectionConfig?.connectionId;
+        if (params.ownerType !== 'agent' || params.dto.isPublic || typeof connectionId !== 'string' ||
+            !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(connectionId)) {
+          throw new BadRequestException('Select a HubSpot account for this agent.');
+        }
+        // Store only a reference. The transport always resolves a current grant
+        // for the agent owner. An endpoint, headers or owner supplied here are ignored.
+        params.dto = { name: 'HubSpot MCP', connectionType: 'hubspot-mcp', connectionConfig: { connectionId }, isPublic: false };
+      } else if (params.dto.connectionType === 'channel-webhook') {
+        if (params.ownerType !== 'agent' || params.dto.isPublic) {
+          throw new BadRequestException('Channels belong to one private agent connection.');
+        }
+        const { name } = channelDestination(params.dto.connectionConfig ?? {});
+        params.dto = { name, connectionType: 'channel-webhook', connectionConfig: params.dto.connectionConfig, isPublic: false };
+      } else {
+        this.validateConnectionConfig(params.dto.connectionType, params.dto.connectionConfig);
+      }
 
       const [server] = await this.db
         .insert(schema.mcpServer)
@@ -147,20 +179,12 @@ export class McpServerService {
     dto: UpdateMcpServerDto,
   ): Promise<McpServerResponseDto> {
     try {
-      // Validate connection config if provided
+      const server = await this.record(serverId);
+      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
+        throw new BadRequestException('Remove this connection and add a new one to change the destination.');
+      }
       if (dto.connectionConfig) {
-        const server = await this.db.query.mcpServer.findFirst({
-          where: (s) => eq(s.serverId, serverId),
-        });
-
-        if (!server) {
-          throw new NotFoundException(`MCP server ${serverId} not found`);
-        }
-
-        this.validateConnectionConfig(
-          server.connectionType as 'stdio' | 'sse' | 'http' | 'streamable-http',
-          dto.connectionConfig,
-        );
+        this.validateConnectionConfig(server.connectionType as CreateMcpServerDto['connectionType'], dto.connectionConfig);
       }
 
       const updateData: any = {};
@@ -293,11 +317,14 @@ export class McpServerService {
    * Validate connection configuration based on type
    */
   private validateConnectionConfig(
-    connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http',
+    connectionType: CreateMcpServerDto['connectionType'],
     config: any,
   ): void {
     requireCloudMcpTransport(connectionType);
-    cloudMcpUrl(config?.url);
+    const target = cloudMcpUrl(config?.url);
+    if (target.hostname === 'hooks.slack.com' || (target.hostname === 'discord.com' && target.pathname.includes('/webhooks/'))) {
+      throw new BadRequestException('Use the dedicated private channel connection.');
+    }
     if (config.apiKey !== undefined && typeof config.apiKey !== 'string') {
       throw new BadRequestException('Enter a valid access token.');
     }
@@ -332,8 +359,9 @@ export class McpServerService {
       serverId: server.serverId,
       name: server.name,
       description: server.description,
-      connectionType: server.connectionType as 'stdio' | 'sse' | 'http' | 'streamable-http',
+      connectionType: server.connectionType as CreateMcpServerDto['connectionType'],
       connectionConfig: {},
+      presetId: this.preset(server.connectionConfig as Record<string, any>, server.connectionType),
       status: (server.status as 'connected' | 'disconnected' | 'error') || 'disconnected',
       lastError: server.lastError ? 'Connection failed. Check the endpoint and permissions.' : null,
       lastConnectedAt: server.lastConnectedAt,

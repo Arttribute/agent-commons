@@ -41,6 +41,7 @@ import {
   YAxis,
 } from "recharts";
 import { AgentAutonomy } from "@/components/agents/agent-autonomy";
+import { SocialAccount } from "@/components/tools/catalog/social-account";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { AddToAgentBalance } from "@/components/finances/add-to-agent-balance";
 import { AgentTransactions } from "@/components/finances/agent-transactions";
@@ -1061,6 +1062,7 @@ export function ToolsView({
             <SectionHeader
               title={selectedItem.displayName}
               subtitle={
+                ["oauth:instagram", "oauth:x"].includes(selectedItem.id) ? "Social accounts · Owner review required" :
                 selectedItem.categoryLabel +
                 " · " +
                 (isConnected(selectedItem)
@@ -1100,7 +1102,9 @@ export function ToolsView({
                 )}
               </Panel>
 
-              {selectedItem.connectionMode === "oauth" && (
+              {["oauth:instagram", "oauth:x"].includes(selectedItem.id) ? (
+                <SocialAccount key={agentId + selectedItem.id} agentId={agentId} provider={selectedItem.authProviderKey!} />
+              ) : selectedItem.connectionMode === "oauth" && (
                 <div className="rounded-xl border border-border bg-background p-4">
                   <ScopePermissions
                     key={selectedItem.id}
@@ -1177,7 +1181,8 @@ export function ToolsView({
                 </Panel>
               )}
 
-              {selectedItem.connectionMode === "mcp" && (
+              {(selectedItem.connectionMode === "mcp" ||
+                (selectedItem.authProviderKey === "hubspot_mcp" && selectedItem.status === "connected")) && (
                 <AgentMcpSection agentId={agentId} template={selectedItem} />
               )}
             </div>

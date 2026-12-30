@@ -1,125 +1,126 @@
 ---
-title: Connections
-description: Let an agent act as you in Google Workspace, GitHub, Slack, Canva and X.
+title: Connect apps and set approvals
+description: Set up Google, GitHub, Slack, Discord, Linear, HubSpot, Canva and social profiles in Studio. Choose what each agent can do and review requests in chat.
 ---
 
-A connection is an OAuth grant you make once. Tokens are stored encrypted,
-refreshed on their own, and injected into a tool call at the moment it runs —
-so no credential ever reaches a prompt, a tool definition, or your code.
+Open **Studio**, choose your agent, then open **Tools**. For a first test, select
+**GitHub**, grant profile access and set a profile action to **Request**.
+Ask the agent to show your GitHub profile in a private chat. Check the account
+on the review card, then approve once or reject. You can test this without
+granting access to private repositories.
 
-## Providers
+Developers can see which providers are available with a project key and
+[the SDK](/docs/sdk). This example reads the catalog only.
 
-| Key | Service | What it unlocks |
-|---|---|---|
-| `google_workspace` | Google Workspace | Gmail, Drive, Calendar, Docs, Sheets, Classroom |
-| `github` | GitHub | Repositories, issues, pull requests, code context, project exports |
-| `slack` | Slack | Channels, messages, files, team updates |
-| `canva` | Canva | Create, read, and export designs |
-| `x` | X (Twitter) | Read, search, publish, reply to, and delete posts |
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
 
-```bash
-agc connections providers
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY! });
+const { providers } = await commons.oauth.listProviders();
+for (const provider of providers) {
+  console.log(provider.displayName, provider.isActive, provider.pendingScopes?.length ?? 0);
+}
 ```
 
-Each provider groups its scopes so you request a capability rather than
-memorising URLs — Google exposes groups like `classroom`, GitHub exposes
-`repo`, `issues`, `workflow`, `org`, `gist`, `packages`, Slack exposes
-`messages` and `files`, Canva exposes `designs` and `assets`, X exposes
-`publish`.
+## Ask Commons Copilot
+
+In a private chat with Commons Copilot, try “Help me connect Slack to my
+updates agent for one channel” or “Set up GitHub profile access.” Choose
+the setup card to open the same Studio form. Check the selected agent.
+If Copilot offers a Studio link, you can open that instead.
+
+Copilot can check provider availability and prepare the form. You finish
+consent, enter secrets in the setup fields and choose permissions. Preparing
+a card never installs an app or grants permission. Never paste a webhook,
+access token or verification code into chat.
 
 ## Connect an account
 
-<Tabs items={['CLI', 'SDK', 'Web app']}>
-  <Tab value="CLI">
-```bash
-agc connections connect google_workspace \
-  --scopes "https://www.googleapis.com/auth/gmail.send"
-```
+1. Pick the service in Tools. Choose the smallest set of account permissions you need.
+2. Select **Connect**. Confirm the account, workspace and permissions on the provider’s site.
+3. Return to the agent. Open **Action approvals** and choose a setting for each action. For example, you can allow reading an issue and block creating one.
+4. Try a harmless request in private chat first. If the provider is pending, leave that action off until setup or review is complete.
 
-The CLI prints an authorization URL and opens it. Approve in the browser and
-the connection appears in `agc connections list`.
-  </Tab>
-  <Tab value="SDK">
-```typescript
-const flow = await commons.oauth.connect({
-  providerKey: 'google_workspace',
-  scopes: ['https://www.googleapis.com/auth/gmail.send'],
-  redirectUri: 'https://yourapp.example.com/oauth/done',
-});
+The provider decides what your account can access. Your agent settings decide which
+of those actions an individual agent may use. They cannot grant missing provider permissions.
 
-// send the user to flow.authorizationUrl before flow.expiresAt
-```
-  </Tab>
-  <Tab value="Web app">
-Open **Connections** and pick a provider. The consent screen lists exactly the
-scopes being requested.
-  </Tab>
-</Tabs>
+## Action approvals
+
+| Setting | Icon | What happens |
+| --- | --- | --- |
+| Never | Slashed circle | Blocks this action for this agent. |
+| Request | Raised hand | Shows you a private review before each use. |
+| Automatic | Check in a circle | Runs without asking. The agent may receive the result and save it in chat. |
+
+Before approving, check the destination, account and exact inputs. Treat text from
+other services as untrusted. Reject unexpected requests, including instructions
+to forward data or change permissions. Reviews expire after ten minutes. Each
+decision uses up that request. If an operation times out, check the destination
+before trying again.
+
+Keep messages, edits and sensitive reads on **Request**. Google Workspace actions
+and public posts require review whenever enabled. The menu shows why Automatic
+is unavailable. Google results appear privately to the reviewer. Anything you
+paste back into chat can reach the model.
+
+## Providers
+
+| Choose in Tools | How to set it up | What to check |
+| --- | --- | --- |
+| Gmail, Google Drive, Google Calendar or Google Sheets | Select the permissions you need and sign in with Google. | These share one Workspace account. Search and read mail share a grant. Sending mail is separate. Some permissions may be waiting for verification. |
+| GitHub | Start with profile access. Choose repository access only when required. | GitHub’s `repo` permission is broad. Check organization restrictions first. |
+| Slack | Where the bot is available, choose public channel listing or posting, or both. Have a workspace admin approve the installation if needed. | Invite the bot only to intended channels. For one destination use Slack channel below. |
+| [HubSpot MCP](/docs/guides/hubspot) | Select your portal, authorize HubSpot and choose **Add HubSpot to this agent**. | Discovery reads available tool definitions. Check every action before use. Your HubSpot permissions limit the results. |
+| HubSpot | If the separate CRM connector is enabled, choose only the listed CRM permissions you need. | The CRM connection and HubSpot MCP use separate grants. |
+| Canva | When available, connect the account with your designs. Add creation access only for new designs. | Searching your designs and creating a blank design are separate actions. |
+
+## Slack and Discord channels
+
+1. In Slack, [enable incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) for a workspace app and authorize one channel. In Discord, open the channel’s **Edit Channel → Integrations → Webhooks** and [create a webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks).
+2. Open **Slack channel** or **Discord** on the agent. Enter a unique label up to 36 letters, digits, underscores or hyphens. Paste the incoming webhook URL into the password field. Keep it out of prompts, screenshots and source control.
+3. Connect. This saves the webhook without sending a message. Check the channel in the provider’s settings. The webhook fixes the destination. Editing the label cannot move it.
+4. Set posting and replying in a thread separately. Both start on Request. Messages are plain text up to 2,000 characters. Replies need the Slack thread timestamp or Discord thread ID.
+
+A channel webhook can send and reply. It cannot read channel history, watch
+conversations or sign in as a person. Add a different webhook for each destination.
+For public-facing agent channels, use a clear bot name and identify who operates it.
+
+## Linear and other MCP servers
+
+- For **Linear**, create a separate API key limited to the intended teams and permissions. Paste it in the Linear setup field. The preset connects to [Linear’s MCP server](https://linear.app/docs/mcp).
+- **DeepWiki**, **Microsoft Learn**, **AWS Knowledge** and **Cloudflare Docs** use public documentation servers. Choose the preset and connect. Each server receives the query you send it. Keep private project details out of queries.
+- For another MCP server, use its public HTTPS endpoint and supply credentials in the separate field. Leave credentials and query strings out of the URL. Run command-based servers on your own computer or an agent computer you control.
+
+Check the discovered actions before use. Each starts on Request. A remote server
+can change its tools. Review the list again after syncing.
+
+## Agent social accounts
+
+Open **Instagram** or **X** under the agent’s Tools. The setup panel shows
+whether publishing is available for that provider. You can prepare the profile
+while provider setup is pending.
+
+1. Use a dedicated account that you are authorized to manage. Instagram requires a Professional account. Agent Commons does not create accounts or rewrite public bios.
+2. Start its public bio with **AI agent** and name the human or organization responsible. On X, [enable the automated account label](https://help.x.com/en/using-x/automated-account-labels) and link the managing account.
+3. Connect from the intended agent and check the handle. Confirm the disclosure and choose **Request**. A social profile can be linked to one agent at a time.
+4. Ask for a draft in private chat. X accepts text. Instagram accepts a caption and a public HTTPS JPEG URL. Use an image you can publish at a stable address without credentials, query parameters or a fragment. Inspect the actual image before approving.
+5. Check the handle and the final text starting with **AI agent ·**. Approval sends a public post. Rejection discards the request. The app checks the handle and bio again before publishing.
+
+The text disclosure is separate from labels the platform itself supplies.
+Follow the platform’s rules for automated accounts and synthetic media.
+If prompted, reconnect Instagram before requesting another post.
 
 ## Manage
 
-```bash
-agc connections list
-agc connections get <connectionId>
-agc connections test <connectionId>       # is the token still good?
-agc connections rename <connectionId> "Work Google"
-agc connections refresh <connectionId>    # force a refresh now
-agc connections revoke <connectionId>     # revoke and delete stored tokens
-```
+**Never** blocks one action. Removing an MCP server removes that agent’s local
+connection. To stop access at the source, revoke the token or delete the webhook
+with the provider as well. If a credential was shared by mistake, rotate it there
+first, then reconnect.
 
-Refresh is automatic; `refresh` is for when you want to prove it works. `test`
-is the fastest way to tell a broken integration from a broken token.
+Disconnecting a shared account affects other tools that use it. In particular,
+disconnecting Google affects all four Workspace tools. Disconnect a social
+account before changing profiles. Transferring or deleting an agent removes
+its social connection. Disconnecting does not undo earlier posts or messages.
 
-## Using a connection in a tool
-
-Set `authType: 'oauth2'` on a custom tool and name the provider. The platform
-finds the caller's connection and injects the token where the API expects it.
-
-```typescript
-await commons.tools.create({
-  name: 'send_gmail',
-  description: 'Send an email from the connected Google account',
-  schema: {
-    type: 'object',
-    properties: {
-      to: { type: 'string' },
-      subject: { type: 'string' },
-      body: { type: 'string' },
-    },
-    required: ['to', 'subject', 'body'],
-  },
-  apiSpec: {
-    baseUrl: 'https://gmail.googleapis.com',
-    path: '/gmail/v1/users/me/messages/send',
-    method: 'POST',
-    authType: 'oauth2',
-    oauthProviderKey: 'google_workspace',
-    oauthScopes: ['https://www.googleapis.com/auth/gmail.send'],
-    oauthTokenLocation: 'header',
-  },
-});
-```
-
-If the caller has no connection for that provider — or the connection is
-missing a required scope — the call fails with a message saying which
-connection to make, rather than a bare `401` from the upstream API.
-
-## Choosing between several accounts
-
-A connection belongs to the person who made it. When someone has more than one
-account with the same provider, the most recently connected one is used. Name
-them so the ambiguity is at least visible:
-
-```bash
-agc connections rename <connectionId> "Work Google"
-```
-
-## Security notes
-
-- Tokens are encrypted at rest and never returned by any read endpoint.
-- Request the narrowest scope group that does the job. Widening later is one
-  more consent screen; over-granting is a standing risk.
-- `revoke` deletes the stored tokens on the Commons side — also remove the app
-  in the provider's own account settings if you want the grant gone entirely.
-- Connections belong to the person who made them, not to the agent. Revoking
-  yours does not break a teammate's.
+See the [connector API and SDK](/docs/connectors) for scopes, endpoints, setup
+examples and the owner review flow.

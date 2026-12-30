@@ -1,3 +1,4 @@
+import { OAuthModule } from '~/oauth/oauth.module';
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '~/modules/database/database.module';
 import { McpServerService } from './mcp-server.service';
@@ -8,7 +9,7 @@ import { McpToolController } from './mcp-tool.controller';
 import { McpOwnerGuard } from './mcp-owner.guard';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, OAuthModule],
   controllers: [McpServerController, McpToolController],
   providers: [
     McpOwnerGuard,

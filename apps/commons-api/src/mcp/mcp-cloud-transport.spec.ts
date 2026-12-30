@@ -38,6 +38,25 @@ describe('Cloud MCP execution location', () => {
     expect(service.transportConfig(stored)).toEqual(config);
   });
 
+  it.each([
+    ['https://mcp.linear.app/mcp', 'mcp:linear'],
+    ['https://mcp.linear.app/other', undefined],
+    ['https://example.org/mcp', undefined],
+  ])('identifies the Linear preset by its exact endpoint, not a saved label (%s)', async (url, presetId) => {
+    const config = { url, apiKey: 'test-only' };
+    const values = jest.fn((row) => ({ returning: async () => [{ serverId: 'fixture', ...row }] }));
+    const service = new McpServerService({ insert: () => ({ values }) } as any, {
+      encrypt: () => ({ encryptedValue: 'encrypted', iv: 'iv', tag: 'tag' }),
+      decrypt: () => JSON.stringify(config),
+    } as any);
+    const response = await service.createServer({ ownerId: 'a', ownerType: 'agent', dto: {
+      name: 'Linear', connectionType: 'streamable-http', connectionConfig: config,
+    } });
+    expect(response.presetId).toBe(presetId);
+    expect(JSON.stringify(response)).not.toContain(url);
+    expect(JSON.stringify(response)).not.toContain('test-only');
+  });
+
   it('blocks command registration before storing any configuration', async () => {
     const db = { insert: jest.fn() };
     const service = new McpServerService(db as any, {} as any);

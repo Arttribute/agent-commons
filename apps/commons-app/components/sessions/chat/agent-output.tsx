@@ -20,6 +20,8 @@ import {
   type AppChatResponse,
 } from "@/components/plugins/app-chat-card";
 import { MiniComputer } from "@/components/computers/mini-computer";
+import dynamic from "next/dynamic";
+import { connectorSetups } from "@/lib/tools/connector-setup";
 import { ConnectorReview, reviewIds } from "./connector-review";
 import { collectResourceApprovals, ResourceApprovalCard } from "@/components/computers/resource-approval-card";
 import type { AgentComputer } from "@/components/computers/computer-types";
@@ -44,6 +46,8 @@ import {
 
 import { resultEvents } from "@/components/calendar/result-events";
 import { ResultCalendar } from "@/components/calendar/result-calendar";
+
+const ConnectorSetupCard = dynamic(() => import("@/components/tools/management/tools-management-view").then(m => m.ConnectorSetupCard));
 
 interface ToolCall {
   name: string;
@@ -161,6 +165,11 @@ export default function AgentOutput({
 
   const router = useRouter();
   const { mode } = useWorkspaceMode();
+  const setups = connectorSetups([
+    ...(metadata?.toolCalls ?? []).filter(c => c.name === "prepareConnector" && c.status !== "error").map(c => c.result),
+    ...(metadata?.activity ?? []).filter(a => a.toolName === "prepareConnector" && a.status === "completed")
+      .map(a => a.payload?.output ?? a.payload?.result ?? (a as any).result),
+  ]);
   const connectorReviews = reviewIds([
     ...(metadata?.toolCalls ?? []).map((call) => call.result),
     ...(metadata?.activity ?? []).map((activity) => activity.payload?.output ?? activity.payload?.result ?? (activity as any).result),
@@ -219,7 +228,7 @@ export default function AgentOutput({
     generatedArtifacts.length === 0 &&
     calendarItems.length === 0 &&
     entities.length === 0
-    && connectorReviews.length === 0
+    && setups.length === 0 && connectorReviews.length === 0
     && resourceApprovals.length === 0
   ) {
     return (
@@ -403,6 +412,9 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {mode !== "private-local" && !isStreaming && setups.map(setup => (
+            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} />
+          ))}
           {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {!isStreaming && <ResultCalendar events={calendarItems} />}
           {entities.map((entity) => (

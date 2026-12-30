@@ -123,6 +123,14 @@ export class McpServerController {
     const serverDto = await this.serverService.getServer(serverId);
     const server = await this.serverService.record(serverId);
 
+    if (server.connectionType === 'hubspot-mcp') {
+      const result = await this.toolDiscovery.syncTools(serverId);
+      if (!result.success || result.toolsDiscovered === 0) {
+        throw new BadRequestException('Check the HubSpot account and try again.');
+      }
+      await this.serverService.updateStatus(serverId, 'connected');
+      return { connected: true, capabilities: ['tools'], toolsDiscovered: result.toolsDiscovered, lastConnectedAt: new Date(), lastError: null };
+    }
     await this.connectionService.connect(server as any);
 
     return {
@@ -153,7 +161,9 @@ export class McpServerController {
     @Param('serverId') serverId: string,
   ): Promise<McpStatusResponseDto> {
     const server = await this.serverService.getServer(serverId);
-    const connected = this.connectionService.isConnected(serverId);
+    const connected = server.connectionType === 'hubspot-mcp'
+      ? server.status === 'connected'
+      : this.connectionService.isConnected(serverId);
 
     return {
       connected,

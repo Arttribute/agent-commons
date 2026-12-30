@@ -38,7 +38,7 @@ test("available scopes cover implemented actions without asking for full Drive o
     "drive.metadata.readonly", "calendar.events.owned.readonly", "calendar.calendarlist.readonly", "calendar.events.owned"]
     .map((key) => google + key).sort());
   assert.deepEqual(items.find((item) => item.id === "oauth:github").oauthScopes, ["read:user", "repo"]);
-  assert.ok(items.filter((item) => item.mcpTemplate).every(({ mcpTemplate }) =>
+  assert.ok(items.filter((item) => item.id.startsWith("mcp:") && item.mcpTemplate).every(({ mcpTemplate }) =>
     mcpTemplate.connectionType === "streamable-http" && mcpTemplate.url.startsWith("https://")));
 });
 
@@ -75,5 +75,32 @@ test("documentation presets point to public discovery endpoints without credenti
     assert.equal(item.oauthScopes, undefined);
     assert.equal(item.connectUrl, undefined);
     assert.match(item.description, /receives/);
+  }
+});
+
+test("Linear is bound to its credential field and official endpoint, regardless of custom labels", () => {
+  const linear = (server) => buildToolCatalog({
+    providers: [], connections: [], staticTools: [], userTools: [], agents: [], workflows: [],
+    mcpServers: [{ name: "Linear", status: "connected", toolsCount: 2, ...server }],
+  }).find((item) => item.id === "mcp:linear");
+  assert.equal(linear({}).status, "available");
+  assert.equal(linear({ presetId: "mcp:linear" }).status, "connected");
+  assert.deepEqual(linear({}).mcpTemplate, {
+    connectionType: "streamable-http", url: "https://mcp.linear.app/mcp", credential: "linear",
+  });
+});
+
+test("Slack and Canva only offer the scopes used by the account and implemented actions", () => {
+  const items = catalog();
+  assert.deepEqual(items.find((i) => i.id === "oauth:slack").oauthScopes, ["channels:read", "chat:write"]);
+  assert.deepEqual(items.find((i) => i.id === "oauth:canva").oauthScopes, ["profile:read", "design:meta:read", "design:content:write"]);
+});
+
+test("channel presets are private, do not contain webhook secrets, and have no broad workspace scopes", () => {
+  for (const [service, url] of [["slack", "https://hooks.slack.com"], ["discord", "https://discord.com"]]) {
+    const entry = catalog().find((item) => item.id === `channel:${service}`);
+    assert.deepEqual(entry.mcpTemplate, { connectionType: "channel-webhook", url, credential: service });
+    assert.equal(entry.connectUrl, undefined);
+    assert.equal(entry.oauthScopes, undefined);
   }
 });

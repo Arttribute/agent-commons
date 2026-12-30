@@ -291,20 +291,10 @@ await commons.agents.addTool(agentId, { toolId: tool.toolId });
 ## MCP
 
 ```typescript
-const server = await commons.mcp.createServer({
-  name: 'Filesystem',
-  connectionType: 'stdio',
-  connectionConfig: {
-    command: 'npx',
-    args: ['@modelcontextprotocol/server-filesystem', '/Users/me/projects'],
-  },
-  ownerId: userId,
-  ownerType: 'user',
-});
-
-await commons.mcp.connect(server.mcpServerId);
-await commons.mcp.sync(server.mcpServerId);
-const { data: tools } = await commons.mcp.listTools(server.mcpServerId);
+const server = await commons.mcp.addPreset(agentId, { id: "microsoft-learn" });
+await commons.mcp.connect(server.serverId);
+await commons.mcp.sync(server.serverId);
+const { tools } = await commons.mcp.listTools(server.serverId);
 ```
 
 `listServers` · `createServer` · `getServer` · `updateServer` ·
@@ -408,20 +398,19 @@ const { data: release } = await commons.arcade.publish(agentId, projectId);
 
 ## Connections
 
+See [Connector and social APIs](/docs/connectors) for authentication, setup and owner reviews.
+
 ```typescript
-const { data: providers } = await commons.oauth.listProviders();
-
-const flow = await commons.oauth.connect({
-  providerKey: 'google',
-  scopes: ['https://www.googleapis.com/auth/gmail.send'],
-});
-// send the user to flow.authorizationUrl
-
-const { data: connections } = await commons.oauth.listConnections();
+const { providers } = await commons.oauth.listProviders();
 ```
 
-`listProviders` · `getProvider` · `connect` · `listConnections` ·
-`getConnection` · `updateConnection` · `refresh` · `test` · `revoke`.
+| Namespace | Methods |
+|---|---|
+| `oauth` | `listProviders`, `getProvider`, `connect`, `listConnections`, `getConnection`, `updateConnection`, `refresh`, `test`, `revoke` |
+| `connectedApps` | `list` |
+| `mcp` | `addPreset`, `addChannel`, `setApproval` and the [server methods](#mcp) |
+| `socials` | `list`, `connect`, `setApproval`, `proposePost`, `disconnect` |
+| `reviews` | `preview`, `decide` |
 
 ## A2A
 

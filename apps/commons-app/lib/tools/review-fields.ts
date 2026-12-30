@@ -4,7 +4,7 @@ const labels = new Map(Object.entries({
   timeMin: "From", timeMax: "Until", startDateTime: "Start", endDateTime: "End",
   timeZone: "Time zone", summary: "Summary", description: "Description",
   messageId: "Message ID", spreadsheetId: "Spreadsheet ID", range: "Range",
-  owner: "Owner", repo: "Repository", title: "Title", channel: "Channel",
+  owner: "Owner", repo: "Repository", title: "Title", channel: "Channel", text: "Message", threadId: "Thread ID", preset: "Design type",
 }));
 
 const recipients = ["to", "cc", "bcc"];
