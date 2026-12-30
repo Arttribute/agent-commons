@@ -70,6 +70,7 @@ export interface ToolCatalogItem {
   documentationUrl?: string;
   authProviderKey?: string;
   oauthScopes?: string[];
+  pendingScopes?: string[];
   /** Scopes actually granted on the live OAuth connection, when one exists */
   grantedScopes?: string[];
   oauthConnectionId?: string;
@@ -358,9 +359,12 @@ export function buildToolCatalog(params: {
     const legacy = (item.id === "google:gmail" && grants.includes("https://mail.google.com/")) || legacyScopes[item.id]?.some((key) => grants.includes("https://www.googleapis.com/auth/" + key));
     const status = accountStatus === "connected" && !legacy && !item.scopes.some((scope) => grants.includes(scope))
       ? "available" as const : accountStatus;
-    const connectUrl = `/oauth/connect?provider=${encodeURIComponent(
+    const pendingScopes = item.scopes.filter((scope) => googleProvider?.pendingScopes?.includes(scope));
+    const available = item.scopes.filter((scope) => !googleProvider?.pendingScopes?.includes(scope));
+    const waiting = status === "available" && !available.length;
+    const connectUrl = !available.length ? undefined : `/oauth/connect?provider=${encodeURIComponent(
       googleProviderKey,
-    )}&scopes=${encodeURIComponent(item.scopes.join(" "))}&label=${encodeURIComponent(
+    )}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(
       item.displayName,
     )}&returnUrl=${encodeURIComponent("/studio/tools")}`;
 
@@ -380,11 +384,12 @@ export function buildToolCatalog(params: {
       categoryLabel: "Google Workspace",
       connectionMode: "oauth" as const,
       status,
-      statusLabel: statusLabel(status),
-      actionLabel: actionLabel(status, "oauth"),
+      statusLabel: waiting ? "Awaiting Google verification" : statusLabel(status),
+      actionLabel: waiting ? "View permissions" : actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
-      verified: Boolean(googleProvider?.isActive),
+      pendingScopes,
+      verified: Boolean(googleProvider?.isActive) && !waiting,
       sourceLabel: "Google Workspace",
       documentationUrl: item.docs,
       authProviderKey: googleProviderKey,

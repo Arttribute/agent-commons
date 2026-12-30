@@ -1,6 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { OAuthProviderService } from './oauth-provider.service';
 import { OAuthConnectionService } from './oauth-connection.service';
+import { pendingWorkspaceScopes } from './connector-policy';
 import { OAuthStateService } from './oauth-state.service';
 
 type ProviderRuntimeConfig = {
@@ -249,6 +250,9 @@ export class OAuthFlowService {
       const allowed = new Set(Object.values(groups).flat());
       if (scopes.some((scope) => !allowed.has(scope))) {
         throw new BadRequestException('Unsupported permission for this app.');
+      }
+      if (pendingWorkspaceScopes(provider.providerKey, scopes).length) {
+        throw new BadRequestException('Google verification is pending for these permissions.');
       }
       if (['google_workspace', 'google', 'google_oauth'].includes(provider.providerKey)) {
         // Bind even a single-product grant to a verified account.

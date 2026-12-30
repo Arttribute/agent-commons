@@ -137,6 +137,9 @@ export function ScopePermissions({
   const remotePermissions = item.authProviderKey === "hubspot_mcp";
   const requested = useMemo(() => item.oauthScopes ?? [], [item]);
   const granted = useMemo(() => new Set(item.grantedScopes ?? []), [item]);
+  const pending = new Set(item.pendingScopes);
+  const available = [...selected].filter((scope) => !pending.has(scope));
+  const waiting = requested.some((scope) => pending.has(scope) && !granted.has(scope));
   const connected = item.status === "connected";
   const providerUnavailable = item.status === "needs_configuration";
   const connectionLabel = [
@@ -155,7 +158,7 @@ export function ScopePermissions({
   if ((!remotePermissions && requested.length === 0) || !item.authProviderKey) return null;
 
   const toggle = (scope: string) => {
-    if (granted.has(scope) || applying || providerUnavailable) return;
+    if (pending.has(scope) || granted.has(scope) || applying || providerUnavailable) return;
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(scope)) next.delete(scope);
@@ -169,14 +172,14 @@ export function ScopePermissions({
     [...selected].some((scope) => !granted.has(scope));
 
   const apply = async () => {
-    if (!remotePermissions && selected.size === 0) return;
+    if (!remotePermissions && available.length === 0) return;
     setApplying(true);
     if (onAuthorize) {
-      try { await onAuthorize([...selected]); }
+      try { await onAuthorize(available); }
       finally { setApplying(false); }
       return;
     }
-    const url = `/oauth/connect?provider=${encodeURIComponent(item.authProviderKey!)}&scopes=${encodeURIComponent([...selected].join(" "))}&label=${encodeURIComponent(item.displayName)}&returnUrl=${encodeURIComponent(returnUrl)}`;
+    const url = `/oauth/connect?provider=${encodeURIComponent(item.authProviderKey!)}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(item.displayName)}&returnUrl=${encodeURIComponent(returnUrl)}`;
     router.push(url);
   };
 
@@ -231,6 +234,9 @@ export function ScopePermissions({
       {item.category === "google_workspace" && (
         <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.</p>
       )}
+      {waiting && (
+        <p className="pb-2 text-xs text-muted-foreground">Some new permissions are waiting for Google verification. Existing grants still work.</p>
+      )}
       {remotePermissions && <p className="text-xs text-muted-foreground">Choose your HubSpot account and permissions on its approval screen. Available tools follow those permissions.</p>}
       <div className="divide-y divide-border/70 rounded-xl border border-border">
         {requested.map((scope) => {
@@ -241,7 +247,9 @@ export function ScopePermissions({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium">{label}</p>
-                  {connected && (
+                  {!isGranted && pending.has(scope) ? (
+                    <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Awaiting verification</span>
+                  ) : connected && (
                     <span
                       className={cn(
                         "rounded-full px-1.5 py-px text-[10px] font-medium",
@@ -264,7 +272,7 @@ export function ScopePermissions({
               <Switch
                 checked={selected.has(scope)}
                 onCheckedChange={() => toggle(scope)}
-                disabled={isGranted || applying || providerUnavailable}
+                disabled={isGranted || pending.has(scope) || applying || providerUnavailable}
                 aria-label={`Allow: ${label}`}
               />
             </div>
@@ -303,7 +311,7 @@ export function ScopePermissions({
               providerUnavailable ||
               applying ||
               disconnecting ||
-              (!remotePermissions && selected.size === 0) ||
+              (!remotePermissions && available.length === 0) ||
               (connected && !dirty && !remotePermissions)
             }
           >

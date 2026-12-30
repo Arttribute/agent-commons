@@ -63,6 +63,18 @@ Flags default to `false` so environments without an optional provider key still
 deploy. `APP_ORIGIN` defaults to the production or staging web domain and can
 be overridden in CodeBuild.
 
+## Google verification
+
+Google warns against requesting new unverified scopes on a public site.
+The API uses its configured app origin to enforce the production scope list
+in `src/oauth/connector-policy.ts`. Sign-in and listing calendar names are
+available. Existing grants can still be used and disconnected. New sensitive
+and restricted grants are available for the staged verification walkthrough.
+After Google approves specific permissions, add those exact scopes to
+`publicWorkspaceScopes` through staging, update the policy tests and verify
+the provider's `pendingScopes` field in production after promotion.
+See [Google's guidance for changed scopes](https://support.google.com/cloud/answer/13464018).
+
 ## Account and agent access
 
 Select account permissions in Studio → Tools. Then enable individual actions in
