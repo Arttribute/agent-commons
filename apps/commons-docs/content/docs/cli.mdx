@@ -172,7 +172,7 @@ agc agents list
 agc agents get <agentId>
 agc agents create --name "Research Bot" \
   --instructions "You research topics and answer with sources." \
-  --provider openai --model gpt-5.4-mini
+  --provider openai --model gpt-6.2-sol
 ```
 
 | `agents create` option | Default |
@@ -180,7 +180,7 @@ agc agents create --name "Research Bot" \
 | `--name <name>` | required |
 | `--instructions <text>` | — |
 | `--provider <provider>` | `openai`. Also `anthropic`, `google`, `groq`, `openrouter`, `xai`, `ollama`, `custom` |
-| `--model <id>` | `gpt-5.4-mini` |
+| `--model <id>` | The Agent Commons default, currently `gpt-6.2-sol` |
 | `--model-api-key <key>` | Bring your own provider key |
 | `--model-base-url <url>` | For custom or local OpenAI-compatible endpoints |
 | `--runtime <runtime>` | `native` — or `openclaw`, `hermes`, `custom` |

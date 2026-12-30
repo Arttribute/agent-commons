@@ -6,7 +6,7 @@ import { BrandLogo } from "@/components/landing/brand-logo";
  * to say "swap the model, keep the agent". One current flagship per provider.
  */
 const MODELS = [
-  { logo: "openai-icon", name: "GPT-5.5", provider: "OpenAI" },
+  { logo: "openai-icon", name: "GPT-6.2 Sol", provider: "OpenAI" },
   { logo: "claude-icon", name: "Claude Opus 5", provider: "Anthropic" },
   { logo: "google-gemini", name: "Gemini 3 Pro", provider: "Google" },
   { logo: "mistral-ai-icon", name: "Mistral Large", provider: "Mistral" },

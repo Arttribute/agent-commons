@@ -93,27 +93,25 @@ agc agents list
 
 Output:
 ```
-ID              NAME              MODEL          STATUS
-agent_abc123    Research Bot      openai/gpt-5.5 active
-agent_def456    Writing Helper    anthropic/...  active
+ID              NAME              MODEL               STATUS
+agent_abc123    Research Bot      openai/gpt-6.2-sol  active
+agent_def456    Writing Helper    anthropic/...       active
 ```
 
 ### Create an agent
 
 ```bash
-agc agents create
+agc agents create --name "My Bot"
 ```
 
-Interactive prompts for name, instructions, model, etc.
-
-Or pass flags:
+New agents use GPT-6.2 Sol by default. To choose a different model, pass both the provider and the model ID.
 
 ```bash
 agc agents create \
   --name "My Bot" \
   --instructions "You are helpful." \
-  --model-provider openai \
-  --model-id gpt-5.5
+  --provider openai \
+  --model gpt-6-luna
 ```
 
 ### Get agent details

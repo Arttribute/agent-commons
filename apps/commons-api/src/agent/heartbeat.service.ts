@@ -9,6 +9,7 @@ import {
 import { eq, gt, and } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { DatabaseService } from '~/modules/database/database.service';
+import { DEFAULT_MODEL_ID } from '~/modules/model-provider/model-registry';
 import { SessionService } from '~/session/session.service';
 import { AgentService } from './agent.service';
 import * as schema from '#/models/schema';
@@ -217,9 +218,10 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
         initiator: agent.agentId,
         title: HEARTBEAT_SESSION_TITLE,
         model: {
-          name: agent.modelId ?? 'gpt-5.4-mini',
+          source: 'agent',
+          name: agent.modelId ?? DEFAULT_MODEL_ID,
           provider: agent.modelProvider ?? 'openai',
-          modelId: agent.modelId ?? 'gpt-5.4-mini',
+          modelId: agent.modelId ?? DEFAULT_MODEL_ID,
           temperature: agent.temperature ?? 0.7,
           maxTokens: agent.maxTokens ?? 2048,
         } as any,

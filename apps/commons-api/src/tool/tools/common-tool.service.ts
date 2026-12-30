@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { ChatCompletionMessageParam } from 'openai/resources/chat/completions.mjs';
-import { ModelProviderFactory } from '~/modules/model-provider';
+import { DEFAULT_MODEL_ID, ModelProviderFactory } from '~/modules/model-provider';
 import { AgentService } from '~/agent/agent.service';
 import { CopilotService } from '~/agent/copilot.service';
 import { GoalService, CreateGoalDto } from '~/goal/goal.service';
@@ -3495,7 +3495,7 @@ export class CommonToolService {
       const agentRecord = await this.agent.getAgent({ agentId });
       const llm = this.modelProviderFactory.build({
         provider: (agentRecord.modelProvider as any) ?? 'openai',
-        modelId: agentRecord.modelId ?? 'gpt-5.4-mini',
+        modelId: agentRecord.modelId ?? DEFAULT_MODEL_ID,
         // Note: we don't decrypt the API key here; if it's encrypted the factory
         // will fall back to the platform env key which is correct for workflow-internal calls.
         temperature: 0.7,

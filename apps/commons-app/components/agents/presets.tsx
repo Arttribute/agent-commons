@@ -21,7 +21,7 @@ const MODEL_PROVIDERS = ["openai", "anthropic", "google", "groq", "openrouter", 
 type ModelProvider = typeof MODEL_PROVIDERS[number];
 
 const MODEL_PLACEHOLDERS: Record<ModelProvider, string> = {
-  openai: "gpt-5.5",
+  openai: "gpt-6.2-sol",
   anthropic: "claude-sonnet-5-6",
   google: "gemini-3.6-flash",
   groq: "openai/gpt-oss-120b",

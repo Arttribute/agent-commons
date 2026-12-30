@@ -111,7 +111,7 @@ export const agent = pgTable('agent', {
 
   // Model provider configuration (BYOK support)
   modelProvider: text('model_provider').default('openai'), // 'openai' | 'anthropic' | 'google' | 'mistral' | 'groq' | 'ollama'
-  modelId: text('model_id').default('gpt-5.5'),
+  modelId: text('model_id').default('gpt-6.2-sol'),
   modelApiKey: text('model_api_key'), // Encrypted BYOK API key
   modelBaseUrl: text('model_base_url'), // For Ollama / custom endpoints
   mediaModels: jsonb('media_models').$type<{ imageModel?: string; videoModel?: string; audioModel?: string; musicModel?: string; transcriptionModel?: string }>().default({}),

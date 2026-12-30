@@ -1,3 +1,5 @@
+import { studioCredits } from '~/credit/studio-pricing';
+import { normalizeSettings } from './media-settings';
 import { BadRequestException } from '@nestjs/common';
 import type { MediaModelDescriptor, MediaSettingField } from './media.types';
 import { speechCost, speechModel, speechVoice, speechVoices } from '~/audio/speech';
@@ -243,6 +245,20 @@ export function mediaPriceOverride(model: MediaModelDescriptor) {
 
 export function isMediaModelPriceConfigured(model: MediaModelDescriptor) {
   return !model.pricing.requiresOverride || Boolean(mediaPriceOverride(model));
+}
+
+/** Use the same settings and estimate as a new generation without references. */
+export function studioMediaExample(model: MediaModelDescriptor) {
+  if (!isMediaModelPriceConfigured(model)) return;
+  const settings = normalizeSettings(model, {});
+  const characters = 120;
+  const credits = studioCredits(estimateMediaCost(model, 'x'.repeat(characters), settings));
+  if (!credits) return;
+  return {
+    credits,
+    ...(model.kind === 'video' ? { seconds: Number(settings.durationSeconds ?? 5) } : {}),
+    ...(model.kind === 'audio' ? { characters } : {}),
+  };
 }
 
 export function estimateMediaCost(model: MediaModelDescriptor, prompt: string, settings: Record<string, unknown>, inputKinds: string[] = []) {

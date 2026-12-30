@@ -7,10 +7,24 @@ import {
   isMediaModelPriceConfigured,
   MEDIA_MODEL_REGISTRY,
   mediaUnitPrice,
+  studioMediaExample,
 } from './media-model.registry';
 import { seedanceReferenceRoles } from './seedance';
 
 describe('media model registry', () => {
+  it('gives a whole-credit example for each priced model at its default settings', () => {
+    for (const model of MEDIA_MODEL_REGISTRY) {
+      const example = studioMediaExample(model);
+      if (!isMediaModelPriceConfigured(model)) {
+        expect(example).toBeUndefined();
+        continue;
+      }
+      expect(example?.credits).toBeGreaterThan(0);
+      if (model.kind === 'video') expect(example?.seconds).toBeGreaterThan(0);
+      if (model.kind === 'audio') expect(example?.characters).toBe(120);
+    }
+  });
+
   const originalKlingOverride = process.env.KLING_MEDIA_PRICE_USD_JSON;
   const originalBytePlusOverride = process.env.BYTEPLUS_MEDIA_PRICE_USD_JSON;
 

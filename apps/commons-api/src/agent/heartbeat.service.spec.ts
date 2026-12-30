@@ -217,6 +217,14 @@ describe('HeartbeatService', () => {
       );
     });
 
+    it('inherits Sol when an agent without a saved model starts a heartbeat', async () => {
+      db.query.agent.findFirst.mockResolvedValueOnce({ ...baseAgent, modelId: null });
+      await service.triggerNow('agent-1');
+      expect(sessionSvc.createSession.mock.calls[0][0].value.model).toMatchObject({
+        source: 'agent', name: 'gpt-6.2-sol', provider: 'openai', modelId: 'gpt-6.2-sol',
+      });
+    });
+
     it('creates a new heartbeat session if none exists', async () => {
       db.query.session.findFirst = jest.fn().mockResolvedValue(null);
 

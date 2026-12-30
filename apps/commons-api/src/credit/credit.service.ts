@@ -1,4 +1,5 @@
 import { appCreditPlan, personPrice, takeFromPerson } from './app-credits';
+import { studioCredits } from './studio-pricing';
 import { attributed, balanceOf, isBalance } from "./project-billing";
 import {
   BadRequestException,
@@ -229,15 +230,8 @@ export class CreditService {
 
   /** Convert raw provider cost to credits with a configurable gross-margin multiplier. */
   creditsForUsd(costUsd: number) {
-    if (!Number.isFinite(costUsd) || costUsd <= 0) return 0;
-    const units = Number(process.env.CREDIT_UNITS_PER_USD || 1000);
-    const markup = Number(process.env.MODEL_COST_MARKUP || 2);
-    if (
-      !Number.isFinite(units) ||
-      units <= 0 ||
-      !Number.isFinite(markup) ||
-      markup <= 0
-    ) {
+    const amount = studioCredits(costUsd);
+    if (amount === null) {
       throw new HttpException(
         {
           code: 'credit_price_configuration_error',
@@ -246,7 +240,7 @@ export class CreditService {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
-    return Math.max(1, Math.ceil(costUsd * units * markup));
+    return amount;
   }
 
   async reserve(input: {
