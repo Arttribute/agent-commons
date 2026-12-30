@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from "react";
+import { privateResult } from "@/lib/tools/private-result";
 import { Button } from "@/components/ui/button";
 
 export function reviewIds(results: unknown[]) {
@@ -25,16 +26,19 @@ type Preview = { id: string; title: string; account?: string; args: Record<strin
 export function ConnectorReview({ id }: { id: string }) {
   const [preview, setPreview] = useState<Preview>();
   const [status, setStatus] = useState("");
-  const [result, setResult] = useState<string>();
+  const [result, setResult] = useState<ReturnType<typeof privateResult>>();
+  const [showDetails, setShowDetails] = useState(false);
   const [busy, setBusy] = useState(false);
   const path = `/api/connected-apps/reviews/${id}`;
   useEffect(() => {
     const controller = new AbortController();
     setStatus("");
+    setShowDetails(false);
     setResult(undefined);
     setPreview(undefined);
     void fetch(path, { cache: "no-store", signal: controller.signal }).then(async (response) => {
-      if (!response.ok) return;
+      if (controller.signal.aborted || response.status === 404) return;
+      if (!response.ok) throw new Error();
       const data: Preview = await response.json();
       if (data.id !== id || controller.signal.aborted) return;
       setPreview(data);
@@ -59,7 +63,7 @@ export function ConnectorReview({ id }: { id: string }) {
       });
       if (!response.ok) throw new Error();
       const outcome = await response.json();
-      if (outcome.result != null) setResult(JSON.stringify(outcome.result, null, 2).slice(0, 12000));
+      if (outcome.result != null) setResult(privateResult(preview?.title ?? "", outcome.result));
       setStatus(action === "approve" ? "Action completed." : "Action declined.");
     } catch {
       setStatus("Could not confirm the result. Check the app before trying again.");
@@ -70,20 +74,29 @@ export function ConnectorReview({ id }: { id: string }) {
   }
 
   if (status) return (
-    <div className="my-2 min-w-0 text-sm">
+    <div className="not-prose my-2 min-w-0 text-sm text-foreground">
       <p role="status">{status}</p>
       {result && (
-        <details className="mt-1">
+        <details className="mt-1" onToggle={(event) => { if (!event.currentTarget.open) setShowDetails(false); }}>
           <summary className="cursor-pointer text-xs">View private result</summary>
-          <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs">{result}</pre>
-          <button className="mt-1 text-xs underline" onClick={() => setResult(undefined)}>Dismiss result</button>
+          <div className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm text-foreground [overflow-wrap:anywhere]">
+            {result.summary && !showDetails ? result.summary : result.details}
+          </div>
+          <div className="mt-2 flex gap-4 text-xs">
+            {result.summary && (
+              <button type="button" className="underline" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
+                {showDetails ? "Hide details" : "Show provider details"}
+              </button>
+            )}
+            <button type="button" className="underline" onClick={() => setResult(undefined)}>Dismiss result</button>
+          </div>
         </details>
       )}
     </div>
   );
   if (!preview) return null;
   return (
-    <section className="my-3 min-w-0 space-y-3 rounded-xl border border-border bg-background p-4">
+    <section className="not-prose my-3 min-w-0 space-y-3 rounded-xl border border-border bg-background p-4">
       <h3 className="text-sm font-medium">Review {preview.title}</h3>
       {preview.account && <p className="break-words text-xs text-muted-foreground">Using {preview.account}</p>}
       <dl className="max-h-72 space-y-2 overflow-y-auto overscroll-contain rounded-lg bg-muted p-3 text-sm">
