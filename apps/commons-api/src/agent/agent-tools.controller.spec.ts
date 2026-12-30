@@ -107,6 +107,9 @@ describe('AgentToolsController', () => {
     await expect(call()).rejects.toThrow(/not enabled/);
     assignment.isEnabled = true;
     assignment.approvalMode = 'automatic';
+    await expect(call()).resolves.toEqual({ connectorReviewId: 'pending' });
+    expect(target.toolInvocation.invokeDynamicTool).not.toHaveBeenCalled();
+    spec.oauthProviderKey = 'github';
     await expect(call()).resolves.toBe('result');
     expect(target.toolInvocation.invokeDynamicTool).toHaveBeenCalledTimes(1);
     expect(target.toolInvocation.invokeDynamicTool).toHaveBeenCalledWith(spec, expect.anything(), {

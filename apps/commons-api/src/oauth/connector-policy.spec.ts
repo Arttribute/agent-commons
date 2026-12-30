@@ -5,6 +5,21 @@ import { ToolInvocationService } from '~/tool/tool-invocation.service';
 
 describe('Connector boundaries', () => {
   const google = 'https://www.googleapis.com/auth/';
+  it.each(['google_workspace', 'google', 'google_oauth'])('holds %s actions for one private approval', async (oauthProviderKey) => {
+    const spec = { oauthProviderKey, method: 'GET', authType: 'oauth2', baseUrl: 'https://gmail.googleapis.com', path: '/gmail/v1/users/me/messages' };
+    expect(agentApproval({ isEnabled: true }, spec)).toBe('request');
+    expect(agentApproval({ isEnabled: true, approvalMode: 'automatic' }, spec)).toBe('request');
+    expect(agentApproval({ isEnabled: true, approvalMode: 'automatic' }, { ...spec, method: 'POST' })).toBe('request');
+    expect(agentApproval({ isEnabled: true, approvalMode: 'never' }, spec)).toBe('never');
+    expect(agentApproval({ isEnabled: false, approvalMode: 'automatic' }, spec)).toBe('never');
+    const injection = { injectOAuthToken: jest.fn() };
+    const svc = new ToolInvocationService(injection as any);
+    await expect(svc.invokeDynamicTool(spec, { privateReview: true, confirmed: true },
+      { approved: true, expectedConnectionId: 'c' })).rejects.toThrow(/private agent chat/);
+    await expect(svc.invokeDynamicTool(spec, {}, { approved: true, privateReview: true })).rejects.toThrow(/private agent chat/);
+    expect(injection.injectOAuthToken).not.toHaveBeenCalled();
+  });
+
   it('requires every scope and respects existing broader read grants', () => {
     expect(hasToolScopes(['repo'], [])).toBe(false);
     expect(hasToolScopes(['read:user'], ['repo'])).toBe(false);

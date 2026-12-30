@@ -1,5 +1,5 @@
-import { needsReview } from '~/oauth/connector-policy';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { needsReview, requiresPrivateReview } from '~/oauth/connector-policy';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { safeFetch } from '~/utils/safe-fetch';
 import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 
@@ -24,6 +24,8 @@ export interface DynamicInvocationContext {
   expectedConnectionId?: string;
   /** Set by the server from a stored automatic grant or a single-use approval. */
   approved?: boolean;
+  /** Set only by ConnectorReviewService after consumption of a stored review. */
+  privateReview?: boolean;
 }
 
 /**
@@ -53,6 +55,10 @@ export class ToolInvocationService {
 
     const oauth = apiSpec.authType === 'oauth2';
     if (oauth && !apiSpec.oauthProviderKey) throw new BadRequestException('Missing provider.');
+    if (oauth && requiresPrivateReview(apiSpec.oauthProviderKey) &&
+        (context.privateReview !== true || context.approved !== true || !context.expectedConnectionId)) {
+      throw new ForbiddenException('Approve this Google action in a private agent chat.');
+    }
     if ((oauth ? needsReview(apiSpec) : apiSpec.requiresConfirmation) &&
         !(oauth ? context.approved === true : parsedArgs.confirmed === true)) {
       throw new BadRequestException('This action requires explicit user confirmation in Agent Commons.');

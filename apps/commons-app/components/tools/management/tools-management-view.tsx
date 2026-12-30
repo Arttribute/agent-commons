@@ -341,7 +341,9 @@ function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents
           <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
-        <p className="text-xs text-muted-foreground">Never blocks an action. Request asks each time in chat. Automatic runs without asking.</p>
+        <p className="text-xs text-muted-foreground">{item.category === "google_workspace"
+          ? "Never blocks an action. Request asks each time. Only you can open the result in private chat."
+          : "Never blocks an action. Request asks each time in chat. Automatic runs without asking."}</p>
         {agentId && <AgentApprovals key={agentId} agentId={agentId} item={item} />}
       </TabsContent>
     </Tabs>

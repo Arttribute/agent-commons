@@ -10,9 +10,19 @@ describe('connected apps preserve account and permission boundaries', () => {
     const connections = { getConnectionByOwner: jest.fn().mockResolvedValue({ status: 'active', connectionId: 'alice-connection', scopes: ['crm.objects.contacts.read'] }) };
     const invocation = { invokeDynamicTool: jest.fn().mockResolvedValue({ results: [] }) };
     const mcp = { invoke: jest.fn().mockResolvedValue({ content: [] }), list: jest.fn().mockResolvedValue([]) };
-    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any), tools, connections, invocation, mcp };
+    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any), tools, connections, invocation, mcp, providers };
   };
   const request = { principal: { principalId: 'alice', principalType: 'user' }, headers: { 'x-initiator': 'bob' } } as any;
+  it('keeps Workspace results out of direct model calls even with a confirmation flag', async () => {
+    const { controller, providers, tools, invocation } = setup();
+    providers.listProviders.mockResolvedValue([{ providerKey: 'google_workspace', displayName: 'Google', scopes: { default: [] } }]);
+    tools.getToolByName.mockResolvedValue({ ownerType: 'platform', visibility: 'platform', apiSpec: { authType: 'oauth2', oauthProviderKey: 'google_workspace' } });
+    await expect(controller.catalog(request)).resolves.toEqual({ apps: [] });
+    await expect(controller.invoke(request, 'google_gmail_get_message', {
+      _commonsConnectionId: 'alice-connection', _commonsConfirmed: true, privateReview: true,
+    })).rejects.toThrow(/private agent chat/);
+    expect(invocation.invokeDynamicTool).not.toHaveBeenCalled();
+  });
   it('uses the authenticated account and strips internal connection IDs from provider inputs', async () => {
     const { controller, connections, invocation } = setup();
     await controller.invoke(request, 'hubspot_search_contacts', { query: 'Amina', _commonsConnectionId: 'alice-connection' });

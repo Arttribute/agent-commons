@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canUseAction, purposeDraft, readReplies, setupForSession, taskSchedule } from "./agent-setup.ts";
+import { effectiveActionMode, canUseAction, purposeDraft, readReplies, setupForSession, taskSchedule } from "./agent-setup.ts";
 
 test("only a matching agent, session and owner get setup, including when returning on another device", () => {
   const agent = { agentId: "alpha", owner: "owner" };
@@ -119,4 +119,13 @@ test("drafts require a complete agent response and keep description and instruct
     purposeDraft({ ...draft, content: "## Description\nDrafts email replies.\n## System prompt\n" }),
     undefined
   );
+});
+
+test("Workspace approvals preserve Never and require review even for previously automatic reads", () => {
+  assert.equal(effectiveActionMode(false, "automatic", false, true), "never");
+  assert.equal(effectiveActionMode(true, "never", false, true), "never");
+  assert.equal(effectiveActionMode(true, undefined, false, true), "request");
+  assert.equal(effectiveActionMode(true, "automatic", true, true), "request");
+  assert.equal(effectiveActionMode(true, "automatic", false, false), "automatic");
+  assert.equal(effectiveActionMode(true, null, true, false), "request");
 });

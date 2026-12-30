@@ -1,4 +1,4 @@
-import { parseApprovalMode } from '~/oauth/connector-policy';
+import { parseApprovalMode, requiresPrivateReview } from '~/oauth/connector-policy';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { answerMessage, dropRequestCopy } from './final-answer';
 import { LOADED_AGENT } from './loaded-agent';
@@ -3602,6 +3602,15 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
   }
   async addAgentTool(agentId: string, toolId: string, usageComments?: string, mode?: string) {
     const choice = mode === undefined ? undefined : parseApprovalMode(mode);
+    if (choice === 'automatic') {
+      const tool = await this.db.query.tool.findFirst({
+        where: (t) => eq(t.toolId, toolId),
+        columns: { apiSpec: true },
+      });
+      if (requiresPrivateReview(tool?.apiSpec?.oauthProviderKey)) {
+        throw new BadRequestException('Choose Request or Never for Google Workspace.');
+      }
+    }
     const approvalMode = choice === 'never' ? null : choice ?? null;
     const isEnabled = choice !== 'never';
     // Upsert: re-adding a tool that was previously assigned (possibly
@@ -3634,6 +3643,16 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     },
   ) {
     const choice = updates.approvalMode === undefined ? undefined : parseApprovalMode(updates.approvalMode);
+    if (choice === 'automatic') {
+      const assignment = await this.db.query.agentTool.findFirst({
+        where: (t) => eq(t.id, id),
+        columns: { toolId: true },
+        with: { tool: { columns: { apiSpec: true } } },
+      });
+      if (requiresPrivateReview(assignment?.tool?.apiSpec?.oauthProviderKey)) {
+        throw new BadRequestException('Choose Request or Never for Google Workspace.');
+      }
+    }
     const isEnabled = choice === undefined ? updates.isEnabled : choice !== 'never';
     if (isEnabled !== undefined && typeof isEnabled !== 'boolean') throw new BadRequestException('Invalid assignment.');
     const [updated] = await this.db
