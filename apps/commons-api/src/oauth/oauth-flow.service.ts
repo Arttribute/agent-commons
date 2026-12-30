@@ -313,7 +313,7 @@ export class OAuthFlowService {
       }
 
       this.logger.log(
-        `Initiated OAuth flow for user ${params.userId} with provider ${params.providerKey}`,
+        `Initiated OAuth flow with provider ${params.providerKey}`,
       );
 
       return {
@@ -490,7 +490,7 @@ export class OAuthFlowService {
       });
 
       this.logger.log(
-        `Completed OAuth flow for user ${stateRecord.ownerId} with provider ${provider.providerKey}`,
+        `Completed OAuth flow with provider ${provider.providerKey}`,
       );
 
       return {

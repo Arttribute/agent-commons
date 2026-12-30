@@ -24,7 +24,7 @@ export class OAuthStateService {
   constructor(private readonly db: DatabaseService) {
     // Run cleanup on service initialization
     this.cleanupExpiredStates().catch((err) =>
-      this.logger.error(`Initial cleanup failed: ${err.message}`),
+      this.logger.error(`Initial OAuth state cleanup failed`),
     );
   }
 
@@ -232,12 +232,12 @@ export class OAuthStateService {
         .where(eq(oauthSchema.oauthState.ownerId, ownerId))
         .returning();
 
-      this.logger.log(`Deleted ${result.length} states for user ${ownerId}`);
+      this.logger.log(`Deleted ${result.length} OAuth states for account`);
 
       return result.length;
     } catch (error: any) {
       this.logger.error(
-        `Failed to delete states for user ${ownerId}`,
+        `Failed to delete OAuth states for account`,
       );
       return 0;
     }

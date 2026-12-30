@@ -85,6 +85,14 @@ export class ConnectorReviewService {
     };
   }
 
+  private async checkAgentOwner(agentId: string, ownerId: string) {
+    const agent = await this.db.query.agent.findFirst({
+      where: (a) => eq(a.agentId, agentId),
+      columns: { ownerUserId: true, owner: true },
+    });
+    if ((agent?.ownerUserId || agent?.owner) !== ownerId) throw new ForbiddenException();
+  }
+
   async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject') {
     const select = action === 'preview';
     const query = select ? sql`select * from connector_review` : sql`delete from connector_review`;
@@ -98,8 +106,7 @@ export class ConnectorReviewService {
     const stored = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
     if (row.mcp_tool_id) {
       const { agentId, serverId, name, args, schema } = stored;
-      const agent = await this.db.query.agent.findFirst({ where: (a) => eq(a.agentId, agentId) });
-      if ((agent?.ownerUserId || agent?.owner)?.toLowerCase() !== ownerId.toLowerCase()) throw new ForbiddenException();
+      await this.checkAgentOwner(agentId, ownerId);
       const actions = await this.mcp.getToolsByOwner({ ownerId: agentId, ownerType: 'agent' });
       const current = actions.find((t) => t.mcpToolId === row.mcp_tool_id);
       if (!current || current.approvalMode !== 'request' || current.serverId !== serverId ||
@@ -119,6 +126,7 @@ export class ConnectorReviewService {
         !tool.apiSpec?.oauthProviderKey || agentApproval(assignment, tool.apiSpec) !== 'request' || JSON.stringify(tool.apiSpec) !== JSON.stringify(spec)) {
       throw new ForbiddenException('This action or its permissions have changed.');
     }
+    await this.checkAgentOwner(assignment.agentId, ownerId);
     const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || connection.connectionId !== row.connection_id ||
         !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {
