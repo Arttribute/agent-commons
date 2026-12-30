@@ -162,7 +162,7 @@ export class ToolLoaderService {
       });
 
       // Convert MCP tools to ToolDefinition format
-      return mcpTools.map((mcpTool) => ({
+      return mcpTools.filter((t) => t.approvalMode !== 'never').map((mcpTool) => ({
         type: 'function' as const,
         function: {
           name: mcpTool.toolName,

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useMcpToolsForServer } from "@/hooks/use-mcp-tools";
+import { ApprovalChoice, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { CreateMcpServerDialog } from "./create-mcp-server-dialog";
 import { Button } from "@/components/ui/button";
@@ -59,7 +61,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
       {template?.mcpTemplate && !servers.some((server) => server.name === template.displayName) && (
         <div className="space-y-2 p-2">
           <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>
-          <p className="text-xs">This agent can send inputs to this server’s tools without further confirmation. Keep private data out of requests.</p>
+          <p className="text-xs">Review each request before sending inputs to this server. You can change approvals after connecting.</p>
           <Button size="sm" disabled={Boolean(syncing)} onClick={() => void handleCreate({
             name: template.displayName,
             connectionType: "streamable-http",
@@ -111,8 +113,8 @@ export function AgentMcpSection({ agentId, template }: Props) {
           {servers.map((server) => {
             const connected = server.status === "connected";
             return (
+              <div key={server.serverId}>
               <div
-                key={server.serverId}
                 className="flex items-center gap-2 px-1.5 py-1.5 rounded-md hover:bg-muted/50"
               >
                 <div className={cn("h-1.5 w-1.5 rounded-full flex-shrink-0", connected ? "bg-green-500" : "bg-muted-foreground/40")} />
@@ -160,10 +162,48 @@ export function AgentMcpSection({ agentId, template }: Props) {
                   </Button>
                 </div>
               </div>
+              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} />}
+              </div>
             );
           })}
         </div>
       )}
     </div>
+  );
+}
+
+function McpActions({ serverId }: { serverId: string }) {
+  const { tools, loadTools, loading, error } = useMcpToolsForServer({ serverId });
+  const [saving, setSaving] = useState("");
+  const [failed, setFailed] = useState(false);
+  const save = async (mcpToolId: string, approvalMode: ApprovalMode) => {
+    setSaving(mcpToolId);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/mcp/tools", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mcpToolId, approvalMode }),
+      });
+      if (!res.ok || (await res.json()).approvalMode !== approvalMode) throw new Error();
+      await loadTools();
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving("");
+    }
+  };
+  return (
+    <details className="my-1 px-2">
+      <summary className="cursor-pointer text-xs font-medium">Action approvals</summary>
+      {(failed || error) && <p role="alert" className="mt-2 text-xs text-destructive">Couldn’t update permissions. Try again.</p>}
+      {loading && <Loader2 className="mt-2 size-4 animate-spin" />}
+      <div className="divide-y divide-border">
+        {tools.map((tool) => (
+          <ApprovalChoice key={tool.mcpToolId} label={tool.toolName} description={tool.description?.slice(0, 180)}
+            mode={tool.approvalMode ?? "request"} busy={saving === tool.mcpToolId} disabled={!!saving || loading}
+            sensitive onChange={(mode) => void save(tool.mcpToolId, mode)} />
+        ))}
+      </div>
+    </details>
   );
 }

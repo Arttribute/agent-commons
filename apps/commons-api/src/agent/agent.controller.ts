@@ -570,12 +570,13 @@ export class AgentController {
   @OwnerOnly({ table: 'agent', personalTools: true })
   async addAgentTool(
     @Param('agentId') agentId: string,
-    @Body() body: { toolId: string; usageComments?: string },
+    @Body() body: { toolId: string; usageComments?: string; approvalMode?: string },
   ) {
     const tool = await this.agent.addAgentTool(
       agentId,
       body.toolId,
       body.usageComments,
+      body.approvalMode,
     );
     return { data: tool };
   }
@@ -588,6 +589,7 @@ export class AgentController {
     body: {
       usageComments?: string;
       isEnabled?: boolean;
+      approvalMode?: string;
       config?: Record<string, any>;
     },
   ) {

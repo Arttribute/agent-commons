@@ -176,7 +176,7 @@ const googleWorkspaceSeed = [
     id: "google:gmail",
     displayName: "Gmail",
     description:
-      "Search and read messages or send email after review.",
+      "Search and read messages or send email with your chosen approvals.",
     icon: "Mail",
     tags: ["email", "communication", "oauth"],
     scopes: [
@@ -199,13 +199,13 @@ const googleWorkspaceSeed = [
   {
     id: "google:calendar",
     displayName: "Google Calendar",
-    description: "List calendars, read events, and create events after review.",
+    description: "List calendars, read events, and create events on your primary calendar.",
     icon: "CalendarDays",
     tags: ["calendar", "scheduling", "oauth"],
     scopes: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-      "https://www.googleapis.com/auth/calendar.events.readonly",
-      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.events.owned.readonly",
+      "https://www.googleapis.com/auth/calendar.events.owned",
     ],
     docs: "https://developers.google.com/workspace/calendar/api/auth",
   },
@@ -351,7 +351,7 @@ export function buildToolCatalog(params: {
     const grants = grantedScopesFor(connections, GOOGLE_PROVIDER_ALIASES);
     const legacyScopes: Record<string, string[]> = {
       "google:drive": ["drive.readonly", "drive"],
-      "google:calendar": ["calendar.readonly", "calendar"],
+      "google:calendar": ["calendar.events", "calendar.events.readonly", "calendar.readonly", "calendar"],
       "google:sheets": ["spreadsheets", "drive.readonly", "drive"],
       "google:gmail": ["gmail.modify", "gmail.compose"],
     };

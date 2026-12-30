@@ -55,7 +55,7 @@ import {
 } from "@/components/agents/runtime-native-tooling";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
-import { AgentAction } from "@/components/tools/catalog/agent-action";
+import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
 import { creditLabel } from "@/lib/studio-pricing";
@@ -824,19 +824,14 @@ export function ToolsView({
   const isItemEnabled = (item: ToolCatalogItem) =>
     getAssignments(item).some((a) => a.isEnabled !== false);
 
-  const isToolEnabled = (toolId: string) => {
-    const assignment = agentTools.find((t) => t.toolId === toolId);
-    return Boolean(assignment && assignment.isEnabled !== false);
-  };
-
   /** Create-or-re-enable assignments for the given tools (API upserts). */
-  const upsertAssignments = async (toolIds: string[]) => {
+  const upsertAssignments = async (toolIds: string[], approvalMode?: ApprovalMode) => {
     const results: any[] = [];
     for (const toolId of toolIds) {
       const res = await fetch(`/api/agents/${agentId}/tools`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ toolId }),
+        body: JSON.stringify({ toolId, approvalMode }),
       });
       const data = await res.json();
       if (!res.ok || !data?.data) throw new Error("Could not enable the action.");
@@ -889,18 +884,13 @@ export function ToolsView({
     }
   };
 
-  /** Per-capability toggle for one tool inside a bundle (e.g. Gmail send). */
-  const setToolEnabled = async (toolId: string, enabled: boolean) => {
+  const changeApproval = async (toolId: string, approvalMode: ApprovalMode) => {
     setPermissionError("");
     setToggling(toolId);
     try {
-      if (enabled) {
-        await upsertAssignments([toolId]);
-      } else {
-        const assignment = agentTools.find((t) => t.toolId === toolId);
-        if (assignment)
-          await patchAssignments([assignment], { isEnabled: false });
-      }
+      const entry = agentTools.find((t) => t.toolId === toolId);
+      if (entry) await patchAssignments([entry], { approvalMode });
+      else await upsertAssignments([toolId], approvalMode);
     } catch {
       setPermissionError("Could not save agent access. Please try again.");
     } finally {
@@ -1127,17 +1117,17 @@ export function ToolsView({
                     {permissionError && <p role="alert" className="text-sm text-destructive">{permissionError}</p>}
                     {selectedItem.connectionMode === "oauth" ? (
                       <>
-                        <p className="text-xs text-muted-foreground">Choose actions for this agent in your private chats. Review changes before they run.</p>
+                        <p className="text-xs text-muted-foreground">Choose when this agent may use each action. Request pauses for your approval in private chat.</p>
                         <div className="divide-y divide-border">
                           {itemTools(selectedItem).map((tool) => (
                             <AgentAction
                               key={tool.toolId}
                               item={selectedItem}
                               tool={tool}
-                              enabled={isToolEnabled(tool.toolId)}
+                              assignment={agentTools.find((entry) => entry.toolId === tool.toolId)}
                               busy={toggling === tool.toolId}
                               disabled={Boolean(toggling)}
-                              onChange={(checked) => void setToolEnabled(tool.toolId, checked)}
+                              onChange={(mode) => void changeApproval(tool.toolId, mode)}
                             />
                           ))}
                         </div>

@@ -252,7 +252,7 @@ function McpQuickConnectDialog({
           <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
-        <p className="text-xs text-muted-foreground">The agent can send tool inputs to this server without asking again. Keep private data out of requests. Disconnect in the agent’s Tools settings.</p>
+        <p className="text-xs text-muted-foreground">New actions ask before sending inputs to this server. Set approvals or disconnect in the agent’s Tools settings.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>

@@ -41,10 +41,11 @@ INSERT INTO tool (
       "timeMax": "{timeMax}",
       "maxResults": "{maxResults}",
       "singleEvents": "true",
-      "orderBy": "startTime"
+      "orderBy": "startTime",
+      "fields": "items(id,summary,start,end,location,status)"
     },
     "authType": "oauth2",
-    "oauthScopes": ["https://www.googleapis.com/auth/calendar.events.readonly"],
+    "oauthScopes": ["https://www.googleapis.com/auth/calendar.events.owned.readonly"],
     "oauthProviderKey": "google_workspace"
   }'::jsonb,
   'platform',
@@ -91,7 +92,7 @@ INSERT INTO tool (
     },
     "authType": "oauth2",
     "requiresConfirmation": true,
-    "oauthScopes": ["https://www.googleapis.com/auth/calendar.events"],
+    "oauthScopes": ["https://www.googleapis.com/auth/calendar.events.owned"],
     "oauthProviderKey": "google_workspace"
   }'::jsonb,
   'platform',
@@ -152,7 +153,7 @@ INSERT INTO tool (
         "required": ["messageId"],
         "properties": {
           "messageId": { "type": "string", "description": "Gmail message id." },
-          "format": { "type": "string", "enum": ["metadata", "full", "minimal", "raw"], "default": "metadata" }
+          "format": { "type": "string", "enum": ["metadata", "full"], "default": "metadata" }
         }
       }
     }
@@ -339,7 +340,7 @@ INSERT INTO tool (
     "baseUrl": "https://www.googleapis.com",
     "path": "/calendar/v3/users/me/calendarList",
     "method": "GET",
-    "queryParams": { "maxResults": "{maxResults}" },
+    "queryParams": { "maxResults": "{maxResults}", "fields": "items(id,summary,primary)" },
     "authType": "oauth2",
     "oauthScopes": ["https://www.googleapis.com/auth/calendar.calendarlist.readonly"],
     "oauthProviderKey": "google_workspace"
@@ -383,13 +384,49 @@ UPDATE tool SET schema = jsonb_set(schema, '{function,description}', to_jsonb(
 WHERE owner_type = 'platform' AND api_spec->>'authType' = 'oauth2'
   AND schema #>> '{function,description}' ILIKE '%confirmed=true%';
 
+-- Disabled assignments remain disabled. Existing enabled assignments default
+-- to review for writes and automatic for reads until the owner chooses a mode.
+ALTER TABLE agent_tool ADD COLUMN IF NOT EXISTS approval_mode text
+  CHECK (approval_mode IN ('request', 'automatic'));
+ALTER TABLE mcp_tool ADD COLUMN IF NOT EXISTS approval_mode text NOT NULL DEFAULT 'request'
+  CHECK (approval_mode IN ('never', 'request', 'automatic'));
+
 CREATE TABLE IF NOT EXISTS connector_review (
   review_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id text NOT NULL,
-  connection_id uuid NOT NULL REFERENCES oauth_connection(connection_id) ON DELETE CASCADE,
-  assignment_id uuid NOT NULL REFERENCES agent_tool(id) ON DELETE CASCADE,
+  connection_id uuid REFERENCES oauth_connection(connection_id) ON DELETE CASCADE,
+  assignment_id uuid REFERENCES agent_tool(id) ON DELETE CASCADE,
+  mcp_tool_id uuid REFERENCES mcp_tool(mcp_tool_id) ON DELETE CASCADE,
+  CHECK ((mcp_tool_id IS NULL AND connection_id IS NOT NULL AND assignment_id IS NOT NULL)
+      OR (mcp_tool_id IS NOT NULL AND connection_id IS NULL AND assignment_id IS NULL)),
   payload jsonb NOT NULL,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes'
 );
 CREATE INDEX IF NOT EXISTS connector_review_expiry ON connector_review(expires_at);
 ALTER TABLE connector_review ENABLE ROW LEVEL SECURITY;
+
+-- Revoking or changing access also discards pending actions. A changed
+-- server connection must never inherit an automatic grant for a new target.
+CREATE OR REPLACE FUNCTION invalidate_connector_reviews() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'agent_tool' THEN
+    DELETE FROM connector_review WHERE assignment_id = NEW.id;
+  ELSIF TG_TABLE_NAME = 'mcp_server' THEN
+    DELETE FROM mcp_tool WHERE server_id = NEW.server_id;
+  ELSE
+    DELETE FROM connector_review WHERE mcp_tool_id = NEW.mcp_tool_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER agent_tool_review_reset
+AFTER UPDATE OF is_enabled, approval_mode ON agent_tool FOR EACH ROW
+EXECUTE FUNCTION invalidate_connector_reviews();
+CREATE OR REPLACE TRIGGER mcp_tool_review_reset
+AFTER UPDATE OF approval_mode ON mcp_tool FOR EACH ROW
+EXECUTE FUNCTION invalidate_connector_reviews();
+CREATE OR REPLACE TRIGGER mcp_connection_review_reset
+AFTER UPDATE OF connection_config ON mcp_server FOR EACH ROW
+WHEN (OLD.connection_config IS DISTINCT FROM NEW.connection_config)
+EXECUTE FUNCTION invalidate_connector_reviews();

@@ -146,7 +146,7 @@ function OAuthConnectContent() {
         // eslint-disable-next-line @next/next/no-img-element
         <img src={provider.logoUrl} alt="" className="mb-4 h-10 w-10 rounded-[10px]" />
       )}
-      <AuthTitle description="Your agents use this connection when a tool needs it. You can disconnect at any time in Settings.">
+      <AuthTitle description="Choose which actions each agent can use. Disconnect at any time in Studio → Tools.">
         Connect {toolLabel || provider.displayName}
       </AuthTitle>
       {status === "unauthenticated" && (

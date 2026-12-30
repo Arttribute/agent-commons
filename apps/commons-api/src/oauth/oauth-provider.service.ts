@@ -55,8 +55,8 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
       drive: ['https://www.googleapis.com/auth/drive.metadata.readonly'],
       calendar: [
         'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-        'https://www.googleapis.com/auth/calendar.events.readonly',
-        'https://www.googleapis.com/auth/calendar.events',
+        'https://www.googleapis.com/auth/calendar.events.owned.readonly',
+        'https://www.googleapis.com/auth/calendar.events.owned',
       ],
       gmail: [
         'https://www.googleapis.com/auth/gmail.readonly',

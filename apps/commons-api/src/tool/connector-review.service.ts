@@ -2,7 +2,9 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { EncryptionService } from '~/modules/encryption';
-import { hasToolScopes, isPlatformConnector } from '~/oauth/connector-policy';
+import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
+import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
+import { agentApproval, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
 import { OAuthConnectionService } from '~/oauth/oauth-connection.service';
 import { ToolInvocationService } from './tool-invocation.service';
 import { ToolService } from './tool.service';
@@ -12,6 +14,7 @@ type StoredReview = {
   review_id: string;
   connection_id: string;
   assignment_id: string;
+  mcp_tool_id?: string;
   payload: ReturnType<EncryptionService['encrypt']>;
   expires_at: Date;
 };
@@ -26,6 +29,7 @@ export class ConnectorReviewService {
     private readonly connections: OAuthConnectionService,
     private readonly tools: ToolService,
     private readonly invocation: ToolInvocationService,
+    private readonly mcp: McpToolDiscoveryService,
   ) {}
 
   private cleanup?: NodeJS.Timeout;
@@ -60,8 +64,23 @@ export class ConnectorReviewService {
       insert into connector_review (owner_id, connection_id, assignment_id, payload)
       values (${ownerId}, ${connection.connectionId}, ${assignmentId}, ${payload}::jsonb)
       returning review_id`);
+    return this.pending(row.review_id);
+  }
+
+  async proposeMcp(ownerId: string, agentId: string, tool: McpToolResponseDto, args: Record<string, unknown>) {
+    const data = JSON.stringify({ agentId, serverId: tool.serverId, name: tool.toolName, args, schema: tool.inputSchema });
+    if (data.length > 32000) throw new BadRequestException('This action is too large to review.');
+    const payload = JSON.stringify(this.encryption.encrypt(data));
+    const [row] = await this.db.execute<{ review_id: string }>(sql`
+      insert into connector_review (owner_id, mcp_tool_id, payload)
+      values (${ownerId}, ${tool.mcpToolId}, ${payload}::jsonb)
+      returning review_id`);
+    return this.pending(row.review_id);
+  }
+
+  private pending(id: string) {
     return {
-      connectorReviewId: row.review_id, requiresConfirmation: true,
+      connectorReviewId: id, requiresConfirmation: true,
       message: 'Waiting for the user to review the action in chat. It has not run. Do not retry it.',
     };
   }
@@ -76,13 +95,28 @@ export class ConnectorReviewService {
     if (action === 'reject') return { status: 'rejected' };
 
     const { encryptedValue, iv, tag } = row.payload;
-    const { name, args, spec }: Review = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+    const stored = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+    if (row.mcp_tool_id) {
+      const { agentId, serverId, name, args, schema } = stored;
+      const agent = await this.db.query.agent.findFirst({ where: (a) => eq(a.agentId, agentId) });
+      if ((agent?.ownerUserId || agent?.owner)?.toLowerCase() !== ownerId.toLowerCase()) throw new ForbiddenException();
+      const actions = await this.mcp.getToolsByOwner({ ownerId: agentId, ownerType: 'agent' });
+      const current = actions.find((t) => t.mcpToolId === row.mcp_tool_id);
+      if (!current || current.approvalMode !== 'request' || current.serverId !== serverId ||
+          current.toolName !== name || JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
+        throw new ForbiddenException('This MCP action or its permissions have changed.');
+      }
+      if (select) return { id, title: name, account: current.serverName, args, expiresAt: row.expires_at };
+      const result = await this.mcp.invokeTool({ serverId, toolName: name, args });
+      return { status: 'completed', result };
+    }
+    const { name, args, spec }: Review = stored;
     const tool = await this.tools.getToolByName(name);
     const assignment = await this.db.query.agentTool.findFirst({
       where: (t) => eq(t.id, row.assignment_id),
     });
     if (!assignment?.isEnabled || assignment.toolId !== tool.toolId || !isPlatformConnector(tool) ||
-        !tool.apiSpec?.oauthProviderKey || JSON.stringify(tool.apiSpec) !== JSON.stringify(spec)) {
+        !tool.apiSpec?.oauthProviderKey || agentApproval(assignment, tool.apiSpec) !== 'request' || JSON.stringify(tool.apiSpec) !== JSON.stringify(spec)) {
       throw new ForbiddenException('This action or its permissions have changed.');
     }
     const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
@@ -96,9 +130,9 @@ export class ConnectorReviewService {
         args, expiresAt: row.expires_at,
       };
     }
-    await this.invocation.invokeDynamicTool(tool.apiSpec, args, {
+    const result = await this.invocation.invokeDynamicTool(tool.apiSpec, args, {
       sessionInitiator: ownerId, expectedConnectionId: row.connection_id, approved: true,
     });
-    return { status: 'completed' };
+    return { status: 'completed', result: needsReview(tool.apiSpec) ? undefined : result };
   }
 }

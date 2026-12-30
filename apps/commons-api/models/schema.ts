@@ -1999,6 +1999,7 @@ export const agentTool = pgTable(
 
     // Configuration
     usageComments: text('usage_comments'),
+    approvalMode: text('approval_mode').$type<'request' | 'automatic'>(),
     isEnabled: pgBoolean('is_enabled').default(true),
 
     // Custom configuration per agent
@@ -3422,6 +3423,7 @@ export const mcpTool = pgTable('mcp_tool', {
   }>(),
 
   // Metadata
+  approvalMode: text('approval_mode').$type<'never' | 'request' | 'automatic'>().notNull().default('request'),
   isActive: pgBoolean('is_active').default(true),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   usageCount: integer('usage_count').default(0),

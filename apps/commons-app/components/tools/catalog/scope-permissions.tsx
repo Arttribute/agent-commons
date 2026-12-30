@@ -19,22 +19,22 @@ const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": {
     label: "List calendars", hint: "See the calendars you subscribe to",
   },
-  "https://www.googleapis.com/auth/calendar.events.readonly": {
-    label: "Read events", hint: "See event details across calendars",
+  "https://www.googleapis.com/auth/calendar.events.owned.readonly": {
+    label: "Read events", hint: "See event details on calendars you own. This action reads your primary calendar.",
   },
   "https://www.googleapis.com/auth/spreadsheets.readonly": {
     label: "Read spreadsheets", hint: "Read cells in any spreadsheet you can access",
   },
   oauth: { label: "Connect account", hint: "Authorize access to your HubSpot account" },
   "crm.objects.contacts.read": { label: "Read contacts and notes", hint: "Find CRM contacts and their notes" },
-  "crm.objects.contacts.write": { label: "Manage contacts and notes", hint: "Create or update CRM contacts and notes after approval" },
+  "crm.objects.contacts.write": { label: "Manage contacts and notes", hint: "Create or update CRM contacts and notes" },
   "tweet.read": {
     label: "Read posts",
     hint: "Read posts visible to the connected X account",
   },
   "tweet.write": {
     label: "Publish posts",
-    hint: "Publish, reply to, quote, and delete posts after confirmation",
+    hint: "Publish, reply to, quote, and delete posts",
   },
   "users.read": {
     label: "Read profiles",
@@ -68,9 +68,9 @@ const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
     label: "Read calendar",
     hint: "Check availability and list events",
   },
-  "https://www.googleapis.com/auth/calendar.events": {
+  "https://www.googleapis.com/auth/calendar.events.owned": {
     label: "Manage events",
-    hint: "Google grants access to view, edit and delete events. This action creates events after review.",
+    hint: "Google grants access to view, edit and delete events on calendars you own. This action creates events on your primary calendar.",
   },
   "https://www.googleapis.com/auth/documents": {
     label: "Read & write Docs",

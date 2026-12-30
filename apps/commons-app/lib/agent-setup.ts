@@ -122,11 +122,11 @@ const actionScopes: Record<string, string[]> = {
   google_gmail_send_message: ["gmail.send", "gmail.compose", "gmail.modify"],
   google_gmail_search_messages: ["gmail.readonly", "gmail.modify"],
   google_gmail_get_message: ["gmail.readonly", "gmail.modify"],
-  google_calendar_create_event: ["calendar.events", "calendar"],
+  google_calendar_create_event: ["calendar.events.owned", "calendar.events", "calendar"],
   google_calendar_list_calendars: ["calendar.calendarlist.readonly", "calendar.readonly", "calendar"],
   google_drive_search_files: ["drive.metadata.readonly", "drive.readonly", "drive"],
   google_sheets_get_values: ["spreadsheets.readonly", "spreadsheets", "drive.readonly", "drive"],
-  google_calendar_list_events: ["calendar.events.readonly", "calendar.readonly", "calendar.events", "calendar"],
+  google_calendar_list_events: ["calendar.events.owned.readonly", "calendar.events.owned", "calendar.events.readonly", "calendar.readonly", "calendar.events", "calendar"],
 };
 
 export function canUseAction(item: ToolCatalogItem, tool: Tool) {

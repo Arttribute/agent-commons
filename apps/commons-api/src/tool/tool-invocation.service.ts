@@ -22,7 +22,7 @@ export interface DynamicInvocationContext {
   /** Wallet address of the user who started the conversation/session. */
   sessionInitiator?: string;
   expectedConnectionId?: string;
-  /** Set by the authenticated review handler after consuming the pending action. */
+  /** Set by the server from a stored automatic grant or a single-use approval. */
   approved?: boolean;
 }
 
@@ -74,6 +74,22 @@ export class ToolInvocationService {
         if (value !== '') url.searchParams.set(k, value);
       }
     }
+    const google = oauth && apiSpec.oauthProviderKey === 'google_workspace';
+    const message = google && path === '/gmail/v1/users/me/messages/{messageId}';
+    if (google && method.toUpperCase() === 'GET') {
+      if (['/gmail/v1/users/me/messages', '/drive/v3/files'].includes(path) && !url.searchParams.get('q')?.trim()) {
+        throw new BadRequestException('Specify a search query.');
+      }
+      for (const key of ['maxResults', 'pageSize']) {
+        if (queryParams?.[key]) {
+          const limit = Number(url.searchParams.get(key));
+          url.searchParams.set(key, String(Number.isInteger(limit) && limit > 0 ? Math.min(50, limit) : 10));
+        }
+      }
+      if (message) {
+        url.searchParams.set('format', parsedArgs.format === 'full' ? 'full' : 'metadata');
+      }
+    }
     finalUrl = url.toString();
 
     // 2) Build request body for non-GET.
@@ -94,7 +110,7 @@ export class ToolInvocationService {
       method: string;
       headers: Record<string, string>;
       body?: any;
-    } = { url: finalUrl, method, headers: headers ?? {}, body: requestBody };
+    } = { url: finalUrl, method, headers: oauth && requestBody ? { ...headers, 'Content-Type': 'application/json' } : headers ?? {}, body: requestBody };
 
     // 3) Inject OAuth token if required.
     if (apiSpec.authType === 'oauth2' && apiSpec.oauthProviderKey) {
@@ -134,7 +150,9 @@ export class ToolInvocationService {
         `Upstream API error (${response.status} ${response.statusText}): ${detail}`,
       );
     }
-    return response.status === 204 ? { success: true } : await response.json();
+    if (response.status === 204) return { success: true };
+    const data = await response.json();
+    return message ? gmailMessage(data, parsedArgs.format === 'full') : data;
   }
 
   /** Pull a human-readable error message out of an upstream API response. */
@@ -276,4 +294,25 @@ export class ToolInvocationService {
     }
     return template;
   }
+}
+
+// Strip delivery headers, authentication traces, raw MIME and attachments.
+// Only an explicit full read includes the plain text part of a message.
+export function gmailMessage(data: any, full: boolean) {
+  const headers = (data.payload?.headers ?? [])
+    .filter((header: any) => /^(from|to|date|subject)$/i.test(header.name))
+    .map(({ name, value }: any) => ({ name, value }));
+  function plain(part: any, depth = 0): string | undefined {
+    if (!part || depth > 8 || part.filename || part.body?.attachmentId) return;
+    if (part.mimeType === 'text/plain' && typeof part.body?.data === 'string') {
+      return Buffer.from(part.body.data.slice(0, 32000), 'base64url').toString('utf8');
+    }
+    if (part.mimeType?.startsWith('multipart/')) {
+      for (const child of part.parts ?? []) {
+        const text = plain(child, depth + 1);
+        if (text) return text;
+      }
+    }
+  }
+  return { id: data.id, headers, ...(full && { text: plain(data.payload) ?? data.snippet }) };
 }

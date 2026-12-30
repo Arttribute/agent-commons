@@ -1,5 +1,5 @@
 import { ConnectorReviewService } from '~/tool/connector-review.service';
-import { isPlatformConnector, needsReview } from '~/oauth/connector-policy';
+import { isPlatformConnector, agentApproval } from '~/oauth/connector-policy';
 // src/agent/agent-tools.controller.ts
 import { TypedBody } from '@nestia/core';
 import {
@@ -137,6 +137,10 @@ export class AgentToolsController {
         if (caller !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
           throw new ForbiddenException('Only the agent owner can use these MCP connections.');
         }
+        if (mcpTool.approvalMode === 'never') throw new ForbiddenException('This action is disabled.');
+        if (mcpTool.approvalMode !== 'automatic') {
+          return this.reviews.proposeMcp(caller, agentId, mcpTool, args);
+        }
         return this.mcpToolDiscovery.invokeTool({
           serverId: mcpTool.serverId, toolName: mcpTool.toolName, args,
         });
@@ -162,10 +166,12 @@ export class AgentToolsController {
         if (sessionInitiator !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
           throw new ForbiddenException('Only the agent owner can use account actions.');
         }
-        if (needsReview(dbTool.apiSpec)) {
+        const approval = agentApproval(assignment, dbTool.apiSpec);
+        if (approval === 'never') throw new ForbiddenException('This action is disabled.');
+        if (approval === 'request') {
           return this.reviews.propose(sessionInitiator, assignment.id, dbTool, args);
         }
-        return this.toolInvocation.invokeDynamicTool(dbTool.apiSpec, args, { sessionInitiator });
+        return this.toolInvocation.invokeDynamicTool(dbTool.apiSpec, args, { sessionInitiator, approved: approval === 'automatic' });
       }
 
       if (toolId || dbTool) {

@@ -72,16 +72,19 @@ Use only synthetic test data for demonstrations. The API skips the separate
 tool execution log for connected actions.
 
 - An OAuth agent action requires a private session owned by the agent owner
-  and an enabled assignment. A workflow cannot confirm a write by setting
-  `confirmed`. Review supported writes in chat and approve once or decline.
-  Reviews expire in ten minutes and store encrypted inputs. Removing the
-  assignment or disconnecting the account invalidates pending requests.
+  and an enabled assignment. Never blocks the action. Request opens a one-time
+  review in private chat, including for reads. Automatic permits execution
+  without a prompt. Only choose it for trusted actions. An agent workflow
+  cannot grant itself approval by setting `confirmed`. Requests expire in ten
+  minutes and store encrypted inputs. Changing the assignment invalidates
+  pending requests. Existing grants default to Request for writes and Automatic
+  for reads. New OAuth assignments start off in the picker.
 - GitHub profile access uses `read:user`. The optional `repo` permission gives
   broad read and write access to public and private repositories. Start with
   the profile and use an isolated test repository for the remaining checks.
 - Gmail search and retrieval use `gmail.readonly` and sending uses `gmail.send`.
-  Calendar uses `calendar.calendarlist.readonly`, `calendar.events.readonly`
-  and `calendar.events`. Drive search uses `drive.metadata.readonly` and Sheets
+  Calendar uses `calendar.calendarlist.readonly`, `calendar.events.owned.readonly`
+  and `calendar.events.owned`. Drive search uses `drive.metadata.readonly` and Sheets
   reads use `spreadsheets.readonly`. Google also supplies identity via `openid`
   and `email`. All four tools share one grant. Keep testing in a separate
   Google project. Review [restricted scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
@@ -90,8 +93,9 @@ tool execution log for connected actions.
   using HTTPS. A custom endpoint should be trusted to receive tool arguments.
   Use its separate credential field. New or replaced configurations are
   encrypted. Re-save legacy configurations and rotate any old credentials.
-  A remote MCP server controls what its tools do. The native OAuth review
-  mechanism does not apply to arbitrary remote tools.
+  A remote MCP server controls what its tools do. Its actions default to
+  Request. Expand Action approvals under the agent’s MCP server to change
+  each action individually. Changing the server endpoint resets discovery.
 
 ## End-to-end smoke test
 

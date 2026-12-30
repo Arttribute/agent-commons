@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 const google = 'https://www.googleapis.com/auth/';
 const alternatives: Record<string, string[]> = {
@@ -6,6 +6,8 @@ const alternatives: Record<string, string[]> = {
   'gmail.send': ['gmail.compose', 'gmail.modify'],
   'drive.metadata.readonly': ['drive.readonly', 'drive'],
   'spreadsheets.readonly': ['spreadsheets', 'drive.readonly', 'drive'],
+  'calendar.events.owned': ['calendar.events', 'calendar'],
+  'calendar.events.owned.readonly': ['calendar.events.owned', 'calendar.events.readonly', 'calendar.events', 'calendar.readonly', 'calendar'],
   'calendar.events.readonly': ['calendar.events', 'calendar.readonly', 'calendar'],
   'calendar.calendarlist.readonly': ['calendar.readonly', 'calendar'],
   'calendar.events': ['calendar'],
@@ -53,4 +55,20 @@ export function needsReview(spec: {
 export function isPlatformConnector(tool: any) {
   return tool?.ownerType === 'platform' && tool.visibility === 'platform' &&
     tool.apiSpec?.authType === 'oauth2' && !!tool.apiSpec.oauthProviderKey;
+}
+
+export type ApprovalMode = 'never' | 'request' | 'automatic';
+
+export function parseApprovalMode(value: unknown): ApprovalMode {
+  if (value === 'never' || value === 'request' || value === 'automatic') return value;
+  throw new BadRequestException('Choose Never, Request or Automatic.');
+}
+
+export function agentApproval(
+  assignment: { isEnabled: boolean | null; approvalMode?: string | null },
+  spec: Parameters<typeof needsReview>[0],
+): ApprovalMode {
+  if (!assignment.isEnabled) return 'never';
+  if (assignment.approvalMode == null) return needsReview(spec) ? 'request' : 'automatic';
+  return parseApprovalMode(assignment.approvalMode);
 }

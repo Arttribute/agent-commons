@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { parseApprovalMode } from '~/oauth/connector-policy';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '~/modules/database/database.service';
 import { McpServerService } from './mcp-server.service';
@@ -93,6 +95,10 @@ export class McpToolDiscoveryService {
               displayName: mcpTool.name,
               description: mcpTool.description || null,
               inputSchema: mcpTool.inputSchema,
+              ...(!isDeepStrictEqual(existing.inputSchema, mcpTool.inputSchema) ||
+                  existing.description !== (mcpTool.description || null)
+                ? { approvalMode: existing.approvalMode === 'automatic' ? 'request' as const : existing.approvalMode }
+                : {}),
               updatedAt: new Date(),
             })
             .where(eq(schema.mcpTool.mcpToolId, existing.mcpToolId));
@@ -229,6 +235,13 @@ export class McpToolDiscoveryService {
   /**
    * Invoke an MCP tool
    */
+  async setApproval(id: string, mode: unknown) {
+    const approvalMode = parseApprovalMode(mode);
+    await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
+      .where(eq(schema.mcpTool.mcpToolId, id));
+    return this.getTool(id);
+  }
+
   async invokeTool(params: {
     serverId: string;
     toolName: string;
@@ -456,6 +469,7 @@ export class McpToolDiscoveryService {
       description: tool.description,
       inputSchema: tool.inputSchema as any,
       isActive: tool.isActive || false,
+      approvalMode: tool.approvalMode,
       usageCount: tool.usageCount || 0,
       lastUsedAt: tool.lastUsedAt,
       createdAt: tool.createdAt,

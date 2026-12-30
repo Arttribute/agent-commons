@@ -35,7 +35,7 @@ test("available scopes cover implemented actions without asking for full Drive o
   const items = catalog();
   const scopes = items.filter((item) => item.category === "google_workspace").flatMap((item) => item.oauthScopes);
   assert.deepEqual(scopes.sort(), ["gmail.send", "gmail.readonly", "spreadsheets.readonly",
-    "drive.metadata.readonly", "calendar.events.readonly", "calendar.calendarlist.readonly", "calendar.events"]
+    "drive.metadata.readonly", "calendar.events.owned.readonly", "calendar.calendarlist.readonly", "calendar.events.owned"]
     .map((key) => google + key).sort());
   assert.deepEqual(items.find((item) => item.id === "oauth:github").oauthScopes, ["read:user", "repo"]);
   assert.ok(items.filter((item) => item.mcpTemplate).every(({ mcpTemplate }) =>

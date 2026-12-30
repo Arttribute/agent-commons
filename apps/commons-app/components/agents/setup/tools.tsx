@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { canUseAction } from "@/lib/agent-setup";
-import { AgentAction } from "@/components/tools/catalog/agent-action";
+import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
@@ -14,7 +14,7 @@ import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import type { SetupQuestionProps } from "./agent-setup-chat";
 import { SetupActions } from "./actions";
 
-type Assignment = { id: string; toolId: string; isEnabled?: boolean };
+type Assignment = { id: string; toolId: string; isEnabled?: boolean; approvalMode?: ApprovalMode };
 const suggested = ["google:gmail", "oauth:slack", "oauth:github"];
 const priority = (id: string) => (suggested.includes(id) ? suggested.indexOf(id) : suggested.length);
 const actions = (item: ToolCatalogItem) => (item.tools?.length ? item.tools : item.tool ? [item.tool] : []);
@@ -90,19 +90,19 @@ function CloudTools({
   }
 
   const enabled = (id: string) => assigned.find((a) => a.toolId === id && a.isEnabled !== false);
-  async function toggle(toolId: string) {
+  async function setApproval(toolId: string, approvalMode: ApprovalMode) {
     if (busy) return;
-    const existing = enabled(toolId);
+    const existing = assigned.find((entry) => entry.toolId === toolId);
     setError("");
     setBusy(toolId);
     try {
       const response = await fetch(existing ? `/api/agents/tools/${encodeURIComponent(existing.id)}` : endpoint, {
         method: existing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(existing ? { isEnabled: false } : { toolId }),
+        body: JSON.stringify(existing ? { approvalMode } : { toolId, approvalMode }),
       });
       const result = (await response.json()).data;
-      if (!response.ok || result?.toolId !== toolId || (result.isEnabled !== false) === Boolean(existing))
+      if (!response.ok || result?.toolId !== toolId || (result.isEnabled !== false) === (approvalMode === "never") || (approvalMode !== "never" && result.approvalMode !== approvalMode))
         throw new Error();
       setAssigned((prev) => [...prev.filter((a) => a.toolId !== toolId), result]);
       onToolsChange?.();
@@ -219,9 +219,9 @@ function CloudTools({
                                       key={tool.toolId}
                                       tool={tool}
                                       item={item}
-                                      enabled={Boolean(enabled(tool.toolId))}
+                                      assignment={enabled(tool.toolId)}
                                       busy={busy === tool.toolId}
-                                      onChange={() => void toggle(tool.toolId)}
+                                      onChange={(mode) => void setApproval(tool.toolId, mode)}
                                     />
                                   ))}
                                 </fieldset>

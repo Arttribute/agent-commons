@@ -25,11 +25,13 @@ type Preview = { id: string; title: string; account?: string; args: Record<strin
 export function ConnectorReview({ id }: { id: string }) {
   const [preview, setPreview] = useState<Preview>();
   const [status, setStatus] = useState("");
+  const [result, setResult] = useState<string>();
   const [busy, setBusy] = useState(false);
   const path = `/api/connected-apps/reviews/${id}`;
   useEffect(() => {
     const controller = new AbortController();
     setStatus("");
+    setResult(undefined);
     setPreview(undefined);
     void fetch(path, { cache: "no-store", signal: controller.signal }).then(async (response) => {
       if (!response.ok) return;
@@ -56,6 +58,8 @@ export function ConnectorReview({ id }: { id: string }) {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
       });
       if (!response.ok) throw new Error();
+      const outcome = await response.json();
+      if (outcome.result != null) setResult(JSON.stringify(outcome.result, null, 2).slice(0, 12000));
       setStatus(action === "approve" ? "Action completed." : "Action declined.");
     } catch {
       setStatus("Could not confirm the result. Check the app before trying again.");
@@ -65,7 +69,18 @@ export function ConnectorReview({ id }: { id: string }) {
     }
   }
 
-  if (status) return <p role="status" className="my-2 text-sm">{status}</p>;
+  if (status) return (
+    <div className="my-2 min-w-0 text-sm">
+      <p role="status">{status}</p>
+      {result && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">View private result</summary>
+          <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs">{result}</pre>
+          <button className="mt-1 text-xs underline" onClick={() => setResult(undefined)}>Dismiss result</button>
+        </details>
+      )}
+    </div>
+  );
   if (!preview) return null;
   return (
     <section className="my-3 min-w-0 space-y-3 rounded-xl border border-border bg-background p-4">

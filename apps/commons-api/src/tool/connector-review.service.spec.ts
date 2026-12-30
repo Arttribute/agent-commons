@@ -1,4 +1,5 @@
 import { ConnectorReviewService } from './connector-review.service';
+jest.mock('~/mcp/mcp-tool-discovery.service', () => ({ McpToolDiscoveryService: class {} }));
 jest.mock('./tool.service', () => ({ ToolService: class {} }));
 
 describe('Agent action reviews', () => {
@@ -15,7 +16,7 @@ describe('Agent action reviews', () => {
     const invoke = jest.fn();
     const service = new ConnectorReviewService(db as any, encryption as any,
       { getConnectionByOwner: async () => connection } as any, { getToolByName: async () => tool } as any,
-      { invokeDynamicTool: invoke } as any);
+      { invokeDynamicTool: invoke } as any, {} as any);
     const pending = [{ review_id: 'one', connection_id: 'c', assignment_id: 'assignment', payload: {} }];
     return { service, pending, connection, invoke, execute, tool, assignment, encryption };
   };

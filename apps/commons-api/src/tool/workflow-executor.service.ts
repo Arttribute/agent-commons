@@ -1,4 +1,4 @@
-import { isPlatformConnector } from '~/oauth/connector-policy';
+import { agentApproval, isPlatformConnector } from '~/oauth/connector-policy';
 import {
   Injectable,
   Logger,
@@ -1739,7 +1739,14 @@ export class WorkflowExecutorService {
           const assignment = await this.db.query.agentTool.findFirst({
             where: (t) => and(eq(t.agentId, agentId), eq(t.toolId, tool.toolId), eq(t.isEnabled, true)),
           });
-          if (!assignment) throw new Error('Enable this action for the agent first.');
+          if (!assignment || agentApproval(assignment, tool.apiSpec) !== 'automatic') {
+            throw new Error('This action requires approval in a private chat or is disabled.');
+          }
+          const agent = await this.db.query.agent.findFirst({ where: (a) => eq(a.agentId, agentId) });
+          if ((agent?.ownerUserId || agent?.owner)?.toLowerCase() !== userId.toLowerCase()) {
+            throw new Error('Only the agent owner can use connected accounts.');
+          }
+          return this.toolInvocation.invokeDynamicTool(tool.apiSpec, cleanInputs, { sessionInitiator: userId, approved: true });
         }
       }
       return this.toolInvocation.invokeDynamicTool(tool.apiSpec, cleanInputs, { sessionInitiator: userId });

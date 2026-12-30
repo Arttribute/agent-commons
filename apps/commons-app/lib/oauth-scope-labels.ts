@@ -6,6 +6,8 @@ const GOOGLE_SCOPES: Record<string, string> = {
   "gmail.labels": "Manage your email labels",
   "calendar": "See and edit your calendar",
   "calendar.readonly": "See your calendar",
+  "calendar.events.owned": "See, create, change and delete events on calendars you own",
+  "calendar.events.owned.readonly": "See events on calendars you own",
   "calendar.events": "See and edit your calendar events",
   "calendar.events.readonly": "See your calendar events",
   "drive": "See and edit all your Drive files",

@@ -1,4 +1,4 @@
-import { assertProviderDestination, hasToolScopes, needsReview } from './connector-policy';
+import { agentApproval, assertProviderDestination, hasToolScopes, needsReview } from './connector-policy';
 import { OAuthTokenInjectionService } from './oauth-token-injection.service';
 import { OAuthFlowService } from './oauth-flow.service';
 import { ToolInvocationService } from '~/tool/tool-invocation.service';
@@ -11,7 +11,20 @@ describe('Connector boundaries', () => {
     expect(hasToolScopes([google + 'gmail.readonly'], [google + 'gmail.send'])).toBe(false);
     expect(hasToolScopes([google + 'drive.readonly'], [google + 'drive.metadata.readonly'])).toBe(true);
     expect(hasToolScopes([google + 'calendar.readonly'], [google + 'calendar.events'])).toBe(false);
+    expect(hasToolScopes([google + 'calendar.events.owned.readonly'], [google + 'calendar.events.owned'])).toBe(false);
+    expect(hasToolScopes([google + 'calendar.events.owned'], [google + 'calendar.events.owned.readonly'])).toBe(true);
+    expect(hasToolScopes([google + 'calendar.events'], [google + 'calendar.events.owned'])).toBe(true);
     expect(hasToolScopes(['read'], ['read', 'write'])).toBe(false);
+  });
+
+  it('uses the owner choice for reads and writes and denies invalid policies', () => {
+    for (const method of ['GET', 'POST']) {
+      expect(agentApproval({ isEnabled: false, approvalMode: 'automatic' }, { method })).toBe('never');
+      expect(agentApproval({ isEnabled: true, approvalMode: 'request' }, { method })).toBe('request');
+      expect(agentApproval({ isEnabled: true, approvalMode: 'automatic' }, { method })).toBe('automatic');
+      expect(() => agentApproval({ isEnabled: true, approvalMode: 'yes' }, { method })).toThrow();
+    }
+    expect(agentApproval({ isEnabled: true }, { method: 'POST' })).toBe('request');
   });
 
   it('limits token delivery to the provider origin and rejects embedded credentials', () => {
