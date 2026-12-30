@@ -1,4 +1,4 @@
-import { agentApproval, assertProviderDestination, hasToolScopes, needsReview } from './connector-policy';
+import { agentApproval, assertProviderDestination, hasToolScopes, needsReview, pendingWorkspaceScopes } from './connector-policy';
 import { OAuthTokenInjectionService } from './oauth-token-injection.service';
 import { OAuthFlowService } from './oauth-flow.service';
 import { ToolInvocationService } from '~/tool/tool-invocation.service';
@@ -59,6 +59,32 @@ describe('Connector boundaries', () => {
     expect(needsReview({ ...spec, method: 'GET' })).toBe(false);
     for (const key of ['to', 'cc', 'bcc']) {
       expect(() => service.applyBodyTransform('gmailRawMessage', { to: 'demo@example.org', [key]: 'a@example.org\r\nX-Test: demo' })).toThrow();
+    }
+  });
+
+  it('holds new unverified Workspace grants on the public site without changing sign-in or existing access', async () => {
+    const scopes = ['openid', 'email', google + 'calendar.calendarlist.readonly', google + 'drive.metadata.readonly', google + 'gmail.send'];
+    const origin = 'https://www.agentcommons.io';
+    expect(pendingWorkspaceScopes('google_workspace', scopes, origin)).toEqual(scopes.slice(3));
+    expect(pendingWorkspaceScopes('google', scopes, origin + '/')).toEqual(scopes.slice(3));
+    expect(pendingWorkspaceScopes('google_oauth', scopes, 'https://staging.agentcommons.io')).toEqual([]);
+    expect(pendingWorkspaceScopes('github', ['repo'], origin)).toEqual([]);
+    expect(hasToolScopes(scopes, [google + 'gmail.send'])).toBe(true);
+
+    const old = process.env.APP_ORIGIN;
+    try {
+      process.env.APP_ORIGIN = origin;
+      const state = { createState: jest.fn() };
+      const service = new OAuthFlowService({
+        getProvider: async () => ({ providerKey: 'google_workspace', isActive: true, scopes: { default: scopes } }),
+      } as any, {} as any, state as any);
+      const params = { providerKey: 'google_workspace', userId: 'demo', redirectUri: 'https://staging.agentcommons.io/test' };
+      await expect(service.initiateFlow(params)).rejects.toThrow(/verification is pending/);
+      await expect(service.initiateFlow({ ...params, requestedScopes: [scopes[2], scopes[3]] })).rejects.toThrow(/verification is pending/);
+      expect(state.createState).not.toHaveBeenCalled();
+    } finally {
+      if (old === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = old;
     }
   });
 

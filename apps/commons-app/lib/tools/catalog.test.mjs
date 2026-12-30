@@ -41,3 +41,21 @@ test("available scopes cover implemented actions without asking for full Drive o
   assert.ok(items.filter((item) => item.mcpTemplate).every(({ mcpTemplate }) =>
     mcpTemplate.connectionType === "streamable-http" && mcpTemplate.url.startsWith("https://")));
 });
+
+test("pending grants stay out of connect links and previously granted actions remain usable", () => {
+  const pendingScopes = ["gmail.send", "gmail.readonly", "drive.metadata.readonly", "spreadsheets.readonly",
+    "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
+  const items = buildToolCatalog({
+    providers: [{ providerKey: "google_workspace", isActive: true, pendingScopes }],
+    connections: [connection("gmail.send")], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [],
+  });
+  const gmail = items.find((i) => i.id === "google:gmail");
+  assert.equal(canUseAction(gmail, { name: "google_gmail_send_message" }), true);
+  assert.equal(canUseAction(gmail, { name: "google_gmail_get_message" }), false);
+  const drive = items.find((i) => i.id === "google:drive");
+  assert.equal(drive.connectUrl, undefined);
+  assert.equal(drive.statusLabel, "Awaiting Google verification");
+  const cal = items.find((i) => i.id === "google:calendar");
+  assert.equal(new URL(cal.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"),
+    google + "calendar.calendarlist.readonly");
+});

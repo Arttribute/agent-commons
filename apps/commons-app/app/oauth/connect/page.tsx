@@ -136,7 +136,9 @@ function OAuthConnectContent() {
   }
 
   const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
-  const scopes = [...identityScopes, ...(requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes)]
+  const permissions = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes;
+  const pending = permissions.some((scope) => provider.pendingScopes?.includes(scope));
+  const scopes = [...identityScopes, ...permissions]
     .map(describeOAuthScope)
     .filter((scope, index, all) => all.indexOf(scope) === index);
 
@@ -170,12 +172,13 @@ function OAuthConnectContent() {
           </ul>
         </>
       )}
+      {pending && <p role="status" className="mb-4 text-sm">Google verification is pending for the requested permissions. Return to Tools to see which permissions are available.</p>}
       <p className="mb-4 text-xs text-stone-600">Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history.</p>
       <div className="flex gap-2">
         <button onClick={() => router.push(returnUrl)} disabled={connecting} className={authSecondaryButtonClass}>
           Cancel
         </button>
-        <button onClick={handleConnect} disabled={connecting} className={authPrimaryButtonClass}>
+        <button onClick={handleConnect} disabled={connecting || pending} className={authPrimaryButtonClass}>
           {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {connecting ? "Connecting" : "Connect"}
         </button>
