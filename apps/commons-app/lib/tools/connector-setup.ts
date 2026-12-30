@@ -12,6 +12,16 @@ export const setupNames = {
   "mcp:microsoft-learn": "Microsoft Learn",
 } as const;
 
+// Keep only an unambiguous built-in form when a Studio link or OAuth
+// return goes through the legacy /studio/tools route.
+export function customizeToolsUrl(search: string): string {
+  const ids = new URLSearchParams(search).getAll("app");
+  const path = "/studio/customize/tools";
+  return ids.length === 1 && Object.hasOwn(setupNames, ids[0])
+    ? `${path}?app=${encodeURIComponent(ids[0])}`
+    : path;
+}
+
 export type Setup = { catalogId: keyof typeof setupNames; agentId?: string };
 
 export function connectorSetups(results: unknown[]): Setup[] {
