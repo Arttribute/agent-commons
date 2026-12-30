@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { OAuthProviderService } from './oauth-provider.service';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { pendingWorkspaceScopes } from './connector-policy';
+import { HUBSPOT_MCP_RESOURCE, hubSpotMcpIdentity, verifyHubSpotMcpAccess } from './hubspot-mcp';
 import { OAuthStateService } from './oauth-state.service';
 
 type ProviderRuntimeConfig = {
@@ -106,16 +107,7 @@ function extractProviderUserIdentity(
   userInfo: any,
   tokenPayload: any,
 ): ProviderUserIdentity {
-  if (providerKey === 'hubspot_mcp') {
-    // A single HubSpot user may be a member of several distinct CRM accounts.
-    const portal = optionalString(userInfo?.hub_id);
-    const user = optionalString(userInfo?.user_id);
-    if (userInfo?.active !== true || !portal || !user ||
-        (tokenPayload?.hub_id != null && String(tokenPayload.hub_id) !== portal)) {
-      throw new BadRequestException('Could not verify the HubSpot account. Reconnect in Tools.');
-    }
-    return { id: `${portal}:${user}`, email: userInfo.user, name: userInfo.hub_domain ?? `HubSpot account ${portal}` };
-  }
+  if (providerKey === 'hubspot_mcp') return hubSpotMcpIdentity(tokenPayload);
 
   if (providerKey === 'hubspot') {
     return { id: optionalString(userInfo?.user_id ?? tokenPayload?.hub_id), email: userInfo?.user, name: userInfo?.hub_domain ?? (tokenPayload?.hub_id ? `HubSpot account ${tokenPayload.hub_id}` : undefined) };
@@ -402,6 +394,11 @@ export class OAuthFlowService {
         provider.providerId,
       );
 
+      if (provider.providerKey === 'hubspot_mcp' && (!provider.isActive || !stateRecord.codeVerifier ||
+          provider.tokenUrl !== HUBSPOT_MCP_RESOURCE + '/oauth/v3/token')) {
+        throw new BadRequestException('Check the HubSpot authorization settings.');
+      }
+
       // Exchange authorization code for tokens
       const tokenParams = new URLSearchParams({
         code: params.code,
@@ -477,7 +474,7 @@ export class OAuthFlowService {
 
       // Fetch user info from provider (if supported)
       let providerUserInfo: any = null;
-      if (provider.userInfoUrl && tokenSet.accessToken) {
+      if (provider.providerKey !== 'hubspot_mcp' && provider.userInfoUrl && tokenSet.accessToken) {
         try {
           providerUserInfo = await fetchProviderUserInfo(
             provider.providerKey,
@@ -498,16 +495,15 @@ export class OAuthFlowService {
       } else {
         grantedScopes = stateRecord.requestedScopes;
       }
-      if (provider.providerKey === 'hubspot_mcp' &&
-          (!providerUserInfo?.active || !providerUserInfo.hub_id || !providerUserInfo.user_id)) {
-        this.logger.warn('HubSpot MCP account verification failed' +
-          (!providerUserInfo ? ' (introspection)' : !providerUserInfo.active ? ' (inactive)' : ' (incomplete identity)'));
-      }
       const providerUserIdentity = extractProviderUserIdentity(
         provider.providerKey,
         providerUserInfo,
         tokens,
       );
+
+      if (provider.providerKey === 'hubspot_mcp' && !(await verifyHubSpotMcpAccess(tokenSet.accessToken))) {
+        throw new BadRequestException('HubSpot could not confirm access. Check your permissions and reconnect.');
+      }
 
       if (['google_workspace', 'google', 'google_oauth', 'github'].includes(provider.providerKey)
         && !providerUserIdentity.id) {
@@ -640,6 +636,11 @@ export class OAuthFlowService {
         provider.providerId,
       );
 
+      if (provider.providerKey === 'hubspot_mcp' && (!provider.isActive ||
+          provider.tokenUrl !== HUBSPOT_MCP_RESOURCE + '/oauth/v3/token')) {
+        throw new BadRequestException('Check the HubSpot authorization settings.');
+      }
+
       // Request new access token using refresh token
       const tokenParams = new URLSearchParams({
         refresh_token: tokens.refreshToken,
@@ -703,6 +704,12 @@ export class OAuthFlowService {
         accessTokenExpiresAt = new Date(
           Date.now() + newTokenSet.expiresIn * 1000,
         );
+      }
+
+      if (provider.providerKey === 'hubspot_mcp' &&
+          (hubSpotMcpIdentity(newTokens).id !== connection.providerUserId ||
+           !(await verifyHubSpotMcpAccess(newTokenSet.accessToken)))) {
+        throw new BadRequestException('HubSpot access changed. Reconnect in Tools.');
       }
 
       // Update connection with new tokens
@@ -873,6 +880,10 @@ export class OAuthFlowService {
     const provider = await this.providerService.getProviderById(
       connection.providerId,
     );
+    if (provider.providerKey === 'hubspot_mcp') {
+      if (!provider.isActive || !connection.providerUserId) return false;
+      return verifyHubSpotMcpAccess(await this.getFreshAccessToken(connectionId));
+    }
     if (!provider.userInfoUrl) {
       // No validation endpoint is configured, so expiry/status is the best
       // available signal.
@@ -883,7 +894,7 @@ export class OAuthFlowService {
     }
 
     const accessToken = await this.getFreshAccessToken(connectionId);
-    if (['hubspot', 'hubspot_mcp'].includes(provider.providerKey)) {
+    if (provider.providerKey === 'hubspot') {
       const info = await fetchProviderUserInfo(provider.providerKey, provider.userInfoUrl, accessToken, provider.clientId, await this.providerService.getDecryptedClientSecret(provider.providerId));
       if (!info) throw new Error('HubSpot token validation is temporarily unavailable');
       if (!info.active) { await this.connectionService.recordError(connectionId, 'HubSpot connection expired or was revoked'); return false; }

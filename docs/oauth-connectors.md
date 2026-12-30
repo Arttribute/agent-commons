@@ -200,7 +200,11 @@ staging runtime secret, then set CodeBuild `HUBSPOT_MCP_ENABLED=true`. MCP requi
 PKCE and uses its published authorization server metadata at
 `https://mcp.hubspot.com/.well-known/oauth-authorization-server`.
 
-For the managed MCP connector, authorize the HubSpot account in Tools. Select
+For the managed MCP connector, authorize the HubSpot account in Tools. The
+API checks both the HubSpot account and user IDs returned by the token endpoint.
+It verifies the new grant with a read-only tool listing on HubSpot’s MCP server.
+Only a successful response can establish the connection. No record is read.
+The same account and user must match when refreshing the connection. Select
 an agent under **Agent approvals** and choose **Add HubSpot to this agent**.
 Discovery lists action definitions without calling a CRM operation. The
 agent stores a private, encrypted reference to the owner’s connection. A new
