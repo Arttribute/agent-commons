@@ -9,7 +9,6 @@ import {
   Loader2,
   MessageSquarePlus,
   Settings2,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { CommonAgent } from "@/types/agent";
@@ -18,7 +17,10 @@ import { AgentProvider, useAgentContext } from "@/context/AgentContext";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { localConversationToSession } from "@/lib/local-agent-adapter";
-import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { AgentAvatar, FloatingAgentAvatar } from "@/components/agents/agent-avatar";
+import { CharacterCanvas } from "@/components/agents/character";
+import { presetLook } from "@/lib/agent-look";
+import { useAgentPresence } from "@/lib/agent-presence";
 import SessionInterface from "@/components/sessions/session-interface";
 import { RecentChats } from "./recent-chats";
 import { Button } from "@/components/ui/button";
@@ -62,6 +64,15 @@ const SCOPES = [
   ["skills", "Skills"],
   ["tasks", "Scheduled tasks"],
 ] as const;
+
+// The developer portal has its own launcher. It never changes the user's
+// saved Copilot appearance or the default view for a conversation.
+const auditor = presetLook("auditor");
+
+function DeveloperCopilot({ agentId }: { agentId?: string }) {
+  const active = useAgentPresence(agentId);
+  return <CharacterCanvas look={auditor} view="body" stage={active?.stage} voice={active?.voice} interactive />;
+}
 
 const PANEL_WIDTH_KEY = "copilot-panel-width";
 const PANEL_MIN_WIDTH = 320;
@@ -208,7 +219,7 @@ function FloatingCommonsCopilotInner() {
         setCopilot({
           agentId: agent.id,
           name: agent.name,
-          avatar: agent.avatar || "/commons-copilot.png",
+          avatar: agent.avatar,
           modelId: agent.model || state.settings.defaultModel,
           copilotAccessMode: agent.copilotAccessMode ?? "confirm",
           copilotScopes: agent.copilotScopes ?? [],
@@ -254,6 +265,8 @@ function FloatingCommonsCopilotInner() {
 
   useEffect(() => {
     loadCopilot();
+    window.addEventListener("commons-agents-changed", loadCopilot);
+    return () => window.removeEventListener("commons-agents-changed", loadCopilot);
   }, [loadCopilot, authState.userId]);
 
   useEffect(() => {
@@ -381,21 +394,22 @@ function FloatingCommonsCopilotInner() {
             setView("chat");
           }}
           className={cn(
-            "fixed bottom-5 right-5 z-40 rounded-full border border-border bg-background p-1 transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            isDevelopers ? "shadow-floating" : "shadow-lg hover:shadow-xl",
+            "fixed z-40 transition motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            isDevelopers
+              ? "bottom-3 right-3 h-12 w-12 rounded-xl drop-shadow-md dark:drop-shadow-[0_1px_3px_rgba(255,255,255,0.3)] sm:bottom-4 sm:right-4 sm:h-[60px] sm:w-[60px]"
+              : "bottom-5 right-5 inline-flex rounded-lg p-1",
             // On phones a chat's composer owns the bottom edge.
             pathname.startsWith("/sessions/") && "max-md:hidden",
           )}
         >
-          <AgentAvatar
-            name={copilot?.name || "Commons Copilot"}
-            src={copilot?.avatar || "/commons-copilot.png"}
-            size={isDevelopers ? 44 : 52}
-          />
-          {!isDevelopers && (
-            <span className="absolute -left-1 -top-1 rounded-full bg-foreground p-1 text-background shadow">
-              <Sparkles className="h-3 w-3" />
-            </span>
+          {isDevelopers ? (
+            <DeveloperCopilot agentId={copilot?.agentId} />
+          ) : (
+            <FloatingAgentAvatar
+              agentId={copilot?.agentId}
+              name={copilot?.name || "Commons Copilot"}
+              src={copilot?.avatar}
+            />
           )}
           {pending.length > 0 && (
             <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
@@ -612,8 +626,9 @@ function FloatingCommonsCopilotInner() {
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 transition hover:bg-muted"
             >
               <AgentAvatar
+                agentId={copilot.agentId}
                 name={copilot.name}
-                src={copilot.avatar || "/commons-copilot.png"}
+                src={copilot.avatar}
                 size={34}
               />
               <div className="min-w-0">

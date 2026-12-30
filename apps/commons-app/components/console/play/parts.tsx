@@ -33,10 +33,10 @@ export function PlayFrame({ kind, settings, code, actions, children }: {
   const [side, setSide] = useState<"settings" | "code">(settings ? "settings" : "code");
   const [sheet, setSheet] = useState<"settings" | "code" | null>(null);
   const panel = (what: "settings" | "code") => what === "code"
-    ? <div className="space-y-3"><Samples samples={code} className="max-h-[calc(100dvh-16rem)]" /><p className="text-xs leading-5 text-muted-foreground">This makes the same call as the playground. <ConsoleLink href="/developers/keys?new=1" className="underline underline-offset-4 hover:text-foreground">Create a key</ConsoleLink> to run it from your own code.</p></div>
+    ? <div className="space-y-3"><Samples samples={code} className="max-h-[calc(100dvh-16rem)]" /><p className="text-xs leading-5 text-muted-foreground">{kind === "presence" ? "The Presence SDK runs in your browser. This example needs no API key." : <>This makes the same call as the playground. <ConsoleLink href="/developers/keys?new=1" className="underline underline-offset-4 hover:text-foreground">Create a key</ConsoleLink> to run it from your own code.</>}</p></div>
     : <div className="space-y-5">{settings}</div>;
   return (
-    <Page fill title="Playground" docs={playgrounds.find((item) => item.id === kind)!.docs} hint="Runs on the same API your app calls, with the same prices. Everything you try shows up in this project's logs."
+    <Page fill title="Playground" docs={playgrounds.find((item) => item.id === kind)!.docs} hint={kind === "presence" ? "Preview SDK events locally. Open Live call to use a real microphone and voice." : "Runs on the same API your app calls, with the same prices. Everything you try shows up in this project's logs."}
       actions={<>{actions}
         {settings && <Button variant="outline" className="h-9 rounded-lg bg-white lg:hidden" onClick={() => setSheet("settings")}><SlidersHorizontal strokeWidth={1.75} />Settings</Button>}
         <Button variant="outline" className="h-9 rounded-lg bg-white lg:hidden" onClick={() => setSheet("code")}><Code2 strokeWidth={1.75} />Code</Button></>}

@@ -26,6 +26,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { v4 as uuidv4 } from 'uuid';
+import { withBusinessAvatar } from './agent-appearance';
 import { AgentService } from './agent.service';
 import { HeartbeatService } from './heartbeat.service';
 import { PartnerStreamGuard, openedStream } from './partner-stream.guard';
@@ -79,8 +80,8 @@ interface RunBody {
 }
 
 /** An agent as its owner sees it: whether it has its own key, never the key. */
-const shown = <T extends { wallet?: unknown; modelApiKey?: string | null }>(agent: T) => ({
-  ...omit(agent, ['wallet', 'modelApiKey']),
+const shown = <T extends { wallet?: unknown; modelApiKey?: string | null; avatar?: string | null; instructions?: string | null }>(agent: T) => ({
+  ...omit(withBusinessAvatar(agent), ['wallet', 'modelApiKey']),
   hasModelApiKey: Boolean(agent.modelApiKey),
 });
 
@@ -103,7 +104,7 @@ export class AgentController {
     body: Except<
       InferInsertModel<typeof schema.agent>,
       'agentId' | 'createdAt'
-    > & { commonsOwned?: boolean },
+    > & { commonsOwned?: boolean; metadata?: Record<string, unknown> },
     @Req() req: any,
   ) {
     const principal = req.principal as
@@ -388,7 +389,7 @@ export class AgentController {
         : owner
           ? await this.agent.getAgentsByOwner(owner)
           : await this.agent.getAgents();
-    return { data: agents.map((a) => omit(a, ['wallet', 'modelApiKey'])) };
+    return { data: agents.map((a) => omit(withBusinessAvatar(a), ['wallet', 'modelApiKey'])) };
   }
 
   /**

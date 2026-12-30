@@ -206,7 +206,7 @@ export function AgentsListPane({
                     )}
                   >
                     <span className="relative shrink-0">
-                      <AgentAvatar name={agent.name} src={agent.avatar} size={PROFILE_ICON_SIZE} />
+                      <AgentAvatar agentId={agent.agentId} runState={run?.state} name={agent.name} src={agent.avatar} size={PROFILE_ICON_SIZE} />
                       <RunStatusDot state={run?.state} size="sm" />
                     </span>
                     <span className="flex min-h-9 min-w-0 flex-1 flex-col justify-center">

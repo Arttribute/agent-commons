@@ -7,6 +7,8 @@ import { DashboardSideBar } from "@/components/layout/dashboard-side-bar";
 import { PageTitle } from "@/components/layout/page-header";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
 import { SeedanceGenerator } from "@/components/canvas/seedance-generator";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { useAgents } from "@/hooks/use-agents";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { normalizePrincipalId } from "@/lib/principal-id";
@@ -113,6 +115,8 @@ export default function LibraryPage() {
   const { mode, desktop } = useWorkspaceMode();
   const local = mode === "private-local";
   const userAddress = normalizePrincipalId(authState.walletAddress);
+  const { agents } = useAgents(userAddress || undefined);
+  const agentsById = useMemo(() => new Map(agents.map((a) => [a.agentId, a])), [agents]);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -495,6 +499,7 @@ export default function LibraryPage() {
                         <Artifact
                           key={item.itemId}
                           item={item}
+                          agent={item.sourceAgentId ? agentsById.get(item.sourceAgentId) : undefined}
                           local={local}
                           layout={layout}
                           onOpen={() =>
@@ -590,6 +595,7 @@ export default function LibraryPage() {
 
 function Artifact({
   item,
+  agent,
   local,
   layout,
   onOpen,
@@ -602,6 +608,7 @@ function Artifact({
   onDelete,
 }: {
   item: LibraryItem;
+  agent?: { name: string; avatar?: string | null };
   local: boolean;
   layout: "grid" | "list";
   onOpen(): void;
@@ -613,6 +620,11 @@ function Artifact({
   onAccess(): void;
   onDelete(): void;
 }) {
+  const creator = item.sourceAgentId && (
+    <span className="inline-flex shrink-0" title={agent?.name ? `Created by ${agent.name}` : "Created by an agent"}>
+      <AgentAvatar agentId={item.sourceAgentId} name={agent?.name} src={agent?.avatar} size={26} />
+    </span>
+  );
   const isVideo = artifactKind(item) === "video" || item.mimeType.startsWith("video/");
   const thumbnailRequest = isVideo && !local && item.canLoadVideoThumbnail
     ? `/api/library-file/${encodeURIComponent(item.itemId)}?variant=video-thumbnail`
@@ -686,6 +698,7 @@ function Artifact({
             {new Date(item.updatedAt).toLocaleDateString()}
           </p>
         </button>
+        {creator}
         {item.visibility === "shared" && (
           <Badge variant="outline">Shared</Badge>
         )}
@@ -750,6 +763,7 @@ function Artifact({
       </button>
       <div className="p-3">
         <div className="flex items-start gap-2">
+          {creator}
           <div className="min-w-0 flex-1">
             <button
               type="button"

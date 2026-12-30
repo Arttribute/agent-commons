@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@agent-commons/agent-core": "workspace:*",
     "@agent-commons/desktop-contract": "workspace:*",
     "@agent-commons/sdk": "workspace:*",
     "@agent-commons/ui": "workspace:*",

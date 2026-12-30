@@ -1,5 +1,5 @@
 import { LocalCanvasRepository } from "./local-canvas";
-import { canvasContextRequest } from "@agent-commons/agent-core";
+import { canvasContextRequest, newAgentAvatar } from "@agent-commons/agent-core";
 import { renderCanvasImages } from "./local-canvas-images";
 import { localImageContext, LocalToolImageContext, withLocalImages, withToolImages } from "./local-vision";
 import { localToolFailureKey } from "./local-tool-failure";
@@ -283,6 +283,9 @@ type CloudAgentSnapshot = {
   persona?: string;
   isDefault?: boolean;
 };
+
+// Local avatars also accept a versioned Commons character, never a remote URL.
+export const isCharacterAvatar = (value: string) => /^\/agent-face\/[a-z]{1,12}\.png#v1-[a-z0-9-]{1,90}$/.test(value);
 
 export class PrivateLocalRuntime {
   private readonly activeConversations = new Set<string>();
@@ -670,7 +673,7 @@ export class PrivateLocalRuntime {
     }
     const name = input.name.trim();
     if (!name) throw new Error("Agent name is required");
-    if (input.avatar && input.avatar !== "/commons-copilot.png" && (!/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(input.avatar) || input.avatar.length > 1_400_000)) {
+    if (input.avatar && input.avatar !== "/commons-copilot.png" && !isCharacterAvatar(input.avatar) && (!/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(input.avatar) || input.avatar.length > 1_400_000)) {
       throw new Error("Local agent images must be PNG, JPEG, WebP, or GIF and smaller than 1 MB.");
     }
     return this.change((state) => {
@@ -692,7 +695,7 @@ export class PrivateLocalRuntime {
         state.agents.push({
           id: randomUUID(),
           name,
-          avatar: input.avatar,
+          avatar: input.avatar || newAgentAvatar(state.agents),
           description: input.description,
           persona: input.persona,
           copilotAccessMode: input.copilotAccessMode,

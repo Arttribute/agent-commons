@@ -633,6 +633,9 @@ importers:
 
   apps/commons-app:
     dependencies:
+      '@agent-commons/agent-core':
+        specifier: workspace:*
+        version: link:../../packages/commons-agent-core
       '@agent-commons/desktop-contract':
         specifier: workspace:*
         version: link:../../packages/commons-desktop-contract

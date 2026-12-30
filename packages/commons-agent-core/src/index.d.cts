@@ -22,3 +22,4 @@ export declare const PYTHON_FONT_PRELUDE: string;
 export declare const PYTHON_PACKAGE_SELECTION_CODE: string;
 
 export * from "./canvas-context.cjs";
+export { newAgentAvatar } from "./avatar.cjs";

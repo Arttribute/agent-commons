@@ -17,6 +17,7 @@ interface StepNodeData {
   description?: string;
   nodeType?: WorkflowNodeType;
   toolName?: string;
+  agentId?: string;
   agentAvatar?: string;
   inputs?: Array<{ name: string; type: WorkflowDataType; required?: boolean }>;
   outputs?: Array<{ name: string; type: WorkflowDataType }>;
@@ -79,10 +80,11 @@ export const StepNode = memo(({ id, data, selected, type }: NodeProps<StepNodeDa
 
         {nodeType === "agent_processor" && (
           <AgentAvatar
+            agentId={data.agentId}
             name={data.label}
             src={data.agentAvatar}
             size={23}
-            className="pointer-events-none absolute -right-2 -top-2 border-2 border-background shadow-sm"
+            className="pointer-events-none absolute -right-2 -top-2"
           />
         )}
 

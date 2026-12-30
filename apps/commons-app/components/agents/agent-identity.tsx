@@ -17,7 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Copy, Eye, EyeOff, PencilIcon } from "lucide-react";
-import RandomAvatar from "@/components/account/random-avatar";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+import AgentAvatarUploader from "./agent-avatar-uploader";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -212,7 +213,7 @@ export default function AgentIdentity({
       <DialogTrigger asChild>
         <div className="flex flex-col cursor-pointer border border-border rounded-xl p-3 hover:border-border transition-colors relative group">
           <div className="flex items-center gap-2 mb-2">
-            <RandomAvatar size={48} username={agent?.name || "agent"} />
+            <AgentAvatar size={48} name={agent?.name} agentId={agent?.agentId} src={agent?.avatar} />
             <div className="flex flex-col">
               <h2 className="ml-1 font-semibold">
                 {agent?.name || "Agent name"}
@@ -265,13 +266,8 @@ export default function AgentIdentity({
           </DialogHeader>
           <div className="flex items-center gap-2">
             <div className="w-24">
-              <input type="file" name="file" id="file" className="hidden" />
-              <label htmlFor="file" className="cursor-pointer w-full">
-                <RandomAvatar size={80} username={editData.name || "agent"} />
-                <div className="flex items-center justify-center p-2 bg-background border border-border rounded-full w-8 -mt-10 ml-auto mx-2">
-                  <PencilIcon className="w-4 h-4 text-foreground " />
-                </div>
-              </label>
+              <AgentAvatarUploader agentId={agent?.agentId} name={editData.name} avatarUrl={editData.avatar}
+                onApply={(avatar, name) => setEditData((current) => ({ ...current, avatar, name }))} />
             </div>
             <div className="flex flex-col w-full">
               <div className="flex items-center gap-2 bg-muted p-0.5 px-2 rounded-3xl w-fit max-w-96">

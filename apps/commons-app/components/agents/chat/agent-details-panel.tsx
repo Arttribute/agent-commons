@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
+import { localAgentToCommon } from "@/lib/local-agent-adapter";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { modelFor } from "@/components/agents/model-field";
@@ -132,10 +134,29 @@ export function AgentDetailsPanel({
               name={agent.name}
               avatarUrl={agent.avatar}
               size={88}
-              onUploaded={(avatar, updated) => onAgentUpdated(updated ? (updated as CommonAgent) : { ...agent, avatar })}
+              save
+              onApply={async (avatar, name) => {
+                if (local) {
+                  const bridge = window.agentCommonsLocal;
+                  const current = (await bridge?.getState())?.agents.find((a) => a.id === agent.agentId);
+                  if (!bridge || !current) throw new Error("Local agent unavailable.");
+                  const state = await bridge.saveAgent({ id: current.id, name, avatar, instructions: current.instructions, model: current.model });
+                  const updated = state.agents.find((a) => a.id === current.id);
+                  if (!updated) throw new Error("Could not save the local agent.");
+                  onAgentUpdated(localAgentToCommon(updated, state));
+                } else {
+                  const response = await fetch(`/api/agents/${encodeURIComponent(agent.agentId)}`, {
+                    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar, name }),
+                  });
+                  const data = await response.json().catch(() => null);
+                  if (!response.ok || !data?.data) throw new Error(data?.message || "Could not save changes.");
+                  onAgentUpdated(data.data);
+                }
+                notifyAgentsChanged();
+              }}
             />
           ) : (
-            <AgentAvatar name={agent.name} src={agent.avatar} size={88} />
+            <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={88} />
           )}
           <h2 className="mt-3 max-w-full truncate text-lg font-medium">{agent.name}</h2>
           {agent.description ? (

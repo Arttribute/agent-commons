@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import type { Agent, CreateAgentParams } from "@agent-commons/sdk";
 import type { LocalAgent, LocalState } from "@agent-commons/desktop-contract";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { newAgentAvatar } from "@agent-commons/agent-core/avatar";
 import { normalizePrincipalId } from "@/lib/principal-id";
 import { createWorkspaceList, useWorkspaceList, WorkspaceListError } from "./use-workspace-list";
 
@@ -43,7 +44,7 @@ export function useAgents(owner?: string) {
     if (!res.ok) throw new WorkspaceListError(data?.error || "Failed to load agents", res.status);
     return Array.isArray(data?.data) ? data.data as Agent[] : [];
   }, [mode, principal]);
-  const { data: agents, loading, error, refresh, setData } = useWorkspaceList(
+  const { data: agents, loading, refreshing, error, refresh, setData } = useWorkspaceList(
     agentLists, principal ? `${mode}:${principal}` : undefined, read, AGENTS_CHANGED,
   );
 
@@ -54,7 +55,18 @@ export function useAgents(owner?: string) {
     });
   }, [mode, principal, setData]);
 
-  return { agents, loading, error, refresh };
+  return { agents, loading, refreshing, error, refresh };
+}
+
+/** Suggest once per creation form. A list refresh must not recolor an open draft. */
+export function useNewAgentAvatar(owner?: string) {
+  const { agents, refreshing, error } = useAgents(owner);
+  const [suggestion, setSuggestion] = useState("");
+  useEffect(() => {
+    if (!owner || suggestion || (refreshing && !error)) return;
+    setSuggestion(newAgentAvatar(agents));
+  }, [agents, error, owner, refreshing, suggestion]);
+  return suggestion;
 }
 
 export function useAgent(agentId: string | undefined) {

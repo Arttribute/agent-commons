@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkspaceAgentAvatar } from "@/components/agents/workspace-agent-avatar";
+
 import {
   Popover,
   PopoverContent,
@@ -311,17 +313,15 @@ export default function SpaceInfoDialog({
                             }
                           >
                             <div className="flex items-center gap-2">
-                              <Avatar className="h-6 w-6">
-                                <AvatarFallback
-                                  className={`text-xs ${
-                                    member.memberType === "agent"
-                                      ? "bg-purple-100 text-purple-700"
-                                      : "bg-blue-100 text-blue-700"
-                                  }`}
-                                >
-                                  {member.memberId.charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
+                              {member.memberType === "agent" ? (
+                                <WorkspaceAgentAvatar agentId={member.memberId} size={24} />
+                              ) : (
+                                <Avatar className="h-6 w-6">
+                                  <AvatarFallback className="text-xs bg-blue-100 text-blue-700">
+                                    {member.memberId.charAt(0).toUpperCase()}
+                                  </AvatarFallback>
+                                </Avatar>
+                              )}
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1">
                                   <p className="text-xs font-medium truncate">

@@ -1,5 +1,5 @@
 "use client";
-import RandomAvatar from "@/components/account/random-avatar";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +15,7 @@ export function AgentTitleCard() {
     <Dialog>
       <DialogTrigger asChild>
         <div className="flex items-center gap-2 cursor-pointer">
-          <RandomAvatar size={30} username={"agent"} />
+          <AgentAvatar size={30} name="Agent" />
           <div className="flex flex-col ">
             <h2 className="text-sm font-semibold">Agent name</h2>
             <p className="text-xs text-muted-foreground -mt-1">
@@ -28,7 +28,7 @@ export function AgentTitleCard() {
         <DialogHeader>
           <DialogTitle>
             <div className="flex items-center gap-3">
-              <RandomAvatar size={52} username={"agent"} />
+              <AgentAvatar size={52} name="Agent" />
               <div className="flex flex-col ">
                 <h2 className="">Agent name</h2>
                 <div className="flex items-center mt-1 py-1 px-2 rounded-xl border border-border w-40">

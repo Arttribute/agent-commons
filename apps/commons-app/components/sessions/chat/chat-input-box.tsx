@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentCall, type CallAgent } from "@/components/agents/agent-call";
+
 import { useEffect, useRef, useState } from "react";
 import { ComposerSurface } from "@agent-commons/ui";
 import "@agent-commons/ui/styles.css";
@@ -138,6 +140,7 @@ export type ExternalComposerPrompt = {
 };
 
 export default function ChatInputBox({
+  callAgent,
   agentId,
   sessionId,
   userId,
@@ -162,6 +165,7 @@ export default function ChatInputBox({
   hideThinking = false,
   variant = "default",
 }: {
+  callAgent?: CallAgent | null;
   agentId: string;
   sessionId: string;
   userId: string;
@@ -712,6 +716,10 @@ export default function ChatInputBox({
   const isLoading = isRunning || disabled || launching;
   const isUploading = attachments.some(
     (attachment) => attachment.status === "uploading",
+  );
+  const liveCall = !local && agentId && callAgent && (
+    <AgentCall key={agentId + sessionId} agent={callAgent} agentId={agentId} sessionId={sessionId}
+      disabled={!!isLoading || isUploading || outOfCredits} />
   );
   const canUseComputer = Boolean(
     allowComputer && computerConfig?.enabled && computerConfig?.allowUserSelect,
@@ -1519,6 +1527,7 @@ export default function ChatInputBox({
             >
               <Mic className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
+            {liveCall}
             <ComposerSendButton
               onClick={() => handleSend()}
               busy={Boolean((isLoading && !isRunning) || isUploading)}
@@ -1683,6 +1692,7 @@ export default function ChatInputBox({
               >
                 <Mic className="h-4 w-4" />
               </button>
+              {liveCall}
               <ComposerSendButton
                 onClick={() => handleSend()}
                 busy={Boolean((isLoading && !isRunning) || isUploading)}

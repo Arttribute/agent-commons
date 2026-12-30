@@ -106,7 +106,7 @@ export default function AgentMessaging({
           <Button variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <AgentAvatar name={agent?.name} src={agent?.avatar} size={32} />
+          <AgentAvatar agentId={agentId} name={agent?.name} src={agent?.avatar} size={32} />
           <div className="flex-1">
             <h3 className="font-medium text-sm">{agent?.name ?? "Agent"}</h3>
             <p className="text-xs text-muted-foreground">{agentId}</p>

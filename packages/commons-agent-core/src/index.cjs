@@ -185,3 +185,4 @@ module.exports.formatCanvasContext = canvasContext.formatCanvasContext;
 module.exports.normalizeCreativeDefaults = canvasContext.normalizeCreativeDefaults;
 module.exports.noteLocation = canvasContext.noteLocation;
 module.exports.CANVAS_MEDIA_KINDS = canvasContext.CANVAS_MEDIA_KINDS;
+module.exports.newAgentAvatar = require("./avatar.cjs").newAgentAvatar;

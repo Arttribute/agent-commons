@@ -21,6 +21,7 @@ export class LiaisonController {
     @Body()
     body: {
       name: string;
+      avatar?: string;
       owner: string;
       externalOwner: string;
       persona?: string;
