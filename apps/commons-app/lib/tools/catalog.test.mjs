@@ -59,3 +59,21 @@ test("pending grants stay out of connect links and previously granted actions re
   assert.equal(new URL(cal.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"),
     google + "calendar.calendarlist.readonly");
 });
+
+test("documentation presets point to public discovery endpoints without credentials or account scopes", () => {
+  const items = catalog();
+  for (const [id, url] of Object.entries({
+    "mcp:deepwiki": "https://mcp.deepwiki.com/mcp",
+    "mcp:microsoft-learn": "https://learn.microsoft.com/api/mcp",
+    "mcp:aws-knowledge": "https://knowledge-mcp.global.api.aws",
+    "mcp:cloudflare-docs": "https://docs.mcp.cloudflare.com/mcp",
+  })) {
+    const item = items.find((item) => item.id === id);
+    assert.equal(item.status, "available");
+    assert.equal(item.connectionMode, "mcp");
+    assert.deepEqual(item.mcpTemplate, { connectionType: "streamable-http", url });
+    assert.equal(item.oauthScopes, undefined);
+    assert.equal(item.connectUrl, undefined);
+    assert.match(item.description, /receives/);
+  }
+});
