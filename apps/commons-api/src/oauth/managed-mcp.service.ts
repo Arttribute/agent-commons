@@ -1,28 +1,21 @@
 import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { withHubSpotMcp } from './hubspot-mcp';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
-
-const ENDPOINTS: Record<string, string> = { hubspot_mcp: 'https://mcp.hubspot.com/' };
 
 /** Fresh, account-scoped transports prevent another user's MCP session being reused. */
 @Injectable()
 export class ManagedMcpService {
   constructor(private readonly connections: OAuthConnectionService, private readonly flow: OAuthFlowService) {}
   private async withClient<T>(ownerId: string, provider: string, execute: (client: Client) => Promise<T>, expectedConnectionId?: string) {
-    const endpoint = Object.hasOwn(ENDPOINTS, provider) && ENDPOINTS[provider];
-    if (!endpoint) throw new BadRequestException('Unsupported managed MCP provider.');
+    if (provider !== 'hubspot_mcp') throw new BadRequestException('Unsupported managed MCP provider.');
     const connection = await this.connections.getConnectionByOwner(ownerId, provider, 'user');
     if (connection?.status !== 'active') throw new UnauthorizedException('Connect HubSpot MCP in Tools first.');
     if (expectedConnectionId && connection.connectionId !== expectedConnectionId) throw new UnauthorizedException('The connected account changed. Select the app again before continuing.');
     const token = await this.flow.getFreshAccessToken(connection.connectionId);
-    const client = new Client({ name: 'agent-commons', version: '1.0.0' });
-    try {
-      await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), { requestInit: { redirect: 'error', headers: { Authorization: `Bearer ${token}` } } }), { timeout: 15_000 });
-      return await execute(client);
-    } finally { await client.close().catch(() => undefined); }
+    return withHubSpotMcp(token, execute);
   }
   private async catalog(client: Client) {
     const tools: Awaited<ReturnType<Client['listTools']>>['tools'] = [];

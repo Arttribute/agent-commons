@@ -25,7 +25,7 @@ console.log(available ? "HubSpot MCP is available" : "Provider setup is pending"
 1. In **Studio**, open **Customize**, then **Tools** and **HubSpot MCP**. You can also ask Commons Copilot to “Help me connect HubSpot to my sales agent.” Open the setup card and check the agent name.
 2. Choose **Connect** and check the account on HubSpot’s site. Make sure it is the correct organization before continuing.
 3. Review the required access to account information, including the domain and user email addresses. Clear optional permissions with **None**. Add back only what the agent needs. For example, leave editing off if you only need a summary.
-4. Review any installation warnings with your administrator. If the app or requested access is unexpected, cancel. Only approve an installation your organization allows.
+4. Review any installation warnings with your administrator. If the app or requested access is unexpected, cancel. Only approve an installation your organization allows. Agent Commons checks the returned account and user IDs and requests the available action definitions before saving the connection.
 5. Return to Studio. Open **Agent approvals**, pick your agent and choose **Add HubSpot to this agent**. Studio asks HubSpot for action definitions. This step does not run a search or edit a record.
 
 HubSpot applies the [signed-in user’s permissions](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server).
