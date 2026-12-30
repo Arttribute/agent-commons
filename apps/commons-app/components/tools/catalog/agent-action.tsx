@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import * as Alert from "@radix-ui/react-alert-dialog";
+import { Button } from "@/components/ui/button";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Ban, Check, ChevronDown, CircleCheck, Hand, Loader2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
@@ -49,6 +51,9 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
   onChange: (next: ApprovalMode) => void;
 }) {
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
+  const askAfterClose = useRef(false);
   const active = choices[mode];
   const displayName = label.replaceAll("_", " ");
   const unavailable = (value: ApprovalMode) =>
@@ -57,9 +62,10 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
   function choose(value: string) {
     const next = modes.find((candidate) => candidate === value);
     if (!next || next === mode || busy || disabled || unavailable(next)) return;
-    if (next === "automatic" && sensitive && !window.confirm(
-      `Allow “${label}” to run automatically? This agent will be able to use the action and send its inputs without asking again.`
-    )) return;
+    if (next === "automatic" && sensitive) {
+      askAfterClose.current = true;
+      return;
+    }
     onChange(next);
   }
 
@@ -71,6 +77,7 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
       </div>
       <Menu.Root>
         <Menu.Trigger
+          ref={trigger}
           type="button"
           aria-label={`${displayName} approval, ${active.name}`}
           aria-describedby={id}
@@ -84,7 +91,15 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
           <ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
         </Menu.Trigger>
         <Menu.Portal>
-          <Menu.Content align="end" sideOffset={5} collisionPadding={10} aria-label={`${displayName} approval`}
+          <Menu.Content
+            onCloseAutoFocus={(event) => {
+              // Hand focus to Cancel only after the menu releases its focus trap.
+              if (!askAfterClose.current) return;
+              askAfterClose.current = false;
+              event.preventDefault();
+              setConfirming(true);
+            }}
+            align="end" sideOffset={5} collisionPadding={10} aria-label={`${displayName} approval`}
             className="z-[150] max-h-[var(--radix-dropdown-menu-content-available-height)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg">
             {label !== displayName && (
               <Menu.Label className="px-3 py-2 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{label}</Menu.Label>
@@ -112,6 +127,31 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
+      {sensitive && (
+        <Alert.Root open={confirming} onOpenChange={setConfirming}>
+          <Alert.Portal>
+            <Alert.Overlay className="fixed inset-0 z-[160] bg-black/40" />
+            <Alert.Content
+              onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}
+              className="fixed left-1/2 top-1/2 z-[161] max-h-[90dvh] w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-background p-5 text-foreground shadow-lg">
+              <Alert.Title className="flex items-center gap-2 text-base font-semibold">
+                <CircleCheck aria-hidden className="size-5 shrink-0" /> Allow automatic use?
+              </Alert.Title>
+              <Alert.Description className="mt-2 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                This agent can run <strong className="font-medium text-foreground"><bdi>{label}</bdi></strong> without asking each time.
+                It can send the inputs and receive the result.
+              </Alert.Description>
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <Alert.Cancel asChild><Button type="button" variant="ghost" size="sm" className="rounded-lg">Cancel</Button></Alert.Cancel>
+                <Alert.Action asChild>
+                  <Button type="button" size="sm" className="rounded-lg" disabled={busy || disabled || unavailable("automatic")}
+                    onClick={() => onChange("automatic")}>Allow automatic</Button>
+                </Alert.Action>
+              </div>
+            </Alert.Content>
+          </Alert.Portal>
+        </Alert.Root>
+      )}
       <p id={id} className={blocked ? "col-span-2 text-xs text-muted-foreground" : "sr-only"}>
         {blocked ? "Grant account access to use this action." : active.help}
       </p>
