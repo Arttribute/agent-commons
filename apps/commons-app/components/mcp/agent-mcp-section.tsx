@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMcpToolsForServer } from "@/hooks/use-mcp-tools";
-import { ApprovalChoice, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { ApprovalChoice, ApprovalKey, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { CreateMcpServerDialog } from "./create-mcp-server-dialog";
 import { Button } from "@/components/ui/button";
@@ -197,6 +197,7 @@ function McpActions({ serverId }: { serverId: string }) {
       <summary className="cursor-pointer text-xs font-medium">Action approvals</summary>
       {(failed || error) && <p role="alert" className="mt-2 text-xs text-destructive">Couldn’t update permissions. Try again.</p>}
       {loading && <Loader2 className="mt-2 size-4 animate-spin" />}
+      {tools.length > 0 && <ApprovalKey />}
       <div className="divide-y divide-border">
         {tools.map((tool) => (
           <ApprovalChoice key={tool.mcpToolId} label={tool.toolName} description={tool.description?.slice(0, 180)}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { effectiveActionMode, canUseAction, purposeDraft, readReplies, setupForSession, taskSchedule } from "./agent-setup.ts";
+import { isWriteAction, effectiveActionMode, canUseAction, purposeDraft, readReplies, setupForSession, taskSchedule } from "./agent-setup.ts";
 
 test("only a matching agent, session and owner get setup, including when returning on another device", () => {
   const agent = { agentId: "alpha", owner: "owner" };
@@ -128,4 +128,13 @@ test("Workspace approvals preserve Never and require review even for previously 
   assert.equal(effectiveActionMode(true, "automatic", true, true), "request");
   assert.equal(effectiveActionMode(true, "automatic", false, false), "automatic");
   assert.equal(effectiveActionMode(true, null, true, false), "request");
+});
+
+test("approval groups separate reads from writes and treat unrecognized methods cautiously", () => {
+  assert.equal(isWriteAction({ apiSpec: { method: "get" } }), false);
+  assert.equal(isWriteAction({ apiSpec: { method: "GET", requiresConfirmation: true } }), true);
+  assert.equal(isWriteAction({ apiSpec: { method: "DELETE" } }), true);
+  assert.equal(isWriteAction({ apiSpec: {} }), true);
+  assert.equal(isWriteAction({ name: "hubspot_search_contacts", apiSpec: { method: "POST", oauthProviderKey: "hubspot" } }), false);
+  assert.equal(isWriteAction({ name: "hubspot_search_contacts", apiSpec: { method: "DELETE", oauthProviderKey: "hubspot" } }), true);
 });

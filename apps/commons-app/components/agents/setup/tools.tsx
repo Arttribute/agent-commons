@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { canUseAction } from "@/lib/agent-setup";
-import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
@@ -214,20 +214,21 @@ function CloudTools({
                           <>
                             {connected(item) &&
                               (tools.length ? (
-                                <fieldset disabled={Boolean(busy)} className="min-w-0 divide-y divide-border">
+                                <fieldset disabled={Boolean(busy)} className="min-w-0">
                                   <legend className="mb-1 text-xs text-muted-foreground">
                                     Actions for this agent
                                   </legend>
-                                  {tools.map((tool) => (
+                                  <ActionGroups item={item} tools={tools}>{(tool) => (
                                     <AgentAction
                                       key={tool.toolId}
                                       tool={tool}
                                       item={item}
                                       assignment={enabled(tool.toolId)}
+                                      disabled={Boolean(busy)}
                                       busy={busy === tool.toolId}
                                       onChange={(mode) => void setApproval(tool.toolId, mode)}
                                     />
-                                  ))}
+                                  )}</ActionGroups>
                                 </fieldset>
                               ) : (
                                 <p className="text-xs text-muted-foreground">
