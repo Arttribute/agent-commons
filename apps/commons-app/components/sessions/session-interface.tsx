@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useEffect, useState, useMemo, useCallback } from "react";
+import dynamic from "next/dynamic";
+import { purposeDraft, setupForSession, setupSteps, type SetupStep, type PurposeDraft } from "@/lib/agent-setup";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
 import {
   appResponseMessage,
@@ -33,6 +35,8 @@ import type { ArtifactRef } from "@/lib/artifacts";
 import { TrajectoryView } from "@/components/provenance/trajectory-view";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { InlineApprovals } from "@/components/desktop/approval-widgets";
+
+const AgentSetupChat = dynamic(() => import("@/components/agents/setup/agent-setup-chat").then((m) => m.AgentSetupChat));
 
 interface Message {
   role: string;
@@ -73,6 +77,8 @@ interface SessionInterfaceImprovedProps {
   agentId: string;
   sessionId: string;
   userId?: string;
+  onToolsChange?: () => void;
+  onAgentUpdated?: (agent: CommonAgent) => void;
   onSessionCreated?: (sessionId: string, title?: string) => void;
   isLoadingSession?: boolean;
   isRedirecting?: boolean;
@@ -162,6 +168,8 @@ export default function SessionInterfaceImproved({
   agentId,
   sessionId,
   userId,
+  onToolsChange,
+  onAgentUpdated,
   onSessionCreated,
   isLoadingSession = false,
   isRedirecting = false,
@@ -227,6 +235,11 @@ export default function SessionInterfaceImproved({
   }, []);
 
   const { messages, setInputText } = useAgentContext();
+  const setup = useMemo(() => !isLoadingSession && typeof window !== "undefined"
+    ? setupForSession(agent, session, sessionId, userId, mode === "private-local") : undefined,
+    [agent, session, sessionId, userId, mode, isLoadingSession]);
+  const [question, setQuestion] = useState<{ key: string; step?: SetupStep }>();
+  const setupStep = setup && (question?.key === setup.key ? question.step : setupSteps[setup.replies.length]);
   const greeting = (agent as any)?.greeting as string | undefined;
   const conversationStarters = normalizeConversationStarters(
     (agent as any)?.conversationStarters,
@@ -527,12 +540,26 @@ export default function SessionInterfaceImproved({
       onLaunch={!sessionId ? onLaunch : undefined}
       launching={launching}
       allowComputer={allowComputer}
-      uiContext={uiContext}
+      uiContext={setupStep ? {
+        ...uiContext,
+        resourceType: "agent",
+        resourceId: agentId,
+        routeName: "Agent setup",
+        resource: { setupStep },
+      } : uiContext}
       externalPrompt={composerPrompt}
       headerSlot={composerHeader}
       onSent={onComposerSent}
-      localContext={composerLocalContext}
-      placeholder={composerPlaceholder}
+      localContext={setupStep === "purpose"
+        ? "Help me set up this agent without taking actions. Clarify my goal with one short follow-up if needed. When I describe the work or ask for revisions, propose two Markdown sections with literal headings on separate lines, ## Description for one sentence and ## System prompt for detailed instructions including workflow, tone, outputs and limits. I will approve the draft myself."
+        : setupStep ? `I'm helping set you up in this chat. Current step: ${setupStep}. Explain my options on this step. I will choose an action or Not now on the card. Don't perform actions or advance setup.` : composerLocalContext}
+      placeholder={setupStep ? {
+        purpose: "Describe my role…",
+        appearance: "Ask about looks…",
+        tools: "Ask about apps…",
+        routines: "Ask about tasks…",
+        computer: "Ask about access…",
+      }[setupStep] : composerPlaceholder}
       variant={composerVariant}
     />
   );
@@ -540,7 +567,7 @@ export default function SessionInterfaceImproved({
   const pendingFirst = messages.length === 0 ? (pendingLaunch ?? initialLaunch ?? null) : null;
   // Chat-app surfaces keep the composer at the bottom, like any messenger.
   const showCenteredEmptyState =
-    composerVariant !== "compact" && !isNarrowSurface && !isLoadingSession && messages.length === 0 && !pendingFirst;
+    !setup && composerVariant !== "compact" && !isNarrowSurface && !isLoadingSession && messages.length === 0 && !pendingFirst;
 
   return (
     <div
@@ -633,7 +660,7 @@ export default function SessionInterfaceImproved({
                   />
                   <div ref={bottomRef} />
                 </>
-              ) : isLoadingSession && messages.length === 0 ? null : messages.length === 0 &&
+              ) : isLoadingSession && messages.length === 0 ? null : !setup && messages.length === 0 &&
                 (greeting || conversationStarters.length > 0 || composerVariant === "compact") ? (
                 <div className="flex min-h-[45vh] flex-col justify-center py-8">
                   <div className="space-y-6">
@@ -700,7 +727,8 @@ export default function SessionInterfaceImproved({
                     // after a user turn only — consecutive agent messages flow
                     // together without repeating the avatar.
                     let lastMessageRole: string | null = null;
-                    return groupedItems.map((item, index) => {
+                    let proposal: { index: number; draft: PurposeDraft } | undefined;
+                    const turns = groupedItems.map((item, index) => {
                       if (item.type === "message") {
                         const { message } = item;
                         if (
@@ -728,6 +756,10 @@ export default function SessionInterfaceImproved({
                           );
                         }
                         if (message.role === "ai") {
+                          if (setupStep === "purpose") {
+                            const draft = purposeDraft(message);
+                            if (draft) proposal = { index, draft };
+                          }
                           const showAgentHeader = lastMessageRole !== "ai";
                           lastMessageRole = "ai";
                           const key = message.isStreaming
@@ -768,6 +800,27 @@ export default function SessionInterfaceImproved({
                         <ExpandableToolCard key={index} tools={item.tools} />
                       );
                     });
+                    return setup && agent ? (
+                      <AgentSetupChat
+                        key={setup.key}
+                        setup={setup}
+                        agent={agent}
+                        sessionId={sessionId}
+                        proposal={proposal}
+                        onAgentUpdated={onAgentUpdated}
+                        streaming={Boolean(isStreaming)}
+                        onDraftRequest={() => setComposerPrompt({
+                          id: `draft:${Date.now()}`,
+                          mode: "send",
+                          text: "Draft my agent’s description and system prompt based on what I’ve shared.",
+                        })}
+                        onStep={(step) => setQuestion({ key: setup.key, step })}
+                        local={mode === "private-local"}
+                        turns={turns}
+                        onToolsChange={onToolsChange}
+                        onComputerChange={fetchAgentComputer}
+                      />
+                    ) : turns;
                   })()}
                   {conversationAddon}
                   {/* Bottom marker for auto-scroll */}

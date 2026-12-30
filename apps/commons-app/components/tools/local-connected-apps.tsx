@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LocalConnectedApp } from '@agent-commons/desktop-contract';
 
-export function LocalConnectedApps() {
+export function LocalConnectedApps({ onConnectedChange }: { onConnectedChange?: (value: boolean) => void } = {}) {
   const [apps, setApps] = useState<LocalConnectedApp[]>([]);
+  useEffect(() => { onConnectedChange?.(apps.some((app) => app.connected)); }, [apps, onConnectedChange]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<string>();
   const refresh = useCallback(async () => {

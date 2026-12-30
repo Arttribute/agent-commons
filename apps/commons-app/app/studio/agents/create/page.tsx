@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
-import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { newAgentAvatar } from "@agent-commons/agent-core/avatar";
 import { PageTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -22,46 +22,32 @@ import {
   upgradePromptFrom,
   type UpgradePrompt,
 } from "@/components/billing/upgrade-dialog";
-import { useEntitlements } from "@/hooks/use-entitlements";
-import { notifyAgentsChanged, useNewAgentAvatar } from "@/hooks/use-agents";
+import { notifySessionsChanged } from "@/hooks/sessions/use-user-sessions";
+import { saveSetup, setupKey } from "@/lib/agent-setup";
+import { desktopApiFetch } from "@/lib/desktop-api-fetch";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
 import { ModelField, needsOwnKey, providerName } from "@/components/agents/model-field";
 import { InfoHint } from "@/components/ui/info-hint";
 import { savedModelDefault, useModelCatalog } from "@/hooks/use-model-catalog";
-import type { AgentRuntimeType } from "@/types/agent";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
-
-const runtimeDescriptions: Record<string, string> = {
-  native:
-    "The mature native Agent Commons runtime with fast streaming and the full tool experience.",
-  openclaw:
-    "Runs on an isolated persistent managed computer. Sessions, tools, memory, and billing stay unified in Agent Commons.",
-  hermes:
-    "Runs on an isolated persistent managed computer. Sessions, tools, memory, and billing stay unified in Agent Commons.",
-  custom:
-    "Custom runtimes use the same session and capability contract and require a compatible managed image.",
-};
 
 export default function CreateAgentPage() {
   const router = useRouter();
   const { authState } = useAuth();
   const { mode } = useWorkspaceMode();
   const local = mode === "private-local";
-  const { entitlements } = useEntitlements();
   const userAddress = authState.walletAddress?.toLowerCase();
 
   const models = useModelCatalog(!local);
   const [localModels, setLocalModels] = useState<string[]>([]);
   const [form, setForm] = useState({
     name: "",
-    avatar: "",
-    instructions: "",
-    runtimeType: "native" as AgentRuntimeType,
     modelProvider: "openai",
     modelId: "",
     modelApiKey: "",
   });
-  const suggestion = useNewAgentAvatar(userAddress);
-  const avatar = form.avatar || suggestion;
+  const avatar = newAgentAvatar();
+  const [savedId, setSavedId] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePrompt | null>(
@@ -79,7 +65,6 @@ export default function CreateAgentPage() {
           ...current,
           modelProvider: "ollama",
           modelId: state?.settings.defaultModel ?? available?.[0] ?? "",
-          runtimeType: "native",
         }));
       }).catch(() => undefined);
       return;
@@ -91,35 +76,30 @@ export default function CreateAgentPage() {
   const choice = { provider: form.modelProvider, modelId: form.modelId.trim() };
   const ownKey = !local && needsOwnKey(models, choice);
   const canSubmit =
-    Boolean(form.name.trim()) && Boolean(userAddress) && Boolean(avatar) && !creating &&
+    Boolean(form.name.trim()) && Boolean(userAddress) && !creating &&
     (Boolean(choice.modelId) || form.modelProvider === "openai");
 
-  const selectRuntime = (runtimeType: AgentRuntimeType) => {
-    if (runtimeType !== "native" && entitlements && !entitlements.computerUse) {
-      const runtimeName =
-        runtimeType === "openclaw"
-          ? "OpenClaw"
-          : runtimeType === "hermes"
-            ? "Hermes"
-            : "A custom runtime";
-      setUpgradePrompt({
-        code: "upgrade_required",
-        feature: "computer_use",
-        message: `${runtimeName} needs a dedicated agent computer. Upgrade to Plus or higher to use it.`,
-      });
-      return;
-    }
-    setForm((current) => ({
-      ...current,
-      runtimeType,
-      ...(runtimeType !== "native" && current.modelProvider === "byteplus"
-        ? { modelProvider: "openai", modelId: "" }
-        : {}),
-    }));
+  // Save the chat before opening it. Retrying a failed chat request must
+  // never create a second agent or send a fabricated user message.
+  const startSetup = async (id: string) => {
+    setSavedId(id);
+    const title = `Set up ${form.name.trim()}`;
+    const response = await desktopApiFetch("/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agentId: id, title, agentSetup: true }),
+    });
+    const session = (await response.json().catch(() => null))?.data;
+    const sessionId = session?.sessionId;
+    if (!response.ok || !sessionId) throw new Error("Could not start setup.");
+    if (local || !Array.isArray(session?.query?.metadata?.agentSetup)) saveSetup(setupKey(id, sessionId), []);
+    notifySessionsChanged({ sessionId, title });
+    router.replace(`/studio/agents/${encodeURIComponent(id)}?session=${encodeURIComponent(sessionId)}&setup=1`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     if (!userAddress) {
       setError("Connect a wallet before creating an agent.");
       return;
@@ -127,17 +107,18 @@ export default function CreateAgentPage() {
     setCreating(true);
     setError(null);
     try {
+      if (savedId) return await startSetup(savedId);
       if (local) {
         const state = await window.agentCommonsLocal?.saveAgent({
           name: form.name.trim(),
           avatar,
-          instructions: form.instructions.trim(),
-          description: form.instructions.trim(),
+          instructions: "",
           model: choice.modelId,
         });
         if (!state) throw new Error("The local Desktop provider is unavailable.");
         const created = state?.agents.at(-1);
-        router.push(created ? `/studio/agents/${created.id}` : "/studio/agents");
+        if (!created) throw new Error("The local agent could not be saved.");
+        await startSetup(created.id);
         return;
       }
       const res = await fetch("/api/agents", {
@@ -146,13 +127,11 @@ export default function CreateAgentPage() {
         body: JSON.stringify({
           name: form.name.trim(),
           avatar,
-          description: form.instructions.trim() || undefined,
-          instructions: form.instructions.trim() || undefined,
           mode: "userDriven",
           common_tools: [],
           external_tools: [],
           owner: userAddress,
-          runtimeType: form.runtimeType,
+          runtimeType: "native",
           runtimeConfig: {
             deploymentMode: "managed",
             channelPolicy: "pairing",
@@ -177,7 +156,8 @@ export default function CreateAgentPage() {
       }
       const agentId = data?.data?.agentId;
       notifyAgentsChanged();
-      router.push(agentId ? `/studio/agents/${agentId}` : "/studio/agents");
+      if (!agentId) return router.replace("/studio/agents");
+      await startSetup(agentId);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Failed to create agent",
@@ -185,6 +165,17 @@ export default function CreateAgentPage() {
       setCreating(false);
     }
   };
+
+  if (savedId) {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-4 py-10 text-center" role="status">
+        <p className="text-sm">
+          {form.name.trim()} is saved. {creating ? "Opening your setup chat…" : "Your setup chat couldn’t open."}
+        </p>
+        {!creating && <Button type="submit">Retry setup chat</Button>}
+      </form>
+    );
+  }
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-page">
@@ -220,11 +211,7 @@ export default function CreateAgentPage() {
           )}
 
           <div className="flex items-center gap-5">
-            <AgentAvatarUploader
-              name={form.name}
-              avatarUrl={avatar}
-              onApply={(avatar, name) => setForm((current) => ({ ...current, avatar, name }))}
-            />
+            <AgentAvatar name={form.name} src={avatar} size={80} />
             <div className="grid flex-1 gap-1.5">
               <Label htmlFor="agent-name">Name</Label>
               <Input
@@ -237,45 +224,6 @@ export default function CreateAgentPage() {
                 autoFocus
               />
             </div>
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="agent-instructions">
-              Description & system prompt
-            </Label>
-            <Textarea
-              id="agent-instructions"
-              className="min-h-36"
-              value={form.instructions}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, instructions: e.target.value }))
-              }
-              placeholder="What is this agent for, and how should it behave?"
-            />
-            <p className="text-xs text-muted-foreground">
-              You can refine behavior, tools, and advanced settings after the
-              agent is created.
-            </p>
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label>Runtime</Label>
-            <Select value={form.runtimeType} onValueChange={selectRuntime}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="native">Agent Commons</SelectItem>
-                <SelectItem value="openclaw">OpenClaw</SelectItem>
-                <SelectItem value="hermes">Hermes</SelectItem>
-                <SelectItem value="custom">Custom runtime</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs leading-5 text-muted-foreground">
-              {runtimeDescriptions[form.runtimeType] ??
-                runtimeDescriptions.native}
-              {form.runtimeType !== "native" && " Paid plan required."}
-            </p>
           </div>
 
           {local ? (
@@ -294,7 +242,6 @@ export default function CreateAgentPage() {
             <ModelField
               models={models}
               value={{ provider: form.modelProvider, modelId: form.modelId }}
-              managed={form.runtimeType !== "native"}
               onChange={({ provider, modelId }) => setForm((f) => ({
                 ...f,
                 modelProvider: provider,
@@ -319,6 +266,9 @@ export default function CreateAgentPage() {
             </div>
           )}
 
+          <p className="break-words text-sm leading-5 text-muted-foreground">
+            You’ll set up {form.name.trim() || "your agent"} in chat. Describe the work, choose a look, then set up apps, schedules and computer access.
+          </p>
           <Button
             type="submit"
             disabled={!canSubmit}

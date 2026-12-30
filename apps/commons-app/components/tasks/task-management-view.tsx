@@ -307,7 +307,7 @@ function TaskRow({
       <span className="min-w-0 flex-1 truncate" title={task.description || task.title}>
         {task.title}
       </span>
-      <span className="hidden shrink-0 items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground sm:flex">
+      <span className="hidden shrink-0 items-center gap-1.5 px-2 py-0.5 text-[11px] text-muted-foreground sm:flex">
         <AgentAvatar agentId={task.agentId} name={agentName} src={agentImage} size={16} live={false} />
         <span className="max-w-[120px] truncate">{agentName}</span>
       </span>
@@ -374,7 +374,7 @@ function TaskBoardCard({
           priority={task.priority}
           onChange={(priority) => onSetPriority(task.taskId, priority)}
         />
-        <span className="flex min-w-0 items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1.5 px-2 py-0.5 text-[11px] text-muted-foreground">
           <AgentAvatar agentId={task.agentId} name={agentName} src={agentImage} size={16} live={false} />
           <span className="truncate">{agentName}</span>
         </span>

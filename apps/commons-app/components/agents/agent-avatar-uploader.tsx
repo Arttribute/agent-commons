@@ -7,35 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Input } from "@/components/ui/input";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { defaultLook, faceUrl, portrait, readLook } from "@/lib/agent-look";
+import { stillImage, uploadPortrait } from "@/lib/agent-portrait";
 import { AgentAvatar } from "./agent-avatar";
 import { CharacterCanvas } from "./character";
 import { Choices, LookControls } from "./look-controls";
-
-// Use a single frame for animated files and never persist a temporary blob URL.
-async function stillImage(file: File) {
-  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 10 * 1024 * 1024) {
-    throw new Error("Choose a PNG, JPEG, WebP or GIF under 10 MB.");
-  }
-  const image = await createImageBitmap(file).catch(() => { throw new Error("Could not open this image. Choose another file."); });
-  try {
-    const side = Math.min(image.width, image.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = Math.min(448, side);
-    canvas.getContext("2d")!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/png");
-  } finally {
-    image.close();
-  }
-}
-
-async function upload(image: string) {
-  const body = new FormData();
-  body.append("file", await (await fetch(image)).blob(), "portrait.png");
-  const response = await fetch("/api/agents/portrait", { method: "POST", body });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.data?.url) throw new Error(data?.message || data?.error || "Image upload failed. Try again.");
-  return data.data.url as string;
-}
 
 export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 88, disabled, onApply, save = false }: {
   agentId?: string;
@@ -82,7 +57,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
     setBusy(true);
     setError("");
     try {
-      const image = photo && photo !== avatarUrl && mode !== "private-local" ? await upload(photo) : photo;
+      const image = photo && photo !== avatarUrl && mode !== "private-local" ? await uploadPortrait(photo) : photo;
       await onApply(image ?? faceUrl(look), draft.trim());
       setOpen(false);
     } catch (cause) {
@@ -97,7 +72,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
   return (
     <Dialog open={open} onOpenChange={toggle}>
       <DialogTrigger asChild>
-        <button type="button" className="group relative inline-flex shrink-0 rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+        <button type="button" className="group relative inline-flex shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           aria-label="Customize agent" title="Customize agent">
           {avatar}
           <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border border-border bg-background shadow-card transition-colors group-hover:bg-muted">

@@ -36,7 +36,7 @@ async function assertOwnership(sessionId: string, userId: string) {
   return { ok: true as const, status: 200 };
 }
 
-// PATCH /api/sessions/[sessionId]  { title?, projectId? } — rename or move to a project
+// PATCH /api/sessions/[sessionId] — rename, move to a project, or record a setup choice
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = await params;
   if (!baseUrl) return NextResponse.json({ error: "Server base URL not configured" }, { status: 500 });
@@ -55,6 +55,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       method: "PATCH",
       headers: { "Content-Type": "application/json", ...(await backendAuthHeaders()) },
       body: JSON.stringify({
+        ...(body.setupReply !== undefined ? { setupReply: body.setupReply } : {}),
         ...(typeof body.title === "string" ? { title: body.title } : {}),
         ...(body.projectId !== undefined ? { projectId: body.projectId, initiator: user.userId } : {}),
       }),

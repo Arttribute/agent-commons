@@ -88,6 +88,13 @@ export function AgentChatView({ agentId }: { agentId: string }) {
   const [agentLoading, setAgentLoading] = useState(true);
   const [agentTools, setAgentTools] = useState<any[]>([]);
   const [toolsLoaded, setToolsLoaded] = useState(false);
+  const refreshTools = async () => {
+    const response = await fetch(`/api/agents/${encodeURIComponent(agentId)}/tools`, { cache: "no-store" });
+    if (response.ok) {
+      setAgentTools((await response.json()).data ?? []);
+      setToolsLoaded(true);
+    }
+  };
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -147,8 +154,8 @@ export function AgentChatView({ agentId }: { agentId: string }) {
   const openSection = (next: ChatSection) => setParams({ section: next }, "push");
   const closeSection = () => setParams({ section: null, panel: panel ?? "about" });
   const togglePanel = () => setParams({ panel: panel ? null : "about" });
-  const startNewChat = () => setParams({ new: "1", session: null, section: null }, "push");
-  const openChat = (sessionId: string) => setParams({ session: sessionId, new: null, section: null }, "push");
+  const startNewChat = () => setParams({ new: "1", session: null, setup: null, setupApp: null, section: null }, "push");
+  const openChat = (sessionId: string) => setParams({ session: sessionId, new: null, setup: null, setupApp: null, section: null }, "push");
 
   if (agentLoading && !agent) {
     return (
@@ -215,7 +222,15 @@ export function AgentChatView({ agentId }: { agentId: string }) {
             <div className="flex-1" />
           </div>
         ) : activeSessionId ? (
-          <AgentSessionPane key={activeSessionId} sessionId={activeSessionId} agent={agent} userAddress={userAddress} header={header} />
+          <AgentSessionPane
+            key={activeSessionId}
+            sessionId={activeSessionId}
+            agent={agent}
+            userAddress={userAddress}
+            header={header}
+            onAgentUpdated={setAgent}
+            onToolsChange={() => void refreshTools().catch(() => setToolsLoaded(false))}
+          />
         ) : (
           <NewAgentChat
             key={`new:${agentId}`}
@@ -407,6 +422,8 @@ function ChatHistory({
 
 /** An existing chat, loaded and resumed the same way as the session page. */
 function AgentSessionPane({
+  onAgentUpdated,
+  onToolsChange,
   sessionId,
   agent,
   userAddress,
@@ -416,6 +433,8 @@ function AgentSessionPane({
   agent: CommonAgent;
   userAddress: string;
   header: (title: string | null) => React.ReactNode;
+  onToolsChange: () => void;
+  onAgentUpdated: (updated: CommonAgent) => void;
 }) {
   const { session, loading, ready, launch, clearLaunch, hostActionUrl, title } = useSessionView(sessionId, { loadAgent: false });
   const { activateSession } = useAgentContext();
@@ -435,6 +454,8 @@ function AgentSessionPane({
   return (
     <SessionInterface
       hostActionUrl={hostActionUrl}
+      onToolsChange={onToolsChange}
+      onAgentUpdated={onAgentUpdated}
       agent={agent}
       session={session}
       agentId={agent.agentId}

@@ -106,6 +106,7 @@ export function useSessionView(sessionId: string, options: { loadAgent?: boolean
 
   return {
     agent,
+    setAgent,
     session,
     loading,
     /** False until the current session id has finished its first load. */

@@ -107,10 +107,7 @@ export function SessionActivityMenu({
           type="button"
           aria-label={`${triggerLabel}. Show chats`}
           title={triggerLabel}
-          className={cn(
-            "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-muted",
-            open && "bg-muted",
-          )}
+          className="relative flex h-9 w-9 shrink-0 items-center justify-center transition-transform motion-safe:hover:-translate-y-0.5"
         >
           <AgentAvatar facing="left" agentId={leadAgent.agentId} runState={lead?.state} name={leadAgent.name} src={leadAgent.avatar} size={29} />
           <RunStatusDot state={lead?.state} />

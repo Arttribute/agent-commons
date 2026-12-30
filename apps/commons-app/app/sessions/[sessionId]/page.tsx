@@ -92,7 +92,7 @@ function PendingSession({ pendingId, userAddress }: { pendingId: string; userAdd
 
 function ExistingSession({ sessionId, userAddress }: { sessionId: string; userAddress: string }) {
   const { activateSession } = useAgentContext();
-  const { agent, session, loading, ready, launch, clearLaunch, hostActionUrl, title } = useSessionView(sessionId);
+  const { agent, setAgent, session, loading, ready, launch, clearLaunch, hostActionUrl, title } = useSessionView(sessionId);
   const launchAgent = useChatLaunchStore((state) => state.agents[sessionId]);
 
   useIsomorphicLayoutEffect(() => {
@@ -120,6 +120,7 @@ function ExistingSession({ sessionId, userAddress }: { sessionId: string; userAd
     <SessionInterface
       hostActionUrl={hostActionUrl}
       agent={agent ?? (shownAgent as any)}
+      onAgentUpdated={setAgent}
       session={session}
       agentId={agentId}
       userId={userAddress}

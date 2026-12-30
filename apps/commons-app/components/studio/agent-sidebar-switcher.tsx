@@ -24,7 +24,7 @@ export type SwitcherAgent = {
  *
  * Two shapes share one popover:
  * - default (sidebar): a full identity block with the agent's model line.
- * - `compact`: a small inline pill, for embedding next to other controls.
+ * - `compact`: a small inline selector, for embedding next to other controls.
  *
  * The parent owns navigation so the picker works in Cloud and Local.
  */
@@ -66,9 +66,7 @@ export function AgentSidebarSwitcher({
         {compact ? (
           <button
             type="button"
-            // The avatar sits concentric with the pill's rounded left end:
-            // the same 3px gap on its left, top and bottom.
-            className="flex max-w-full items-center gap-2 rounded-full border border-border bg-background py-[3px] pl-[3px] pr-2.5 text-left transition-colors hover:bg-muted"
+            className="flex min-h-[30px] max-w-full items-center gap-2 py-1 pl-1 pr-2.5 text-left transition-opacity hover:opacity-75"
           >
             <AgentAvatar agentId={current.id} name={current.name} src={current.avatar} size={22} />
             <span className="min-w-0 truncate text-sm font-medium leading-none">

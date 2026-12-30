@@ -174,7 +174,7 @@ export function AgentForm({ open, onOpenChange, agents, agent, call, catalog, on
   const [error, setError] = useState<PlayError | null>(null);
   useEffect(() => {
     if (!open) return;
-    setAvatar(agent ? agent.avatar : newAgentAvatar(agents ?? []));
+    setAvatar(agent ? agent.avatar : newAgentAvatar());
     setName(agent?.name ?? ""); setInstructions(agent ? agent.instructions ?? "" : starters[0].text);
     setModel((agent ? agent.modelId : startModel(catalog, kinds)?.id) ?? ""); setError(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
