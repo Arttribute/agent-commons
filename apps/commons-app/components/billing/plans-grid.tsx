@@ -233,8 +233,8 @@ export function PlansGrid({
                 {copy.tagline}
               </p>
               <div className="mt-4 flex items-baseline gap-1">
-                <span className="text-3xl font-semibold">${plan.priceUsd}</span>
-                <span className="text-sm text-muted-foreground">/mo</span>
+                <span className="text-3xl font-semibold">{plan.priceUsd ? `USD ${plan.priceUsd}` : "Free"}</span>
+                {plan.priceUsd > 0 && <span className="text-sm text-muted-foreground">/mo</span>}
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
                 {plan.monthlyCredits
@@ -294,7 +294,7 @@ export function PlansGrid({
                 key={t.key}
                 className="flex flex-col items-center rounded-xl border p-5 text-center"
               >
-                <div className="text-2xl font-semibold">${t.priceUsd}</div>
+                <div className="text-2xl font-semibold">USD {t.priceUsd}</div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   {t.credits.toLocaleString()} credits
                 </div>

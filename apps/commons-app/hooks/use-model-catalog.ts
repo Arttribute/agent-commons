@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { StudioCredits } from "@/lib/studio-pricing";
 
 export interface ModelCatalogEntry {
   provider: string;
@@ -15,6 +16,7 @@ export interface ModelCatalogEntry {
   /** What an agent runs on when it names no model. */
   default?: boolean;
   contextWindow?: number;
+  studioCredits?: StudioCredits;
   inputPricePer1kTokens?: number;
   outputPricePer1kTokens?: number;
 }

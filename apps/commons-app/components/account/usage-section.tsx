@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAgents } from "@/hooks/use-agents";
 import {
   Loader2,
   BarChart2,
   TrendingUp,
   Zap,
-  DollarSign,
+  Coins,
   RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatCredits, formatCreditsExact } from "@/lib/format-credits";
 
 interface UsageData {
   agentId: string;
@@ -19,7 +20,7 @@ interface UsageData {
   totalInputTokens: number;
   totalOutputTokens: number;
   totalTokens: number;
-  totalCostUsd: number;
+  totalCredits?: number;
   callCount: number;
 }
 
@@ -43,13 +44,11 @@ function StatCard({
   value,
   title,
   icon: Icon,
-  sub,
 }: {
   label: string;
   value: string;
   title: string;
   icon: React.ElementType;
-  sub?: string;
 }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
@@ -63,7 +62,6 @@ function StatCard({
       >
         {value}
       </p>
-      {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
 }
@@ -75,10 +73,21 @@ export function UsageSection({ walletAddress }: { walletAddress: string }) {
 
   const [usageRows, setUsageRows] = useState<UsageData[]>([]);
   const [loading, setLoading] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [partial, setPartial] = useState(false);
   const [range, setRange] = useState<"7d" | "30d" | "all">("30d");
+  const request = useRef<AbortController | null>(null);
 
   const fetchUsage = useCallback(async () => {
-    if (!agents.length) return;
+    request.current?.abort();
+    if (!agents.length) {
+      setUsageRows([]);
+      setPartial(false);
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     const from =
       range === "7d"
@@ -89,48 +98,52 @@ export function UsageSection({ walletAddress }: { walletAddress: string }) {
 
     try {
       const results = await Promise.allSettled(
-        agents.map((a: any) => {
+        agents.map((a) => {
           const qs = from ? `?from=${encodeURIComponent(from)}` : "";
-          return fetch(`/api/usage/agents/${a.agentId}${qs}`)
-            .then((r) => r.json())
-            .then((d) => ({
-              agentId: a.agentId,
-              agentName: a.name || a.agentId.slice(0, 12),
-              ...(d.data ?? {
-                totalInputTokens: 0,
-                totalOutputTokens: 0,
-                totalTokens: 0,
-                totalCostUsd: 0,
-                callCount: 0,
-              }),
-            }));
+          return fetch(`/api/usage/agents/${a.agentId}${qs}`, { signal: controller.signal })
+            .then(async (response) => {
+              const { data } = await response.json();
+              if (!response.ok || !data) throw new Error("Usage unavailable");
+              return {
+                agentId: a.agentId,
+                agentName: a.name || a.agentId.slice(0, 12),
+                totalInputTokens: Number(data.totalInputTokens),
+                totalOutputTokens: Number(data.totalOutputTokens),
+                totalTokens: Number(data.totalTokens),
+                totalCredits: data.totalCredits == null ? undefined : Number(data.totalCredits),
+                callCount: Number(data.callCount),
+              };
+            });
         }),
       );
+      if (controller.signal.aborted) return;
       const rows: UsageData[] = results
         .filter((r) => r.status === "fulfilled")
         .map((r) => (r as PromiseFulfilledResult<UsageData>).value)
         .filter((r) => r.totalTokens > 0 || r.callCount > 0);
-      rows.sort((a, b) => b.totalCostUsd - a.totalCostUsd);
+      rows.sort((a, b) => (b.totalCredits ?? 0) - (a.totalCredits ?? 0));
+      setPartial(results.some((result) => result.status === "rejected"));
       setUsageRows(rows);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [agents, range]);
 
   useEffect(() => {
     fetchUsage();
+    return () => request.current?.abort();
   }, [fetchUsage]);
 
   const totals = usageRows.reduce(
     (acc, r) => ({
-      tokens: acc.tokens + r.totalTokens,
-      cost: acc.cost + r.totalCostUsd,
+      credits: acc.credits + (r.totalCredits ?? 0),
       calls: acc.calls + r.callCount,
     }),
-    { tokens: 0, cost: 0, calls: 0 },
+    { credits: 0, calls: 0 },
   );
 
-  const maxCost = Math.max(...usageRows.map((r) => r.totalCostUsd), 0.0001);
+  const maxCredits = Math.max(...usageRows.map((r) => r.totalCredits ?? 0), 1);
+  const known = !loading && !loadingAgents && !partial && usageRows.every((r) => r.totalCredits != null);
 
   return (
     <div className="space-y-6">
@@ -139,7 +152,7 @@ export function UsageSection({ walletAddress }: { walletAddress: string }) {
         <div>
           <h2 className="text-base font-semibold">Usage</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Token consumption and cost per agent
+            Requests and credits used by each agent
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -170,28 +183,25 @@ export function UsageSection({ walletAddress }: { walletAddress: string }) {
         </div>
       </div>
 
-      {/* Summary cards */}
+      {partial && <p role="status" className="text-sm text-muted-foreground">Some agents couldn’t load. Refresh to see the full totals.</p>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard
-          label="Total tokens"
-          value={fmt(totals.tokens)}
-          title={exact(totals.tokens)}
+          label="Credits used"
+          value={known ? formatCredits(totals.credits) : "—"}
+          title={known ? formatCreditsExact(totals.credits) : "Total unavailable"}
+          icon={Coins}
+        />
+        <StatCard
+          label="Agents used"
+          value={fmt(usageRows.length)}
+          title={exact(usageRows.length)}
           icon={Zap}
-          sub="across all agents"
         />
         <StatCard
-          label="Total cost"
-          value={`$${totals.cost.toFixed(4)}`}
-          title={`$${totals.cost.toFixed(6)}`}
-          icon={DollarSign}
-          sub="USD"
-        />
-        <StatCard
-          label="LLM calls"
+          label="Model requests"
           value={fmt(totals.calls)}
           title={exact(totals.calls)}
           icon={TrendingUp}
-          sub="total requests"
         />
       </div>
 
@@ -206,82 +216,89 @@ export function UsageSection({ walletAddress }: { walletAddress: string }) {
           <p className="text-sm text-muted-foreground">No usage data yet</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">
-                  Agent
-                </th>
-                <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
-                  Calls
-                </th>
-                <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
-                  Input
-                </th>
-                <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
-                  Output
-                </th>
-                <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
-                  Tokens
-                </th>
-                <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
-                  Cost
-                </th>
-                <th className="w-24 px-4 py-2.5" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/50">
-              {usageRows.map((row) => (
-                <tr
-                  key={row.agentId}
-                  className="transition-colors hover:bg-muted/20"
-                >
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-medium">{row.agentName}</p>
-                    <p className="font-mono text-[10px] text-muted-foreground">
-                      {row.agentId.slice(0, 12)}…
-                    </p>
-                  </td>
-                  <td className="px-3 py-3 text-right text-xs tabular-nums">
-                    <span title={exact(row.callCount)}>
-                      {fmt(row.callCount)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                    <span title={exact(row.totalInputTokens)}>
-                      {fmt(row.totalInputTokens)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                    <span title={exact(row.totalOutputTokens)}>
-                      {fmt(row.totalOutputTokens)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right text-xs font-medium tabular-nums">
-                    <span title={exact(row.totalTokens)}>
-                      {fmt(row.totalTokens)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right text-xs font-medium tabular-nums">
-                    <span title={`$${row.totalCostUsd.toFixed(6)}`}>
-                      ${row.totalCostUsd.toFixed(4)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-foreground/70"
-                        style={{
-                          width: `${(row.totalCostUsd / maxCost) * 100}%`,
-                        }}
-                      />
-                    </div>
-                  </td>
+        <div className="space-y-2">
+          <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails((show) => !show)} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            {showDetails ? "Hide" : "Show"} token details
+          </button>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40">
+                  <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">
+                    Agent
+                  </th>
+                  <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                    Requests
+                  </th>
+                  {showDetails && <>
+                    <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                      Input
+                    </th>
+                    <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                      Output
+                    </th>
+                    <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                      Tokens
+                    </th>
+                  </>}
+                  <th className="px-3 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                    Credits
+                  </th>
+                  <th className="hidden w-24 px-4 py-2.5 sm:table-cell" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {usageRows.map((row) => (
+                  <tr
+                    key={row.agentId}
+                    className="transition-colors hover:bg-muted/20"
+                  >
+                    <td className="px-4 py-3">
+                      <p className="text-sm font-medium">{row.agentName}</p>
+                      <p className="font-mono text-[10px] text-muted-foreground">
+                        {row.agentId.slice(0, 12)}…
+                      </p>
+                    </td>
+                    <td className="px-3 py-3 text-right text-xs tabular-nums">
+                      <span title={exact(row.callCount)}>
+                        {fmt(row.callCount)}
+                      </span>
+                    </td>
+                    {showDetails && <>
+                      <td className="px-3 py-3 text-right text-xs tabular-nums text-muted-foreground">
+                        <span title={exact(row.totalInputTokens)}>
+                          {fmt(row.totalInputTokens)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right text-xs tabular-nums text-muted-foreground">
+                        <span title={exact(row.totalOutputTokens)}>
+                          {fmt(row.totalOutputTokens)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right text-xs font-medium tabular-nums">
+                        <span title={exact(row.totalTokens)}>
+                          {fmt(row.totalTokens)}
+                        </span>
+                      </td>
+                    </>}
+                    <td className="px-3 py-3 text-right text-xs font-medium tabular-nums">
+                      {row.totalCredits == null ? "—" : formatCreditsExact(row.totalCredits)}
+                    </td>
+                    <td className="hidden px-4 py-3 sm:table-cell">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-foreground/70"
+                          style={{
+                            width: `${((row.totalCredits ?? 0) / maxCredits) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

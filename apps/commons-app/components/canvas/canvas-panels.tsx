@@ -1,5 +1,7 @@
 "use client";
 
+import { creditLabel } from "@/lib/studio-pricing";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
@@ -487,19 +489,12 @@ function ModelInfo({ model }: { model: MediaModel }) {
 
 function priceLabel(model: MediaModel) {
   if (model.provider === "local") return "Runs on this device without Commons credits.";
-  const usd = model.pricing.usd;
-  const amount = usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
-  const unit =
-    model.pricing.unit === "second"
-      ? "per second"
-      : model.pricing.unit === "image"
-        ? "per image"
-        : model.pricing.unit === "million_video_tokens"
-          ? "per million video tokens"
-          : model.pricing.unit === "audio_token"
-            ? "per audio token"
-            : `per ${model.pricing.unit.replace(/_/g, " ")}`;
-  return `About ${amount} ${unit}, paid in credits.`;
+  const example = model.studioExample;
+  if (!example) return "Credit estimate unavailable.";
+  const task = example.seconds ? `a ${example.seconds}-second clip`
+    : example.characters ? `reading ${example.characters} characters aloud`
+    : model.kind === "music" ? "one track" : "one image";
+  return `About ${creditLabel(example.credits)} for ${task} with default settings.`;
 }
 
 /** Plays an audio source in place, for comparing music options. */
