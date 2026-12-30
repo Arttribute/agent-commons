@@ -42,19 +42,6 @@ function redirectOAuthError(res: Response, code = 'oauth_failed') {
   return res.redirect(`/oauth/error?code=${encodeURIComponent(code)}`);
 }
 
-function redactSecrets(value: string) {
-  return value
-    .replace(/\bsk_(test|live)_[A-Za-z0-9_]+/g, 'sk_$1_[redacted]')
-    .replace(/\bpk_(test|live)_[A-Za-z0-9_]+/g, 'pk_$1_[redacted]')
-    .replace(/\bwhsec_[A-Za-z0-9_]+/g, 'whsec_[redacted]');
-}
-
-function getSafeErrorMessage(error: unknown) {
-  return error instanceof Error
-    ? redactSecrets(error.message)
-    : 'Unknown error';
-}
-
 @Controller({ version: '1', path: 'oauth' })
 export class OAuthController {
   constructor(
@@ -106,7 +93,7 @@ export class OAuthController {
       lastRefreshedAt: conn.lastRefreshedAt || undefined,
       lastUsedAt: conn.lastUsedAt || undefined,
       usageCount: conn.usageCount || 0,
-      lastError: conn.lastError || undefined,
+      lastError: conn.lastError ? 'Please reconnect this account.' : undefined,
       lastErrorAt: conn.lastErrorAt || undefined,
       createdAt: conn.createdAt,
       updatedAt: conn.updatedAt,
@@ -194,32 +181,24 @@ export class OAuthController {
     @Body() dto: InitiateOAuthFlowDto,
     @Req() req: Request,
   ): Promise<InitiateOAuthFlowResponseDto> {
-    // Get owner from request (should be set by auth middleware)
-    const principal = (req as any).principal;
-    const ownerId =
-      principal?.principalType === 'user'
-        ? principal.principalId
-        : (req.headers['x-initiator'] as string);
-
-    if (!ownerId) {
-      throw new HttpException(
-        'Missing x-initiator header',
-        HttpStatus.UNAUTHORIZED,
-      );
+    const ownerId = resolveCallerId(req);
+    if (!ownerId || (req as any).principal?.principalType === 'agent') {
+      throw new HttpException('User identity required', HttpStatus.UNAUTHORIZED);
     }
-
-    // Default redirect goes through the web app's callback proxy — that is
-    // the URI registered with the OAuth provider. APP_ORIGIN lets CLI/SDK
-    // callers (which have no browser origin) produce the same registered URI.
-    const defaultRedirectBase =
-      process.env.APP_ORIGIN || `${req.protocol}://${req.get('host')}`;
+    const appOrigin = process.env.APP_ORIGIN ||
+      (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000' : '');
+    if (!appOrigin || !/^[a-z0-9_-]+$/.test(dto.providerKey)) {
+      throw new HttpException('Invalid OAuth configuration', HttpStatus.BAD_REQUEST);
+    }
+    const redirectUri = new URL('/api/oauth/callback/' + dto.providerKey, appOrigin).href;
+    if (dto.redirectUri && dto.redirectUri !== redirectUri) {
+      throw new HttpException('Unregistered OAuth callback', HttpStatus.BAD_REQUEST);
+    }
     const result = await this.flowService.initiateFlow({
       userId: ownerId,
       providerKey: dto.providerKey,
       requestedScopes: dto.scopes,
-      redirectUri:
-        dto.redirectUri ||
-        `${defaultRedirectBase}/api/oauth/callback/${dto.providerKey}`,
+      redirectUri,
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
     });
@@ -246,10 +225,6 @@ export class OAuthController {
     try {
       // Handle OAuth errors from provider
       if (query.error) {
-        console.error('OAuth provider authorization failed:', {
-          providerKey,
-          error: query.error,
-        });
         return redirectOAuthError(res, 'provider_authorization_failed');
       }
 
@@ -273,10 +248,7 @@ export class OAuthController {
         `/oauth/success?connectionId=${result.connectionId}&provider=${providerKey}`,
       );
     } catch (error) {
-      console.error('OAuth callback error:', {
-        providerKey,
-        message: getSafeErrorMessage(error),
-      });
+      console.error('OAuth callback failed');
 
       return redirectOAuthError(res, 'callback_failed');
     }
@@ -368,10 +340,10 @@ export class OAuthController {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      console.error('Revoke connection error:', error);
+      console.error('Revoke connection error');
 
       throw new HttpException(
-        error instanceof Error ? error.message : 'Failed to revoke connection',
+        'Failed to revoke connection',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -408,10 +380,10 @@ export class OAuthController {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      console.error('Refresh token error:', error);
+      console.error('Refresh token error');
 
       throw new HttpException(
-        error instanceof Error ? error.message : 'Failed to refresh token',
+        'Failed to refresh token',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -439,14 +411,14 @@ export class OAuthController {
         providerUserEmail: conn.providerUserEmail || undefined,
         accessTokenValid,
         accessTokenExpiresAt: conn.accessTokenExpiresAt || undefined,
-        error: conn.lastError || undefined,
+        error: conn.lastError ? 'Please reconnect this account.' : undefined,
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      console.error('Test connection error:', error);
+      console.error('Test connection error');
 
       throw new HttpException(
-        error instanceof Error ? error.message : 'Failed to test connection',
+        'Failed to test connection',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

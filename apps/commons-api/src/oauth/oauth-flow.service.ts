@@ -32,6 +32,10 @@ function optionalString(value: unknown) {
 
 function providerRuntimeConfig(providerKey: string): ProviderRuntimeConfig {
   switch (providerKey) {
+    case 'google_workspace':
+    case 'google':
+    case 'google_oauth':
+    case 'github':
     case 'hubspot_mcp':
       return { pkce: true };
     case 'hubspot':
@@ -145,7 +149,7 @@ async function fetchProviderUserInfo(
   clientSecret?: string,
 ) {
   if (['hubspot', 'hubspot_mcp'].includes(providerKey)) {
-    const response = await fetch(userInfoUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId!, client_secret: clientSecret!, [providerKey === 'hubspot_mcp' ? 'access_token' : 'token']: accessToken, token_type_hint: 'access_token' }).toString() });
+    const response = await fetch(userInfoUrl, { redirect: 'error', method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId!, client_secret: clientSecret!, [providerKey === 'hubspot_mcp' ? 'access_token' : 'token']: accessToken, token_type_hint: 'access_token' }).toString() });
     if (!response.ok) return null;
     const info: any = await response.json();
     // Introspection also returns the token and signed token. Never put either
@@ -159,23 +163,10 @@ async function fetchProviderUserInfo(
       ? { 'X-GitHub-Api-Version': '2022-11-28' }
       : {}),
   };
-  const response = await fetch(userInfoUrl, { headers });
+  const response = await fetch(userInfoUrl, { headers, redirect: 'error' });
   if (!response.ok) return null;
 
   const userInfo: any = await response.json();
-  if (providerKey === 'github' && !userInfo?.email) {
-    const emailResponse = await fetch('https://api.github.com/user/emails', {
-      headers,
-    });
-    if (emailResponse.ok) {
-      const emailPayload: unknown = await emailResponse.json();
-      const emails: any[] = Array.isArray(emailPayload) ? emailPayload : [];
-      const preferred =
-        emails.find((email) => email?.primary && email?.verified) ??
-        emails.find((email) => email?.verified);
-      if (preferred?.email) userInfo.email = preferred.email;
-    }
-  }
   return userInfo;
 }
 
@@ -254,6 +245,17 @@ export class OAuthFlowService {
         scopes = providerScopes.default || [];
       }
 
+      const groups = provider.scopes as Record<string, string[]>;
+      const allowed = new Set(Object.values(groups).flat());
+      if (scopes.some((scope) => !allowed.has(scope))) {
+        throw new BadRequestException('Unsupported permission for this app.');
+      }
+      if (['google_workspace', 'google', 'google_oauth'].includes(provider.providerKey)) {
+        // Bind even a single-product grant to a verified account.
+        scopes = ['openid', 'email', ...scopes];
+      }
+      scopes = [...new Set(scopes)];
+
       // Create state for CSRF protection
       const runtimeConfig = providerRuntimeConfig(provider.providerKey);
       const codeVerifier = runtimeConfig.pkce
@@ -319,7 +321,7 @@ export class OAuthFlowService {
         state: state.stateId,
       };
     } catch (error: any) {
-      this.logger.error(`Failed to initiate OAuth flow: ${error.message}`);
+      this.logger.error(`Failed to initiate OAuth flow`);
       throw error;
     }
   }
@@ -396,6 +398,7 @@ export class OAuthFlowService {
       // Request tokens from provider
       const tokenResponse = await fetch(provider.tokenUrl, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
@@ -411,9 +414,8 @@ export class OAuthFlowService {
       });
 
       if (!tokenResponse.ok) {
-        const errorText = await tokenResponse.text();
         this.logger.error(
-          `Token exchange failed: ${tokenResponse.status} ${errorText}`,
+          `Token exchange failed: ${tokenResponse.status}`,
         );
         throw new Error(`Token exchange failed: ${tokenResponse.statusText}`);
       }
@@ -449,13 +451,13 @@ export class OAuthFlowService {
             clientSecret,
           );
         } catch (error) {
-          this.logger.warn(`Failed to fetch user info from provider: ${error}`);
+          this.logger.warn(`Failed to fetch user info from provider`);
         }
       }
 
       // Parse scopes (handle both string and array formats)
       let grantedScopes: string[];
-      if (tokenSet.scope) {
+      if (tokenSet.scope !== undefined) {
         grantedScopes = parseScopes(tokenSet.scope);
       } else {
         grantedScopes = stateRecord.requestedScopes;
@@ -465,6 +467,11 @@ export class OAuthFlowService {
         providerUserInfo,
         tokens,
       );
+
+      if (['google_workspace', 'google', 'google_oauth', 'github'].includes(provider.providerKey)
+        && !providerUserIdentity.id) {
+        throw new BadRequestException('The account identity could not be verified. Reconnect the app.');
+      }
 
       // Store connection
       const connection = await this.connectionService.createConnection({
@@ -479,7 +486,7 @@ export class OAuthFlowService {
         providerUserId: providerUserIdentity.id,
         providerUserEmail: providerUserIdentity.email,
         providerUserName: providerUserIdentity.name,
-        providerMetadata: providerUserInfo,
+        providerMetadata: {},
       });
 
       this.logger.log(
@@ -492,7 +499,7 @@ export class OAuthFlowService {
         providerKey: provider.providerKey,
       };
     } catch (error: any) {
-      this.logger.error(`Failed to handle OAuth callback: ${error.message}`);
+      this.logger.error(`Failed to handle OAuth callback`);
       throw error;
     }
   }
@@ -599,6 +606,7 @@ export class OAuthFlowService {
 
       const tokenResponse = await fetch(provider.tokenUrl, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
@@ -614,9 +622,8 @@ export class OAuthFlowService {
       });
 
       if (!tokenResponse.ok) {
-        const errorText = await tokenResponse.text();
         this.logger.error(
-          `Token refresh failed for connection ${connectionId}: ${tokenResponse.status} ${errorText}`,
+          `Token refresh failed for connection ${connectionId}: ${tokenResponse.status}`,
         );
 
         // Record error in connection
@@ -648,6 +655,7 @@ export class OAuthFlowService {
       await this.connectionService.updateConnectionTokens(connectionId, {
         accessToken: newTokenSet.accessToken,
         accessTokenExpiresAt,
+        scopes: newTokenSet.scope === undefined ? undefined : parseScopes(newTokenSet.scope),
         refreshToken: newTokenSet.refreshToken, // May be undefined
         idToken: newTokenSet.idToken, // May be undefined
       });
@@ -660,13 +668,13 @@ export class OAuthFlowService {
       };
     } catch (error: any) {
       this.logger.error(
-        `Failed to refresh access token for connection ${connectionId}: ${error.message}`,
+        `Failed to refresh access token for connection ${connectionId}`,
       );
 
       // Record error in connection
       await this.connectionService.recordError(
         connectionId,
-        `Token refresh failed: ${error.message}`,
+        `Token refresh failed`,
       );
 
       throw error;
@@ -710,6 +718,7 @@ export class OAuthFlowService {
               encodeURIComponent(provider.clientId),
             );
             revokeResponse = await fetch(revokeUrl, {
+              redirect: 'error',
               method: 'DELETE',
               headers: {
                 Authorization: `Basic ${Buffer.from(
@@ -748,6 +757,7 @@ export class OAuthFlowService {
             }
 
             revokeResponse = await fetch(provider.revokeUrl, {
+              redirect: 'error',
               method: 'POST',
               headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
@@ -778,7 +788,7 @@ export class OAuthFlowService {
             );
           }
         } catch (error) {
-          this.logger.warn(`Error revoking token at provider: ${error}`);
+          this.logger.warn(`Error revoking token at provider`);
           // Continue with local deletion even if remote revocation fails
         }
       }
@@ -789,7 +799,7 @@ export class OAuthFlowService {
       this.logger.log(`Revoked and deleted connection ${connectionId}`);
     } catch (error: any) {
       this.logger.error(
-        `Failed to revoke token for connection ${connectionId}: ${error.message}`,
+        `Failed to revoke token for connection ${connectionId}`,
       );
       throw error;
     }
@@ -825,6 +835,7 @@ export class OAuthFlowService {
       return true;
     }
     const response = await fetch(provider.userInfoUrl, {
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',

@@ -3617,7 +3617,12 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
   ) {
     const [updated] = await this.db
       .update(schema.agentTool)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({
+        usageComments: updates.usageComments,
+        isEnabled: updates.isEnabled,
+        config: updates.config,
+        updatedAt: new Date(),
+      })
       .where(eq(schema.agentTool.id, id))
       .returning();
     const withTool = await this.db.query.agentTool.findFirst({

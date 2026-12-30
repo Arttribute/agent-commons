@@ -99,7 +99,8 @@ export class McpServerController {
     @Param('serverId') serverId: string,
     @Body() dto: UpdateMcpServerDto,
   ): Promise<McpServerResponseDto> {
-    return await this.serverService.updateServer(serverId, dto);
+    if (dto.connectionConfig) await this.connectionService.disconnect(serverId);
+    return this.serverService.updateServer(serverId, dto);
   }
 
   /**
@@ -108,6 +109,7 @@ export class McpServerController {
   @Delete(':serverId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteServer(@Param('serverId') serverId: string): Promise<void> {
+    await this.connectionService.disconnect(serverId);
     await this.serverService.deleteServer(serverId);
   }
 
@@ -119,9 +121,7 @@ export class McpServerController {
     @Param('serverId') serverId: string,
   ): Promise<McpStatusResponseDto> {
     const serverDto = await this.serverService.getServer(serverId);
-    const server = await this.serverService['db'].query.mcpServer.findFirst({
-      where: (s: any, { eq }: any) => eq(s.serverId, serverId),
-    });
+    const server = await this.serverService.record(serverId);
 
     await this.connectionService.connect(server as any);
 

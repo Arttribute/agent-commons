@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { canUseAction } from "@/lib/agent-setup";
+import { AgentAction } from "@/components/tools/catalog/agent-action";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
@@ -214,35 +214,16 @@ function CloudTools({
                                   <legend className="mb-1 text-xs text-muted-foreground">
                                     Actions for this agent
                                   </legend>
-                                  {tools.map((tool) => {
-                                    const name = tool.displayName || tool.name;
-                                    const lacksPermission = !canUseAction(item, tool);
-                                    return (
-                                      <label
-                                        key={tool.toolId}
-                                        className="flex items-center justify-between gap-3 py-2 text-sm"
-                                      >
-                                        <span>
-                                          {name}
-                                          {lacksPermission && (
-                                            <span className="block text-xs text-muted-foreground">
-                                              Account permission required
-                                            </span>
-                                          )}
-                                        </span>
-                                        {busy === tool.toolId ? (
-                                          <Loader2 className="size-4 animate-spin" />
-                                        ) : (
-                                          <Switch
-                                            aria-label={name}
-                                            checked={Boolean(enabled(tool.toolId))}
-                                            disabled={Boolean(lacksPermission && !enabled(tool.toolId))}
-                                            onCheckedChange={() => void toggle(tool.toolId)}
-                                          />
-                                        )}
-                                      </label>
-                                    );
-                                  })}
+                                  {tools.map((tool) => (
+                                    <AgentAction
+                                      key={tool.toolId}
+                                      tool={tool}
+                                      item={item}
+                                      enabled={Boolean(enabled(tool.toolId))}
+                                      busy={busy === tool.toolId}
+                                      onChange={() => void toggle(tool.toolId)}
+                                    />
+                                  ))}
                                 </fieldset>
                               ) : (
                                 <p className="text-xs text-muted-foreground">

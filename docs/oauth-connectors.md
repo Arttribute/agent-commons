@@ -63,6 +63,36 @@ Flags default to `false` so environments without an optional provider key still
 deploy. `APP_ORIGIN` defaults to the production or staging web domain and can
 be overridden in CodeBuild.
 
+## Account and agent access
+
+Select account permissions in Studio → Tools. Then enable individual actions in
+agent setup or Studio. A connected account alone does not authorize an agent.
+Provider data may reach the selected model and be retained in chat history.
+Use only synthetic test data for demonstrations. The API skips the separate
+tool execution log for connected actions.
+
+- An OAuth agent action requires a private session owned by the agent owner
+  and an enabled assignment. A workflow cannot confirm a write by setting
+  `confirmed`. Review supported writes in chat and approve once or decline.
+  Reviews expire in ten minutes and store encrypted inputs. Removing the
+  assignment or disconnecting the account invalidates pending requests.
+- GitHub profile access uses `read:user`. The optional `repo` permission gives
+  broad read and write access to public and private repositories. Start with
+  the profile and use an isolated test repository for the remaining checks.
+- Gmail search and retrieval use `gmail.readonly` and sending uses `gmail.send`.
+  Calendar uses `calendar.calendarlist.readonly`, `calendar.events.readonly`
+  and `calendar.events`. Drive search uses `drive.metadata.readonly` and Sheets
+  reads use `spreadsheets.readonly`. Google also supplies identity via `openid`
+  and `email`. All four tools share one grant. Keep testing in a separate
+  Google project. Review [restricted scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
+  before requesting public access.
+- Cloud MCP presets connect the chosen agent to DeepWiki or Microsoft Learn
+  using HTTPS. A custom endpoint should be trusted to receive tool arguments.
+  Use its separate credential field. New or replaced configurations are
+  encrypted. Re-save legacy configurations and rotate any old credentials.
+  A remote MCP server controls what its tools do. The native OAuth review
+  mechanism does not apply to arbitrary remote tools.
+
 ## End-to-end smoke test
 
 For each provider:

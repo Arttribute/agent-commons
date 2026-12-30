@@ -559,13 +559,15 @@ export class AgentController {
 
   // ──────────────── AGENT TOOLS ────────────────
   @Get(':agentId/tools')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agent', personalTools: true })
   async getAgentTools(@Param('agentId') agentId: string) {
     const tools = await this.agent.getAgentTools(agentId);
     return { data: tools };
   }
   @Post(':agentId/tools')
   @UseGuards(OwnerGuard)
-  @OwnerOnly({ table: 'agent' })
+  @OwnerOnly({ table: 'agent', personalTools: true })
   async addAgentTool(
     @Param('agentId') agentId: string,
     @Body() body: { toolId: string; usageComments?: string },
@@ -578,6 +580,8 @@ export class AgentController {
     return { data: tool };
   }
   @Patch('tools/:id')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agentTool', idParam: 'id' })
   async updateAgentTool(
     @Param('id') id: string,
     @Body()
@@ -591,6 +595,8 @@ export class AgentController {
     return { data: tool };
   }
   @Delete('tools/:id')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agentTool', idParam: 'id' })
   async removeAgentTool(@Param('id') id: string) {
     await this.agent.removeAgentTool(id);
     return { success: true };

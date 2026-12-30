@@ -142,8 +142,7 @@ export class McpToolDiscoveryService {
       };
     } catch (error: any) {
       this.logger.error(
-        `Failed to sync tools from server ${serverId}: ${error.message}`,
-        error.stack,
+        `Failed to sync tools from server ${serverId}`,
       );
 
       return {
@@ -153,7 +152,7 @@ export class McpToolDiscoveryService {
         toolsUpdated: 0,
         toolsRemoved: 0,
         syncedAt: new Date(),
-        error: error.message,
+        error: 'Could not sync tools. Check the server and permissions.',
       };
     }
   }
@@ -187,7 +186,7 @@ export class McpToolDiscoveryService {
   }): Promise<McpToolResponseDto[]> {
     const servers = await this.db.query.mcpServer.findMany({
       where: (s) =>
-        and(eq(s.ownerId, params.ownerId), eq(s.ownerType, params.ownerType)),
+        and(eq(s.ownerId, params.ownerId), eq(s.ownerType, params.ownerType), eq(s.status, 'connected')),
       with: {
         tools: {
           where: (t) => eq(t.isActive, true),
@@ -249,7 +248,7 @@ export class McpToolDiscoveryService {
         throw new BadRequestException(`Server ${params.serverId} not found`);
       }
 
-      // Get connection
+      if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       const client = await this.connectionService.getConnection(server);
 
       // Call the tool
@@ -266,11 +265,10 @@ export class McpToolDiscoveryService {
       return result;
     } catch (error: any) {
       this.logger.error(
-        `Failed to invoke MCP tool ${params.toolName}: ${error.message}`,
-        error.stack,
+        `Failed to invoke MCP tool ${params.toolName}`,
       );
       throw new BadRequestException(
-        `Failed to invoke MCP tool: ${error.message}`,
+        'MCP action failed. Check the connection and permissions.',
       );
     }
   }

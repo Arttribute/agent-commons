@@ -9,11 +9,14 @@ import { Loader2, Plus, Server, Plug, PlugZap, RefreshCw, Trash2 } from "lucide-
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
+import type { ToolCatalogItem } from "@/lib/tools/catalog";
+
 interface Props {
+  template?: ToolCatalogItem;
   agentId: string;
 }
 
-export function AgentMcpSection({ agentId }: Props) {
+export function AgentMcpSection({ agentId, template }: Props) {
   const { servers, loading, createServer, deleteServer, connectServer, disconnectServer, syncTools, loadServers } =
     useMcpServers({ ownerId: agentId, ownerType: "agent" });
   const { toast } = useToast();
@@ -22,13 +25,18 @@ export function AgentMcpSection({ agentId }: Props) {
 
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
-    if (server) {
-      toast({ title: "MCP server added" });
-      await connectServer(server.serverId);
-      setSyncing(server.serverId);
-      const result = await syncTools(server.serverId);
+    if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");
+    setSyncing(server.serverId);
+    try {
+      const connected = await connectServer(server.serverId);
+      const result = connected?.connected && await syncTools(server.serverId);
+      if (!result || !result.success || !result.toolsDiscovered) {
+        await deleteServer(server.serverId);
+        throw new Error("No tools could be verified. Check the endpoint and credentials.");
+      }
+      toast({ title: "MCP server connected", description: `${result.toolsDiscovered} actions available.` });
+    } finally {
       setSyncing(null);
-      if (result) toast({ description: `${result.toolsDiscovered} tools discovered` });
     }
   };
 
@@ -48,6 +56,19 @@ export function AgentMcpSection({ agentId }: Props) {
 
   return (
     <div className="rounded-lg border border-border p-2">
+      {template?.mcpTemplate && !servers.some((server) => server.name === template.displayName) && (
+        <div className="space-y-2 p-2">
+          <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>
+          <p className="text-xs">This agent can send inputs to this server’s tools without further confirmation. Keep private data out of requests.</p>
+          <Button size="sm" disabled={Boolean(syncing)} onClick={() => void handleCreate({
+            name: template.displayName,
+            connectionType: "streamable-http",
+            connectionConfig: { url: template.mcpTemplate!.url },
+          }).catch((error) => toast({ title: error.message, variant: "destructive" }))}>
+            Connect {template.displayName} to this agent
+          </Button>
+        </div>
+      )}
       <div className="flex items-center justify-between mb-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           MCP Servers

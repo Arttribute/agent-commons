@@ -10,6 +10,8 @@ const GOOGLE_SCOPES: Record<string, string> = {
   "calendar.events.readonly": "See your calendar events",
   "drive": "See and edit all your Drive files",
   "drive.file": "See and edit files you open with Agent Commons",
+  "drive.metadata.readonly": "See file names and metadata across your Drive",
+  "calendar.calendarlist.readonly": "List your calendars",
   "drive.readonly": "See your Drive files",
   "documents": "See and edit your Google Docs",
   "documents.readonly": "See your Google Docs",
@@ -22,6 +24,9 @@ const GOOGLE_SCOPES: Record<string, string> = {
 
 /** Plain-language text for an OAuth scope, with a readable fallback. */
 export function describeOAuthScope(scope: string) {
+  if (scope === "read:user") return "Read your GitHub profile";
+  if (scope === "repo") return "Read and write public and private GitHub repositories, issues and pull requests";
+  if (scope === "user:email") return "View your GitHub email addresses";
   if (scope === "oauth") return "Connect your HubSpot account";
   if (scope === "crm.objects.contacts.read") return "Read CRM contacts and notes";
   if (scope === "crm.objects.contacts.write") return "Create and update CRM contacts and notes";

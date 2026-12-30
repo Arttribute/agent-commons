@@ -1,3 +1,4 @@
+import { isPlatformConnector } from '~/oauth/connector-policy';
 import {
   Injectable,
   Logger,
@@ -5,7 +6,7 @@ import {
   forwardRef,
   Inject,
 } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import * as vm from 'vm';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { lastValueFrom } from 'rxjs';
@@ -1729,26 +1730,19 @@ export class WorkflowExecutorService {
       spaceId: ____,
       ...cleanInputs
     } = inputs;
-    this.logger.log(`Invoking tool: ${functionName}`, cleanInputs);
+    this.logger.log(`Invoking tool: ${functionName}`);
 
     if (tool.apiSpec) {
-      // Resolve the account whose OAuth connection this app tool acts under:
-      // the agent's owner when an agent is driving the run, otherwise the
-      // workflow's owning user.
-      let agentOwnerId = userId;
-      if (agentId) {
-        try {
-          const agent = await this.agentService.getAgent({ agentId });
-          agentOwnerId = agent?.ownerUserId || agent?.owner || userId;
-        } catch {
-          // Fall back to userId if the agent can't be resolved.
+      if (tool.apiSpec.authType === 'oauth2') {
+        if (!userId || !isPlatformConnector(tool)) throw new Error('A platform connector and a signed-in user are required.');
+        if (agentId) {
+          const assignment = await this.db.query.agentTool.findFirst({
+            where: (t) => and(eq(t.agentId, agentId), eq(t.toolId, tool.toolId), eq(t.isEnabled, true)),
+          });
+          if (!assignment) throw new Error('Enable this action for the agent first.');
         }
       }
-      return await this.toolInvocation.invokeDynamicTool(
-        tool.apiSpec,
-        cleanInputs,
-        { agentOwnerId },
-      );
+      return this.toolInvocation.invokeDynamicTool(tool.apiSpec, cleanInputs, { sessionInitiator: userId });
     }
 
     const staticService = [

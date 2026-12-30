@@ -8,3 +8,11 @@ export function requireCloudMcpTransport(type: string) {
     );
   }
 }
+
+export function cloudMcpUrl(input: unknown) {
+  const url = typeof input === 'string' && URL.canParse(input) ? new URL(input) : null;
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new BadRequestException('Use an HTTPS endpoint without credentials, query parameters or fragments. Enter a token separately.');
+  }
+  return url;
+}

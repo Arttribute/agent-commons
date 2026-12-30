@@ -155,10 +155,10 @@ export class ToolLoaderService {
     endpoint: string,
   ): Promise<ToolDefinition[]> {
     try {
-      // Get MCP tools for the owner (user or agent)
+      // Use only servers explicitly connected to this agent.
       const mcpTools = await this.mcpToolDiscovery.getToolsByOwner({
-        ownerId: userId || agentId,
-        ownerType: userId ? 'user' : 'agent',
+        ownerId: agentId,
+        ownerType: 'agent',
       });
 
       // Convert MCP tools to ToolDefinition format

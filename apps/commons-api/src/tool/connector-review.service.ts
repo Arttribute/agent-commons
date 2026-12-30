@@ -1,0 +1,104 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
+import { DatabaseService } from '~/modules/database';
+import { EncryptionService } from '~/modules/encryption';
+import { hasToolScopes, isPlatformConnector } from '~/oauth/connector-policy';
+import { OAuthConnectionService } from '~/oauth/oauth-connection.service';
+import { ToolInvocationService } from './tool-invocation.service';
+import { ToolService } from './tool.service';
+
+type Review = { name: string; spec: unknown; args: Record<string, unknown> };
+type StoredReview = {
+  review_id: string;
+  connection_id: string;
+  assignment_id: string;
+  payload: ReturnType<EncryptionService['encrypt']>;
+  expires_at: Date;
+};
+
+/** The model gets only a review ID. Approval always consumes the exact stored
+ * action once, including across separate API instances and retries. */
+@Injectable()
+export class ConnectorReviewService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly encryption: EncryptionService,
+    private readonly connections: OAuthConnectionService,
+    private readonly tools: ToolService,
+    private readonly invocation: ToolInvocationService,
+  ) {}
+
+  private cleanup?: NodeJS.Timeout;
+
+  onModuleInit() {
+    this.cleanup = setInterval(() => {
+      void this.expire().catch(() => console.error('Connector review cleanup failed'));
+    }, 60_000).unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.cleanup);
+  }
+
+  async expire() {
+    await this.db.execute(sql`delete from connector_review where expires_at <= now()`);
+  }
+
+  async propose(ownerId: string, assignmentId: string, tool: Awaited<ReturnType<ToolService['getToolByName']>>,
+    args: Record<string, unknown>) {
+    const spec = tool.apiSpec;
+    if (!isPlatformConnector(tool) || !spec?.oauthProviderKey) throw new ForbiddenException();
+    const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
+    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) {
+      throw new ForbiddenException('Connect the account and grant this permission first.');
+    }
+    const { confirmed, _commonsConfirmed, _commonsConnectionId, ...inputs } = args;
+    const data = JSON.stringify({ name: tool.name, spec, args: inputs });
+    if (data.length > 32000) throw new BadRequestException('This action is too large to review.');
+    const payload = JSON.stringify(this.encryption.encrypt(data));
+    const [row] = await this.db.execute<{ review_id: string }>(sql`
+      insert into connector_review (owner_id, connection_id, assignment_id, payload)
+      values (${ownerId}, ${connection.connectionId}, ${assignmentId}, ${payload}::jsonb)
+      returning review_id`);
+    return {
+      connectorReviewId: row.review_id, requiresConfirmation: true,
+      message: 'Waiting for the user to review the action in chat. It has not run. Do not retry it.',
+    };
+  }
+
+  async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject') {
+    const select = action === 'preview';
+    const query = select ? sql`select * from connector_review` : sql`delete from connector_review`;
+    const [row] = await this.db.execute<StoredReview>(sql`${query}
+      where owner_id = ${ownerId} and review_id = ${id} and expires_at > now()
+      ${select ? sql`` : sql`returning *`}`);
+    if (!row) throw new NotFoundException('Review expired or already completed.');
+    if (action === 'reject') return { status: 'rejected' };
+
+    const { encryptedValue, iv, tag } = row.payload;
+    const { name, args, spec }: Review = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+    const tool = await this.tools.getToolByName(name);
+    const assignment = await this.db.query.agentTool.findFirst({
+      where: (t) => eq(t.id, row.assignment_id),
+    });
+    if (!assignment?.isEnabled || assignment.toolId !== tool.toolId || !isPlatformConnector(tool) ||
+        !tool.apiSpec?.oauthProviderKey || JSON.stringify(tool.apiSpec) !== JSON.stringify(spec)) {
+      throw new ForbiddenException('This action or its permissions have changed.');
+    }
+    const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
+    if (connection?.status !== 'active' || connection.connectionId !== row.connection_id ||
+        !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {
+      throw new ForbiddenException('The connected account or its permissions changed.');
+    }
+    if (select) {
+      return {
+        id, title: tool.displayName || name, account: connection.providerUserEmail || connection.providerUserName,
+        args, expiresAt: row.expires_at,
+      };
+    }
+    await this.invocation.invokeDynamicTool(tool.apiSpec, args, {
+      sessionInitiator: ownerId, expectedConnectionId: row.connection_id, approved: true,
+    });
+    return { status: 'completed' };
+  }
+}

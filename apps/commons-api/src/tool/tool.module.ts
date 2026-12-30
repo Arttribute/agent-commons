@@ -2,6 +2,7 @@ import { forwardRef, Module } from '@nestjs/common';
 import { AgentModule } from '../agent';
 import { ToolController } from './tool.controller';
 import { DesktopSearchController } from './desktop-search.controller';
+import { ConnectorReviewService } from './connector-review.service';
 import { ConnectedAppsController } from './connected-apps.controller';
 import { WorkflowController } from './workflow.controller';
 import { ToolKeyController } from './tool-key.controller';
@@ -72,6 +73,7 @@ import { WalletModule } from '~/wallet/wallet.module';
     WorkflowService,
     WorkflowExecutorService,
     ToolInvocationService,
+    ConnectorReviewService,
     EthereumToolService,
     OwnerGuard,
   ],
@@ -84,6 +86,7 @@ import { WalletModule } from '~/wallet/wallet.module';
     WorkflowService,
     WorkflowExecutorService,
     ToolInvocationService,
+    ConnectorReviewService,
     EthereumToolService,
   ],
 })

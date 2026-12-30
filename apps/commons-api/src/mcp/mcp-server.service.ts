@@ -1,3 +1,4 @@
+import { EncryptionService } from '~/modules/encryption';
 import {
   Injectable,
   Logger,
@@ -13,13 +14,30 @@ import {
   UpdateMcpServerDto,
   McpServerResponseDto,
 } from './dto/mcp.dto';
-import { requireCloudMcpTransport } from './mcp-cloud-transport';
+import { cloudMcpUrl, requireCloudMcpTransport } from './mcp-cloud-transport';
 
 @Injectable()
 export class McpServerService {
   private readonly logger = new Logger(McpServerService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly encryption: EncryptionService) {}
+
+  private seal(config: Record<string, unknown>) {
+    return { sealed: this.encryption.encrypt(JSON.stringify(config)) };
+  }
+
+  // The transport is the only consumer of the decrypted credentials.
+  transportConfig(config: Record<string, any>): Record<string, any> {
+    if (!config.sealed) return config;
+    const { encryptedValue, iv, tag } = config.sealed;
+    return JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+  }
+
+  async record(serverId: string) {
+    const server = await this.db.query.mcpServer.findFirst({ where: (s) => eq(s.serverId, serverId) });
+    if (!server) throw new NotFoundException('MCP server not found.');
+    return server;
+  }
 
   /**
    * Create a new MCP server
@@ -44,7 +62,7 @@ export class McpServerService {
           ownerId: params.ownerId,
           ownerType: params.ownerType,
           connectionType: params.dto.connectionType,
-          connectionConfig: params.dto.connectionConfig,
+          connectionConfig: this.seal(params.dto.connectionConfig),
           isPublic: params.dto.isPublic || false,
           tags: params.dto.tags || null,
           status: 'disconnected',
@@ -57,13 +75,8 @@ export class McpServerService {
 
       return this.toResponseDto(server, 0);
     } catch (error: any) {
-      this.logger.error(
-        `Failed to create MCP server: ${error.message}`,
-        error.stack,
-      );
-      throw new BadRequestException(
-        `Failed to create MCP server: ${error.message}`,
-      );
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException('Could not save the MCP connection.');
     }
   }
 
@@ -155,7 +168,7 @@ export class McpServerService {
       if (dto.description !== undefined)
         updateData.description = dto.description;
       if (dto.connectionConfig)
-        updateData.connectionConfig = dto.connectionConfig;
+        updateData.connectionConfig = this.seal(dto.connectionConfig);
       if (dto.isPublic !== undefined) updateData.isPublic = dto.isPublic;
       if (dto.tags !== undefined) updateData.tags = dto.tags;
 
@@ -174,11 +187,8 @@ export class McpServerService {
       const toolsCount = await this.getToolsCount(serverId);
       return this.toResponseDto(updated, toolsCount);
     } catch (error: any) {
-      this.logger.error(
-        `Failed to update MCP server ${serverId}: ${error.message}`,
-        error.stack,
-      );
-      throw error;
+      if (error instanceof BadRequestException || error instanceof NotFoundException) throw error;
+      throw new BadRequestException('Could not update the MCP connection.');
     }
   }
 
@@ -287,14 +297,17 @@ export class McpServerService {
     config: any,
   ): void {
     requireCloudMcpTransport(connectionType);
-    if (connectionType === 'sse' || connectionType === 'http' || connectionType === 'streamable-http') {
-      if (!config.url) {
-        throw new BadRequestException(`${connectionType} connection requires a "url" field`);
-      }
-    } else {
-      throw new BadRequestException(
-        `Unsupported connection type "${connectionType}". Use: sse | http | streamable-http`,
-      );
+    cloudMcpUrl(config?.url);
+    if (config.apiKey !== undefined && typeof config.apiKey !== 'string') {
+      throw new BadRequestException('Enter a valid access token.');
+    }
+    if (Object.keys(config).some((key) => !['url', 'headers', 'apiKey'].includes(key))) {
+      throw new BadRequestException('Unsupported MCP connection setting.');
+    }
+    if (config.headers !== undefined && (!config.headers || typeof config.headers !== 'object' ||
+        Array.isArray(config.headers) || Object.entries(config.headers).some(([name, value]) =>
+          !/^(authorization|x-api-key|api-key)$/i.test(name) || typeof value !== 'string'))) {
+      throw new BadRequestException('Unsupported MCP header.');
     }
   }
 
@@ -320,9 +333,9 @@ export class McpServerService {
       name: server.name,
       description: server.description,
       connectionType: server.connectionType as 'stdio' | 'sse' | 'http' | 'streamable-http',
-      connectionConfig: server.connectionConfig as any,
+      connectionConfig: {},
       status: (server.status as 'connected' | 'disconnected' | 'error') || 'disconnected',
-      lastError: server.lastError,
+      lastError: server.lastError ? 'Connection failed. Check the endpoint and permissions.' : null,
       lastConnectedAt: server.lastConnectedAt,
       capabilities: server.capabilities as any,
       toolsCount,

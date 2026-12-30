@@ -55,6 +55,7 @@ import {
 } from "@/components/agents/runtime-native-tooling";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
+import { AgentAction } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
 import { creditLabel } from "@/lib/studio-pricing";
@@ -752,11 +753,13 @@ export function ToolsView({
   const [statusFilter, setStatusFilter] = useState<
     "all" | "connected" | "not-connected"
   >("all");
+  const [permissionError, setPermissionError] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [usageComments, setUsageComments] = useState("");
 
   useEffect(() => {
+    setSelectedItemId(new URLSearchParams(window.location.search).get("app"));
     setLoadingCatalog(true);
     fetch("/api/tools/catalog", { cache: "no-store" })
       .then((r) => r.json())
@@ -790,7 +793,7 @@ export function ToolsView({
   const getAssignment = (item: ToolCatalogItem) => getAssignments(item)[0];
 
   const isConnected = (item: ToolCatalogItem): boolean => {
-    if (itemTools(item).length > 0) return getAssignments(item).length > 0;
+    if (itemTools(item).length > 0) return getAssignments(item).some((row) => row.isEnabled !== false);
     // OAuth/MCP without executable tools: connected at platform level
     return item.status === "connected";
   };
@@ -836,7 +839,8 @@ export function ToolsView({
         body: JSON.stringify({ toolId }),
       });
       const data = await res.json();
-      if (res.ok && data?.data) results.push(data.data);
+      if (!res.ok || !data?.data) throw new Error("Could not enable the action.");
+      results.push(data.data);
     }
     if (results.length) {
       const byToolId = new Map(results.map((a) => [a.toolId, a]));
@@ -860,7 +864,8 @@ export function ToolsView({
           body: JSON.stringify(patch),
         });
         const data = await res.json();
-        return data?.data ?? assignment;
+        if (!res.ok || !data?.data) throw new Error("Could not save the permission.");
+        return data.data;
       }),
     );
     const byId = new Map(updated.map((a: any) => [a.id, a]));
@@ -869,6 +874,7 @@ export function ToolsView({
 
   /** Master toggle: on enables every capability, off disables them all. */
   const setItemEnabled = async (item: ToolCatalogItem, enabled: boolean) => {
+    setPermissionError("");
     setToggling(item.id);
     try {
       if (enabled) {
@@ -876,6 +882,8 @@ export function ToolsView({
       } else {
         await patchAssignments(getAssignments(item), { isEnabled: false });
       }
+    } catch {
+      setPermissionError("Could not save agent access. Please try again.");
     } finally {
       setToggling(null);
     }
@@ -883,6 +891,7 @@ export function ToolsView({
 
   /** Per-capability toggle for one tool inside a bundle (e.g. Gmail send). */
   const setToolEnabled = async (toolId: string, enabled: boolean) => {
+    setPermissionError("");
     setToggling(toolId);
     try {
       if (enabled) {
@@ -892,6 +901,8 @@ export function ToolsView({
         if (assignment)
           await patchAssignments([assignment], { isEnabled: false });
       }
+    } catch {
+      setPermissionError("Could not save agent access. Please try again.");
     } finally {
       setToggling(null);
     }
@@ -904,17 +915,12 @@ export function ToolsView({
     setSavingConfig(true);
     try {
       await patchAssignments(assignments, { usageComments });
+      setPermissionError("");
+    } catch {
+      setPermissionError("Could not save instructions. Please try again.");
     } finally {
       setSavingConfig(false);
     }
-  };
-
-  /** "Gmail: send message" → "Send message" */
-  const capabilityLabel = (tool: any) => {
-    const name = tool.displayName || tool.name || "";
-    const idx = name.indexOf(":");
-    const label = (idx >= 0 ? name.slice(idx + 1) : name).trim();
-    return label.charAt(0).toUpperCase() + label.slice(1);
   };
 
   const isAssignable = (item: ToolCatalogItem) => itemTools(item).length > 0;
@@ -922,7 +928,7 @@ export function ToolsView({
   const connectedCount = catalog.filter(isConnected).length;
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[340px_minmax(0,1fr)] overflow-hidden">
+    <div className="grid h-full min-h-0 grid-rows-[minmax(9rem,32%)_minmax(0,1fr)] overflow-hidden lg:grid-cols-[minmax(14rem,32%)_minmax(0,1fr)] lg:grid-rows-1">
       {/* ── Left panel ─────────────────────────────────────────── */}
       <aside className="flex min-h-0 flex-col overflow-hidden border-r border-border bg-muted/15">
         <div className="shrink-0 border-b border-border/70 p-4">
@@ -1104,71 +1110,47 @@ export function ToolsView({
                 )}
               </Panel>
 
-              {/* Per-agent access — one clean on/off, plus per-capability
-                  switches for multi-tool bundles like Gmail */}
+              {selectedItem.connectionMode === "oauth" && (
+                <div className="rounded-xl border border-border bg-background p-4">
+                  <ScopePermissions
+                    key={selectedItem.id}
+                    item={selectedItem}
+                    returnUrl={`/studio/agents/${agentId}?section=tools&app=${encodeURIComponent(selectedItem.id)}`}
+                    title="Account access"
+                  />
+                </div>
+              )}
+
               {isAssignable(selectedItem) && (
                 <Panel title="Agent access">
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Enabled for this agent
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {isItemEnabled(selectedItem)
-                            ? `This agent can use ${selectedItem.displayName}.`
-                            : `Turn on to let this agent use ${selectedItem.displayName}.`}
-                        </p>
-                      </div>
-                      <Switch
-                        checked={isItemEnabled(selectedItem)}
-                        disabled={toggling === selectedItem.id}
-                        onCheckedChange={(checked) =>
-                          setItemEnabled(selectedItem, checked)
-                        }
-                        aria-label={`Enable ${selectedItem.displayName} for this agent`}
-                      />
-                    </div>
-
-                    {selectedItem.connectionMode === "oauth" &&
-                      selectedItem.status !== "connected" && (
-                        <p className="flex items-start gap-2 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-                          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-                          Your {selectedItem.displayName} account isn&apos;t
-                          connected yet. Connect it in the account section below
-                          — the agent can&apos;t use these tools until then.
-                        </p>
-                      )}
-
-                    {itemTools(selectedItem).length > 1 && (
-                      <div className="divide-y divide-border/70 rounded-xl border border-border">
-                        {itemTools(selectedItem).map((tool) => (
-                          <div
-                            key={tool.toolId}
-                            className="flex items-center gap-3 px-3 py-2.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm">
-                                {capabilityLabel(tool)}
-                              </p>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {tool.description}
-                              </p>
-                            </div>
-                            <Switch
-                              checked={isToolEnabled(tool.toolId)}
-                              disabled={
-                                toggling === tool.toolId ||
-                                toggling === selectedItem.id
-                              }
-                              onCheckedChange={(checked) =>
-                                setToolEnabled(tool.toolId, checked)
-                              }
-                              aria-label={`Allow: ${capabilityLabel(tool)}`}
+                    {permissionError && <p role="alert" className="text-sm text-destructive">{permissionError}</p>}
+                    {selectedItem.connectionMode === "oauth" ? (
+                      <>
+                        <p className="text-xs text-muted-foreground">Choose actions for this agent in your private chats. Review changes before they run.</p>
+                        <div className="divide-y divide-border">
+                          {itemTools(selectedItem).map((tool) => (
+                            <AgentAction
+                              key={tool.toolId}
+                              item={selectedItem}
+                              tool={tool}
+                              enabled={isToolEnabled(tool.toolId)}
+                              busy={toggling === tool.toolId}
+                              disabled={Boolean(toggling)}
+                              onChange={(checked) => void setToolEnabled(tool.toolId, checked)}
                             />
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <label className="flex items-center justify-between gap-3 text-sm">
+                        Enabled for this agent
+                        <Switch
+                          checked={isItemEnabled(selectedItem)}
+                          disabled={Boolean(toggling)}
+                          onCheckedChange={(checked) => void setItemEnabled(selectedItem, checked)}
+                        />
+                      </label>
                     )}
 
                     {isItemEnabled(selectedItem) && (
@@ -1208,73 +1190,9 @@ export function ToolsView({
                 </Panel>
               )}
 
-              {/* OAuth account connection — account-wide, shared by all agents */}
-              {selectedItem.connectionMode === "oauth" && (
-                <div className="rounded-lg border border-border bg-background p-4">
-                  <ScopePermissions
-                    item={selectedItem}
-                    returnUrl={`/studio/agents/${agentId}?section=tools`}
-                    title="Account access"
-                    subtitle={`What your connected ${selectedItem.displayName} account allows. Applies to your whole workspace — use “Agent access” above to control this agent.`}
-                  />
-                </div>
+              {selectedItem.connectionMode === "mcp" && (
+                <AgentMcpSection agentId={agentId} template={selectedItem} />
               )}
-
-              {/* MCP tools — platform-level connection */}
-              {!isAssignable(selectedItem) &&
-                selectedItem.connectionMode !== "oauth" && (
-                  <Panel
-                    title={
-                      isConnected(selectedItem)
-                        ? "Connection status"
-                        : "Setup required"
-                    }
-                  >
-                    {isConnected(selectedItem) ? (
-                      <div className="flex items-start gap-3">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                        <div className="space-y-1">
-                          <p className="text-sm font-medium">Connected</p>
-                          <p className="text-sm text-muted-foreground">
-                            This MCP connection is active and available to your
-                            agents.
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="mt-2"
-                            onClick={() => router.push("/studio/tools")}
-                          >
-                            <Settings2 className="h-3.5 w-3.5" />
-                            Manage in Tools
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-start gap-3">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                        <div className="space-y-1">
-                          <p className="text-sm font-medium">Not connected</p>
-                          <p className="text-sm text-muted-foreground">
-                            This MCP server must be configured before agents can
-                            use it.
-                          </p>
-                          <Button
-                            size="sm"
-                            className="mt-2"
-                            onClick={() => router.push("/studio/tools")}
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            Set up in Tools
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </Panel>
-                )}
-
-              {/* MCP servers for this agent */}
-              <AgentMcpSection agentId={agentId} />
             </div>
           </>
         )}

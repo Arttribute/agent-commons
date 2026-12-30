@@ -48,12 +48,8 @@ export type WorkflowPaletteKind =
   | "human_approval";
 
 export interface McpServerTemplate {
-  connectionType: "stdio" | "sse";
-  command?: string;
-  args?: string[];
-  url?: string;
-  env?: Record<string, string>;
-  requiredEnv?: string[];
+  connectionType: "streamable-http";
+  url: string;
 }
 
 export interface ToolCatalogItem {
@@ -125,13 +121,8 @@ function grantedScopesFor(
   connections: OAuthConnection[],
   keys: string[],
 ): string[] {
-  const scopes = new Set<string>();
-  for (const connection of connections) {
-    if (!keys.includes(connection.providerKey)) continue;
-    if ((connection.status ?? "active") !== "active") continue;
-    for (const scope of connection.scopes ?? []) scopes.add(scope);
-  }
-  return [...scopes];
+  // Never combine permissions across accounts.
+  return oauthConnectionFor(connections, keys)?.scopes ?? [];
 }
 
 function oauthConnectionFor(
@@ -153,7 +144,7 @@ function oauthStatus(
   const provider = findProvider(providers, keys);
   const connected = hasConnection(connections, keys);
   if (connected) return "connected" as const;
-  if (provider?.isActive || keys.some((key) => key === "google_workspace")) {
+  if (provider?.isActive) {
     return "available" as const;
   }
   return "needs_configuration" as const;
@@ -185,12 +176,11 @@ const googleWorkspaceSeed = [
     id: "google:gmail",
     displayName: "Gmail",
     description:
-      "Search, read, draft, and send email with user-approved scopes.",
+      "Search and read messages or send email after review.",
     icon: "Mail",
     tags: ["email", "communication", "oauth"],
     scopes: [
       "https://www.googleapis.com/auth/gmail.readonly",
-      "https://www.googleapis.com/auth/gmail.compose",
       "https://www.googleapis.com/auth/gmail.send",
     ],
     docs: "https://developers.google.com/workspace/gmail/api/auth/scopes",
@@ -198,101 +188,37 @@ const googleWorkspaceSeed = [
   {
     id: "google:drive",
     displayName: "Google Drive",
-    description: "Find, read, create, and update files in Drive.",
+    description: "Search file names and metadata in Drive.",
     icon: "FolderOpen",
     tags: ["files", "storage", "oauth"],
     scopes: [
-      "https://www.googleapis.com/auth/drive.file",
-      "https://www.googleapis.com/auth/drive.readonly",
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
     ],
     docs: "https://developers.google.com/workspace/drive/api/guides/api-specific-auth",
   },
   {
     id: "google:calendar",
     displayName: "Google Calendar",
-    description: "Read availability, list events, and schedule meetings.",
+    description: "List calendars, read events, and create events after review.",
     icon: "CalendarDays",
     tags: ["calendar", "scheduling", "oauth"],
     scopes: [
-      "https://www.googleapis.com/auth/calendar.readonly",
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+      "https://www.googleapis.com/auth/calendar.events.readonly",
       "https://www.googleapis.com/auth/calendar.events",
     ],
     docs: "https://developers.google.com/workspace/calendar/api/auth",
   },
   {
-    id: "google:docs",
-    displayName: "Google Docs",
-    description:
-      "Read, create, and update Docs with narrow file access where possible.",
-    icon: "FileText",
-    tags: ["documents", "writing", "oauth"],
-    scopes: [
-      "https://www.googleapis.com/auth/documents",
-      "https://www.googleapis.com/auth/drive.file",
-    ],
-    docs: "https://developers.google.com/workspace/docs/api/auth",
-  },
-  {
     id: "google:sheets",
     displayName: "Google Sheets",
-    description: "Read and update spreadsheets for analysis and operations.",
+    description: "Read a range of cells in a Google spreadsheet.",
     icon: "Table2",
     tags: ["spreadsheets", "data", "oauth"],
     scopes: [
-      "https://www.googleapis.com/auth/spreadsheets",
-      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/spreadsheets.readonly",
     ],
     docs: "https://developers.google.com/workspace/sheets/api/scopes",
-  },
-  {
-    id: "google:slides",
-    displayName: "Google Slides",
-    description: "Create and update presentations from workflow outputs.",
-    icon: "Presentation",
-    tags: ["presentations", "content", "oauth"],
-    scopes: [
-      "https://www.googleapis.com/auth/presentations",
-      "https://www.googleapis.com/auth/drive.file",
-    ],
-    docs: "https://developers.google.com/workspace/slides/api/scopes",
-  },
-  {
-    id: "google:chat",
-    displayName: "Google Chat",
-    description:
-      "Read spaces and send team messages through approved Chat scopes.",
-    icon: "MessagesSquare",
-    tags: ["chat", "team", "oauth"],
-    scopes: ["https://www.googleapis.com/auth/chat.messages"],
-    docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
-  },
-  {
-    id: "google:people",
-    displayName: "Google Contacts",
-    description:
-      "Look up people and contact context for communication workflows.",
-    icon: "UsersRound",
-    tags: ["contacts", "identity", "oauth"],
-    scopes: ["https://www.googleapis.com/auth/contacts.readonly"],
-    docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
-  },
-  {
-    id: "google:tasks",
-    displayName: "Google Tasks",
-    description: "Create and update personal task lists from agent work.",
-    icon: "ListTodo",
-    tags: ["tasks", "productivity", "oauth"],
-    scopes: ["https://www.googleapis.com/auth/tasks"],
-    docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
-  },
-  {
-    id: "google:forms",
-    displayName: "Google Forms",
-    description: "Create forms and inspect responses for collection workflows.",
-    icon: "ClipboardList",
-    tags: ["forms", "collection", "oauth"],
-    scopes: ["https://www.googleapis.com/auth/forms.body"],
-    docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
   },
 ] as const;
 
@@ -350,8 +276,8 @@ const oauthAppSeed = [
       "Use repository, issue, pull request, and code context from GitHub.",
     icon: "Github",
     providerKeys: ["github"],
-    scopes: ["read:user", "user:email", "repo"],
-    docs: "https://github.com/github/github-mcp-server",
+    scopes: ["read:user", "repo"],
+    docs: "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps",
     tags: ["code", "devtools", "oauth"],
   },
   {
@@ -376,151 +302,22 @@ const oauthAppSeed = [
 
 const mcpSeed = [
   {
-    id: "mcp:fetch",
-    displayName: "Fetch",
-    description:
-      "Fetch web pages and convert them into model-friendly content.",
-    icon: "Globe2",
-    tags: ["web", "reference", "mcp"],
-    docs: "https://github.com/modelcontextprotocol/servers",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-fetch"],
-    },
-  },
-  {
-    id: "mcp:filesystem",
-    displayName: "Filesystem",
-    description: "Read and write files inside explicit allowed directories.",
-    icon: "FolderTree",
-    tags: ["files", "local", "mcp"],
-    docs: "https://github.com/modelcontextprotocol/servers",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: [
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "$ALLOWED_DIRECTORY",
-      ],
-      env: { ALLOWED_DIRECTORY: "" },
-      requiredEnv: ["ALLOWED_DIRECTORY"],
-    },
-  },
-  {
-    id: "mcp:memory",
-    displayName: "Memory",
-    description: "Use a knowledge-graph memory server for durable context.",
-    icon: "Brain",
-    tags: ["memory", "knowledge", "mcp"],
-    docs: "https://github.com/modelcontextprotocol/servers",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-memory"],
-    },
-  },
-  {
-    id: "mcp:time",
-    displayName: "Time",
-    description: "Resolve current time and timezone conversions in workflows.",
-    icon: "Clock3",
-    tags: ["time", "utility", "mcp"],
-    docs: "https://github.com/modelcontextprotocol/servers",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-time"],
-    },
-  },
-  {
-    id: "mcp:github",
-    displayName: "GitHub MCP",
-    description:
-      "Official GitHub MCP server for repos, issues, pull requests, and code search.",
+    id: "mcp:deepwiki",
+    displayName: "DeepWiki",
+    description: "Ask questions about public GitHub repositories. DeepWiki receives the repository name and your query.",
     icon: "Github",
-    tags: ["code", "devtools", "mcp"],
-    docs: "https://github.com/github/github-mcp-server",
-    template: {
-      connectionType: "stdio",
-      command: "github-mcp-server",
-      env: { GITHUB_PERSONAL_ACCESS_TOKEN: "" },
-      requiredEnv: ["GITHUB_PERSONAL_ACCESS_TOKEN"],
-    },
+    tags: ["code", "documentation", "mcp"],
+    docs: "https://docs.devin.ai/work-with-devin/deepwiki-mcp",
+    template: { connectionType: "streamable-http", url: "https://mcp.deepwiki.com/mcp" },
   },
   {
-    id: "mcp:playwright",
-    displayName: "Playwright MCP",
-    description:
-      "Browser automation using accessibility snapshots instead of screenshots.",
-    icon: "PanelTopOpen",
-    tags: ["browser", "automation", "mcp"],
-    docs: "https://playwright.dev/docs/getting-started-mcp",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "@playwright/mcp@latest"],
-    },
-  },
-  {
-    id: "mcp:notion",
-    displayName: "Notion MCP",
-    description: "Hosted Notion MCP server with OAuth-based workspace access.",
+    id: "mcp:microsoft-learn",
+    displayName: "Microsoft Learn",
+    description: "Search Microsoft documentation and code samples. Microsoft receives your search query.",
     icon: "BookOpenText",
-    tags: ["docs", "knowledge", "mcp"],
-    docs: "https://developers.notion.com/guides/mcp/overview",
-    template: {
-      connectionType: "sse",
-      url: "https://mcp.notion.com/mcp",
-    },
-  },
-  {
-    id: "mcp:postgres",
-    displayName: "PostgreSQL",
-    description:
-      "Inspect schemas and query Postgres data from governed workflows.",
-    icon: "Database",
-    tags: ["database", "sql", "mcp"],
-    docs: "https://modelcontextprotocol.io/examples",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-postgres", "$DATABASE_URL"],
-      env: { DATABASE_URL: "" },
-      requiredEnv: ["DATABASE_URL"],
-    },
-  },
-  {
-    id: "mcp:linear",
-    displayName: "Linear",
-    description: "Create, update, and search issues for product workflows.",
-    icon: "ListChecks",
-    tags: ["issues", "product", "mcp"],
-    docs: "https://mcpservers.org/servers/iamadk/reference-servers",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "linear-mcp"],
-      env: { LINEAR_API_KEY: "" },
-      requiredEnv: ["LINEAR_API_KEY"],
-    },
-  },
-  {
-    id: "mcp:stripe",
-    displayName: "Stripe",
-    description:
-      "Connect payment and billing operations through API-backed tools.",
-    icon: "CreditCard",
-    tags: ["payments", "billing", "api"],
-    docs: "https://docs.stripe.com/api",
-    template: {
-      connectionType: "stdio",
-      command: "npx",
-      args: ["-y", "stripe-mcp"],
-      env: { STRIPE_SECRET_KEY: "" },
-      requiredEnv: ["STRIPE_SECRET_KEY"],
-    },
+    tags: ["azure", "documentation", "mcp"],
+    docs: "https://learn.microsoft.com/training/support/mcp",
+    template: { connectionType: "streamable-http", url: "https://learn.microsoft.com/api/mcp" },
   },
 ] as const;
 
@@ -550,7 +347,17 @@ export function buildToolCatalog(params: {
   const googleProviderKey = googleProvider?.providerKey ?? "google_workspace";
 
   const googleItems = googleWorkspaceSeed.map((item) => {
-    const status = oauthStatus(providers, connections, GOOGLE_PROVIDER_ALIASES);
+    const accountStatus = oauthStatus(providers, connections, GOOGLE_PROVIDER_ALIASES);
+    const grants = grantedScopesFor(connections, GOOGLE_PROVIDER_ALIASES);
+    const legacyScopes: Record<string, string[]> = {
+      "google:drive": ["drive.readonly", "drive"],
+      "google:calendar": ["calendar.readonly", "calendar"],
+      "google:sheets": ["spreadsheets", "drive.readonly", "drive"],
+      "google:gmail": ["gmail.modify", "gmail.compose"],
+    };
+    const legacy = (item.id === "google:gmail" && grants.includes("https://mail.google.com/")) || legacyScopes[item.id]?.some((key) => grants.includes("https://www.googleapis.com/auth/" + key));
+    const status = accountStatus === "connected" && !legacy && !item.scopes.some((scope) => grants.includes(scope))
+      ? "available" as const : accountStatus;
     const connectUrl = `/oauth/connect?provider=${encodeURIComponent(
       googleProviderKey,
     )}&scopes=${encodeURIComponent(item.scopes.join(" "))}&label=${encodeURIComponent(
@@ -577,12 +384,12 @@ export function buildToolCatalog(params: {
       actionLabel: actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
-      verified: true,
+      verified: Boolean(googleProvider?.isActive),
       sourceLabel: "Google Workspace",
       documentationUrl: item.docs,
       authProviderKey: googleProviderKey,
       oauthScopes: [...item.scopes],
-      grantedScopes: grantedScopesFor(connections, GOOGLE_PROVIDER_ALIASES),
+      grantedScopes: grants,
       oauthConnectionId: oauthConnectionFor(
         connections,
         GOOGLE_PROVIDER_ALIASES,
@@ -624,7 +431,7 @@ export function buildToolCatalog(params: {
       actionLabel: actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
-      verified: true,
+      verified: status === "connected" || status === "available",
       sourceLabel:
         item.id === "oauth:x" ? "Agent Commons native connector" : "OAuth",
       documentationUrl: item.docs,
@@ -640,9 +447,7 @@ export function buildToolCatalog(params: {
 
   const mcpItems = mcpSeed.map((item) => {
     const connected = mcpServers.some((server) =>
-      server.name
-        .toLowerCase()
-        .includes(item.displayName.toLowerCase().split(" ")[0]),
+      server.status === "connected" && server.name === item.displayName && server.toolsCount > 0,
     );
     const status: ToolCatalogStatus = connected ? "connected" : "available";
     return {
@@ -661,18 +466,7 @@ export function buildToolCatalog(params: {
       verified: true,
       sourceLabel: "MCP",
       documentationUrl: item.docs,
-      mcpTemplate: {
-        ...(item.template as McpServerTemplate),
-        args: (item.template as McpServerTemplate).args
-          ? [...((item.template as McpServerTemplate).args ?? [])]
-          : undefined,
-        env: (item.template as McpServerTemplate).env
-          ? { ...((item.template as McpServerTemplate).env ?? {}) }
-          : undefined,
-        requiredEnv: (item.template as McpServerTemplate).requiredEnv
-          ? [...((item.template as McpServerTemplate).requiredEnv ?? [])]
-          : undefined,
-      },
+      mcpTemplate: item.template,
     };
   });
 

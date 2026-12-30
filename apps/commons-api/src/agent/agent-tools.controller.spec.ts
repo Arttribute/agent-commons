@@ -1,3 +1,11 @@
+jest.mock('@nestia/core', () => ({ TypedBody: () => () => {} }));
+jest.mock('./agent.service', () => ({ AgentService: class {} }));
+jest.mock('~/tool/tools/common-tool.service', () => ({ CommonToolService: class {} }));
+jest.mock('~/tool/tools/ethereum-tool.service', () => ({ EthereumToolService: class {} }));
+jest.mock('~/space/space-tools.service', () => ({ SpaceToolsService: class {} }));
+jest.mock('~/tool/tool.service', () => ({ ToolService: class {} }));
+jest.mock('~/session/session.service', () => ({ SessionService: class {} }));
+jest.mock('~/mcp/mcp-tool-discovery.service', () => ({ McpToolDiscoveryService: class {} }));
 import { AgentToolsController } from './agent-tools.controller';
 
 /**
@@ -11,6 +19,7 @@ describe('AgentToolsController', () => {
   beforeEach(() => {
     // The method under test doesn't touch injected services.
     controller = new AgentToolsController(
+      {} as any,
       {} as any,
       {} as any,
       {} as any,
@@ -70,7 +79,7 @@ describe('AgentToolsController', () => {
     const result = await controller.makeAgentToolCall({ toolCall: { name: 'readUploadedFile', args: { agentId: 'forged', fileId: 'source' } }, metadata: { agentId: 'current-agent', sessionId: 'current-chat' } });
     expect(result).toEqual({ content: 'current chat source' });
     expect(target.spaceTools.findToolByName).not.toHaveBeenCalled();
-    expect(target.mcpToolDiscovery.getToolsByOwner).toHaveBeenCalledWith({ ownerId: 'current-owner', ownerType: 'user' });
+    expect(target.mcpToolDiscovery.getToolsByOwner).toHaveBeenCalledWith({ ownerId: 'current-agent', ownerType: 'agent' });
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'current-agent', sessionId: 'current-chat' }), expect.objectContaining({ agentId: 'current-agent' }));
   });
 });

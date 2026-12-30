@@ -1,3 +1,4 @@
+import { needsReview } from '~/oauth/connector-policy';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { safeFetch } from '~/utils/safe-fetch';
 import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
@@ -13,19 +14,16 @@ export interface DynamicToolApiSpec {
   bodyTransform?: string;
   authType?: string;
   oauthProviderKey?: string;
-  oauthTokenLocation?: 'header' | 'query' | 'body';
-  oauthTokenKey?: string;
-  oauthTokenPrefix?: string;
+  oauthScopes?: string[];
   requiresConfirmation?: boolean;
 }
 
 export interface DynamicInvocationContext {
   /** Wallet address of the user who started the conversation/session. */
   sessionInitiator?: string;
-  /** Wallet address of the agent/workflow owner — used to resolve OAuth. */
-  agentOwnerId?: string;
-  /** Skip the requiresConfirmation gate (e.g. an approved workflow step). */
-  skipConfirmation?: boolean;
+  expectedConnectionId?: string;
+  /** Set by the authenticated review handler after consuming the pending action. */
+  approved?: boolean;
 }
 
 /**
@@ -53,14 +51,11 @@ export class ToolInvocationService {
     const { method, baseUrl, path, headers, queryParams, bodyTemplate } =
       apiSpec;
 
-    if (
-      apiSpec.requiresConfirmation &&
-      !context.skipConfirmation &&
-      parsedArgs.confirmed !== true
-    ) {
-      throw new BadRequestException(
-        'This public write action requires explicit user confirmation. Show the exact action and content to the user, then retry with confirmed=true only after they approve it.',
-      );
+    const oauth = apiSpec.authType === 'oauth2';
+    if (oauth && !apiSpec.oauthProviderKey) throw new BadRequestException('Missing provider.');
+    if ((oauth ? needsReview(apiSpec) : apiSpec.requiresConfirmation) &&
+        !(oauth ? context.approved === true : parsedArgs.confirmed === true)) {
+      throw new BadRequestException('This action requires explicit user confirmation in Agent Commons.');
     }
 
     // Fail fast when a required PATH template argument is missing — substituting
@@ -107,25 +102,26 @@ export class ToolInvocationService {
         httpRequest = await this.oauthTokenInjection.injectOAuthToken({
           toolConfig: apiSpec,
           sessionInitiator: context.sessionInitiator,
-          agentOwnerId: context.agentOwnerId,
+          expectedConnectionId: context.expectedConnectionId,
           httpRequest,
         });
-      } catch (oauthError: any) {
-        throw new BadRequestException(
-          `OAuth authorization failed for provider "${apiSpec.oauthProviderKey}": ${oauthError.message} ` +
-            `The user must connect (or reconnect) this provider in Studio → Tools before this tool can run.`,
-        );
+      } catch {
+        throw new BadRequestException('Check the connected account and permissions in Studio → Tools.');
       }
     }
 
     // 4) Execute (SSRF-guarded: URL is user-controlled and we inject tokens).
     const response = await safeFetch(httpRequest.url, {
+      ...(oauth ? { redirect: 'error' as const } : {}),
       method: httpRequest.method,
       headers: httpRequest.headers,
       body: httpRequest.body ? JSON.stringify(httpRequest.body) : undefined,
     });
 
     if (!response.ok) {
+      if (oauth) {
+        throw new BadRequestException(`The app rejected the request (${response.status}). Check account permissions and inputs.`);
+      }
       const detail = await this.extractUpstreamError(response);
       if (response.status === 401 || response.status === 403) {
         throw new BadRequestException(
@@ -138,7 +134,7 @@ export class ToolInvocationService {
         `Upstream API error (${response.status} ${response.statusText}): ${detail}`,
       );
     }
-    return await response.json();
+    return response.status === 204 ? { success: true } : await response.json();
   }
 
   /** Pull a human-readable error message out of an upstream API response. */
@@ -179,9 +175,10 @@ export class ToolInvocationService {
         const to = String(args.to ?? '').trim();
         const subject = String(args.subject ?? '');
         const body = String(args.body ?? '');
-        if (!to) {
+        if (!to || [args.to, args.cc, args.bcc].some((field) =>
+          field != null && (typeof field !== 'string' || /[\r\n\0]/.test(field)))) {
           throw new BadRequestException(
-            'Missing required "to" recipient for Gmail send',
+            'Provide valid, single-line Gmail recipients',
           );
         }
         const headers = [
@@ -253,6 +250,9 @@ export class ToolInvocationService {
     return template.replace(/\{([^}]+)\}/g, (_match, key) => {
       const value = args[key];
       if (value === undefined || value === null) return '';
+      if (options.encode && ['.', '..'].includes(String(value))) {
+        throw new BadRequestException('Invalid path parameter.');
+      }
       return options.encode
         ? encodeURIComponent(String(value))
         : String(value);

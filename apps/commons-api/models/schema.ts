@@ -3363,7 +3363,8 @@ export const mcpServer = pgTable('mcp_server', {
     command?: string; // For stdio: executable command
     args?: string[]; // For stdio: command arguments
     env?: Record<string, string>; // For stdio: environment variables
-    url?: string; // For SSE: server URL
+    sealed?: { encryptedValue: string; iv: string; tag: string };
+    url?: string; // Legacy records
   }>(),
 
   // Connection status

@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { eq, and, or, sql as drizzleSql } from 'drizzle-orm';
 import { DatabaseService } from '../modules/database';
 import { EncryptionService } from '../modules/encryption';
@@ -13,7 +13,7 @@ import * as oauthSchema from '../../models/oauth-schema';
  *
  * Key features:
  * - Encrypted token storage (access, refresh, ID tokens)
- * - Connection resolution with priority (initiator → owner)
+ * - Connection resolution scoped to the authenticated user
  * - Usage tracking and error recording
  * - Connection status management
  */
@@ -70,19 +70,17 @@ export class OAuthConnectionService {
       });
 
       if (existing) {
-        // Update existing connection. Union the scopes: with incremental
-        // authorization the provider reports all granted scopes, but if it
-        // only reports the newly requested ones we must not drop earlier
-        // grants tied to this same connection.
-        const mergedScopes = [
-          ...new Set([...(existing.scopes ?? []), ...params.scopes]),
-        ];
+        // A refresh token belongs to one provider identity for its lifetime.
+        if ((existing.providerUserId || params.providerUserId) &&
+            existing.providerUserId !== params.providerUserId) {
+          throw new ConflictException('Disconnect the existing account before connecting another account.');
+        }
         return this.updateConnectionTokens(existing.connectionId, {
           accessToken: params.accessToken,
           accessTokenExpiresAt: params.accessTokenExpiresAt,
           refreshToken: params.refreshToken,
           idToken: params.idToken,
-          scopes: mergedScopes,
+          scopes: params.scopes,
           providerUserId: params.providerUserId,
           providerUserEmail: params.providerUserEmail,
           providerUserName: params.providerUserName,
@@ -125,8 +123,9 @@ export class OAuthConnectionService {
 
       return this.sanitizeConnection(connection);
     } catch (error: any) {
-      this.logger.error(`Failed to create connection: ${error.message}`);
-      throw new Error(`Failed to create connection: ${error.message}`);
+      if (error instanceof ConflictException) throw error;
+      this.logger.error('Failed to create connection');
+      throw new Error(`Failed to create connection`);
     }
   }
 
@@ -287,9 +286,9 @@ export class OAuthConnectionService {
       return this.sanitizeConnection(updated);
     } catch (error: any) {
       this.logger.error(
-        `Failed to update connection ${connectionId}: ${error.message}`,
+        `Failed to update connection ${connectionId}`,
       );
-      throw new Error(`Failed to update connection: ${error.message}`);
+      throw new Error(`Failed to update connection`);
     }
   }
 
@@ -383,9 +382,9 @@ export class OAuthConnectionService {
       return this.sanitizeConnection(updated);
     } catch (error: any) {
       this.logger.error(
-        `Failed to update connection tokens ${connectionId}: ${error.message}`,
+        `Failed to update connection tokens ${connectionId}`,
       );
-      throw new Error(`Failed to update connection tokens: ${error.message}`);
+      throw new Error(`Failed to update connection tokens`);
     }
   }
 
@@ -407,9 +406,9 @@ export class OAuthConnectionService {
       this.logger.log(`Deleted connection ${connectionId}`);
     } catch (error: any) {
       this.logger.error(
-        `Failed to delete connection ${connectionId}: ${error.message}`,
+        `Failed to delete connection ${connectionId}`,
       );
-      throw new Error(`Failed to delete connection: ${error.message}`);
+      throw new Error(`Failed to delete connection`);
     }
   }
 
@@ -488,7 +487,7 @@ export class OAuthConnectionService {
       };
     } catch (error: any) {
       this.logger.error(
-        `Failed to decrypt tokens for connection ${connectionId}: ${error.message}`,
+        `Failed to decrypt tokens for connection ${connectionId}`,
       );
       throw new Error('Failed to decrypt tokens');
     }
@@ -552,7 +551,7 @@ export class OAuthConnectionService {
       `);
     } catch (error: any) {
       this.logger.error(
-        `Failed to increment usage for connection ${connectionId}: ${error.message}`,
+        `Failed to increment usage for connection ${connectionId}`,
       );
       // Don't throw - usage tracking shouldn't break the flow
     }
@@ -583,74 +582,6 @@ export class OAuthConnectionService {
         `Failed to record error for connection ${connectionId}: ${err.message}`,
       );
     }
-  }
-
-  /**
-   * Resolve OAuth connection for a tool execution
-   * Priority: session initiator → agent owner
-   *
-   * @param params - Resolution parameters
-   * @returns Connection or null if not found
-   */
-  async resolveConnectionForTool(params: {
-    providerKey: string;
-    sessionInitiator?: string; // Wallet address
-    agentOwnerId?: string; // Agent owner wallet address
-  }) {
-    const provider = await this.providerService.getProvider(params.providerKey);
-
-    // Priority 1: Session initiator's connection
-    if (params.sessionInitiator) {
-      const initiatorConnection = await this.db.query.oauthConnection.findFirst(
-        {
-          where: (c: any) =>
-            and(
-              eq(c.ownerId, params.sessionInitiator),
-              eq(c.ownerType, 'user'),
-              eq(c.providerId, provider.providerId),
-              eq(c.status, 'active'),
-            ),
-          with: {
-            provider: true,
-          },
-        },
-      );
-
-      if (initiatorConnection) {
-        this.logger.debug(
-          `Resolved connection via session initiator: ${params.sessionInitiator}`,
-        );
-        return this.sanitizeConnection(initiatorConnection);
-      }
-    }
-
-    // Priority 2: Agent owner's connection
-    if (params.agentOwnerId) {
-      const ownerConnection = await this.db.query.oauthConnection.findFirst({
-        where: (c: any) =>
-          and(
-            eq(c.ownerId, params.agentOwnerId),
-            eq(c.ownerType, 'user'),
-            eq(c.providerId, provider.providerId),
-            eq(c.status, 'active'),
-          ),
-        with: {
-          provider: true,
-        },
-      });
-
-      if (ownerConnection) {
-        this.logger.debug(
-          `Resolved connection via agent owner: ${params.agentOwnerId}`,
-        );
-        return this.sanitizeConnection(ownerConnection);
-      }
-    }
-
-    this.logger.debug(
-      `No active connection found for provider: ${params.providerKey}`,
-    );
-    return null;
   }
 
   /**

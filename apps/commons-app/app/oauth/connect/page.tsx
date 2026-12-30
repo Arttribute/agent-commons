@@ -135,7 +135,8 @@ function OAuthConnectContent() {
     return null;
   }
 
-  const scopes = (requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes)
+  const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
+  const scopes = [...identityScopes, ...(requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes)]
     .map(describeOAuthScope)
     .filter((scope, index, all) => all.indexOf(scope) === index);
 
@@ -158,7 +159,7 @@ function OAuthConnectContent() {
       )}
       {scopes.length > 0 && (
         <>
-          <p className="mb-2 text-[13px] text-stone-600">Agents will be able to:</p>
+          <p className="mb-2 text-[13px] text-stone-600">Requested account permissions</p>
           <ul className="mb-5 divide-y divide-stone-200 rounded-[12px] border border-stone-200">
             {scopes.map((scope) => (
               <li key={scope} className="flex items-start gap-2.5 px-3 py-2.5 text-[13px] text-stone-700">
@@ -169,6 +170,7 @@ function OAuthConnectContent() {
           </ul>
         </>
       )}
+      <p className="mb-4 text-xs text-stone-600">Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history.</p>
       <div className="flex gap-2">
         <button onClick={() => router.push(returnUrl)} disabled={connecting} className={authSecondaryButtonClass}>
           Cancel

@@ -54,7 +54,7 @@ export class McpOwnerGuard implements CanActivate {
       this.validateId(ownerId);
       if (ownerId.toLowerCase() === caller.toLowerCase() && principal?.principalType !== 'user') return;
       const agent = await this.db.query.agent.findFirst({ where: (a) => eq(a.agentId, ownerId), columns: { ownerUserId: true, workspaceId: true, owner: true } });
-      if (agent && ([agent.ownerUserId, agent.owner].some((id) => id?.toLowerCase() === caller.toLowerCase())
+      if (agent && ((agent.ownerUserId || agent.owner)?.toLowerCase() === caller.toLowerCase()
         || (principal?.principalType === 'user' && principal.workspaceId && agent.workspaceId?.toLowerCase() === principal.workspaceId.toLowerCase()))) return;
     }
     throw new ForbiddenException('You do not own this MCP connection');
