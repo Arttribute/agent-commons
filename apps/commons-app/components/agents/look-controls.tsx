@@ -66,10 +66,13 @@ function ColorRow({ label, palette, value, onChange, compact }: {
   );
 }
 
-const tile = "relative flex aspect-square min-w-0 items-center justify-center rounded-xl border border-border bg-muted p-1 transition-colors hover:border-foreground/40 aria-pressed:border-foreground aria-pressed:bg-background aria-pressed:ring-1 aria-pressed:ring-foreground";
+// The drawings stand on their own. Mark the selection below the artwork.
+const tile = "relative flex aspect-square min-w-0 items-center justify-center p-1 transition-transform motion-safe:hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const selection = <Check aria-hidden="true" className="pointer-events-none absolute -bottom-2.5 left-1/2 size-3.5 -translate-x-1/2 text-foreground" strokeWidth={3} />;
 
-export function LookControls({ look, onChange, compact = false }: {
+export function LookControls({ look, onChange, compact = false, section }: {
   look: Character; onChange: (look: Character) => void; compact?: boolean;
+  section?: "face" | "character" | "extras";
 }) {
   const presets = useMemo(() => characters.map((preset) => ({
     ...presetLook(preset), paper: look.paper, accent: look.accent,
@@ -80,37 +83,39 @@ export function LookControls({ look, onChange, compact = false }: {
   const set = (change: Partial<Character>) => onChange({ ...look, ...change });
   return (
     <div className="space-y-4 text-sm">
-      <div>
+      {(!section || section === "character") && <div>
         <div className="mb-1.5 flex items-center justify-between">
           <span className="font-medium">Character</span>
           <Button type="button" variant="ghost" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => onChange({ ...shuffleLook(), paper: look.paper })}>
             <Dices strokeWidth={1.75} className="h-4 w-4" /> Shuffle
           </Button>
         </div>
-        <div role="group" aria-label="Character" className="grid grid-cols-5 gap-2">
+        <div role="group" aria-label="Character" className="grid grid-cols-5 gap-x-2 gap-y-3 pb-2">
           {presets.map((character) => (
             <button type="button" key={character.preset} aria-label={labelOf(character.preset)} title={labelOf(character.preset)}
               aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange(character)}>
               <CharacterCanvas look={character} view="body" live={false} />
+              {look.preset === character.preset && selection}
             </button>
           ))}
         </div>
-      </div>
-      <div>
-        <div className="mb-2 font-medium">Face</div>
-        <div role="group" aria-label="Face" className="grid grid-cols-7 gap-1.5">
+      </div>}
+      {(!section || section === "face") && <div>
+        {!section && <div className="mb-2 font-medium">Face</div>}
+        <div role="group" aria-label="Face" className="grid grid-cols-7 gap-1.5 pb-2">
           {previews.map((preview) => (
             <button type="button" key={preview.face} aria-label={labelOf(preview.face)} title={labelOf(preview.face)} aria-pressed={look.face === preview.face}
-              className={cn(tile, "rounded-lg p-0.5")} onClick={() => set({ face: preview.face })}>
+              className={cn(tile, "p-0.5")} onClick={() => set({ face: preview.face })}>
               <CharacterCanvas look={preview} live={false} />
+              {look.face === preview.face && selection}
             </button>
           ))}
         </div>
-      </div>
-      <ColorRow label="Face color" palette={faceColors} value={look.paper} compact={compact} onChange={(paper) => set({ paper })} />
-      <ColorRow label="Accent" palette={colors} value={look.accent} compact={compact} onChange={(accent) => set({ accent })} />
-      <details className="group">
-        <summary className="cursor-pointer py-1 font-medium">Accessories and motion</summary>
+      </div>}
+      {(!section || section === "face") && <ColorRow label="Face color" palette={faceColors} value={look.paper} compact={compact} onChange={(paper) => set({ paper })} />}
+      {(!section || section === "character") && <ColorRow label="Accent" palette={colors} value={look.accent} compact={compact} onChange={(accent) => set({ accent })} />}
+      {(!section || section === "extras") && <details open={section === "extras"} className="group">
+        <summary className={section ? "hidden" : "cursor-pointer py-1 font-medium"}>Accessories and motion</summary>
         <div className="mt-2 grid gap-3">
           <div><p className="mb-1 text-xs text-muted-foreground">Glasses</p>
             <Choices label="Glasses" options={["none", "square", "shades"]} value={look.glasses} onChange={(glasses) => set({ glasses })} /></div>
@@ -122,7 +127,7 @@ export function LookControls({ look, onChange, compact = false }: {
           <div><p className="mb-1 text-xs text-muted-foreground">Motion</p>
             <Choices label="Motion" options={["calm", "steady", "quick"]} value={look.tempo} onChange={(tempo) => set({ tempo })} /></div>
         </div>
-      </details>
+      </details>}
     </div>
   );
 }

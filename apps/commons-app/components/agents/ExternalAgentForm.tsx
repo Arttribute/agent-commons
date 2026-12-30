@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Check, InfoIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
-import { notifyAgentsChanged, useNewAgentAvatar } from "@/hooks/use-agents";
+import { newAgentAvatar } from "@agent-commons/agent-core/avatar";
+import { notifyAgentsChanged } from "@/hooks/use-agents";
 
 export default function ExternalAgentForm() {
   const router = useRouter();
@@ -27,8 +28,7 @@ export default function ExternalAgentForm() {
     persona: "",
     instructions: "",
   });
-  const suggestion = useNewAgentAvatar(userAddress);
-  const avatar = agentData.avatar || suggestion;
+  const avatar = agentData.avatar || newAgentAvatar();
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);

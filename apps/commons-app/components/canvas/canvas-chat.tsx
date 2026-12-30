@@ -312,7 +312,7 @@ function CanvasChatInner() {
         type="button"
         onClick={() => setMode("composer")}
         aria-label={`Chat with ${agent.name}`}
-        className="fixed bottom-5 right-5 z-40 inline-flex rounded-lg p-1 transition motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="fixed bottom-5 right-5 z-40 inline-flex p-1 transition motion-safe:hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <FloatingAgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} />
         {attached.length > 0 && (
@@ -450,8 +450,8 @@ function AgentPicker({
           aria-label={`Agent: ${selected.name}. Change agent`}
           title={compact ? selected.name : undefined}
           className={cn(
-            "flex items-center gap-2 transition-colors hover:bg-stone-100",
-            compact ? "rounded-lg p-0.5" : "rounded-full py-1 pl-1 pr-2",
+            "flex items-center gap-2 transition-opacity hover:opacity-75",
+            compact ? "p-0.5" : "py-1 pl-1 pr-2",
           )}
         >
           <AgentAvatar agentId={selected.agentId} name={selected.name} src={selected.avatar ?? undefined} size={compact ? 26 : 28} />
