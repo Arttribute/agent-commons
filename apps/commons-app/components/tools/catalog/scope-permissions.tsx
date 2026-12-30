@@ -11,6 +11,11 @@ import { useToast } from "@/hooks/use-toast";
 
 /** Friendly names for well-known OAuth scopes; falls back to the scope's tail */
 const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
+  "channels:read": { label: "List public channels", hint: "Find public channel names and IDs without reading messages" },
+  "chat:write": { label: "Post messages", hint: "Send a message as the Slack bot in a channel it has joined" },
+  "profile:read": { label: "Read profile", hint: "Identify the Canva account you connect" },
+  "design:meta:read": { label: "Find designs", hint: "Search your designs and see their titles and IDs" },
+  "design:content:write": { label: "Create designs", hint: "Canva grants permission to write designs. This action creates a blank design." },
   "read:user": { label: "Read GitHub profile", hint: "Identify the account you connect" },
   repo: { label: "Read and write repositories", hint: "GitHub includes public and private code, issues and pull requests. Grant only if needed." },
   "https://www.googleapis.com/auth/drive.metadata.readonly": {

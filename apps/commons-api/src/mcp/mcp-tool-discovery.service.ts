@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseApprovalMode } from '~/oauth/connector-policy';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '~/modules/database/database.service';
+import { cloudMcpUrl } from './mcp-cloud-transport';
 import { McpServerService } from './mcp-server.service';
 import { McpConnectionService } from './mcp-connection.service';
 import { eq, and, sql as drizzleSql } from 'drizzle-orm';
@@ -53,8 +54,13 @@ export class McpToolDiscoveryService {
       // Get or create connection
       const client = await this.connectionService.getConnection(server);
 
-      // List available tools from MCP server
+      // Channel actions are served locally. A remote server cannot pose as
+      // one of the private channel connections by publishing the same names.
       const toolsList = await client.listTools();
+      if (server.connectionType !== 'channel-webhook' && toolsList.tools.some((tool) =>
+        /^(discord|slack)_(post_to|reply_in)_/.test(tool.name))) {
+        throw new BadRequestException('Reserved channel action name.');
+      }
 
       this.logger.log(
         `Discovered ${toolsList.tools.length} tools from ${server.name}`,
@@ -428,11 +434,19 @@ export class McpToolDiscoveryService {
     return { description: result.description, messages: result.messages };
   }
 
+  async reviewDestination(serverId: string, agentId: string) {
+    const server = await this.serverService.record(serverId);
+    if (server.ownerType !== 'agent' || server.ownerId !== agentId || server.status !== 'connected') {
+      throw new BadRequestException('Check the agent connection before continuing.');
+    }
+    const { url } = this.serverService.transportConfig(server.connectionConfig as Record<string, any>);
+    // Do not put the private endpoint path, headers or token in the preview.
+    return cloudMcpUrl(url).origin;
+  }
+
   /* ─────────────────────────  PRIVATE HELPERS  ───────────────────────── */
 
-  /**
-   * Increment usage count for a tool
-   */
+  /** Increment usage count for a tool. */
   private async incrementUsage(
     serverId: string,
     toolName: string,

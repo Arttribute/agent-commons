@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMcpToolsForServer } from "@/hooks/use-mcp-tools";
 import { ApprovalChoice, ApprovalKey, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
+import { PresetAccess } from "./preset-access";
 import { CreateMcpServerDialog } from "./create-mcp-server-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,8 @@ export function AgentMcpSection({ agentId, template }: Props) {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
+  const channel = template?.mcpTemplate?.connectionType === "channel-webhook";
+  const visibleServers = servers.filter((server) => channel ? server.presetId === template.id : server.connectionType !== "channel-webhook");
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
     if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");
@@ -36,7 +39,9 @@ export function AgentMcpSection({ agentId, template }: Props) {
         await deleteServer(server.serverId);
         throw new Error("No tools could be verified. Check the endpoint and credentials.");
       }
-      toast({ title: "MCP server connected", description: `${result.toolsDiscovered} actions available.` });
+      toast(channel
+        ? { title: "Channel saved", description: "No message sent. Post and reply each require approval." }
+        : { title: "MCP server connected", description: `${result.toolsDiscovered} actions available.` });
     } finally {
       setSyncing(null);
     }
@@ -58,35 +63,44 @@ export function AgentMcpSection({ agentId, template }: Props) {
 
   return (
     <div className="rounded-lg border border-border p-2">
-      {template?.mcpTemplate && !servers.some((server) => server.name === template.displayName) && (
+      {template?.mcpTemplate && !loading && (channel || !servers.some((server) => server.presetId === template.id)) && (
         <div className="space-y-2 p-2">
-          <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>
-          <p className="text-xs">Review each request before sending inputs to this server. You can change approvals after connecting.</p>
-          <Button size="sm" disabled={Boolean(syncing)} onClick={() => void handleCreate({
-            name: template.displayName,
-            connectionType: "streamable-http",
-            connectionConfig: { url: template.mcpTemplate!.url },
-          }).catch((error) => toast({ title: error.message, variant: "destructive" }))}>
-            Connect {template.displayName} to this agent
-          </Button>
+          {!channel && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
+          <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>
+          <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
+            {(ready, takeConfig) => (
+              <Button type="button" size="sm" disabled={!ready} onClick={() => {
+                const connectionConfig = takeConfig();
+                if (!connectionConfig) return;
+                void handleCreate({
+                  name: template.displayName,
+                  connectionType: template.mcpTemplate!.connectionType,
+                  connectionConfig,
+                  isPublic: false,
+                }).catch((error) => toast({ title: error.message, variant: "destructive" }));
+              }}>
+                {channel ? "Connect channel" : `Connect ${template.displayName} to this agent`}
+              </Button>
+            )}
+          </PresetAccess>
         </div>
       )}
       <div className="flex items-center justify-between mb-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-          MCP Servers
+          {channel ? "Connected channels" : "MCP Servers"}
         </h3>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" className="h-5 w-5" onClick={loadServers} title="Refresh">
             <RefreshCw className="h-3 w-3" />
           </Button>
-          <CreateMcpServerDialog
+          {!channel && <CreateMcpServerDialog
             onSubmit={handleCreate}
             trigger={
               <Button variant="ghost" size="icon" className="h-5 w-5" title="Add MCP server">
                 <Plus className="h-3 w-3" />
               </Button>
             }
-          />
+          />}
         </div>
       </div>
 
@@ -94,11 +108,13 @@ export function AgentMcpSection({ agentId, template }: Props) {
         <div className="flex items-center justify-center py-3">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>
-      ) : servers.length === 0 ? (
+      ) : !visibleServers.length && channel ? (
+        <p className="px-2 text-xs text-muted-foreground">No channels connected.</p>
+      ) : visibleServers.length === 0 ? (
         <div className="text-center py-3">
           <Server className="h-5 w-5 text-muted-foreground/30 mx-auto mb-1" />
           <p className="text-[11px] text-muted-foreground">No MCP servers</p>
-          <CreateMcpServerDialog
+          {!channel && <CreateMcpServerDialog
             onSubmit={handleCreate}
             trigger={
               <Button variant="ghost" size="sm" className="mt-1 h-6 text-xs">
@@ -106,11 +122,11 @@ export function AgentMcpSection({ agentId, template }: Props) {
                 Add server
               </Button>
             }
-          />
+          />}
         </div>
       ) : (
         <div className="space-y-1">
-          {servers.map((server) => {
+          {visibleServers.map((server) => {
             const connected = server.status === "connected";
             return (
               <div key={server.serverId}>

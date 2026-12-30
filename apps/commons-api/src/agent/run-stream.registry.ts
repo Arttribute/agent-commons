@@ -378,15 +378,41 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
         (SELECT event->'hostApplication'->>'url' FROM agent_run_stream_event
           WHERE agent_run_stream_event.run_id = agent_run_stream.run_id
             AND event->>'type' = 'cli_tool_request' AND event->'hostApplication'->>'url' IS NOT NULL
-          ORDER BY seq DESC LIMIT 1) AS action_url
+          ORDER BY seq DESC LIMIT 1) AS action_url,
+        -- A finished stream can outlive a single-use review. Keep the badge
+        -- for unrelated prompts and for any other action still awaiting review.
+        CASE WHEN done AND state = 'awaiting_approval' AND activity = 'A change is waiting for your review' THEN (
+          SELECT bool_and(valid.id IS NOT NULL AND pending.review_id IS NULL)
+          FROM agent_run_stream_event e
+          CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(e.event->'output', 'null'::jsonb),
+            NULLIF(e.event->'result', 'null'::jsonb), e.event->'payload') AS value) output
+          CROSS JOIN LATERAL (SELECT COALESCE(output.value->>'connectorReviewId',
+            output.value->'data'->>'connectorReviewId') AS id) request
+          CROSS JOIN LATERAL (SELECT CASE
+            WHEN request.id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN request.id::uuid END AS id) valid
+          LEFT JOIN connector_review pending ON pending.review_id = valid.id
+            AND lower(pending.owner_id) = agent_run_stream.initiator AND pending.expires_at > now()
+          WHERE e.run_id = agent_run_stream.run_id AND e.event->>'type' IN ('tool', 'toolEnd')
+            AND (output.value->>'requiresConfirmation' = 'true'
+              OR output.value->'data'->>'requiresConfirmation' = 'true')
+        ) END AS reviews_finished
       FROM agent_run_stream WHERE initiator = ${initiator.toLowerCase()}
         AND started_at > now() - interval '6 hours'
         AND (done = false OR updated_at > now() - interval '15 minutes')
       ORDER BY updated_at DESC LIMIT ${Math.max(1, Math.min(limit, 100))}
     `)) as any[];
     const merged = new Map(local.map((run) => [run.runId, run]));
-    for (const row of rows) {
-      const runId = String(row.run_id);
+    for (const persisted of rows) {
+      const runId = String(persisted.run_id);
+      let row = persisted;
+      if (row.reviews_finished === true && row.done && row.state === 'awaiting_approval') {
+        const localRun = merged.get(runId);
+        if (localRun?.state === 'awaiting_approval') {
+          merged.set(runId, { ...localRun, state: 'completed', activity: undefined, actionUrl: undefined });
+        }
+        row = { ...row, state: 'completed', activity: null, action_url: null };
+      }
       if (!merged.has(runId)) merged.set(runId, {
         runId,
         agentId: String(row.agent_id),

@@ -20,6 +20,8 @@ import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
+import { PresetAccess } from "@/components/mcp/preset-access";
+import type { CreateMcpServerRequest } from "@/types/mcp";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
@@ -204,8 +206,8 @@ function McpQuickConnectDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const { toast } = useToast();
-  const submit = async () => {
-    if (!item.mcpTemplate || !agentId) return;
+  const submit = async (connectionConfig?: CreateMcpServerRequest["connectionConfig"]) => {
+    if (!item.mcpTemplate || !agentId || !connectionConfig || loading) return;
     setLoading(true);
     setError("");
     let created: string | undefined;
@@ -217,7 +219,7 @@ function McpQuickConnectDialog({
           name: item.displayName, description: item.description,
           ownerType: "agent", ownerId: agentId,
           connectionType: item.mcpTemplate.connectionType,
-          connectionConfig: { url: item.mcpTemplate.url },
+          connectionConfig,
           tags: item.tags, isPublic: false,
         }),
       });
@@ -230,7 +232,9 @@ function McpQuickConnectDialog({
       const sync = await fetch(`${endpoint}/sync`, { method: "POST" });
       const result = await sync.json();
       if (!sync.ok || !result.success || !result.toolsDiscovered) throw new Error("No tools could be verified.");
-      toast({ title: `${item.displayName} connected`, description: `${result.toolsDiscovered} actions available to the selected agent.` });
+      toast({ title: `${item.displayName} connected`, description: item.mcpTemplate.connectionType === "channel-webhook"
+        ? "Saved without sending a message. Post and reply each require approval."
+        : `${result.toolsDiscovered} actions available to the selected agent.` });
       onClose();
     } catch {
       if (created) await fetch(`/api/mcp/servers/${created}`, { method: "DELETE" }).catch(() => undefined);
@@ -241,24 +245,32 @@ function McpQuickConnectDialog({
   };
   return (
     <Dialog open onOpenChange={(open) => !open && !loading && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Connect {item.displayName}</DialogTitle>
           <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
-        <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>
-        <Label htmlFor="mcp-agent">Allow this agent to use the server’s tools</Label>
+        {item.mcpTemplate?.connectionType !== "channel-webhook" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
+        <Label htmlFor="mcp-agent">Choose an agent</Label>
         <select id="mcp-agent" className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm"
           value={agentId} disabled={loading} onChange={(event) => setAgentId(event.target.value)}>
           <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
-        <p className="text-xs text-muted-foreground">New actions ask before sending inputs to this server. Set approvals or disconnect in the agent’s Tools settings.</p>
+        <p className="text-xs text-muted-foreground">New actions ask before each use. Change approvals or disconnect in the agent’s Tools settings.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <DialogFooter>
-          <Button variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>
-          <Button disabled={!agentId || loading} onClick={submit}>{loading ? "Checking tools…" : "Connect agent"}</Button>
-        </DialogFooter>
+        {item.mcpTemplate && (
+          <PresetAccess key={item.id + agentId} template={item.mcpTemplate} disabled={!agentId || loading}>
+            {(ready, takeConfig) => (
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>
+                <Button type="button" disabled={!ready} onClick={() => void submit(takeConfig())}>
+                  {loading ? "Checking tools…" : "Connect agent"}
+                </Button>
+              </DialogFooter>
+            )}
+          </PresetAccess>
+        )}
       </DialogContent>
     </Dialog>
   );

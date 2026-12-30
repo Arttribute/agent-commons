@@ -1,3 +1,5 @@
+import { channelClient } from './channel-webhook';
+import type { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { safeFetch } from '~/utils/safe-fetch';
 import { Injectable, Logger, BadRequestException, OnModuleDestroy } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -8,7 +10,7 @@ import { cloudMcpUrl, requireCloudMcpTransport } from './mcp-cloud-transport';
 import { InferSelectModel } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 
-type AnyTransport = SSEClientTransport | StreamableHTTPClientTransport;
+type AnyTransport = SSEClientTransport | StreamableHTTPClientTransport | InMemoryTransport;
 
 interface McpConnection {
   client: Client;
@@ -48,7 +50,7 @@ export class McpConnectionService implements OnModuleDestroy {
    * Idempotent — returns an existing connection if one is alive.
    */
   async connect(server: InferSelectModel<typeof schema.mcpServer>): Promise<Client> {
-    requireCloudMcpTransport(server.connectionType);
+    if (server.connectionType !== 'channel-webhook') requireCloudMcpTransport(server.connectionType);
     const existing = this.pool.get(server.serverId);
     if (existing) {
       existing.lastUsedAt = new Date();
@@ -81,7 +83,7 @@ export class McpConnectionService implements OnModuleDestroy {
 
   /** Get client for a server, connecting lazily on first call. */
   async getConnection(server: InferSelectModel<typeof schema.mcpServer>): Promise<Client> {
-    requireCloudMcpTransport(server.connectionType);
+    if (server.connectionType !== 'channel-webhook') requireCloudMcpTransport(server.connectionType);
     const existing = this.pool.get(server.serverId);
     if (existing) {
       existing.lastUsedAt = new Date();
@@ -133,6 +135,10 @@ export class McpConnectionService implements OnModuleDestroy {
     server: InferSelectModel<typeof schema.mcpServer>,
   ): Promise<{ client: Client; transport: AnyTransport }> {
     const config = this.serverService.transportConfig(server.connectionConfig);
+    if (server.connectionType === 'channel-webhook') {
+      if (server.ownerType !== 'agent' || server.isPublic) throw new BadRequestException('Private agent required.');
+      return channelClient(config);
+    }
     const endpoint = cloudMcpUrl(config.url);
     const headers = new Headers(config.headers);
     if (config.apiKey) headers.set('Authorization', `Bearer ${config.apiKey}`);
