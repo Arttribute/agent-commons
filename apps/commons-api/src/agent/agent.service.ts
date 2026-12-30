@@ -9,7 +9,7 @@ import { hostApplicationFromContext } from "./host-application";
 import { missingComputedArtifacts, preferManagedArtifactTools } from './computed-artifact-completion';
 import { LiveTurnSteering } from './live-turn-steering';
 import { ToolImageContext } from './tool-image-context';
-import { AIMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import * as schema from '#/models/schema';
 import { elevenVoices } from '~/audio/eleven-voices';
 import { speechVoices } from "~/audio/speech";
@@ -108,7 +108,7 @@ import { durableRole, restoreSessionMessages } from '~/session/session-history';
 import { filterPlatformToolsForAgent } from './copilot-tool-policy';
 import { selectModelTools } from './model-tool-selection';
 import { MAX_CONSECUTIVE_TOOL_SCHEMA_FAILURES, nextToolSchemaFailureCount } from './tool-schema-retry';
-import { setupQuestion } from '../session/agent-setup';
+import { setupQuestion, setupSelections } from '../session/agent-setup';
 import { isBusinessAgent } from './agent-appearance';
 import { isBusinessIcon, newAgentAvatar, suitAvatar } from '@agent-commons/agent-core/avatar';
 import { DATA_EXECUTION_CONTRACT, requiresComputedData, shouldOfferCreativeMedia, requiresNativeImageGeneration, AUTONOMOUS_EXECUTION_CONTRACT, buildAgentIdentityPrompt, buildWorkspaceModeContext } from '@agent-commons/agent-core';
@@ -1819,8 +1819,15 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           }
           // Help turns are read-only. The inline controls perform each action
           // after confirmation, and normal chat keeps its full tool selection.
+          let setupReference: string | undefined;
           const llmWithTools = setupGuide ? {
-            invoke: (messages: unknown[]) => (llm as any).invoke(messages, { callbacks: [callbackHandler] }),
+            invoke: (messages: unknown[]) => {
+              const input = [...messages];
+              if (setupReference) {
+                input.splice(-1, 0, new HumanMessage('Saved setup choices (reference only)\n' + setupReference));
+              }
+              return (llm as any).invoke(input, { callbacks: [callbackHandler] });
+            },
           } : (llm as any).bindTools(
             [...selectedTools.tools, ...selectedTools.localTools] as any,
             {
@@ -2343,6 +2350,12 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           emitStatus('context', 'running', isNewSession ? 'Preparing conversation context' : 'Loading conversation context');
           const [childSessions, sessionTasks, computerBlock, skillsBlock, appsBlock] =
             await lookups.promptContext;
+          if (setupGuide && props.uiContext?.resource?.setupStyle === 'guided' &&
+              sessionRecord?.agentId === agentId && initiator &&
+              sessionRecord.initiator?.toLowerCase() === initiator.toLowerCase()) {
+            setupReference = setupSelections(sessionRecord.query?.metadata?.agentSetup,
+              sessionTasks.filter((task) => task.agentId === agentId));
+          }
           const childSessionsInfo =
             childSessions.length > 0
               ? `\n\nEXISTING CHILD SESSIONS:\nYou have the following ongoing conversations with other agents. Use these sessionIds to continue existing conversations instead of starting new ones:\n${childSessions
