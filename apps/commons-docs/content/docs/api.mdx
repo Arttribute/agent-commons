@@ -33,6 +33,8 @@ What an app calls. Any project key with the right scope reaches these.
 | POST | `/v1/realtime/calls` | `runtime:realtime` | [Live voice](/docs/guides/realtime) |
 | GET, DELETE | `/v1/realtime/calls/:id` | `runtime:realtime` | [Live voice](/docs/guides/realtime#read-and-end-calls) |
 | POST | `/v1/realtime/calls/:id/messages` | `runtime:realtime` | [Live voice](/docs/guides/realtime#bring-in-an-agent) |
+| GET | `/v1/agents/tts/voices` | `agents:read` | [List voices](/docs/guides/realtime#elevenlabs-voices) |
+| POST | `/v1/realtime/calls/:id/speech` | `runtime:realtime`, `runtime:speech` | [Stream speech](/docs/guides/realtime#elevenlabs-voices) |
 | GET | `/v1/storage/objects` | `storage:read` | [File storage](/docs/guides/storage) |
 | GET, POST, DELETE | `/v1/storage/objects/:id` | `storage:read`, `write`, `delete` | [File storage](/docs/guides/storage) |
 | GET, POST | `/v1/agents` | `agents:read`, `agents:create` | [Agents](/docs/guides/agents) |

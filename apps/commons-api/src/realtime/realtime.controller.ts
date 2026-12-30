@@ -9,7 +9,11 @@ import {
   Param,
   Post,
   Req,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { resolveCallerId } from '~/modules/auth/owner.guard';
 import { callOwner } from './agent-call';
@@ -65,6 +69,43 @@ export class RealtimeController {
   ) {
     const p = requireProject(req, 'runtime:realtime');
     return { data: await this.realtime.tell(p, callId(id), body) };
+  }
+
+  @Post(':id/speech')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async speech(
+    @Req() req: ProjectRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const signedIn =
+      req.principal?.principalType === 'service' && !req.principal.projectId;
+    const p = signedIn
+      ? callOwner(req.principal, resolveCallerId(req))
+      : requireProject(req, 'runtime:speech');
+    if (!signedIn) requireProject(req, 'runtime:realtime');
+    const input = z
+      .object({ text: z.string().trim().min(1).max(600) })
+      .strict()
+      .safeParse(body);
+    if (!input.success)
+      throw new BadRequestException('Supply up to 600 characters');
+    const stop = new AbortController();
+    res.once('close', () => stop.abort());
+    const stream = await this.realtime.speech(
+      p,
+      callId(id),
+      input.data.text,
+      stop.signal,
+    );
+    return new StreamableFile(
+      Readable.fromWeb(
+        stream as import('node:stream/web').ReadableStream<Uint8Array>,
+      ),
+      { type: 'audio/pcm' },
+    );
   }
 
   @Delete(':id')

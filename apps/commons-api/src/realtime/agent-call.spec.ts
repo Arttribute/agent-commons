@@ -34,6 +34,29 @@ it('uses the effective owner and keeps personal calls outside project scopes', (
   expect(() => agentCall('past', agent, transport)).toThrow();
 });
 
+it('gives Commons Copilot a relaxed male default and respects saved preferences', () => {
+  const copilot = { ...agent, isDefault: true, isSystemManaged: true };
+  const auto = agentCall('user1', { ...copilot, ttsVoice: null }, transport);
+  expect(auto.voice).toBe('meridian');
+  expect(auto.instructions).toContain('relaxed');
+  expect(agentCall('user1', copilot, transport).voice).toBe('cedar');
+  expect(
+    agentCall('user1', { ...agent, ttsVoice: null }, transport).voice,
+  ).toBe('marin');
+  const external = agentCall(
+    'user1',
+    { ...agent, ttsProvider: 'elevenlabs', ttsVoice: 'V01ceId' },
+    transport,
+  );
+  expect(callRequest.parse(external).voice).toBe('elevenlabs:V01ceId');
+  expect(() =>
+    callRequest.parse({ ...external, voice: 'elevenlabs:../path' }),
+  ).toThrow();
+  expect(() =>
+    agentCall('user1', agent, { ...transport, voice: 'coral' }),
+  ).toThrow();
+});
+
 it('uses stored persona, real time voice and bounded recent text only', () => {
   const history = [{ role: 'user', text: 'hello' }];
   const parsed = callRequest.parse(
