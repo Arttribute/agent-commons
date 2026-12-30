@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, CircleAlert, CircleCheck, Clock3, Hand, Loader2, LockKeyhole, X } from "lucide-react";
+import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
 import { Button } from "@/components/ui/button";
 
@@ -23,99 +25,166 @@ export function reviewIds(results: unknown[]) {
 
 type Preview = { id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
+type Decision = "approve" | "reject";
+type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
+
+function ReviewReceipt({ receipt, result, dismiss }: {
+  receipt: Receipt;
+  result?: ReturnType<typeof privateResult>;
+  dismiss: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
+  const resultId = useId();
+  const Icon = { approved: CircleCheck, declined: X, expired: Clock3, error: CircleAlert }[receipt.state];
+  return (
+    <div className="not-prose my-2 min-w-0 max-w-xl rounded-xl border border-border px-3 py-2 text-sm text-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div role="status" className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
+          <Icon aria-hidden className={`size-4 shrink-0 ${receipt.state === "approved" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`} />
+          <div className="min-w-0">
+            {receipt.title && <div className="font-medium"><bdi>{receipt.title}</bdi></div>}
+            <div className="text-xs text-muted-foreground">{receipt.message}</div>
+          </div>
+        </div>
+        {result && (
+          <button type="button" className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-1 text-xs font-medium hover:bg-muted"
+            aria-expanded={open} aria-controls={resultId} onClick={() => { setOpen(!open); setDetails(false); }}>
+            <LockKeyhole aria-hidden className="size-3.5" />
+            {open ? "Hide private result" : "View private result"}
+            <ChevronDown aria-hidden className={`size-3.5 ${open ? "rotate-180" : ""}`} />
+          </button>
+        )}
+      </div>
+      {result && open && (
+        <div id={resultId} className="mt-2 border-t border-border pt-2">
+          <div tabIndex={0} className="max-h-60 overflow-auto whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">
+            {result.summary && !details ? result.summary : result.details}
+          </div>
+          <div className="mt-1 flex flex-wrap justify-between gap-x-4 text-xs text-muted-foreground">
+            {result.summary && (
+              <button type="button" className="min-h-9 hover:underline" aria-expanded={details} onClick={() => setDetails(!details)}>
+                {details ? "Hide details" : "Show provider details"}
+              </button>
+            )}
+            <button type="button" className="min-h-9 hover:underline" onClick={dismiss}>Dismiss result</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ConnectorReview({ id }: { id: string }) {
+  // Keep a decision and its private response scoped to this particular review.
+  return <PendingReview key={id} id={id} />;
+}
+
+function PendingReview({ id }: { id: string }) {
+  const headingId = useId();
   const [preview, setPreview] = useState<Preview>();
-  const [status, setStatus] = useState("");
+  const [receipt, setReceipt] = useState<Receipt>();
   const [result, setResult] = useState<ReturnType<typeof privateResult>>();
-  const [showDetails, setShowDetails] = useState(false);
-  const [resolvedTitle, setResolvedTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Decision>();
+  const submitted = useRef(false);
   const path = `/api/connected-apps/reviews/${id}`;
+
   useEffect(() => {
     const controller = new AbortController();
-    setStatus("");
-    setResolvedTitle("");
-    setShowDetails(false);
-    setResult(undefined);
-    setPreview(undefined);
     void fetch(path, { cache: "no-store", signal: controller.signal }).then(async (response) => {
       if (controller.signal.aborted || response.status === 404) return;
       if (!response.ok) throw new Error();
       const data: Preview = await response.json();
-      if (data.id !== id || controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
+      if (data.id !== id || !Number.isFinite(Date.parse(data.expiresAt)) ||
+          typeof data.title !== "string" || !data.title || (data.account != null && typeof data.account !== "string") ||
+          !data.args || typeof data.args !== "object" || Array.isArray(data.args)) throw new Error();
       setPreview(data);
-    }).catch(() => { if (!controller.signal.aborted) setStatus("Could not load the review. Reload chat to try again."); });
+    }).catch(() => {
+      if (!controller.signal.aborted) setReceipt({ state: "error", message: "Could not load the review. Reload chat to try again." });
+    });
     return () => controller.abort();
   }, [id, path]);
 
   useEffect(() => {
     if (!preview || busy) return;
     const timer = setTimeout(() => {
+      if (submitted.current) return;
+      setReceipt({ title: preview.title, state: "expired", message: "Review expired." });
       setPreview(undefined);
-      setStatus("Review expired.");
     }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
     return () => clearTimeout(timer);
   }, [preview, busy]);
 
-  async function decide(action: "approve" | "reject") {
-    setBusy(true);
+  async function decide(action: Decision) {
+    if (!preview || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
+    submitted.current = true;
+    setBusy(action);
+    const { title } = preview;
     try {
       const response = await fetch(path, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
       });
+      if (response.status === 404) {
+        setReceipt({ title, state: "expired", message: "Review expired or already handled." });
+        return;
+      }
       if (!response.ok) throw new Error();
       const outcome = await response.json();
-      if (outcome.result != null) setResult(privateResult(preview?.title ?? "", outcome.result));
-      setResolvedTitle(preview?.title ?? "");
-      setStatus(action === "approve" ? "Action completed." : "Action declined.");
+      if (action === "approve" && outcome.status === "completed") {
+        if (outcome.result != null) setResult(privateResult(title, outcome.result));
+        setReceipt({ title, state: "approved", message: "Action completed." });
+      } else if (action === "reject" && outcome.status === "rejected") {
+        setReceipt({ title, state: "declined", message: "Action declined." });
+      } else throw new Error();
     } catch {
-      setStatus("Could not confirm the result. Check the app before trying again.");
+      setReceipt({ title, state: "error", message: "Could not confirm the result. Check the app before trying again." });
     } finally {
       setPreview(undefined);
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
-  if (status) return (
-    <div className="not-prose my-2 min-w-0 text-sm text-foreground">
-      <div role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2">
-        {resolvedTitle && <div className="text-xs text-muted-foreground">{resolvedTitle}</div>}
-        <div className="font-medium">{status}</div>
-      </div>
-      {result && (
-        <details className="mt-1" onToggle={(event) => { if (!event.currentTarget.open) setShowDetails(false); }}>
-          <summary className="cursor-pointer text-xs">View private result</summary>
-          <div className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm text-foreground [overflow-wrap:anywhere]">
-            {result.summary && !showDetails ? result.summary : result.details}
-          </div>
-          <div className="mt-2 flex gap-4 text-xs">
-            {result.summary && (
-              <button type="button" className="underline" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
-                {showDetails ? "Hide details" : "Show provider details"}
-              </button>
-            )}
-            <button type="button" className="underline" onClick={() => setResult(undefined)}>Dismiss result</button>
-          </div>
-        </details>
-      )}
-    </div>
-  );
+  if (receipt) return <ReviewReceipt receipt={receipt} result={result} dismiss={() => setResult(undefined)} />;
   if (!preview) return null;
+  const fields = reviewFields(preview.args);
+  const expiry = new Date(preview.expiresAt);
+
   return (
-    <section className="not-prose my-3 min-w-0 space-y-3 rounded-xl border border-border bg-background p-4">
-      <h3 className="text-sm font-medium">Review {preview.title}</h3>
-      {preview.account && <p className="break-words text-xs text-muted-foreground">Using {preview.account}</p>}
-      <dl className="max-h-72 space-y-2 overflow-y-auto overscroll-contain rounded-lg bg-muted p-3 text-sm">
-        {Object.entries(preview.args).map(([key, value]) => (
-          <div key={key}>
-            <dt className="break-all text-xs text-muted-foreground">{key}</dt>
-            <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof value === "string" ? value : JSON.stringify(value)}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} size="sm" onClick={() => void decide("approve")}>Approve once</Button>
-        <Button disabled={busy} size="sm" variant="outline" onClick={() => void decide("reject")}>Decline</Button>
+    <section aria-labelledby={headingId} aria-busy={!!busy}
+      className="not-prose my-3 w-full min-w-0 max-w-xl rounded-2xl border border-border bg-background px-4 py-3 text-sm leading-5 text-foreground [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400">
+          <Hand aria-hidden className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <h3 id={headingId} className="font-semibold"><span className="sr-only">Review </span><bdi>{preview.title}</bdi></h3>
+          {preview.account && <p className="text-xs leading-4 text-muted-foreground"><bdi>{preview.account}</bdi></p>}
+        </div>
+      </div>
+      {fields.length > 0 && (
+        <dl className="mt-3 space-y-1.5">
+          {fields.map(({ key, label, value }) => (
+            <div key={key} className="grid grid-cols-[min(30%,6.5rem)_minmax(0,1fr)] gap-x-3">
+              <dt title={key} className="text-xs leading-5 text-muted-foreground"><bdi>{label}</bdi></dt>
+              <dd className="whitespace-pre-wrap"><bdi>{value}</bdi></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-t border-border pt-2.5">
+        <time dateTime={preview.expiresAt} title={expiry.toLocaleString()} className="mr-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Clock3 aria-hidden className="size-3.5" />
+          Expires {expiry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+        </time>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button type="button" disabled={!!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
+            {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
+          </Button>
+          <Button type="button" disabled={!!busy} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}Approve once
+          </Button>
+        </div>
       </div>
     </section>
   );
