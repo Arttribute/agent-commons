@@ -4,7 +4,8 @@ import { HandsFreeChat } from "@/components/agents/hands-free-chat";
 
 import { useRef, useEffect, useState, useMemo, useCallback } from "react";
 import dynamic from "next/dynamic";
-import { purposeDraft, setupForSession, setupSteps, type SetupStep, type PurposeDraft } from "@/lib/agent-setup";
+import { nextSetupStep, setupForSession, type SetupStep } from "@/lib/agent-setup";
+import { localSetupHelp } from "@/lib/setup-drafts";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
 import {
   appResponseMessage,
@@ -241,7 +242,7 @@ export default function SessionInterfaceImproved({
     ? setupForSession(agent, session, sessionId, userId, mode === "private-local") : undefined,
     [agent, session, sessionId, userId, mode, isLoadingSession]);
   const [question, setQuestion] = useState<{ key: string; step?: SetupStep }>();
-  const setupStep = setup && (question?.key === setup.key ? question.step : setupSteps[setup.replies.length]);
+  const setupStep = setup && (question?.key === setup.key ? question.step : nextSetupStep(setup.replies));
   const greeting = (agent as any)?.greeting as string | undefined;
   const conversationStarters = normalizeConversationStarters(
     (agent as any)?.conversationStarters,
@@ -547,20 +548,20 @@ export default function SessionInterfaceImproved({
         resourceType: "agent",
         resourceId: agentId,
         routeName: "Agent setup",
-        resource: { setupStep },
+        resource: { setupStep, setupStyle: "guided" },
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       } : uiContext}
       externalPrompt={composerPrompt}
       headerSlot={composerHeader}
       onSent={onComposerSent}
-      localContext={setupStep === "purpose"
-        ? "Help me set up this agent without taking actions. Clarify my goal with one short follow-up if needed. When I describe the work or ask for revisions, propose two Markdown sections with literal headings on separate lines, ## Description for one sentence and ## System prompt for detailed instructions including workflow, tone, outputs and limits. I will approve the draft myself."
-        : setupStep ? `I'm helping set you up in this chat. Current step: ${setupStep}. Explain my options on this step. I will choose an action or Not now on the card. Don't perform actions or advance setup.` : composerLocalContext}
+      localContext={setupStep ? localSetupHelp(setupStep) : composerLocalContext}
       placeholder={setupStep ? {
-        purpose: "Describe my role…",
-        appearance: "Ask about looks…",
+        purpose: "What should I do?",
+        appearance: "Ask about looks or voice…",
         tools: "Ask about apps…",
-        routines: "Ask about tasks…",
+        routines: "What task and when?",
         computer: "Ask about access…",
+        review: "Tell me what to change…",
       }[setupStep] : composerPlaceholder}
       variant={composerVariant}
     />
@@ -730,7 +731,6 @@ export default function SessionInterfaceImproved({
                     // after a user turn only — consecutive agent messages flow
                     // together without repeating the avatar.
                     let lastMessageRole: string | null = null;
-                    let proposal: { index: number; draft: PurposeDraft } | undefined;
                     const turns = groupedItems.map((item, index) => {
                       if (item.type === "message") {
                         const { message } = item;
@@ -759,10 +759,6 @@ export default function SessionInterfaceImproved({
                           );
                         }
                         if (message.role === "ai") {
-                          if (setupStep === "purpose") {
-                            const draft = purposeDraft(message);
-                            if (draft) proposal = { index, draft };
-                          }
                           const showAgentHeader = lastMessageRole !== "ai";
                           lastMessageRole = "ai";
                           const key = message.isStreaming
@@ -809,13 +805,14 @@ export default function SessionInterfaceImproved({
                         setup={setup}
                         agent={agent}
                         sessionId={sessionId}
-                        proposal={proposal}
+                        turnData={groupedItems.map((item) => item.type === "message" ? item.message : undefined)}
                         onAgentUpdated={onAgentUpdated}
                         streaming={Boolean(isStreaming)}
-                        onDraftRequest={() => setComposerPrompt({
+                        onDraftRequest={(final) => setComposerPrompt({
                           id: `draft:${Date.now()}`,
                           mode: "send",
-                          text: "Draft my agent’s description and system prompt based on what I’ve shared.",
+                          setupOnly: true,
+                          text: final ? "Review my setup using everything we’ve discussed." : "Suggest a role for yourself based on what I’ve shared.",
                         })}
                         onStep={(step) => setQuestion({ key: setup.key, step })}
                         local={mode === "private-local"}
@@ -841,12 +838,12 @@ export default function SessionInterfaceImproved({
           </div>
         )}
 
-        <ExecutionWidget
+        {!setupStep && <ExecutionWidget
           sessionId={sessionId}
-          tasks={tasks}
+          tasks={setup ? tasks.filter((task) => !(task.status === "pending" && task.context?.setupDraft)) : tasks}
           childSessions={childSessions}
           spaces={spaces}
-        />
+        />}
         </HandsFreeChat>
       </div>
 

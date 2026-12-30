@@ -9,7 +9,10 @@ export function chatLines(messages: ReadonlyArray<{ role: string; content: unkno
     const text = messageText(content).trim();
     if (!text) continue;
     if (role === "user" || role === "human") lines.push({ role: "user", text });
-    if (role === "assistant" || role === "ai") lines.push({ role: "assistant", text });
+    if (role === "assistant" || role === "ai") {
+      const spoken = text.split(/(?:^|\n)\s*```commons-setup\b/i, 1)[0].trim();
+      if (spoken) lines.push({ role: "assistant", text: spoken });
+    }
   }
   return lines;
 }

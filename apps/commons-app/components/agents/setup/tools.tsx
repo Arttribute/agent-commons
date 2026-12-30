@@ -13,10 +13,9 @@ import { connectOAuth } from "@/lib/connect-oauth";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import type { SetupQuestionProps } from "./agent-setup-chat";
 import { SetupActions } from "./actions";
+import { rankApps } from "@/lib/setup-drafts";
 
 type Assignment = { id: string; toolId: string; isEnabled?: boolean };
-const suggested = ["google:gmail", "oauth:slack", "oauth:github"];
-const priority = (id: string) => (suggested.includes(id) ? suggested.indexOf(id) : suggested.length);
 const actions = (item: ToolCatalogItem) => (item.tools?.length ? item.tools : item.tool ? [item.tool] : []);
 
 export function SetupTools({ local, onAnswer, ...props }: SetupQuestionProps & { onToolsChange?: () => void }) {
@@ -34,11 +33,17 @@ export function SetupTools({ local, onAnswer, ...props }: SetupQuestionProps & {
 function CloudTools({
   agentId,
   sessionId,
+  goal = "",
+  recommendations = [],
   onAnswer,
   onToolsChange,
 }: Omit<SetupQuestionProps, "local"> & { onToolsChange?: () => void }) {
   const endpoint = `/api/agents/${encodeURIComponent(agentId)}/tools`;
-  const [catalog, setCatalog] = useState<ToolCatalogItem[]>([]);
+  const [apps, setCatalog] = useState<ToolCatalogItem[]>([]);
+  const ranked = rankApps(apps, recommendations, goal);
+  const catalog = ranked.map(({ item }) => item);
+  const suggested = ranked.filter(({ rank }) => Number.isFinite(rank)).slice(0, 3).map(({ item }) => item);
+  const shortlist = suggested.length ? suggested : catalog.slice(0, 3);
   const [assigned, setAssigned] = useState<Assignment[]>([]);
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get("setupApp"));
   const [all, setAll] = useState(false);
@@ -55,8 +60,7 @@ function CloudTools({
       if (!items.ok || !tools.ok) throw new Error();
       const apps: ToolCatalogItem[] = (await items.json()).items;
       const list = apps
-        .filter((item) => item.connectionMode === "oauth" || (item.category === "custom" && actions(item).length))
-        .sort((a, b) => priority(a.id) - priority(b.id));
+        .filter((item) => item.connectionMode === "oauth" || (item.category === "custom" && actions(item).length));
       if (!list.length) throw new Error();
       setCatalog(list);
       setAssigned((await tools.json()).data ?? []);
@@ -117,12 +121,12 @@ function CloudTools({
   const active = catalog.filter((item) =>
     actions(item).some((tool) => canUseAction(item, tool) && enabled(tool.toolId))
   );
-  const more = all || Boolean(selected && !suggested.includes(selected));
+  const more = all || Boolean(selected && !shortlist.some((item) => item.id === selected));
   const shown = more
     ? catalog.filter((item) =>
         [item.displayName, ...item.tags].join(" ").toLowerCase().includes(query.trim().toLowerCase())
       )
-    : catalog.slice(0, 3);
+    : shortlist;
   const summary =
     active.length > 3
       ? `${active.length} apps`
@@ -268,7 +272,7 @@ function CloudTools({
               })}
               {!shown.length && <p className="p-4 text-sm text-muted-foreground">No matching apps</p>}
             </div>
-            {catalog.length > 3 && (
+            {catalog.length > shortlist.length && (
               <button
                 type="button"
                 className="w-full border-t py-2.5 text-sm text-muted-foreground hover:bg-muted/50"

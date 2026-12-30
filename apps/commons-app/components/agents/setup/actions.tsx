@@ -36,7 +36,7 @@ export function SetupActions({
           className="gap-1.5 rounded-full px-4"
           onClick={() => onAnswer(answer)}
         >
-          {finish ? "Finish setup" : "Continue"}
+          {finish ? "Review setup" : "Continue"}
           <ArrowRight className="size-3.5" />
         </Button>
       )}
