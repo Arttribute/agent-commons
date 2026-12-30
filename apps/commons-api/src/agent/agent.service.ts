@@ -10,6 +10,7 @@ import { LiveTurnSteering } from './live-turn-steering';
 import { ToolImageContext } from './tool-image-context';
 import { AIMessage } from '@langchain/core/messages';
 import * as schema from '#/models/schema';
+import { elevenVoices } from '~/audio/eleven-voices';
 import { speechVoices } from "~/audio/speech";
 import { currentMediaModel, MEDIA_MODEL_REGISTRY } from "~/media/media-model.registry";
 import { TRANSCRIPTION_MODELS } from "~/audio/audio-models";
@@ -440,36 +441,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     q?: string;
   }): Promise<Array<{ id: string; name: string; provider: string }>> {
     const { provider, q } = args;
-    if (provider === 'elevenlabs') {
-      const apiKey = process.env.ELEVENLABS_API_KEY;
-      if (!apiKey) return [];
-      try {
-        const gotMod = await import('got');
-        const httpc: any = (gotMod as any).default || gotMod;
-        // Prefer search endpoint when query provided; otherwise list voices
-        const url = q
-          ? `https://api.elevenlabs.io/v1/voices/search?query=${encodeURIComponent(
-              q,
-            )}`
-          : `https://api.elevenlabs.io/v1/voices`;
-        const res = await httpc.get(url, {
-          headers: { 'xi-api-key': apiKey },
-          responseType: 'json',
-        });
-        const body: any = res.body;
-        const voices: any[] = body?.voices || body || [];
-        return voices
-          .filter((v) => v && (v.voice_id || v.voiceId) && v.name)
-          .map((v) => ({
-            id: String(v.voice_id || v.voiceId),
-            name: String(v.name),
-            provider: 'elevenlabs',
-          }));
-      } catch (e) {
-        console.warn('Failed to fetch ElevenLabs voices:', e);
-        return [];
-      }
-    }
+    if (provider === 'elevenlabs') return elevenVoices(q);
 
     // OpenAI: no official list API yet; allow env override or fallback to a curated set from docs
     const envList = (process.env.OPENAI_TTS_VOICES || '')

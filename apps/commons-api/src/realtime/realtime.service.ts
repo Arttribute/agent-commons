@@ -16,6 +16,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Observable } from 'rxjs';
 import { WebSocket } from 'ws';
 import { agentCall } from './agent-call';
+import {
+  elevenCost,
+  elevenModel,
+  elevenSpeech,
+  elevenVoices,
+} from '~/audio/eleven-voices';
 import { appendVoice, prepareChat, savedVoice } from './chat-session';
 import { AgentService } from '~/agent/agent.service';
 import type { PartnerStreamEvent } from '~/agent/partner-turn';
@@ -144,6 +150,23 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     }
     const call = parsed.data;
     const key = this.key();
+    const elevenVoice = call.voice.startsWith('elevenlabs:')
+      ? call.voice.slice('elevenlabs:'.length)
+      : undefined;
+    if (elevenVoice) {
+      if (!ownedAgentId && !p.scopes?.includes('runtime:speech'))
+        throw new HttpException(
+          'ElevenLabs requires runtime:speech',
+          HttpStatus.FORBIDDEN,
+        );
+      if (call.guard)
+        throw new BadRequestException(
+          'Use a built-in voice with speech guards',
+        );
+      elevenCost(1);
+      if (!(await elevenVoices()).some(({ id }) => id === elevenVoice))
+        throw new BadRequestException('Choose an available ElevenLabs voice');
+    }
     if (call.handoff?.to === 'agent' && !p.scopes?.includes('agents:run'))
       throw new HttpException(
         'Handing work to an agent requires agents:run',
@@ -214,6 +237,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     const endsAt = new Date(Date.now() + call.seconds * 1000);
     const config: CallConfig = {
       chat,
+      elevenVoice,
       seconds: call.seconds,
       guard: call.guard,
       handoff: call.handoff?.to,
@@ -253,6 +277,13 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     this.follow(row);
     return {
       id,
+      ...(elevenVoice && {
+        speech: {
+          provider: 'elevenlabs' as const,
+          voice: elevenVoice,
+          format: 'pcm_24000' as const,
+        },
+      }),
       sdp: session.transport.sdp,
       model: call.model,
       endsAt: row.ends_at,
@@ -390,6 +421,54 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     )) as unknown as CallRow[];
     if (!rows[0]) throw new NotFoundException('Call not found');
     return rows[0];
+  }
+
+  /** The server binds the voice to the active conversation. Each piece of
+   * synthesized speech uses the existing speech meter, separate from time. */
+  async speech(p: Project, id: string, text: string, signal: AbortSignal) {
+    const row = await this.row(p, id);
+    if (row.principal_id !== p.principalId)
+      throw new NotFoundException('Call not found');
+    if (row.status !== 'live' || new Date(row.ends_at).getTime() <= Date.now())
+      throw new ConflictException('Voice session ended');
+    const voice = row.config.elevenVoice;
+    if (!voice)
+      throw new BadRequestException('This session uses built-in audio');
+
+    const units = Array.from(text).length;
+    const cost = elevenCost(units);
+    const operation = 'live-speech:' + randomUUID();
+    const charge = {
+      capability: 'text_to_speech',
+      agentId: row.agent_id ?? undefined,
+      metadata: {
+        projectId: p.projectId,
+        model: elevenModel,
+        units,
+        callId: id,
+        provider: 'elevenlabs',
+      },
+    };
+    const hold = await this.usage.authorizeCapability({
+      ...charge,
+      principalId: p.principalId,
+      estimatedCostUsd: cost,
+      idempotencyKey: operation,
+    });
+    let audio: ReadableStream<Uint8Array>;
+    try {
+      audio = await elevenSpeech(voice, text, signal);
+    } catch {
+      await this.usage.releaseCapability(hold?.reservationId);
+      throw new ServiceUnavailableException('ElevenLabs speech unavailable');
+    }
+    await this.usage.settleCapability({
+      ...charge,
+      reservationId: hold?.reservationId,
+      actualCostUsd: cost,
+      idempotencyKey: operation + ':capture',
+    });
+    return audio;
   }
 
   async read(p: Project, id: string) {
