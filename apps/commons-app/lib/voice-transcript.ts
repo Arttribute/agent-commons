@@ -1,13 +1,15 @@
 import type { LiveTurn } from "@agent-commons/sdk/realtime";
+import { messageText } from "./message-text.ts";
 
 export type VoiceLine = { role: "user" | "assistant"; text: string };
 
 export function chatLines(messages: ReadonlyArray<{ role: string; content: unknown }>): VoiceLine[] {
   const lines: VoiceLine[] = [];
   for (const { role, content } of messages) {
-    if (typeof content !== "string" || !content.trim()) continue;
-    if (role === "user" || role === "human") lines.push({ role: "user", text: content.trim() });
-    if (role === "assistant" || role === "ai") lines.push({ role: "assistant", text: content.trim() });
+    const text = messageText(content).trim();
+    if (!text) continue;
+    if (role === "user" || role === "human") lines.push({ role: "user", text });
+    if (role === "assistant" || role === "ai") lines.push({ role: "assistant", text });
   }
   return lines;
 }
@@ -19,10 +21,12 @@ export function voiceLines(turns: LiveTurn[]): VoiceLine[] {
   }));
 }
 
-/** Keep the rest of the scrollback on screen. The voice endpoint accepts
- * at most ten messages with up to two thousand characters each. */
-export function voiceContext(lines: VoiceLine[]) {
-  return lines.slice(-10).map(({ role, text }) => ({ role, text: text.trim().slice(0, 2000) }));
+/** An in-flight session refresh may already include the entire saved call.
+ * Deduplicate by call identity, never by the words a person said. */
+export function withVoiceMessages<T extends { metadata?: { voiceCallId?: string } }>(history: T[], messages: T[]) {
+  const id = messages[0]?.metadata?.voiceCallId;
+  return !id || history.some((entry) => entry.metadata?.voiceCallId === id)
+    ? history : [...history, ...messages];
 }
 
 export const nearLatest = (node: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">) =>

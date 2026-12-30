@@ -2,26 +2,42 @@
 
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowDown, AudioLines, ChevronDown, Mic, MicOff, X } from "lucide-react";
+import { ArrowDown, AudioLines, Loader2, Mic, MicOff, X } from "lucide-react";
 import { useAgentContext } from "@/context/AgentContext";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
+import { notifySessionsChanged } from "@/hooks/sessions/use-user-sessions";
 import { callLabels, useLiveCall } from "@/hooks/use-live-call";
 import { startAgentCall, endAgentCall } from "@/lib/agent-calls";
-import { defaultLook, handsFreeView, portrait, readLook } from "@/lib/agent-look";
-import { chatLines, nearLatest, voiceContext, voiceLines, type VoiceLine } from "@/lib/voice-transcript";
+import { defaultLook, portrait, readLook } from "@/lib/agent-look";
+import { chatLines, nearLatest, withVoiceMessages, voiceLines, type VoiceLine } from "@/lib/voice-transcript";
 import { cn } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
 import { CharacterCanvas } from "./character";
 
 export type VoiceAgent = { name: string; avatar?: string | null };
-type Target = { agent: VoiceAgent; agentId: string; sessionId: string };
-type Conversation = Target & { history: VoiceLine[]; earlier: VoiceLine[] };
+type Target = {
+  agent: VoiceAgent;
+  agentId: string;
+  sessionId: string;
+  projectId?: string;
+  onSaved?: (id: string, title?: string) => void;
+};
+type Conversation = Target & { history: VoiceLine[] };
+type Receipt = Awaited<ReturnType<typeof endAgentCall>>;
+type Attempt = {
+  leaving: boolean;
+  closing?: { id: string; result: Promise<Receipt> };
+};
 type Voice = ReturnType<typeof useLiveCall>;
 const HandsFree = createContext<{
   begin: (target: Target) => void;
   trigger: Ref<HTMLButtonElement>;
-  recent: (id: string, session: string) => VoiceLine[];
-  dock: { node: HTMLDivElement; leave: () => void; controls: ReactNode } | null;
+  dock: {
+    node: HTMLDivElement;
+    saving: boolean;
+    leave: (sending?: boolean) => Promise<string | false>;
+    controls: ReactNode;
+  } | null;
 } | null>(null);
 
 export function useHandsFreeDock() {
@@ -35,65 +51,116 @@ export function HandsFreeChat({ children, scope, className }: {
 }) {
   const pathname = usePathname();
   const { mode } = useWorkspaceMode();
-  const { getSessionMessages } = useAgentContext();
+  const { getSessionMessages, setSessionHistory, activateSession } = useAgentContext();
   const voice = useLiveCall();
   const { stop } = voice;
   const [active, setActive] = useState<Conversation>();
   const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const [last, setLast] = useState<{ agentId: string; sessionId: string; lines: VoiceLine[] }>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const current = useRef<Attempt | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    stop();
     setActive(undefined);
-    setLast(undefined);
+    return () => {
+      current.current = null;
+      stop();
+    };
   }, [pathname, mode, scope, stop]);
 
-  function recent(agentId: string, sessionId: string) {
-    return last?.agentId === agentId && last.sessionId === sessionId ? last.lines : [];
-  }
-
-  function listen(conversation: Conversation) {
-    setActive(conversation);
-    const { agentId, history, earlier } = conversation;
-    void voice.start({
-      agentId,
-      connect: async (offer) => {
-        const result = await startAgentCall({ ...offer, agentId, history: voiceContext([...history, ...earlier]) });
-        if (!result.ticket) throw new Error(result.error);
-        return result.ticket;
-      },
-      close: endAgentCall,
-    });
+  // Also runs on disconnect, navigation and the hands-free time limit. A
+  // server receipt, never the browser's partial captions, becomes chat history.
+  async function sync(id: string, sessionId: string): Promise<Receipt> {
+    try {
+      const saved = await endAgentCall(id);
+      if (!saved) return saved;
+      if (sessionId && sessionId !== saved.sessionId) return false;
+      const history = getSessionMessages(saved.sessionId) ?? [];
+      setSessionHistory(saved.sessionId, withVoiceMessages(history, saved.messages));
+      notifySessionsChanged({ sessionId: saved.sessionId, title: saved.title ?? undefined });
+      return saved;
+    } catch {
+      return false;
+    }
   }
 
   function begin(target: Target) {
-    const history = target.sessionId ? getSessionMessages(target.sessionId) : [];
-    listen({ ...target, history: chatLines(history ?? []), earlier: recent(target.agentId, target.sessionId) });
+    const { agentId, sessionId, projectId } = target;
+    const attempt: Attempt = { leaving: false };
+    current.current = attempt;
+    setActive({ ...target, history: chatLines(getSessionMessages(sessionId) ?? []) });
+    setSaving(false);
+    setSaveError(false);
+    void voice.start({
+      agentId,
+      connect: async (offer) => {
+        const result = await startAgentCall({ ...offer, agentId, sessionId, projectId });
+        if (!result.ticket) throw new Error(result.error);
+        return result.ticket;
+      },
+      close: (id) => {
+        const result = sync(id, sessionId);
+        attempt.closing = { id, result };
+        return result;
+      },
+    });
   }
 
-  function leave() {
+  async function leave(sending = false): Promise<string | false> {
+    const attempt = current.current;
+    if (!active || !attempt || attempt.leaving) return false;
+    attempt.leaving = true;
+    setSaving(true);
+    // stop synchronously releases the microphone and starts close once. An
+    // automatic end may already have done both before the user sends text.
     stop();
-    if (active) {
-      const lines = [...active.earlier, ...voiceLines(voice.turns)];
-      if (lines.length) setLast({ agentId: active.agentId, sessionId: active.sessionId, lines });
+    const closing = attempt.closing;
+    const saved = closing ? await (saveError ? sync(closing.id, active.sessionId) : closing.result) : null;
+    if (current.current !== attempt) return false;
+    if (saved === false || (!saved && voice.turns.length > 0)) {
+      attempt.leaving = false;
+      setSaving(false);
+      setSaveError(true);
+      return false;
     }
+    current.current = null;
+    if (saved && !active.sessionId) activateSession(saved.sessionId);
+    if (saved && !sending && active.onSaved) {
+      // Keep the launcher locked until the destination chat owns the
+      // composer. An immediate Enter here must not create a second session.
+      active.onSaved(saved.sessionId, saved.title ?? undefined);
+      return saved.sessionId;
+    }
+    setSaving(false);
     setActive(undefined);
-    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    if (!sending) requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    return saved?.sessionId ?? active.sessionId;
   }
 
+  const exit = () => {
+    if (saveError && !saving) {
+      current.current = null;
+      setActive(undefined);
+      requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    } else {
+      void leave();
+    }
+  };
   const dock = active && node ? {
     node,
     leave,
-    controls: <VoiceControls voice={voice} leave={leave}
-      retry={() => listen({ ...active, earlier: [...active.earlier, ...voiceLines(voice.turns)] })} />,
+    saving,
+    controls: <VoiceControls voice={voice} leave={exit} saving={saving} saveError={saveError}
+      retry={() => saveError ? void leave() : begin(active)} />,
   } : null;
 
   return (
-    <HandsFree.Provider value={{ begin, trigger, recent, dock }}>
+    <HandsFree.Provider value={{ begin, trigger, dock }}>
       <div className={active ? "hidden" : "contents"}>{children}</div>
       {active && (
-        <VoiceSession conversation={active} voice={voice} leave={leave} className={className} dockRef={setNode} />
+        <VoiceSession conversation={active} voice={voice} leave={exit} saving={saving} saveError={saveError}
+          className={className} dockRef={setNode} />
       )}
     </HandsFree.Provider>
   );
@@ -114,25 +181,6 @@ export function HandsFreeButton({ disabled, primary, ...target }: Target & { dis
   );
 }
 
-/** Keep voice text available in this open chat without saving microphone
- * transcripts to the server or resubmitting them as text messages. */
-export function VoiceRecap({ agentId, sessionId, name }: { agentId: string; sessionId: string; name: string }) {
-  const lines = useContext(HandsFree)?.recent(agentId, sessionId);
-  if (!lines?.length) return null;
-  return (
-    <details className="group border-b border-border">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs text-muted-foreground hover:text-foreground">
-        <AudioLines className="size-4" />Voice transcript
-        <ChevronDown className="ml-auto size-4 group-open:rotate-180" />
-      </summary>
-      <div className="max-h-[25dvh] space-y-3 overflow-y-auto overscroll-contain px-3 pb-3">
-        <p className="text-xs text-muted-foreground">Available while this chat is open.</p>
-        <Lines lines={lines} name={name} />
-      </div>
-    </details>
-  );
-}
-
 const Lines = memo(function Lines({ lines, name }: { lines: VoiceLine[]; name: string }) {
   return lines.map(({ role, text }, index) => (
     <p key={index} className={cn("w-fit whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base",
@@ -142,17 +190,25 @@ const Lines = memo(function Lines({ lines, name }: { lines: VoiceLine[]; name: s
   ));
 });
 
-function VoiceControls({ voice, leave, retry }: { voice: Voice; leave: () => void; retry: () => void }) {
+function VoiceControls({ voice, leave, retry, saving, saveError }: {
+  voice: Voice; leave: () => void; retry: () => void; saving: boolean; saveError: boolean;
+}) {
+  if (saving) return <span role="status" className="flex h-9 items-center gap-1.5 px-2 text-xs text-muted-foreground">
+    <Loader2 className="size-4 animate-spin" />Saving…
+  </span>;
   const label = voice.muted ? "Unmute" : "Mute";
   const exit = voice.on ? "Stop hands-free mode" : "Back to chat";
   return (
     <>
-      {voice.on ? (
+      {saveError ? (
+        <button type="button" onClick={retry}
+          className="h-9 shrink-0 rounded-full bg-muted px-3 text-xs hover:bg-accent">Retry save</button>
+      ) : voice.on ? (
         <button type="button" className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-foreground hover:bg-accent disabled:opacity-40"
           onClick={voice.mute} title={label} aria-label={label} disabled={voice.state === "connecting"} aria-pressed={voice.muted}>
           {voice.muted ? <MicOff className="size-[18px]" /> : <Mic className="size-[18px]" />}
         </button>
-      ) : (
+      ) : voice.state !== "ended" && (
         <button type="button" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-muted px-2 text-xs hover:bg-accent" onClick={retry}>
           <AudioLines className="size-4" />{voice.error ? "Retry" : "Resume"}
         </button>
@@ -165,17 +221,18 @@ function VoiceControls({ voice, leave, retry }: { voice: Voice; leave: () => voi
   );
 }
 
-function VoiceSession({ conversation, voice, leave, dockRef, className }: {
+function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, className }: {
+  saving: boolean; saveError: boolean;
   conversation: Conversation; voice: Voice; leave: () => void; dockRef: (node: HTMLDivElement | null) => void; className?: string;
 }) {
-  const { agent, agentId, history, earlier } = conversation;
+  const { agent, agentId, history } = conversation;
   const look = useMemo(() => readLook(agent.avatar) ?? defaultLook(agentId), [agentId, agent.avatar]);
   const photo = portrait(agent.avatar);
   const transcript = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [away, setAway] = useState(false);
   const live = useMemo(() => voiceLines(voice.turns), [voice.turns]);
-  const status = voice.muted ? "Microphone muted" : voice.state ? callLabels[voice.state] : "Voice paused";
+  const status = saving ? "Saving chat" : saveError ? "Couldn’t save" : voice.muted ? "Microphone muted" : voice.state ? callLabels[voice.state] : "Voice paused";
 
   function latest() {
     const node = transcript.current;
@@ -185,7 +242,7 @@ function VoiceSession({ conversation, voice, leave, dockRef, className }: {
   }
   useEffect(() => {
     if (follow.current) latest();
-  }, [live, earlier, voice.error]);
+  }, [live, saveError, voice.error]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -201,7 +258,7 @@ function VoiceSession({ conversation, voice, leave, dockRef, className }: {
       <div className="flex h-[51%] min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3">
         <div className="flex h-[66%] max-h-[14.5rem] w-full max-w-[18rem] items-center justify-center">
           {photo ? <AgentAvatar agentId={agentId} name={agent.name} src={photo} size={130} className="!h-auto max-h-full max-w-full aspect-square" />
-            : <CharacterCanvas look={look} view={handsFreeView(look)} stage={voice.stage} voice />}
+            : <CharacterCanvas look={look} stage={voice.stage} voice />}
         </div>
         <div className="flex max-w-full items-center gap-2 text-sm">
           <span className="truncate font-medium">{agent.name}</span>
@@ -215,10 +272,11 @@ function VoiceSession({ conversation, voice, leave, dockRef, className }: {
           onScroll={(event) => { follow.current = nearLatest(event.currentTarget); setAway(!follow.current); }}
           className="h-full space-y-4 overflow-y-auto overscroll-contain px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
           <Lines lines={history} name={agent.name} />
-          <Lines lines={earlier} name={agent.name} />
           <Lines lines={live} name={agent.name} />
-          {voice.error ? <p role="alert" className="text-center text-sm text-destructive">{voice.error.message}</p>
-            : !history.length && !earlier.length && !live.length && voice.on && (
+          {saveError ? <p role="alert" className="text-center text-sm text-destructive">
+            Couldn’t confirm that your voice messages were saved. Retry or return to chat with your draft.
+          </p> : voice.error ? <p role="alert" className="text-center text-sm text-destructive">{voice.error.message}</p>
+            : !history.length && !live.length && voice.on && (
               <p className="text-center text-sm text-muted-foreground">{voice.state === "connecting" ? "Getting your microphone ready…" : "Speak naturally. You can interrupt at any time."}</p>
             )}
         </div>
@@ -231,7 +289,7 @@ function VoiceSession({ conversation, voice, leave, dockRef, className }: {
       <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
         <div ref={dockRef} />
         <p className="text-center text-xs tabular-nums text-muted-foreground">
-          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · Uses account credits
+          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · {voice.externalVoice ? "Uses Realtime and speech credits" : "Uses credits"}{!saveError && " · Saves to this chat"}
         </p>
       </div>
     </section>

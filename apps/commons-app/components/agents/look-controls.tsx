@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { Check, Dices, Pipette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { characters, colors, faceColors, faces, inkFor, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
+import { avatarView, characters, colors, faceColors, faces, inkFor, presetLook, shuffleLook, type Character } from "@/lib/agent-look";
 import { CharacterCanvas } from "./character";
 
 export const labelOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -22,6 +22,16 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
           {option === "body" ? "Full body" : labelOf(option)}
         </button>
       ))}
+    </div>
+  );
+}
+
+export function AvatarViewPicker({ look, onChange }: { look: Character; onChange: (look: Character) => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+      <span className="text-muted-foreground">Show everywhere</span>
+      <Choices label="Avatar view" value={avatarView(look)} options={["face", "body"] as const}
+        onChange={(view) => onChange({ ...look, view })} />
     </div>
   );
 }
@@ -86,14 +96,14 @@ export function LookControls({ look, onChange, compact = false, section }: {
       {(!section || section === "character") && <div>
         <div className="mb-1.5 flex items-center justify-between">
           <span className="font-medium">Character</span>
-          <Button type="button" variant="ghost" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => onChange({ ...shuffleLook(), paper: look.paper })}>
+          <Button type="button" variant="ghost" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => set({ ...shuffleLook(), paper: look.paper })}>
             <Dices strokeWidth={1.75} className="h-4 w-4" /> Shuffle
           </Button>
         </div>
         <div role="group" aria-label="Character" className="grid grid-cols-5 gap-x-2 gap-y-3 pb-2">
           {presets.map((character) => (
             <button type="button" key={character.preset} aria-label={labelOf(character.preset)} title={labelOf(character.preset)}
-              aria-pressed={look.preset === character.preset} className={tile} onClick={() => onChange(character)}>
+              aria-pressed={look.preset === character.preset} className={tile} onClick={() => set(character)}>
               <CharacterCanvas look={character} view="body" live={false} />
               {look.preset === character.preset && selection}
             </button>

@@ -37,7 +37,7 @@ export function AgentAvatar({ agentId, name, src, size = 40, className, runState
   return (
     <span role="img" aria-label={name || "Agent"} style={dimensions}
       className={cn("inline-flex shrink-0 align-middle", className)}>
-      <CharacterCanvas view={look.preset === "suit" ? "body" : "face"} facing={facing} look={look} stage={stage ?? active?.stage} voice={!!stage || active?.voice} live={live}
+      <CharacterCanvas facing={facing} look={look} stage={stage ?? active?.stage} voice={!!stage || active?.voice} live={live}
         phase={runState === "running" ? "thinking" : runState === "awaiting_input" ? "listening" : "idle"}
         approval={runState === "awaiting_approval"} />
     </span>

@@ -8,7 +8,7 @@ import type { CommonAgent } from "@/types/agent";
 export async function saveProfile(
   agentId: string,
   local: boolean,
-  change: PurposeDraft | { avatar: string },
+  change: PurposeDraft | { avatar: string; ttsProvider?: string | null; ttsVoice?: string | null },
   onAgentUpdated?: (agent: CommonAgent) => void
 ) {
   let updated: CommonAgent;
@@ -38,7 +38,9 @@ export async function saveProfile(
   }
   if (
     "avatar" in change
-      ? updated.avatar !== change.avatar
+      ? updated.avatar !== change.avatar ||
+        (change.ttsVoice !== undefined && ((updated.ttsVoice ?? null) !== change.ttsVoice ||
+          (updated.ttsProvider ?? null) !== change.ttsProvider))
       : updated.instructions !== change.instructions || updated.description !== change.description
   ) {
     throw new Error("Agent update failed.");

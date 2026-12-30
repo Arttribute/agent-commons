@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Presence } from "@agent-commons/sdk/presence";
-import { startLiveCall, type LiveCall, type LiveCallState, type LiveCallTicket, type LiveTurn } from "@agent-commons/sdk/realtime";
+import { startLiveCall, type LiveCall, type LiveCallOptions, type LiveCallState, type LiveCallTicket, type LiveTurn } from "@agent-commons/sdk/realtime";
+import { playAgentSpeech } from "@/lib/agent-speech";
 import { sharePresence } from "@/lib/agent-presence";
 
 export const callLabels: Record<LiveCallState, string> = {
@@ -24,6 +25,7 @@ export function useLiveCall(options?: Options) {
   const [muted, setMuted] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [reply, setReply] = useState<number | null>(null);
+  const [externalVoice, setExternalVoice] = useState(false);
   const current = useRef<Attempt | null>(null);
 
   const stop = useCallback(() => {
@@ -54,6 +56,7 @@ export function useLiveCall(options?: Options) {
     const { agentId, connect, close } = target;
     setState("connecting");
     setError(null);
+    setExternalVoice(false);
     setReply(null);
     setTurns([]);
     setSeconds(0);
@@ -63,6 +66,7 @@ export function useLiveCall(options?: Options) {
     const controller = new AbortController();
     let ticketId: string | undefined;
     let unfollow: (() => void) | undefined;
+    let stopSpeech: (() => void) | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     // A ticket may arrive after cancel. Keep the request alive long enough
     // to explicitly close that metered call, even if WebRTC never opened.
@@ -75,6 +79,7 @@ export function useLiveCall(options?: Options) {
       controller,
       release() {
         clearInterval(timer);
+        stopSpeech?.();
         unfollow?.();
         if (unshare) unshare();
         controller.abort();
@@ -83,7 +88,7 @@ export function useLiveCall(options?: Options) {
     };
     current.current = attempt;
     try {
-      const live = await startLiveCall({
+      const options: LiveCallOptions = {
         signal: controller.signal,
         workletUrl: "/live-audio.js",
         connect: async (offer) => {
@@ -92,9 +97,16 @@ export function useLiveCall(options?: Options) {
           ticketId = ticket.id;
           if (current.current !== attempt) closeTicket();
           controller.signal.throwIfAborted();
+          // The SDK attaches its output track after connect resolves. Use the
+          // server's current choice even when the page cached an older agent.
+          if ("speech" in ticket && ticket.speech) {
+            options.playback = false;
+            setExternalVoice(true);
+          }
           return ticket;
         },
-      });
+      };
+      const live = await startLiveCall(options);
       if (current.current !== attempt) { void live.end(); return; }
       attempt.live = live;
       unfollow = stage.follow(live);
@@ -108,6 +120,13 @@ export function useLiveCall(options?: Options) {
       live.on("caption", captions);
       live.on("blocked", captions);
       live.on("interrupted", captions);
+      if (options.playback === false) {
+        stopSpeech = playAgentSpeech(live, stage, setState, (message) => {
+          if (current.current !== attempt) return;
+          stop();
+          setError(new Error(message));
+        });
+      }
       captions();
       live.on("reply", ({ ms }) => { if (current.current === attempt) setReply(ms); });
       live.on("ended", ({ reason }) => {
@@ -131,5 +150,5 @@ export function useLiveCall(options?: Options) {
     call.mute(!muted);
     setMuted(!muted);
   }
-  return { stage, state, turns, error, muted, seconds, reply, start, stop, mute, on: state !== null && state !== "ended" };
+  return { stage, state, turns, error, muted, seconds, reply, externalVoice, start, stop, mute, on: state !== null && state !== "ended" };
 }

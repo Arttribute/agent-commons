@@ -92,7 +92,7 @@ interface SessionInterfaceImprovedProps {
   onInitialLaunchSent?: () => void;
   projectId?: string;
   /** New chats hand their first message to this callback (opens /sessions/[id]). */
-  onLaunch?: (launch: ComposerLaunch) => void;
+  onLaunch?: (launch: ComposerLaunch, existingSessionId?: string) => void;
   launching?: boolean;
   /**
    * Optional content (e.g. a back button + title) rendered in a slim bar
