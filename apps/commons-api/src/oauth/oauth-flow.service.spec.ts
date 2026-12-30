@@ -382,7 +382,9 @@ describe('HubSpot MCP approval and token privacy', () => {
     await service.handleCallback({ code: 'code', state: 'state', redirectUri: 'https://ignored.example', expectedProviderKey: 'hubspot_mcp' });
     expect(requests[0].body.get('code_verifier')).toBe('verifier');
     expect(requests[0].body.get('client_secret')).toBe('secret');
-    expect(requests[1].body.get('access_token')).toBe('access');
+    expect(requests[1].body.get('token')).toBe('access');
+    expect(requests[1].body.has('access_token')).toBe(false);
+    expect(requests[1].body.get('token_type_hint')).toBe('access_token');
     expect(requests.every((request) => !request.url.includes('access') && !request.url.includes('secret'))).toBe(true);
     const stored = connections.createConnection.mock.calls[0][0];
     expect(stored.scopes).toEqual(['crm.objects.contacts.read']);

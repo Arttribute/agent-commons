@@ -64,6 +64,12 @@ export function connectorBrand(id: string) {
   return Object.hasOwn(connectors, id) ? connectors[id] : undefined;
 }
 
+const googleAccount = mark("google-icon.svg");
+export function accountBrand(provider: string) {
+  if (["google", "google_workspace", "google_oauth"].includes(provider)) return googleAccount;
+  return connectorBrand("oauth:" + (provider === "twitter" ? "x" : provider.replaceAll("_", "-")));
+}
+
 const BRAND_MATCHERS: Array<{ pattern: RegExp; brand: BrandIcon }> = [
   { pattern: /gmail/, brand: connectors["google:gmail"] },
   { pattern: /google[\s_-]?drive/, brand: connectors["google:drive"] },

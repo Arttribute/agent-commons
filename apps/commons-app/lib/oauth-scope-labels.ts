@@ -26,6 +26,15 @@ const GOOGLE_SCOPES: Record<string, string> = {
 
 /** Plain-language text for an OAuth scope, with a readable fallback. */
 export function describeOAuthScope(scope: string) {
+  if (scope === "channels:read") return "View public Slack channel names and IDs";
+  if (scope === "chat:write") return "Post messages as the Slack bot in channels it has joined";
+  if (scope === "profile:read") return "Read your Canva profile";
+  if (scope === "design:meta:read") return "Find Canva designs and read their details";
+  if (scope === "design:content:write") return "Create and edit Canva designs";
+  if (scope === "tweet.read") return "Read posts visible to your X account";
+  if (scope === "tweet.write") return "Publish posts on X";
+  if (scope === "users.read") return "Read X profile information";
+  if (scope === "offline.access") return "Refresh access while you are away";
   if (scope === "read:user") return "Read your GitHub profile";
   if (scope === "repo") return "Read and write public and private GitHub repositories, issues and pull requests";
   if (scope === "user:email") return "View your GitHub email addresses";

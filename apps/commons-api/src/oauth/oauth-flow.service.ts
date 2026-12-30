@@ -167,9 +167,18 @@ async function fetchProviderUserInfo(
   clientSecret?: string,
 ) {
   if (['hubspot', 'hubspot_mcp'].includes(providerKey)) {
-    const response = await fetch(userInfoUrl, { redirect: 'error', method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId!, client_secret: clientSecret!, [providerKey === 'hubspot_mcp' ? 'access_token' : 'token']: accessToken, token_type_hint: 'access_token' }).toString() });
+    // HubSpot's MCP authorization server expects RFC 7662's "token" field.
+    // Treat a response for a different client as an invalid grant.
+    const response = await fetch(userInfoUrl, {
+      redirect: 'error', method: 'POST', signal: AbortSignal.timeout(12_000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId!, client_secret: clientSecret!, token: accessToken, token_type_hint: 'access_token',
+      }).toString(),
+    });
     if (!response.ok) return null;
     const info: any = await response.json();
+    if (info.client_id != null && info.client_id !== clientId) return null;
     // Introspection also returns the token and signed token. Never put either
     // in unencrypted account metadata or expose them to the UI.
     return { active: info.active, hub_id: info.hub_id, user_id: info.user_id, user: info.user, hub_domain: info.hub_domain, scopes: info.scopes };
@@ -488,6 +497,11 @@ export class OAuthFlowService {
         grantedScopes = parseScopes(tokenSet.scope);
       } else {
         grantedScopes = stateRecord.requestedScopes;
+      }
+      if (provider.providerKey === 'hubspot_mcp' &&
+          (!providerUserInfo?.active || !providerUserInfo.hub_id || !providerUserInfo.user_id)) {
+        this.logger.warn('HubSpot MCP account verification failed' +
+          (!providerUserInfo ? ' (introspection)' : !providerUserInfo.active ? ' (inactive)' : ' (incomplete identity)'));
       }
       const providerUserIdentity = extractProviderUserIdentity(
         provider.providerKey,
