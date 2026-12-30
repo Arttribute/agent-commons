@@ -28,6 +28,7 @@ export type MediaModel = {
   tier: "fast" | "standard" | "frontier";
   async: boolean;
   settings: MediaSetting[];
+  studioExample?: { credits: number; seconds?: number; characters?: number };
   pricing: {
     unit: string;
     usd: number;

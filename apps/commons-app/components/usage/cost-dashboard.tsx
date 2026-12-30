@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { UsageAggregation, UsageEvent } from "@agent-commons/sdk";
+import type { UsageAggregation, UsageEvent } from "@agent-commons/sdk";
+import { creditLabel } from "@/lib/studio-pricing";
+import { formatCreditsExact } from "@/lib/format-credits";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Coins, Zap, TrendingUp, Clock } from "lucide-react";
+import { Coins, TrendingUp } from "lucide-react";
+
+type StudioEvent = UsageEvent & { credits?: number };
+type StudioUsage = Omit<UsageAggregation, "events"> & { totalCredits?: number; events: StudioEvent[] };
 
 interface CostDashboardProps {
   agentId: string;
@@ -18,12 +23,10 @@ interface CostDashboardProps {
 function StatCard({
   title,
   value,
-  subtitle,
   icon,
 }: {
   title: string;
   value: string;
-  subtitle?: string;
   icon: React.ReactNode;
 }) {
   return (
@@ -36,37 +39,25 @@ function StatCard({
       </CardHeader>
       <CardContent>
         <div className="text-2xl font-bold">{value}</div>
-        {subtitle && (
-          <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>
-        )}
       </CardContent>
     </Card>
   );
 }
 
-function EventRow({ event }: { event: UsageEvent }) {
+function EventRow({ event }: { event: StudioEvent }) {
   const date = new Date(event.createdAt).toLocaleString();
-  const cost =
-    event.costUsd > 0
-      ? event.costUsd < 0.001
-        ? "<$0.001"
-        : `$${event.costUsd.toFixed(4)}`
-      : "$0.00";
 
   return (
-    <div className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-muted/50 transition-colors text-sm">
-      <div className="flex items-center gap-3 min-w-0">
-        <Badge variant="outline" className="shrink-0 font-mono text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2 px-3 rounded-lg hover:bg-muted/50 transition-colors text-sm">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <Badge variant="outline" className="break-all font-mono text-xs">
           {event.modelId}
         </Badge>
         <span className="text-muted-foreground truncate">{date}</span>
       </div>
       <div className="flex items-center gap-4 shrink-0 text-right">
-        <span className="text-muted-foreground">
-          {event.totalTokens.toLocaleString()} tok
-        </span>
-        <span className="font-medium w-16">{cost}</span>
-        {event.durationMs && (
+        <span className="font-medium tabular-nums">{creditLabel(event.credits)}</span>
+        {!!event.durationMs && (
           <span className="text-muted-foreground w-16">
             {event.durationMs < 1000
               ? `${event.durationMs}ms`
@@ -75,7 +66,7 @@ function EventRow({ event }: { event: UsageEvent }) {
         )}
         {event.isByok && (
           <Badge variant="secondary" className="text-xs">
-            BYOK
+            Your own key
           </Badge>
         )}
       </div>
@@ -84,11 +75,12 @@ function EventRow({ event }: { event: UsageEvent }) {
 }
 
 export function CostDashboard({ agentId, from, to }: CostDashboardProps) {
-  const [data, setData] = useState<UsageAggregation | null>(null);
+  const [data, setData] = useState<StudioUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     const load = async () => {
       setLoading(true);
       setError(null);
@@ -96,23 +88,25 @@ export function CostDashboard({ agentId, from, to }: CostDashboardProps) {
         const params = new URLSearchParams();
         if (from) params.set("from", from);
         if (to) params.set("to", to);
-        const res = await fetch(`/api/usage/agents/${agentId}?${params.toString()}`);
+        const res = await fetch(`/api/usage/agents/${agentId}?${params.toString()}`, { signal: controller.signal });
         const json = await res.json();
-        setData(json.data);
-      } catch (err: any) {
-        setError(err.message ?? "Failed to load usage data");
+        if (!res.ok || !json.data) throw new Error("Usage is unavailable. Please try again.");
+        if (!controller.signal.aborted) setData(json.data);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load usage data");
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
     load();
+    return () => controller.abort();
   }, [agentId, from, to]);
 
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
+        <div className="grid grid-cols-2 gap-4">
+          {[...Array(2)].map((_, i) => (
             <Skeleton key={i} className="h-28" />
           ))}
         </div>
@@ -131,50 +125,30 @@ export function CostDashboard({ agentId, from, to }: CostDashboardProps) {
 
   if (!data) return null;
 
-  const totalCostDisplay =
-    data.totalCostUsd > 0
-      ? data.totalCostUsd < 0.01
-        ? `$${data.totalCostUsd.toFixed(5)}`
-        : `$${data.totalCostUsd.toFixed(4)}`
-      : "$0.00";
-
-  const avgTokens =
-    data.callCount > 0
-      ? Math.round(Number(data.totalTokens) / Number(data.callCount))
-      : 0;
-
   return (
     <div className="space-y-6">
       {/* Summary stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <StatCard
-          title="Total Cost"
-          value={totalCostDisplay}
-          subtitle={`${Number(data.callCount)} LLM calls`}
+          title="Credits used"
+          value={data.totalCredits == null ? "—" : formatCreditsExact(Number(data.totalCredits))}
           icon={<Coins className="h-4 w-4" />}
         />
         <StatCard
-          title="Total Tokens"
-          value={Number(data.totalTokens).toLocaleString()}
-          subtitle={`${Number(data.totalInputTokens).toLocaleString()} in · ${Number(data.totalOutputTokens).toLocaleString()} out`}
-          icon={<Zap className="h-4 w-4" />}
-        />
-        <StatCard
-          title="LLM Calls"
+          title="Model requests"
           value={Number(data.callCount).toLocaleString()}
           icon={<TrendingUp className="h-4 w-4" />}
         />
-        <StatCard
-          title="Avg Tokens/Call"
-          value={avgTokens.toLocaleString()}
-          icon={<Clock className="h-4 w-4" />}
-        />
       </div>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Token details</summary>
+        <p className="mt-2 tabular-nums">{Number(data.totalInputTokens).toLocaleString()} input · {Number(data.totalOutputTokens).toLocaleString()} output · {Number(data.totalTokens).toLocaleString()} total</p>
+      </details>
 
       {/* Event log */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-medium">Recent LLM Calls</CardTitle>
+          <CardTitle className="text-sm font-medium">Recent requests</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {data.events.length === 0 ? (

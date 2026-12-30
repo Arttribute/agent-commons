@@ -57,6 +57,7 @@ import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
+import { creditLabel } from "@/lib/studio-pricing";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import { Badge } from "@/components/ui/badge";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -601,6 +602,7 @@ export function SetupView({
                   value={{ provider: form.modelProvider, modelId: form.modelId }}
                   disabled={!isOwner}
                   managed={isManagedRuntime}
+                  customBilling={form.modelBaseUrl.trim() ? "endpoint" : (savedKey && !forgetKey) || form.modelApiKey.trim() ? "key" : undefined}
                   onChange={({ provider, modelId }) => setForm((f) => ({
                     ...f,
                     modelProvider: provider,
@@ -1482,7 +1484,7 @@ type ObservabilityPayload = {
     usage: {
       calls: number;
       totalTokens: number;
-      totalCostUsd: number;
+      totalCredits?: number;
       avgDurationMs: number;
     };
     tasks: {
@@ -1531,7 +1533,7 @@ type ObservabilityPayload = {
       modelId: string;
       calls: number;
       totalTokens: number;
-      costUsd: number;
+      credits?: number;
       avgDurationMs: number;
     }>;
   };
@@ -1576,19 +1578,6 @@ function formatMs(value?: number | null) {
   if (!value) return "n/a";
   if (value < 1000) return `${Math.round(value)} ms`;
   return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)} s`;
-}
-
-function formatCost(value?: number | null) {
-  if (!value) return "$0.00";
-  if (value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
-}
-
-function compactNumber(value?: number | null) {
-  return new Intl.NumberFormat("en", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value || 0);
 }
 
 function compactTime(value: string) {
@@ -1786,8 +1775,8 @@ export function ObservabilityView({ agentId, workspaceId }: { agentId: string; w
           />
           <ObservabilityStat
             label="Usage"
-            value={formatCost(summary?.usage?.totalCostUsd)}
-            detail={`${compactNumber(summary?.usage?.totalTokens)} tokens · ${summary?.usage?.calls ?? 0} calls`}
+            value={creditLabel(summary?.usage?.totalCredits)}
+            detail={`${summary?.usage?.calls ?? 0} model requests`}
             icon={Gauge}
           />
         </div>
@@ -2016,8 +2005,7 @@ export function ObservabilityView({ agentId, workspaceId }: { agentId: string; w
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {compactNumber(model.totalTokens)} tokens ·{" "}
-                        {formatCost(model.costUsd)} · avg{" "}
+                        {creditLabel(model.credits)} · avg{" "}
                         {formatMs(model.avgDurationMs)}
                       </p>
                     </div>
@@ -2119,7 +2107,7 @@ export function UsageView({ agentId }: { agentId: string }) {
         <div>
           <h1 className="text-lg font-medium tracking-tight">Usage</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Model calls, token volume, and cost for this agent.
+            Requests and credits used by this agent.
           </p>
         </div>
         <div className="flex rounded-md border border-border bg-muted/40 p-0.5">
@@ -2171,7 +2159,7 @@ export function UsageView({ agentId }: { agentId: string }) {
           </Panel>
           <Panel title="Breakdown">
             <div className="space-y-2">
-              {["LLM calls", "Input tokens", "Output tokens"].map((item) => (
+              {["Model requests", "Credits used"].map((item) => (
                 <div
                   key={item}
                   className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-sm"

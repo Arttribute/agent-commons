@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { DeveloperPrices } from "@/components/billing/developer-prices";
+import Link from "next/link";
+import { StudioPrices } from "@/components/billing/studio-prices";
 import { PlansGrid } from "@/components/billing/plans-grid";
 import { CommonsLogo } from "@/components/layout/commons-logo";
 import { getCatalog } from "@/lib/catalog";
@@ -7,7 +8,7 @@ import { BackButton } from "./back-button";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Plans with credits for your own agents, and pay-as-you-go prices for the apps you build.",
+  description: "Compare plans and see how many credits agents use for everyday tasks.",
 };
 
 export default async function PlansPage() {
@@ -26,21 +27,21 @@ export default async function PlansPage() {
             Choose your plan
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Every plan includes unlimited agents. Credits cover their work;
-            plans set persistent computer slots and parallel usage.
+            Every plan includes unlimited agents. Credits pay for their work.
+            Your plan determines how many agents can run at once and keep their own computer.
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
             Building your own app?{" "}
-            <a href="#apps" className="font-medium text-foreground underline underline-offset-4">
-              Pay as you go instead
-            </a>
+            <Link href="/models" className="font-medium text-foreground underline underline-offset-4">
+              View developer pricing
+            </Link>
           </p>
         </div>
 
         <div className="mt-10">
           <PlansGrid showTopups />
         </div>
-        <DeveloperPrices catalog={catalog} />
+        <StudioPrices catalog={catalog} />
       </div>
     </div>
   );

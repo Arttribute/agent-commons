@@ -64,6 +64,7 @@ function messageFrom(payload: any, fallback: string) {
 function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
+    currencyDisplay: "code",
     currency: currency.toUpperCase(),
   }).format(amount / 100);
 }
@@ -333,7 +334,7 @@ export function BillingPanel() {
               }
             >
               <div className="flex items-center justify-between font-medium">
-                ${pack.priceUsd}
+                USD {pack.priceUsd}
                 {busy === `topup-${pack.key}` ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
