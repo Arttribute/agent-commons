@@ -1,6 +1,6 @@
 // MCP (Model Context Protocol) types matching backend schema
 
-export type ConnectionType = "stdio" | "sse" | "http" | "streamable-http";
+export type ConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook";
 export type ServerStatus = "connected" | "disconnected" | "error";
 
 export interface StdioConfig {
@@ -21,6 +21,7 @@ export interface McpServer {
   name: string;
   description: string | null;
   connectionType: ConnectionType;
+  presetId?: string;
   connectionConfig: {
     command?: string;
     args?: string[];
@@ -93,6 +94,7 @@ export interface CreateMcpServerRequest {
     env?: Record<string, string>;
     url?: string;
     apiKey?: string;
+    channelLabel?: string;
   };
   isPublic?: boolean;
   tags?: string[];

@@ -113,8 +113,12 @@ export class ConnectorReviewService {
           current.toolName !== name || JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
         throw new ForbiddenException('This MCP action or its permissions have changed.');
       }
-      if (select) return { id, title: name, account: current.serverName, args, expiresAt: row.expires_at };
+      if (select) {
+        const origin = await this.mcp.reviewDestination(serverId, agentId);
+        return { id, title: name, account: `${current.serverName} · ${origin}`, args, expiresAt: row.expires_at };
+      }
       const result = await this.mcp.invokeTool({ serverId, toolName: name, args });
+      if (result.isError) throw new BadRequestException('The MCP server did not confirm the action.');
       return { status: 'completed', result };
     }
     const { name, args, spec }: Review = stored;

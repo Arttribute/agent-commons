@@ -97,7 +97,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'slack',
     displayName: 'Slack',
     description:
-      'Connect Slack for workspace messages, channels, files, and team updates.',
+      'List public Slack channels and post to channels the bot has joined.',
     logoUrl:
       'https://a.slack-edge.com/80588/marketing/img/icons/icon_slack_hash_colored.png',
     authUrl: 'https://slack.com/oauth/v2/authorize',
@@ -109,15 +109,6 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     scopes: {
       default: ['channels:read'],
       send: ['chat:write'],
-      messages: [
-        'channels:history',
-        'groups:history',
-        'im:history',
-        'mpim:history',
-      ],
-      files: ['files:read', 'files:write'],
-      users: ['users:read', 'users:read.email'],
-      commands: ['commands'],
     },
     authorizationParams: {},
     tokenParams: {},
@@ -127,7 +118,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'canva',
     displayName: 'Canva',
     description:
-      'Connect Canva to create, read, and export designs through Canva Connect APIs.',
+      'Search your own Canva designs or create a blank design.',
     logoUrl: 'https://static.canva.com/static/images/favicon-1.ico',
     authUrl: 'https://www.canva.com/api/oauth/authorize',
     tokenUrl: 'https://api.canva.com/rest/v1/oauth/token',
@@ -137,14 +128,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     clientSecretEnv: 'CANVA_OAUTH_CLIENT_SECRET',
     scopes: {
       default: ['profile:read', 'design:meta:read'],
-      designs: [
-        'profile:read',
-        'design:meta:read',
-        'design:content:read',
-        'design:content:write',
-      ],
-      assets: ['asset:read', 'asset:write'],
-      folders: ['folder:read', 'folder:write'],
+      create: ['design:content:write'],
     },
     authorizationParams: {},
     tokenParams: {},

@@ -128,6 +128,39 @@ tool execution log for connected actions.
   Request. Expand Action approvals under the agent’s MCP server to change
   each action individually. Changing the server endpoint resets discovery.
 
+## Channel connections and Linear
+
+Use an agent’s Tools panel or Customize → Tools.
+
+- **Discord** and **Slack channel** use an incoming webhook for a single destination.
+  Follow the [Discord](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
+  or [Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
+  instructions. Use a text channel. Paste the URL only in the masked field and
+  give each channel a distinct label. The label is for display. Check the actual
+  destination in the provider before approving any message. The app validates
+  the URL format locally and never sends a test message during setup.
+- Each connection has two actions, post and reply in a thread. They start on
+  Request. Test Decline first. Approval sends to that webhook. For replies,
+  provide a Discord thread ID or a Slack parent message timestamp.
+  Remove the connection and revoke the webhook in the provider when finished.
+  No channel history, user login tokens or bot passwords are needed.
+- **Linear** uses the [official remote server](https://linear.app/docs/mcp).
+  Use a separate limited key per agent. Start with read permission and
+  the smallest set of teams. Set unrelated actions to Never and revoke the
+  key in Linear when decommissioning an agent.
+
+The API binds MCP presets to exact endpoints. New and existing custom labels
+cannot authenticate a preset. A channel uses a private, in-process MCP server
+so discovery, encrypted storage and review are shared with other agent tools.
+Only the posting action contacts the provider. Never paste a URL or key into
+chat, logs or an issue.
+
+The separate Slack OAuth connector lists public channels and can post via
+the installed bot. It requests `channels:read` and `chat:write`. The Canva
+connector requests profile, design metadata and design writing access for
+searching owned designs and creating blank designs. Both require approved
+provider applications and runtime credentials before they can be used.
+
 ## End-to-end smoke test
 
 For each provider:

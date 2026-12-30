@@ -131,7 +131,11 @@ export class AgentToolsController {
       const mcpTools = await this.mcpToolDiscovery.getToolsByOwner({
         ownerId: agentId, ownerType: 'agent',
       });
-      const mcpTool = mcpTools.find((t) => t.toolName === functionName);
+      const matchingTools = mcpTools.filter((t) => t.toolName === functionName);
+      if (matchingTools.length > 1) {
+        throw new ForbiddenException('Multiple connections offer this action. Remove or rename a duplicate before continuing.');
+      }
+      const [mcpTool] = matchingTools;
       if (mcpTool) {
         const caller = await this.sessionOwner(metadata, agent);
         if (mcpTool.approvalMode === 'never') throw new ForbiddenException('This action is disabled.');

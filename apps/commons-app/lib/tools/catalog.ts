@@ -48,7 +48,8 @@ export type WorkflowPaletteKind =
   | "human_approval";
 
 export interface McpServerTemplate {
-  connectionType: "streamable-http";
+  credential?: "linear" | "discord" | "slack";
+  connectionType: "streamable-http" | "channel-webhook";
   url: string;
 }
 
@@ -238,17 +239,10 @@ const oauthAppSeed = [
   {
     id: "oauth:canva",
     displayName: "Canva",
-    description: "Create and manage design assets through Canva Connect APIs.",
+    description: "Search your Canva designs or create a blank document, presentation or whiteboard.",
     icon: "Palette",
     providerKeys: ["canva"],
-    scopes: [
-      "profile:read",
-      "design:meta:read",
-      "design:content:read",
-      "design:content:write",
-      "asset:read",
-      "asset:write",
-    ],
+    scopes: ["profile:read", "design:meta:read", "design:content:write"],
     docs: "https://www.canva.dev/docs/connect/authentication/",
     tags: ["design", "content", "oauth"],
   },
@@ -285,23 +279,34 @@ const oauthAppSeed = [
     id: "oauth:slack",
     displayName: "Slack",
     description:
-      "Search messages, retrieve context, and send workspace updates.",
+      "List public channels and post plain text to channels the bot has joined.",
     icon: "MessageSquare",
     providerKeys: ["slack"],
-    scopes: [
-      "channels:read",
-      "channels:history",
-      "groups:history",
-      "im:history",
-      "mpim:history",
-      "chat:write",
-    ],
-    docs: "https://docs.slack.dev/ai/slack-mcp-server",
+    scopes: ["channels:read", "chat:write"],
+    docs: "https://docs.slack.dev/authentication/installing-with-oauth/",
     tags: ["communication", "team", "oauth"],
   },
 ] as const;
 
 const mcpSeed = [
+  {
+    id: "channel:discord",
+    displayName: "Discord",
+    description: "Post updates and reply in threads in one Discord channel. Incoming webhooks cannot read channel history.",
+    icon: "MessagesSquare",
+    tags: ["channel", "team", "messages", "discord"],
+    docs: "https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks",
+    template: { connectionType: "channel-webhook", url: "https://discord.com", credential: "discord" },
+  },
+  {
+    id: "channel:slack",
+    displayName: "Slack channel",
+    description: "Post updates and thread replies through an incoming webhook fixed to one Slack channel.",
+    icon: "MessageSquare",
+    tags: ["channel", "team", "messages", "slack"],
+    docs: "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/",
+    template: { connectionType: "channel-webhook", url: "https://hooks.slack.com", credential: "slack" },
+  },
   {
     id: "mcp:deepwiki",
     displayName: "DeepWiki",
@@ -319,6 +324,15 @@ const mcpSeed = [
     tags: ["azure", "documentation", "mcp"],
     docs: "https://learn.microsoft.com/training/support/mcp",
     template: { connectionType: "streamable-http", url: "https://learn.microsoft.com/api/mcp" },
+  },
+  {
+    id: "mcp:linear",
+    displayName: "Linear",
+    description: "Work with issues, projects and teams through Linear’s official MCP server. Use a separate key with the least access this agent needs.",
+    icon: "ListChecks",
+    tags: ["issues", "projects", "teams", "mcp"],
+    docs: "https://linear.app/docs/mcp",
+    template: { connectionType: "streamable-http", url: "https://mcp.linear.app/mcp", credential: "linear" },
   },
   {
     id: "mcp:aws-knowledge",
@@ -470,7 +484,7 @@ export function buildToolCatalog(params: {
 
   const mcpItems = mcpSeed.map((item) => {
     const connected = mcpServers.some((server) =>
-      server.status === "connected" && server.name === item.displayName && server.toolsCount > 0,
+      server.status === "connected" && server.presetId === item.id && server.toolsCount > 0,
     );
     const status: ToolCatalogStatus = connected ? "connected" : "available";
     return {
@@ -479,7 +493,7 @@ export function buildToolCatalog(params: {
       displayName: item.displayName,
       description: item.description,
       category: "mcp_api" as const,
-      categoryLabel: "MCP/API Integrations",
+      categoryLabel: item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
       connectionMode: "mcp" as const,
       status,
       statusLabel: statusLabel(status),
@@ -487,7 +501,7 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       verified: true,
-      sourceLabel: "MCP",
+      sourceLabel: item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
       documentationUrl: item.docs,
       mcpTemplate: item.template,
     };
