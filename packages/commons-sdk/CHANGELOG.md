@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.27.0
+
+### Minor Changes
+
+- 82785f8: Add per-action permissions, private MCP and channel presets, social account drafts and owner reviews.
+
 ## 0.26.1
 
 ### Patch Changes
