@@ -151,12 +151,14 @@ body {
 
 /* The published UI kit uses its own surface tokens. Bridge them to the app
    theme so composers and embedded controls share the same appearance. */
+html:root {
+  --ac-line: hsl(var(--border));
+}
 :root.dark {
   --ac-surface: hsl(var(--card));
   --ac-canvas: hsl(var(--page));
   --ac-text: hsl(var(--foreground));
   --ac-muted: hsl(var(--muted-foreground));
-  --ac-line: hsl(var(--border));
   --ac-accent: hsl(var(--primary));
 }
 .dark .ac-button-primary,
@@ -188,8 +190,8 @@ body {
     --accent-foreground: 24 9.8% 10%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 60 9.1% 97.8%;
-    --border: 20 5.9% 87%;
-    --input: 20 5.9% 87%;
+    --border: 20 5.9% 84%;
+    --input: 20 5.9% 84%;
     --ring: 20 14.3% 4.1%;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
@@ -218,8 +220,8 @@ body {
     --accent-foreground: 60 9.1% 97.8%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 60 9.1% 97.8%;
-    --border: 30 6% 26%;
-    --input: 30 6% 26%;
+    --border: 30 6% 29%;
+    --input: 30 6% 29%;
     --ring: 24 5.7% 82.9%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -457,11 +459,11 @@ body {
   --text-stone-800: 41 37 36;
   --text-stone-900: 28 25 23;
   --text-stone-950: 12 10 9;
-  --border-stone-50: 242 242 241;
-  --border-stone-100: 237 237 236;
-  --border-stone-200: 223 221 220;
-  --border-stone-300: 206 203 201;
-  --border-stone-400: 160 154 150;
+  --border-stone-50: 234 234 233;
+  --border-stone-100: 229 229 228;
+  --border-stone-200: 215 213 212;
+  --border-stone-300: 198 195 193;
+  --border-stone-400: 152 146 142;
   --surface-gray-50: 249 250 251;
   --surface-gray-100: 243 244 246;
   --surface-gray-200: 229 231 235;
@@ -473,11 +475,11 @@ body {
   --text-gray-800: 31 41 55;
   --text-gray-900: 17 24 39;
   --text-gray-950: 3 7 18;
-  --border-gray-50: 241 242 243;
-  --border-gray-100: 235 236 238;
-  --border-gray-200: 221 223 227;
-  --border-gray-300: 201 205 211;
-  --border-gray-400: 148 155 167;
+  --border-gray-50: 233 234 235;
+  --border-gray-100: 227 228 230;
+  --border-gray-200: 213 215 219;
+  --border-gray-300: 193 197 203;
+  --border-gray-400: 140 147 159;
   --surface-zinc-50: 250 250 250;
   --surface-zinc-100: 244 244 245;
   --surface-zinc-200: 228 228 231;
@@ -489,11 +491,11 @@ body {
   --text-zinc-800: 39 39 42;
   --text-zinc-900: 24 24 27;
   --text-zinc-950: 9 9 11;
-  --border-zinc-50: 242 242 242;
-  --border-zinc-100: 236 236 237;
-  --border-zinc-200: 220 220 223;
-  --border-zinc-300: 204 204 208;
-  --border-zinc-400: 153 153 162;
+  --border-zinc-50: 234 234 234;
+  --border-zinc-100: 228 228 229;
+  --border-zinc-200: 212 212 215;
+  --border-zinc-300: 196 196 200;
+  --border-zinc-400: 145 145 154;
   --surface-neutral-50: 250 250 250;
   --surface-neutral-100: 245 245 245;
   --surface-neutral-200: 229 229 229;
@@ -505,11 +507,11 @@ body {
   --text-neutral-800: 38 38 38;
   --text-neutral-900: 23 23 23;
   --text-neutral-950: 10 10 10;
-  --border-neutral-50: 242 242 242;
-  --border-neutral-100: 237 237 237;
-  --border-neutral-200: 221 221 221;
-  --border-neutral-300: 204 204 204;
-  --border-neutral-400: 155 155 155;
+  --border-neutral-50: 234 234 234;
+  --border-neutral-100: 229 229 229;
+  --border-neutral-200: 213 213 213;
+  --border-neutral-300: 196 196 196;
+  --border-neutral-400: 147 147 147;
   --surface-slate-50: 248 250 252;
   --surface-slate-100: 241 245 249;
   --surface-slate-200: 226 232 240;
@@ -521,11 +523,11 @@ body {
   --text-slate-800: 30 41 59;
   --text-slate-900: 15 23 42;
   --text-slate-950: 2 6 23;
-  --border-slate-50: 240 242 244;
-  --border-slate-100: 233 237 241;
-  --border-slate-200: 218 224 232;
-  --border-slate-300: 195 205 217;
-  --border-slate-400: 140 155 176;
+  --border-slate-50: 232 234 236;
+  --border-slate-100: 225 229 233;
+  --border-slate-200: 210 216 224;
+  --border-slate-300: 187 197 209;
+  --border-slate-400: 132 147 168;
  }
  .dark {
   --surface-stone-50: 31 29 27;
@@ -539,11 +541,11 @@ body {
   --text-stone-800: 245 245 244;
   --text-stone-900: 245 245 244;
   --text-stone-950: 245 245 244;
-  --border-stone-50: 70 66 62;
-  --border-stone-100: 70 66 62;
-  --border-stone-200: 70 66 62;
-  --border-stone-300: 70 66 62;
-  --border-stone-400: 70 66 62;
+  --border-stone-50: 78 74 70;
+  --border-stone-100: 78 74 70;
+  --border-stone-200: 78 74 70;
+  --border-stone-300: 78 74 70;
+  --border-stone-400: 78 74 70;
   --surface-gray-50: 31 29 27;
   --surface-gray-100: 44 41 38;
   --surface-gray-200: 54 51 48;
@@ -555,11 +557,11 @@ body {
   --text-gray-800: 245 245 244;
   --text-gray-900: 245 245 244;
   --text-gray-950: 245 245 244;
-  --border-gray-50: 70 66 62;
-  --border-gray-100: 70 66 62;
-  --border-gray-200: 70 66 62;
-  --border-gray-300: 70 66 62;
-  --border-gray-400: 70 66 62;
+  --border-gray-50: 78 74 70;
+  --border-gray-100: 78 74 70;
+  --border-gray-200: 78 74 70;
+  --border-gray-300: 78 74 70;
+  --border-gray-400: 78 74 70;
   --surface-zinc-50: 31 29 27;
   --surface-zinc-100: 44 41 38;
   --surface-zinc-200: 54 51 48;
@@ -571,11 +573,11 @@ body {
   --text-zinc-800: 245 245 244;
   --text-zinc-900: 245 245 244;
   --text-zinc-950: 245 245 244;
-  --border-zinc-50: 70 66 62;
-  --border-zinc-100: 70 66 62;
-  --border-zinc-200: 70 66 62;
-  --border-zinc-300: 70 66 62;
-  --border-zinc-400: 70 66 62;
+  --border-zinc-50: 78 74 70;
+  --border-zinc-100: 78 74 70;
+  --border-zinc-200: 78 74 70;
+  --border-zinc-300: 78 74 70;
+  --border-zinc-400: 78 74 70;
   --surface-neutral-50: 31 29 27;
   --surface-neutral-100: 44 41 38;
   --surface-neutral-200: 54 51 48;
@@ -587,11 +589,11 @@ body {
   --text-neutral-800: 245 245 244;
   --text-neutral-900: 245 245 244;
   --text-neutral-950: 245 245 244;
-  --border-neutral-50: 70 66 62;
-  --border-neutral-100: 70 66 62;
-  --border-neutral-200: 70 66 62;
-  --border-neutral-300: 70 66 62;
-  --border-neutral-400: 70 66 62;
+  --border-neutral-50: 78 74 70;
+  --border-neutral-100: 78 74 70;
+  --border-neutral-200: 78 74 70;
+  --border-neutral-300: 78 74 70;
+  --border-neutral-400: 78 74 70;
   --surface-slate-50: 31 29 27;
   --surface-slate-100: 44 41 38;
   --surface-slate-200: 54 51 48;
@@ -603,10 +605,10 @@ body {
   --text-slate-800: 245 245 244;
   --text-slate-900: 245 245 244;
   --text-slate-950: 245 245 244;
-  --border-slate-50: 70 66 62;
-  --border-slate-100: 70 66 62;
-  --border-slate-200: 70 66 62;
-  --border-slate-300: 70 66 62;
-  --border-slate-400: 70 66 62;
+  --border-slate-50: 78 74 70;
+  --border-slate-100: 78 74 70;
+  --border-slate-200: 78 74 70;
+  --border-slate-300: 78 74 70;
+  --border-slate-400: 78 74 70;
  }
 }
