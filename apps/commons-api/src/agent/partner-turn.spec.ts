@@ -74,6 +74,11 @@ describe('isolated partner turns', () => {
     expect(restrictedPartner(full)).toBe(true);
     expect(isolatedPartner({ ...principal, scopes: ['agents:run'] })).toBe(false);
   });
+  it('uses the platform default if the agent has no saved model', async () => {
+    const f = fixture({ modelId: null, modelProvider: null });
+    await partnerTurn(principal, body, f);
+    expect(f.models.resolveRunModel).toHaveBeenCalledWith(model);
+  });
   it('calls only the saved platform model with two messages and meters the result', async () => {
     const f = fixture();
     const result = await partnerTurn(principal, body, f);

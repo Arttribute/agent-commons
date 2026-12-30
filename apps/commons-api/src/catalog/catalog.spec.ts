@@ -15,10 +15,34 @@ afterAll(() => {
 });
 
 describe('model catalog', () => {
+  it('prices the same page summary with the Studio meter independently of API prices', async () => {
+    configure(['OPENAI_API_KEY']);
+    const env = process.env;
+    try {
+      process.env = { ...env, CREDIT_UNITS_PER_USD: '1000', MODEL_COST_MARKUP: '2' };
+      const list = await modelList();
+      const sol = list.find((model) => model.id === 'gpt-6.2-sol')!;
+      expect(sol.studioCredits).toEqual({
+        inputTokens: 750, outputTokens: 250, inputPerMillion: 4000, outputPerMillion: 20000, credits: 8,
+      });
+      expect((await catalog()).models.find((model) => model.id === sol.id)?.studioCredits).toEqual(sol.studioCredits);
+      expect(list.find((model) => model.id === 'gpt-6.2-astra')?.studioCredits?.credits).toBe(32);
+      expect(list.filter((model) => model.access !== 'ready' || model.tier === 'free')
+        .every((model) => model.studioCredits === undefined)).toBe(true);
+      process.env.MODEL_COST_MARKUP = '1.1';
+      const changed = (await modelList()).find((model) => model.id === sol.id)!;
+      expect(changed.studioCredits?.credits).toBe(5);
+      expect(changed.inputPricePer1kTokens).toBe(sol.inputPricePer1kTokens);
+    } finally {
+      process.env = env;
+    }
+  });
+
   it('names the default model and the stopped models each one answers for', async () => {
     configure(keys);
     const list = await modelList();
-    expect(list.filter((model) => model.default).map((model) => model.modelId)).toEqual(['gpt-5.5']);
+    expect(list.filter((model) => model.default).map((model) => model.modelId)).toEqual(['gpt-6.2-sol']);
+    expect((await catalog()).defaultModel).toBe('gpt-6.2-sol');
     expect(list.find((model) => model.modelId === 'gpt-6-luna')?.replaces).toContain('gpt-4o');
     // A stopped name moves to one model of the same provider, and is not offered itself.
     const names = list.flatMap((model) => model.replaces.map((name) => `${model.provider}/${name}`));
@@ -49,6 +73,7 @@ describe('model catalog', () => {
     configure(['OPENAI_API_KEY']);
     const { models } = await catalog();
     const of = (id: string) => models.find((model) => model.id === id);
+    expect(of('gpt-6.2-sol')).toMatchObject({ access: 'ready', endpoint: { path: '/v1/chat/completions' } });
     expect(of('gpt-5.5')).toMatchObject({ access: 'ready', endpoint: { path: '/v1/chat/completions' } });
     expect(of('claude-opus-5-6')).toMatchObject({ access: 'own_key' });
     expect(of('kling-v3')).toBeUndefined();

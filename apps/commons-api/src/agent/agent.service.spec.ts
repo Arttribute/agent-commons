@@ -1,6 +1,26 @@
 import { withBusinessAvatar } from './agent-appearance';
 import { AgentService } from './agent.service';
 
+describe('Agent model defaults', () => {
+  it('uses Sol for new agents and personal copilots and respects explicit model selections', async () => {
+    const service = Object.create(AgentService.prototype) as AgentService;
+    Object.assign(service, {
+      db: { insert: () => ({ values: (row: unknown) => ({ returning: async () => [row] }) }) },
+      walletService: { createWallet: async () => undefined },
+      activityService: { record: async () => undefined },
+    });
+    const value = { name: 'Assistant', owner: 'owner' };
+    for (const profile of [value, { ...value, isDefault: true, isSystemManaged: true }]) {
+      await expect(service.createAgent({ value: profile })).resolves.toMatchObject({
+        modelProvider: 'openai', modelId: 'gpt-6.2-sol',
+      });
+    }
+    await expect(service.createAgent({ value: { ...value, modelId: 'gpt-5.5' } })).resolves.toMatchObject({
+      modelProvider: 'openai', modelId: 'gpt-5.5',
+    });
+  });
+});
+
 describe('Agent avatar recommendations', () => {
   const service = Object.create(AgentService.prototype) as AgentService;
   const findFirst = jest.fn();

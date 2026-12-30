@@ -31,7 +31,7 @@ import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { Separator } from "@/components/ui/separator";
 
 const MODEL_PLACEHOLDERS: Record<string, string> = {
-  openai: "gpt-5.5",
+  openai: "gpt-6.2-sol",
   anthropic: "claude-sonnet-5-6",
   google: "gemini-3.6-flash",
   mistral: "mistral-large-latest",

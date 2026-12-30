@@ -12,9 +12,9 @@ Automatic welcome funding does not count as earlier product use for referral
 eligibility. Other credit activity before the attested first app activation
 still prevents retroactive referral attribution.
 
-GPT-5.5 is the default for new agents and all existing personal copilots. Free
-users can use this default with credits; other frontier models keep their plan
-requirements. Explicit model overrides in other agents and sessions are retained.
+GPT-6.2 Sol is the default for agents and personal copilots. Free users can
+use both Sol and GPT-5.5 with credits. Other frontier models keep their plan
+requirements. Agent and session model choices take precedence.
 
 Identity commits a pending delivery with the personal workspace, then awaits
 the Commons API's authenticated `POST /v1/credits/signup` before completing

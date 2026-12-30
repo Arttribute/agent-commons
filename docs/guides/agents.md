@@ -14,7 +14,7 @@ An agent is only as useful as its instructions and tools. Think of instructions 
 
 ### Via UI
 
-Go to **Studio → Create Agent** and fill in the form.
+Go to **Studio → Create Agent**, enter a name and choose **Create agent**. The setup chat helps you describe the work, customize the agent, connect apps, schedule tasks and set up computer access.
 
 ### Via API
 
@@ -48,6 +48,8 @@ If you cannot solve an issue, escalate to a human.`,
 ---
 
 ## Model configuration
+
+Cloud agents default to OpenAI GPT-6.2 Sol. Omit `modelProvider` and `modelId` to use the platform default when creating an agent with the API or SDK.
 
 ### Supported providers
 

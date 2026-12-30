@@ -1,6 +1,7 @@
 import { applicationAllowsModel, type ApplicationModelAccess } from '~/modules/model-provider/application-model-access';
 import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
-import { InferInsertModel } from 'drizzle-orm';
+import { getTableColumns, InferInsertModel } from 'drizzle-orm';
+import { chargedCredits } from './charged-credits';
 import { and, desc, eq, gte, lte, sql, sum } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
@@ -518,13 +519,14 @@ export class UsageService {
         totalOutputTokens: sql<number>`coalesce(sum(${schema.usageEvent.outputTokens}), 0)`,
         totalTokens: sql<number>`coalesce(sum(${schema.usageEvent.totalTokens}), 0)`,
         totalCostUsd: sql<number>`coalesce(sum(${schema.usageEvent.costUsd}), 0)`,
+        totalCredits: sql<number>`coalesce(sum(${chargedCredits(schema.usageEvent.eventId)}), 0)`.mapWith(Number),
         callCount: sql<number>`count(*)`,
       })
       .from(schema.usageEvent)
       .where(and(...conditions));
 
     const events = await this.db
-      .select()
+      .select({ ...getTableColumns(schema.usageEvent), credits: chargedCredits(schema.usageEvent.eventId) })
       .from(schema.usageEvent)
       .where(and(...conditions))
       .orderBy(desc(schema.usageEvent.createdAt))
@@ -541,13 +543,14 @@ export class UsageService {
         totalOutputTokens: sql<number>`coalesce(sum(${schema.usageEvent.outputTokens}), 0)`,
         totalTokens: sql<number>`coalesce(sum(${schema.usageEvent.totalTokens}), 0)`,
         totalCostUsd: sql<number>`coalesce(sum(${schema.usageEvent.costUsd}), 0)`,
+        totalCredits: sql<number>`coalesce(sum(${chargedCredits(schema.usageEvent.eventId)}), 0)`.mapWith(Number),
         callCount: sql<number>`count(*)`,
       })
       .from(schema.usageEvent)
       .where(eq(schema.usageEvent.sessionId, sessionId));
 
     const events = await this.db
-      .select()
+      .select({ ...getTableColumns(schema.usageEvent), credits: chargedCredits(schema.usageEvent.eventId) })
       .from(schema.usageEvent)
       .where(eq(schema.usageEvent.sessionId, sessionId))
       .orderBy(desc(schema.usageEvent.createdAt));

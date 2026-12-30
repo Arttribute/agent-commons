@@ -3,7 +3,8 @@ import type { MediaModelDescriptor, MediaSettingField } from '~/media/media.type
 import { DEFAULT_TRANSCRIPTION_MODEL } from '~/audio/audio-models';
 import { speechCost, speechReady, speechVoices } from '~/audio/speech';
 import { publishedRates } from '~/billing/rate-card';
-import { offeredModels, replacedBy, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
+import { studioCredits, studioRate } from '~/credit/studio-pricing';
+import { calculateCost, offeredModels, replacedBy, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
 import { supportsJson } from '~/partner/chat-completions';
 import { mediaId, mediaReady, textModelAccess, type Access } from './access';
 
@@ -26,6 +27,7 @@ export type ModelKind =
 
 export type Price = { label: string; usd: number; unit: string };
 export type CatalogModel = {
+  studioCredits?: ReturnType<typeof studioExample>;
   /** Send this as `model`. */
   id: string;
   name: string;
@@ -52,9 +54,9 @@ export type CatalogModel = {
 const about: Record<string, { text: string; maker?: Maker; host?: string; recommended?: boolean }> = {
   'gpt-6.3-astra': { text: 'OpenAI\'s most capable model, for long research, hard code and careful judgement.' },
   'gpt-6.2-astra': { text: 'Strong at demanding reasoning and long documents. The generation before 6.3.' },
-  'gpt-6.2-sol': { text: 'Near the top in quality at a much lower price. A good default for production apps.', recommended: true },
+  'gpt-6.2-sol': { text: 'The default for new agents. Handles reasoning, code and tasks that use several tools.', recommended: true },
   'gpt-5.6-sol': { text: 'Dependable at multi-step work that uses tools, with a long context.' },
-  'gpt-5.5': { text: 'The default for new agents. Balanced writing, code and tool use.' },
+  'gpt-5.5': { text: 'Balanced writing, code and tool use.' },
   'gpt-5.4': { text: 'Capable general model with a long context, at half the price of 5.5.' },
   'gpt-5.4-mini': { text: 'Quick and inexpensive, for chat, extraction and simple tools.', recommended: true },
   'gpt-6.1-terra': { text: 'Everyday quality at a low price, for chat, writing and apps that use tools.' },
@@ -83,8 +85,23 @@ const speech = { method: 'POST', path: '/v1/runtime/speech', scope: 'runtime:spe
 
 type Rates = ReturnType<typeof publishedRates>;
 
+/** A single uncached call with the same reading and writing task for each model. */
+function studioExample(model: ModelRegistryEntry, access: Access) {
+  if (access !== 'ready' || model.tier === 'free' || model.tier === 'local') return;
+  const inputTokens = 750;
+  const outputTokens = 250;
+  const inputPerMillion = studioRate(model.inputPricePer1kTokens * 1000);
+  const outputPerMillion = studioRate(model.outputPricePer1kTokens * 1000);
+  const credits = studioCredits(
+    calculateCost(model.provider, model.modelId, inputTokens, outputTokens),
+  );
+  if (!inputPerMillion || !outputPerMillion || !credits) return;
+  return { inputTokens, outputTokens, inputPerMillion, outputPerMillion, credits };
+}
+
 async function textModel(model: ModelRegistryEntry, rates: Rates): Promise<CatalogModel> {
   const info = about[model.modelId];
+  const access = await textModelAccess(model.provider);
   const rate = rates.models.find((item) => item.provider === model.provider && item.modelId === model.modelId);
   const maker = info?.maker ?? (model.provider in makers ? (model.provider as Maker) : 'openai');
   const reasoning = /^(gpt-[5-9]|openai\/gpt-oss|claude|gemini-3|deepseek)/.test(model.modelId);
@@ -97,7 +114,8 @@ async function textModel(model: ModelRegistryEntry, rates: Rates): Promise<Catal
     ...(info?.host ? { host: info.host } : {}),
     description: info?.text ?? '',
     tier: model.tier,
-    access: await textModelAccess(model.provider),
+    access,
+    studioCredits: studioExample(model, access),
     ...(info?.recommended ? { recommended: true } : {}),
     contextWindow: model.contextWindow,
     inputs: model.supportsVision ? ['text', 'image'] : ['text'],
@@ -327,6 +345,7 @@ export async function modelList() {
         ...rest,
         access,
         replaces: replacedBy(model.provider, model.modelId),
+        studioCredits: studioExample(model, access),
         ...(model.modelId === DEFAULT_MODEL_ID ? { default: true } : {}),
         inputPricePer1kTokens: thousand(rate?.inputPerMillion),
         cachedInputPricePer1kTokens: thousand(rate?.cachedInputPerMillion),

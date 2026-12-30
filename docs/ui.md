@@ -33,20 +33,17 @@ Lists all agents. You can filter by owner, search by name, or browse public agen
 
 ### `/studio/agents/create` — Create Agent
 
-A form to define your agent:
+Name your agent and choose a model. Cloud agents start with GPT-6.2 Sol unless you set a different preference. Private Local uses an installed model.
 
-| Field | What it does |
-|---|---|
-| Name | Display name |
-| Instructions | System prompt — tells the agent how to behave |
-| Persona | Optional character/tone description |
-| Avatar | Upload an image |
-| Model Provider | OpenAI, Anthropic, Google, Groq, Mistral, Ollama |
-| Model ID | e.g. `gpt-5.5`, `claude-sonnet-5-6`, `gemini-3.6-flash` |
-| Temperature | Creativity (0 = focused, 1 = creative) |
-| API Key | Optional — bring your own key (BYOK) |
+Select **Create agent** to start a setup chat. You can ask questions at each step. Choose **Not now** to skip a decision.
 
-After saving, your agent appears in the browser and is ready to use.
+1. Describe the work. Review the suggested description and system prompt, request changes, or edit the draft before saving.
+2. Keep the white face, customize its appearance, or upload a static photo.
+3. Connect apps and choose which actions the agent may use.
+4. Schedule one-time or recurring tasks.
+5. Choose whether to give your agent a computer for work like coding and browser automation.
+
+Continue in the same chat when setup is complete. You can edit the description under **Profile** and the system prompt under **Instructions**.
 
 ---
 

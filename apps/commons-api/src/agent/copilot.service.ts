@@ -10,6 +10,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
+import { DEFAULT_MODEL_ID } from '~/modules/model-provider/model-registry';
 import { WorkflowService } from '~/tool/workflow.service';
 import { ToolService } from '~/tool/tool.service';
 import { isAppIntegrationToolId } from '~/tool/app-tool.util';
@@ -884,7 +885,12 @@ export class CopilotService {
             agentId: after.agentId,
             initiator: ownerUserId,
             title: after.title,
-            model: { name: target.modelId ?? 'gpt-5.4-mini' },
+            model: {
+              source: 'agent',
+              name: target.modelId ?? DEFAULT_MODEL_ID,
+              provider: target.modelProvider ?? 'openai',
+              modelId: target.modelId ?? DEFAULT_MODEL_ID,
+            },
           },
         });
         sessionId = session.sessionId;
