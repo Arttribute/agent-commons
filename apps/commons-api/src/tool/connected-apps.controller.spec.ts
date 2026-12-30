@@ -50,6 +50,8 @@ describe('connected apps preserve account and permission boundaries', () => {
   });
   it('routes HubSpot MCP calls separately and keeps confirmation out of the remote tool input', async () => {
     const { controller, mcp } = setup();
+    await expect(controller.invoke(request, 'hubspot_mcp__create_note', { _commonsConfirmed: true })).rejects.toThrow(/account first/);
+    expect(mcp.invoke).not.toHaveBeenCalled();
     await controller.invoke(request, 'hubspot_mcp__create_note', { note: 'approved', _commonsConfirmed: true, _commonsConnectionId: 'alice-connection' });
     expect(mcp.invoke).toHaveBeenCalledWith('alice', 'hubspot_mcp', 'create_note', { note: 'approved' }, true, 'alice-connection');
   });

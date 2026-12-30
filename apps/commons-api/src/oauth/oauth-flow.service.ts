@@ -104,7 +104,18 @@ function extractProviderUserIdentity(
   userInfo: any,
   tokenPayload: any,
 ): ProviderUserIdentity {
-  if (['hubspot', 'hubspot_mcp'].includes(providerKey)) {
+  if (providerKey === 'hubspot_mcp') {
+    // A single HubSpot user may be a member of several distinct CRM accounts.
+    const portal = optionalString(userInfo?.hub_id);
+    const user = optionalString(userInfo?.user_id);
+    if (userInfo?.active !== true || !portal || !user ||
+        (tokenPayload?.hub_id != null && String(tokenPayload.hub_id) !== portal)) {
+      throw new BadRequestException('Could not verify the HubSpot account. Reconnect in Tools.');
+    }
+    return { id: `${portal}:${user}`, email: userInfo.user, name: userInfo.hub_domain ?? `HubSpot account ${portal}` };
+  }
+
+  if (providerKey === 'hubspot') {
     return { id: optionalString(userInfo?.user_id ?? tokenPayload?.hub_id), email: userInfo?.user, name: userInfo?.hub_domain ?? (tokenPayload?.hub_id ? `HubSpot account ${tokenPayload.hub_id}` : undefined) };
   }
 

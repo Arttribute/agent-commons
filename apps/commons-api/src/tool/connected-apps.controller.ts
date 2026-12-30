@@ -41,7 +41,7 @@ export class ConnectedAppsController {
       const scopes = [...new Set([...((provider.scopes as any)?.default ?? []), ...appTools.flatMap((tool) => tool.apiSpec?.oauthScopes ?? [])])];
       if (provider.providerKey === 'hubspot_mcp') {
         let error: string | undefined;
-        const remote = connection?.status === 'active' && discover === '1' ? await this.mcp.list(ownerId).catch((cause) => { error = cause.message; return []; }) : [];
+        const remote = connection?.status === 'active' && discover === '1' ? await this.mcp.list(ownerId, 'hubspot_mcp', connection.connectionId).catch(() => { error = 'Unable to discover HubSpot actions. Check the account connection.'; return []; }) : [];
         return { id: 'oauth:hubspot_mcp', providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes: [], error, tools: remote.slice(0, 90).map((tool) => ({ name: `hubspot_mcp__${tool.name}`, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true, schema: { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } } })) };
       }
       return { id: `oauth:${provider.providerKey}`, providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes, tools: connection?.status === 'active' ? appTools.filter((tool) => hasToolScopes(connection.scopes, tool.apiSpec?.oauthScopes)).map((tool) => ({ schema: tool.schema, readOnly: !needsReview(tool.apiSpec!), name: tool.name })) : [] };
@@ -55,7 +55,10 @@ export class ConnectedAppsController {
     if (!args || typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 16000) throw new BadRequestException('Provide a JSON object with up to 16,000 characters.');
     const { _commonsConnectionId, _commonsConfirmed, confirmed: _ignored, ...inputArgs } = args;
     const expectedConnectionId = typeof _commonsConnectionId === "string" ? _commonsConnectionId : undefined;
-    if (name.startsWith('hubspot_mcp__')) { return this.mcp.invoke(ownerId, 'hubspot_mcp', name.slice('hubspot_mcp__'.length), inputArgs, _commonsConfirmed === true, expectedConnectionId); }
+    if (name.startsWith('hubspot_mcp__')) {
+      if (!expectedConnectionId) throw new BadRequestException('Select the HubSpot account first.');
+      return this.mcp.invoke(ownerId, 'hubspot_mcp', name.slice('hubspot_mcp__'.length), inputArgs, _commonsConfirmed === true, expectedConnectionId);
+    }
     const tool = await this.tools.getToolByName(name);
     const spec = tool.apiSpec;
     if (tool.ownerType !== 'platform' || tool.visibility !== 'platform' || spec?.authType !== 'oauth2' || !spec.oauthProviderKey) throw new NotFoundException('Connected app tool not found.');

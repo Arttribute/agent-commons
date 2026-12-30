@@ -20,6 +20,7 @@ import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
+import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
 import type { CreateMcpServerRequest } from "@/types/mcp";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
@@ -344,7 +345,8 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
 function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents: ToolCatalogItem[] }) {
   const [agentId, setAgentId] = useState("");
   const account = <ScopePermissions item={item} returnUrl="/studio/tools" title="Account permissions" />;
-  if (!item.tools?.length) return account;
+  const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
+  if (!item.tools?.length && !hubspot) return account;
   return (
     <Tabs defaultValue="account" className="min-w-0">
       <TabsList className="mb-2 grid w-full grid-cols-2">
@@ -360,7 +362,9 @@ function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
         {!agentId && <p className="text-xs text-muted-foreground">Select an agent to view and change its action approvals.</p>}
-        {agentId && <AgentApprovals key={agentId} agentId={agentId} item={item} />}
+        {agentId && (hubspot
+          ? <AgentMcpSection key={agentId} agentId={agentId} template={item} />
+          : <AgentApprovals key={agentId} agentId={agentId} item={item} />)}
       </TabsContent>
     </Tabs>
   );

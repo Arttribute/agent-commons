@@ -1177,7 +1177,8 @@ export function ToolsView({
                 </Panel>
               )}
 
-              {selectedItem.connectionMode === "mcp" && (
+              {(selectedItem.connectionMode === "mcp" ||
+                (selectedItem.authProviderKey === "hubspot_mcp" && selectedItem.status === "connected")) && (
                 <AgentMcpSection agentId={agentId} template={selectedItem} />
               )}
             </div>

@@ -59,7 +59,6 @@ import {
 } from '~/ui-plugin';
 import { BrainService } from '~/brain';
 import { CanvasService, MediaEditService, MediaService } from '~/media';
-import { ManagedMcpService } from '~/oauth/managed-mcp.service';
 import { speechVoice } from '~/audio/speech';
 import { currentMediaModel, DEFAULT_OPENAI_IMAGE_MODEL, MEDIA_MODEL_REGISTRY } from '~/media/media-model.registry';
 import { chatHistoryPage } from '~/session/chat-history-page';
@@ -79,11 +78,6 @@ type ToolExecutionMetadata = {
 };
 
 export interface CommonTool {
-  /** Discover the connected user's HubSpot MCP tools and their schemas. Connect through Studio → Tools first. */
-  listConnectedMcpTools(props: { provider?: 'hubspot_mcp'; agentId?: string }): Promise<any>;
-  /** Execute a discovered HubSpot MCP tool with its exact input schema. For write tools, review the exact action with the user and set confirmed=true only after approval. */
-  callConnectedMcpTool(props: { provider?: 'hubspot_mcp'; name: string; arguments: Record<string, any>; confirmed?: boolean; agentId?: string }): Promise<any>;
-
   /**
    * Inspect the calling Commons Copilot owner's platform resources before
    * designing or changing account state.
@@ -1382,20 +1376,7 @@ export class CommonToolService {
     private canvas: CanvasService,
     private arcade: ArcadeService,
     private mediaEdit: MediaEditService,
-    private managedMcp: ManagedMcpService,
   ) {}
-
-  async listConnectedMcpTools(props: { provider?: 'hubspot_mcp'; agentId?: string }, metadata?: ToolExecutionMetadata) {
-    const agentId = this.requireToolAgentId(props.agentId, metadata);
-    const ownerId = metadata?.ownerId || (await this.capabilityOwner(agentId)).principalId;
-    return this.managedMcp.list(ownerId, props.provider ?? 'hubspot_mcp');
-  }
-
-  async callConnectedMcpTool(props: { provider?: 'hubspot_mcp'; name: string; arguments: Record<string, any>; confirmed?: boolean; agentId?: string }, metadata?: ToolExecutionMetadata) {
-    const agentId = this.requireToolAgentId(props.agentId, metadata);
-    const ownerId = metadata?.ownerId || (await this.capabilityOwner(agentId)).principalId;
-    return this.managedMcp.invoke(ownerId, props.provider ?? 'hubspot_mcp', props.name, props.arguments, props.confirmed);
-  }
 
   private async capabilityOwner(agentId: string) {
     const agent = await this.db.query.agent.findFirst({

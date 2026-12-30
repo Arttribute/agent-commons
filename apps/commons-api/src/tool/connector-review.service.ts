@@ -68,7 +68,7 @@ export class ConnectorReviewService {
   }
 
   async proposeMcp(ownerId: string, agentId: string, tool: McpToolResponseDto, args: Record<string, unknown>) {
-    const data = JSON.stringify({ agentId, serverId: tool.serverId, name: tool.toolName, args, schema: tool.inputSchema });
+    const data = JSON.stringify({ agentId, serverId: tool.serverId, name: tool.toolName, args, schema: tool.inputSchema, description: tool.description ?? null });
     if (data.length > 32000) throw new BadRequestException('This action is too large to review.');
     const payload = JSON.stringify(this.encryption.encrypt(data));
     const [row] = await this.db.execute<{ review_id: string }>(sql`
@@ -110,14 +110,17 @@ export class ConnectorReviewService {
       const actions = await this.mcp.getToolsByOwner({ ownerId: agentId, ownerType: 'agent' });
       const current = actions.find((t) => t.mcpToolId === row.mcp_tool_id);
       if (!current || current.approvalMode !== 'request' || current.serverId !== serverId ||
-          current.toolName !== name || JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
+          current.toolName !== name || ('description' in stored && (current.description ?? null) !== stored.description) ||
+          JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
         throw new ForbiddenException('This MCP action or its permissions have changed.');
       }
       if (select) {
         const origin = await this.mcp.reviewDestination(serverId, agentId);
         return { id, title: name, account: `${current.serverName} · ${origin}`, args, expiresAt: row.expires_at };
       }
-      const result = await this.mcp.invokeTool({ serverId, toolName: name, args });
+      const result = await this.mcp.invokeTool({
+        serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId,
+      });
       if (result.isError) throw new BadRequestException('The MCP server did not confirm the action.');
       return { status: 'completed', result };
     }
