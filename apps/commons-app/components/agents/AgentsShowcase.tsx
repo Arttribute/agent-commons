@@ -253,7 +253,7 @@ export default function AgentsShowcase({
                     <button
                       type="button"
                       onClick={() => onAgentClick(agent.agentId)}
-                      className="w-16 h-16 rounded-2xl transition-transform hover:scale-105 z-20"
+                      className="w-16 h-16 transition-transform motion-safe:hover:-translate-y-0.5 z-20"
                       aria-label={agent.name}
                     >
                       <AgentAvatar

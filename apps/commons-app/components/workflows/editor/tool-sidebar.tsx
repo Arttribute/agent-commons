@@ -87,8 +87,11 @@ function DragItem({ node, hideBadge }: { node: PaletteNode; hideBadge?: boolean 
     >
       <div
         className={cn(
-          "mt-0.5 shrink-0 rounded-md p-1.5",
-          node.brand ? "border border-border bg-background" : theme.chip
+          "mt-0.5 shrink-0 p-1.5",
+          !(node.dragData.agentId || node.agentAvatar) && [
+            "rounded-md",
+            node.brand ? "border border-border bg-background" : theme.chip,
+          ]
         )}
       >
         {node.dragData.agentId || node.agentAvatar ? (

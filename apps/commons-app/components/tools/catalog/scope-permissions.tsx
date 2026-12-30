@@ -105,12 +105,14 @@ export function ScopePermissions({
   returnUrl,
   title = "Permissions",
   subtitle,
+  onAuthorize,
 }: {
   item: ToolCatalogItem;
   returnUrl: string;
   /** Panel heading — override to position this as account-level access */
   title?: string;
   subtitle?: string;
+  onAuthorize?: (scopes: string[]) => Promise<void>;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -156,9 +158,14 @@ export function ScopePermissions({
     selected.size !== requested.filter((scope) => granted.has(scope)).length ||
     [...selected].some((scope) => !granted.has(scope));
 
-  const apply = () => {
+  const apply = async () => {
     if (!remotePermissions && selected.size === 0) return;
     setApplying(true);
+    if (onAuthorize) {
+      try { await onAuthorize([...selected]); }
+      finally { setApplying(false); }
+      return;
+    }
     const url = `/oauth/connect?provider=${encodeURIComponent(item.authProviderKey!)}&scopes=${encodeURIComponent([...selected].join(" "))}&label=${encodeURIComponent(item.displayName)}&returnUrl=${encodeURIComponent(returnUrl)}`;
     router.push(url);
   };
@@ -252,14 +259,14 @@ export function ScopePermissions({
         })}
       </div>
 
-      <div className="flex items-center justify-between gap-3 pt-2">
-        <p className="text-[11px] leading-4 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
             ? `${item.displayName} needs its platform OAuth app configured before accounts can connect.`
             : "Access is granted on your workspace connection and applies to agents that use this tool."}
         </p>
         <div className="flex shrink-0 items-center gap-2">
-          {connected && item.oauthConnectionId && (
+          {!onAuthorize && connected && item.oauthConnectionId && (
             <Button
               size="sm"
               variant="outline"

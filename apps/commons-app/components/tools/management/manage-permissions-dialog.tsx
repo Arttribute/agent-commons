@@ -135,7 +135,7 @@ export function ManagePermissionsDialog({
                     className="border rounded-lg p-3 flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="p-2 bg-muted rounded">
+                      <div className={access.type === "user" ? "p-2 bg-muted rounded" : "p-2"}>
                         {access.type === "user" ? (
                           <User className="h-4 w-4 text-muted-foreground" />
                         ) : (

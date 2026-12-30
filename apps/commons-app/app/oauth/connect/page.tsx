@@ -9,6 +9,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { OAuthProvider, OAuthProviderDetails } from "@/types/oauth";
 import { useToast } from "@/hooks/use-toast";
+import { connectOAuth } from "@/lib/connect-oauth";
 import { safeInternalReturnUrl } from "@/lib/safe-return-url";
 
 function OAuthConnectContent() {
@@ -99,45 +100,13 @@ function OAuthConnectContent() {
     setError(null);
 
     try {
-      window.sessionStorage.setItem("oauthReturnUrl", returnUrl);
-      window.sessionStorage.setItem(
-        "oauthProviderLabel",
-        toolLabel || provider.displayName,
-      );
       const scopes = requestedScopes
         ? requestedScopes
             .split(/\s+/)
             .map((scope) => scope.trim())
             .filter(Boolean)
         : provider.defaultScopes;
-      // Initiate OAuth flow
-      const res = await fetch("/api/oauth/connect", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          providerKey: provider.providerKey,
-          scopes,
-          redirectUri: `${window.location.origin}/api/oauth/callback/${provider.providerKey}`,
-        }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const message =
-          typeof data.error === "string"
-            ? data.error
-            : data.error?.message ||
-              data.message ||
-              "Failed to initiate OAuth flow";
-        throw new Error(message);
-      }
-
-      const data = await res.json();
-
-      // Redirect to OAuth provider's authorization page
-      window.location.href = data.authorizationUrl;
+      await connectOAuth(provider.providerKey, scopes, toolLabel || provider.displayName, returnUrl);
     } catch (error) {
       console.error("Error connecting:", error);
       const message =

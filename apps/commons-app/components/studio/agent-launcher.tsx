@@ -142,7 +142,7 @@ export function StudioAgentLauncher({
         }
         footerLeft={
           !selectedAgent && loading ? (
-            <span className="flex h-[30px] w-36 items-center gap-2 rounded-full border border-border py-[3px] pl-[3px] pr-2.5">
+            <span className="flex h-[30px] w-36 items-center gap-2 py-1 pl-1 pr-2.5">
               <span className="h-[22px] w-[22px] shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" aria-hidden="true" />
               <span className="h-2.5 flex-1 animate-pulse rounded-full bg-muted motion-reduce:animate-none" aria-hidden="true" />
               <span className="sr-only">Loading agents</span>

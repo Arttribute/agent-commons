@@ -27,6 +27,15 @@ function OAuthSuccessContent() {
   const destination = safeInternalReturnUrl(storedReturnUrl, returnUrl);
 
   useEffect(() => {
+    // Keep the user in the same setup conversation after provider consent.
+    const target = new URL(destination, window.location.origin);
+    if (storedReturnUrl && target.origin === window.location.origin && target.pathname.startsWith("/studio/agents/") &&
+        target.searchParams.get("setup") === "1" && target.searchParams.has("session")) {
+      window.sessionStorage.removeItem("oauthReturnUrl");
+      window.sessionStorage.removeItem("oauthProviderLabel");
+      router.replace(destination);
+      return;
+    }
     // Auto-redirect after 3 seconds
     const timer = setInterval(() => {
       setCountdown((prev) => {
@@ -42,7 +51,7 @@ function OAuthSuccessContent() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [router, destination]);
+  }, [router, destination, storedReturnUrl]);
 
   const handleContinue = () => {
     window.sessionStorage.removeItem("oauthReturnUrl");
