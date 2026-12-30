@@ -1,6 +1,7 @@
 type DurableHistoryEntry = {
   role?: unknown;
   content?: unknown;
+  metadata?: { source?: string };
 };
 
 export type RestoredSessionMessage = {
@@ -65,7 +66,11 @@ export function restoreSessionMessages(
       {
         type: role,
         role,
-        content: restoreContent(entry.content),
+        // Spoken text is never a serialized set of attachment blocks.
+        content:
+          entry.metadata?.source === 'voice'
+            ? entry.content
+            : restoreContent(entry.content),
       },
     ];
   });

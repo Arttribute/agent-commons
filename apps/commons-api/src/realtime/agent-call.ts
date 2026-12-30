@@ -42,6 +42,15 @@ const offer = z
   .object({
     sdp: z.string().min(20).max(64_000),
     channel: z.number().int().min(0).max(1023),
+    // Only signed-in Commons chats opt in. The public project contract
+    // deliberately does not expose a way to attach to a user's session.
+    chat: z
+      .object({
+        sessionId: z.string().uuid().optional(),
+        projectId: z.string().uuid().optional(),
+      })
+      .strict()
+      .optional(),
     history: z
       .array(
         z
