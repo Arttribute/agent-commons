@@ -204,6 +204,7 @@ phases:
           GitHubOAuthEnabled="${GITHUB_OAUTH_ENABLED:-false}" \
           SlackOAuthEnabled="${SLACK_OAUTH_ENABLED:-false}" \
           CanvaOAuthEnabled="${CANVA_OAUTH_ENABLED:-false}" \
+          InstagramOAuthEnabled="${INSTAGRAM_OAUTH_ENABLED:-false}" \
           XOAuthEnabled="${X_OAUTH_ENABLED:-false}" \
           AnthropicModelsEnabled="${ANTHROPIC_MODELS_ENABLED:-$(jq -r '.anthropic' <<<"$MODEL_KEYS_AVAILABLE")}" \
           GoogleModelsEnabled="${GOOGLE_MODELS_ENABLED:-$(jq -r '.google' <<<"$MODEL_KEYS_AVAILABLE")}" \

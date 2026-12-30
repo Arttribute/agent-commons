@@ -179,6 +179,7 @@ export const oauthConnection = pgTable(
 export const oauthState = pgTable(
   'oauth_state',
   {
+    socialAgentId: uuid('social_agent_id'),
     stateId: text('state_id').primaryKey(), // Random UUID for CSRF protection
 
     // Context

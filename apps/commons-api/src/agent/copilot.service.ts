@@ -1,3 +1,4 @@
+import { prepareConnectorSetup, type SetupConnector } from './copilot-connectors';
 import {
   BadRequestException,
   ConflictException,
@@ -8,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { DEFAULT_MODEL_ID } from '~/modules/model-provider/model-registry';
 import { WorkflowService } from '~/tool/workflow.service';
@@ -153,6 +154,12 @@ export class CopilotService {
     });
   }
 
+  async prepareConnector(agentId: string, caller: string, connector: SetupConnector, targetAgentId?: string) {
+    const copilot = await this.requireSystemCopilot(agentId);
+    if (caller !== copilot.ownerUserId) throw new ForbiddenException('Only the owner can set up connectors.');
+    return prepareConnectorSetup(this.db, caller, connector, targetAgentId);
+  }
+
   async listResources(
     agentId: string,
     resourceTypes: Array<'agents' | 'tools' | 'skills' | 'tasks' | 'workflows'>,
@@ -166,7 +173,7 @@ export class CopilotService {
 
     if (requested.includes('agents')) {
       result.agents = await this.db.query.agent.findMany({
-        where: (t) => or(eq(t.ownerUserId, ownerId), eq(t.owner, ownerId)),
+        where: (t) => or(eq(t.ownerUserId, ownerId), and(isNull(t.ownerUserId), eq(t.owner, ownerId))),
         columns: {
           agentId: true,
           name: true,
@@ -211,7 +218,8 @@ export class CopilotService {
               eq(t.ownerType, 'user'),
               eq(t.status, 'active'),
             ),
-          with: { provider: true },
+          columns: { status: true },
+          with: { provider: { columns: { providerKey: true } } },
           limit: 100,
         }),
       ]);
@@ -227,6 +235,7 @@ export class CopilotService {
         'proposeToolChange',
         'proposeTaskChange',
         'listCommonsResources',
+        'prepareConnector',
         'createTask',
         'updateGoalProgress',
         'recomputeGoalProgress',
@@ -343,7 +352,8 @@ export class CopilotService {
     const [connections, availableSkills] = await Promise.all([
       this.db.query.oauthConnection.findMany({
         where: (t) => and(eq(t.ownerId, ownerUserId), eq(t.ownerType, 'user')),
-        with: { provider: true },
+        columns: { status: true, scopes: true },
+        with: { provider: { columns: { providerKey: true } } },
         limit: 100,
       }),
       this.db.query.skill.findMany({
@@ -364,11 +374,9 @@ export class CopilotService {
       }),
     ]);
     const integrations = connections.map((connection: any) => ({
-      provider: connection.provider?.providerKey ?? connection.providerId,
-      name: connection.displayName ?? connection.provider?.displayName,
+      provider: connection.provider?.providerKey,
       status: connection.status,
       scopes: connection.scopes ?? [],
-      lastError: connection.lastError || undefined,
     }));
 
     return `${COMMONS_COPILOT_OPERATING_GUIDE}\n\n## Current verified context\n${JSON.stringify(

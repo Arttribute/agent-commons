@@ -437,6 +437,23 @@ Each agent has one persistent computer.
 | POST | `/v1/agents/:agentId/projects/:projectId/github` | Push to GitHub |
 | GET | `/v1/previews/:slug` | Serve a published preview — no auth |
 
+## Social accounts and reviews
+
+The [connector API](/docs/connectors) covers account setup and one-time owner decisions.
+All social routes require the agent’s owner. Posting creates a pending request.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/socials/:agentId` | List social profiles |
+| POST | `/v1/socials/:agentId/:provider/connect` | Start Instagram or X consent |
+| PATCH | `/v1/socials/:agentId/:provider` | Set publishing to Never or Request |
+| POST | `/v1/socials/:agentId/:provider/posts` | Propose a post for review |
+| DELETE | `/v1/socials/:agentId/:provider` | Disconnect a profile |
+| GET | `/v1/connected-apps` | List connected app actions |
+| GET | `/v1/connected-apps/reviews/:id` | Preview the exact request |
+| POST | `/v1/connected-apps/reviews/:id` | Approve or reject once |
+| PATCH | `/v1/mcp/tools/:mcpToolId` | Set the approval mode for an MCP action |
+
 ## OAuth connections
 
 | Method | Path | Description |

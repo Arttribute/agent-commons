@@ -40,6 +40,7 @@ export class OAuthStateService {
     redirectUri: string;
     requestedScopes: string[];
     codeVerifier?: string;
+    socialAgentId?: string;
     userAgent?: string;
     ipAddress?: string;
   }) {
@@ -62,6 +63,7 @@ export class OAuthStateService {
           redirectUri: params.redirectUri,
           requestedScopes: params.requestedScopes,
           codeVerifier: params.codeVerifier,
+          socialAgentId: params.socialAgentId,
           userAgent: params.userAgent,
           ipAddress: params.ipAddress,
           expiresAt,

@@ -226,14 +226,24 @@ const googleWorkspaceSeed = [
 
 const oauthAppSeed = [
   {
+    id: "oauth:instagram",
+    displayName: "Instagram",
+    description: "Publish a labeled photo post from this agent’s Professional account after reviewing the caption and public JPEG URL.",
+    icon: "MessageSquare",
+    providerKeys: ["instagram"],
+    scopes: ["instagram_business_basic", "instagram_business_content_publish"],
+    docs: "https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/content-publishing/",
+    tags: ["social", "instagram", "photos", "oauth"],
+  },
+  {
     id: "oauth:x",
-    displayName: "X (Twitter)",
+    displayName: "X",
     description:
-      "Connect an X account once, then let approved native, OpenClaw, and Hermes agents read, search, publish, reply, and delete posts.",
+      "Connect a dedicated, labeled account to publish a reviewed text update.",
     icon: "MessageSquare",
     providerKeys: ["x", "twitter"],
     scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"],
-    docs: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+    docs: "https://help.x.com/en/using-x/automated-account-labels",
     tags: ["social", "x", "twitter", "oauth", "bots"],
   },
   {
@@ -437,7 +447,8 @@ export function buildToolCatalog(params: {
   });
 
   const oauthItems = oauthAppSeed.map((item) => {
-    const status = oauthStatus(providers, connections, [...item.providerKeys]);
+    const social = ["oauth:x", "oauth:instagram"].includes(item.id);
+    const status = oauthStatus(providers, social ? [] : connections, [...item.providerKeys]);
     const providerKey =
       findProvider(providers, [...item.providerKeys])?.providerKey ??
       item.providerKeys[0];
@@ -461,7 +472,7 @@ export function buildToolCatalog(params: {
       description: item.description,
       category: "oauth" as const,
       categoryLabel:
-        item.id === "oauth:x" ? "Social Bots" : "OAuth Applications",
+        ["oauth:x", "oauth:instagram"].includes(item.id) ? "Social accounts" : "OAuth Applications",
       connectionMode: "oauth" as const,
       status,
       statusLabel: statusLabel(status),
@@ -470,15 +481,15 @@ export function buildToolCatalog(params: {
       tags: [...item.tags],
       verified: status === "connected" || status === "available",
       sourceLabel:
-        item.id === "oauth:x" ? "Agent Commons native connector" : "OAuth",
+        ["oauth:x", "oauth:instagram"].includes(item.id) ? "Agent social account" : "OAuth",
       documentationUrl: item.docs,
-      authProviderKey: providerKey,
-      oauthScopes: [...item.scopes],
-      grantedScopes: grantedScopesFor(connections, [...item.providerKeys]),
-      oauthConnectionId: oauthConnectionFor(connections, [...item.providerKeys])
+      authProviderKey: social ? item.providerKeys[0] : providerKey,
+      oauthScopes: social ? [] : [...item.scopes],
+      grantedScopes: social ? [] : grantedScopesFor(connections, [...item.providerKeys]),
+      oauthConnectionId: social ? undefined : oauthConnectionFor(connections, [...item.providerKeys])
         ?.connectionId,
-      connectUrl,
-      tools: itemTools,
+      connectUrl: social ? undefined : connectUrl,
+      tools: social ? [] : itemTools,
     };
   });
 

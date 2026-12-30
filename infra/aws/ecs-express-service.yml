@@ -72,6 +72,11 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Inject Canva OAuth app credentials after both keys exist in the runtime secret.
+  InstagramOAuthEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Inject the Instagram OAuth app credentials after both keys exist in the runtime secret.
   XOAuthEnabled:
     Type: String
     Default: "false"
@@ -220,6 +225,7 @@ Conditions:
   IsGitHubOAuthEnabled: !Equals [!Ref GitHubOAuthEnabled, "true"]
   IsSlackOAuthEnabled: !Equals [!Ref SlackOAuthEnabled, "true"]
   IsCanvaOAuthEnabled: !Equals [!Ref CanvaOAuthEnabled, "true"]
+  IsInstagramOAuthEnabled: !Equals [!Ref InstagramOAuthEnabled, "true"]
   IsXOAuthEnabled: !Equals [!Ref XOAuthEnabled, "true"]
   IsAnthropicModelsEnabled: !Equals [!Ref AnthropicModelsEnabled, "true"]
   IsGoogleModelsEnabled: !Equals [!Ref GoogleModelsEnabled, "true"]
@@ -612,6 +618,16 @@ Resources:
             - IsCanvaOAuthEnabled
             - Name: CANVA_OAUTH_CLIENT_SECRET
               ValueFrom: !Sub "${RuntimeSecretArn}:CANVA_OAUTH_CLIENT_SECRET::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsInstagramOAuthEnabled
+            - Name: INSTAGRAM_OAUTH_CLIENT_ID
+              ValueFrom: !Sub "${RuntimeSecretArn}:INSTAGRAM_OAUTH_CLIENT_ID::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsInstagramOAuthEnabled
+            - Name: INSTAGRAM_OAUTH_CLIENT_SECRET
+              ValueFrom: !Sub "${RuntimeSecretArn}:INSTAGRAM_OAUTH_CLIENT_SECRET::"
             - !Ref AWS::NoValue
           - !If
             - IsXOAuthEnabled

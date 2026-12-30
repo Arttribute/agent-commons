@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { EncryptionService } from '~/modules/encryption';
+import { networks, socialDraft, type Network } from '~/oauth/social-profile';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
 import { agentApproval, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
@@ -68,7 +69,12 @@ export class ConnectorReviewService {
   }
 
   async proposeMcp(ownerId: string, agentId: string, tool: McpToolResponseDto, args: Record<string, unknown>) {
-    const data = JSON.stringify({ agentId, serverId: tool.serverId, name: tool.toolName, args, schema: tool.inputSchema, description: tool.description ?? null });
+    const social = (Object.keys(networks) as Network[]).find(p => networks[p].action === tool.toolName);
+    if (social) {
+      if (!await this.mcp.isSocialAction(tool.serverId, agentId, social)) throw new ForbiddenException();
+      socialDraft(social, args);
+    }
+    const data = JSON.stringify({ social, agentId, serverId: tool.serverId, name: tool.toolName, args, schema: tool.inputSchema, description: tool.description ?? null });
     if (data.length > 32000) throw new BadRequestException('This action is too large to review.');
     const payload = JSON.stringify(this.encryption.encrypt(data));
     const [row] = await this.db.execute<{ review_id: string }>(sql`
@@ -116,7 +122,9 @@ export class ConnectorReviewService {
       }
       if (select) {
         const origin = await this.mcp.reviewDestination(serverId, agentId);
-        return { id, title: name, account: `${current.serverName} · ${origin}`, args, expiresAt: row.expires_at };
+        return { id, title: stored.social ? 'Publish a public post' : name,
+          account: `${current.serverName} · ${origin}`,
+          args: stored.social ? socialDraft(stored.social, args) : args, expiresAt: row.expires_at };
       }
       const result = await this.mcp.invokeTool({
         serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId,

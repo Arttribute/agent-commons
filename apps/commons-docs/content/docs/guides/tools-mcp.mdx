@@ -161,9 +161,8 @@ await commons.toolKeys.mapToTool({
 Values are encrypted at rest and never returned by any read endpoint. Rotate
 with `updateValue`, verify with `test`.
 
-`authType` accepts `none`, `bearer`, `api-key`, `basic`, and `oauth2`. Choose
-`oauth2` with an `oauthProviderKey` to have a user's
-[connection](/docs/guides/connections) injected instead of a static secret.
+For account-based access use a [platform connection](/docs/guides/connections).
+Custom tool definitions cannot redirect a platform OAuth grant to another service.
 
 ### Sharing
 
@@ -186,39 +185,18 @@ await commons.toolPermissions.grant({
 tools, resources, and prompts. Connect one and Agent Commons discovers all
 three.
 
-<Tabs items={['CLI', 'SDK']}>
-  <Tab value="CLI">
-```bash
-agc mcp add --name "Filesystem" --type stdio \
-  --command "npx @modelcontextprotocol/server-filesystem ~/projects"
+For an agent you own, use a public documentation preset or follow
+[connector setup](/docs/connectors#mcp-and-channel-setup) for private services.
 
-agc mcp add --name "Docs" --type sse --url https://mcp.example.com/sse
-
-agc mcp connect <serverId>
-agc mcp sync <serverId>
-agc mcp tools <serverId>
-```
-  </Tab>
-  <Tab value="SDK">
 ```typescript
-const server = await commons.mcp.createServer({
-  name: 'Filesystem',
-  connectionType: 'stdio',
-  connectionConfig: {
-    command: 'npx',
-    args: ['@modelcontextprotocol/server-filesystem', '/Users/me/projects'],
-  },
-  ownerId: userId,
-  ownerType: 'user',
-});
-
-await commons.mcp.connect(server.mcpServerId);
-await commons.mcp.sync(server.mcpServerId);
+const server = await commons.mcp.addPreset(agentId, { id: "deepwiki" });
+await commons.mcp.connect(server.serverId);
+await commons.mcp.sync(server.serverId);
+const { tools } = await commons.mcp.listTools(server.serverId);
 ```
-  </Tab>
-</Tabs>
 
-Connection types: `stdio`, `sse`, `http`, `streamable-http`.
+Cloud connections support `sse`, `http` and `streamable-http` over HTTPS.
+Run `stdio` servers on a computer you control and expose a secured remote endpoint.
 
 ### Resources and prompts
 

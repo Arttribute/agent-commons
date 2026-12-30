@@ -1,5 +1,6 @@
 "use client";
 
+import { accountBrand } from "@/lib/brand-icons";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -138,7 +139,7 @@ export function OAuthConnectionsList({
 
   // Available providers (not yet connected)
   const availableProviders = providers.filter(
-    (p) => !connectedProviderKeys.has(p.providerKey) && p.isActive,
+    (p) => !connectedProviderKeys.has(p.providerKey) && p.isActive && !["x", "twitter", "instagram"].includes(p.providerKey),
   );
 
   if (loading) {
@@ -166,13 +167,7 @@ export function OAuthConnectionsList({
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-3">
-                      {connection.providerLogoUrl && (
-                        <img
-                          src={connection.providerLogoUrl}
-                          alt={connection.providerDisplayName}
-                          className="h-10 w-10 rounded"
-                        />
-                      )}
+                      <ProviderMark provider={connection.providerKey} />
                       <div>
                         <CardTitle className="text-base">
                           {connection.providerDisplayName}
@@ -260,13 +255,7 @@ export function OAuthConnectionsList({
               >
                 <CardHeader>
                   <div className="flex items-center space-x-3 mb-2">
-                    {provider.logoUrl && (
-                      <img
-                        src={provider.logoUrl}
-                        alt={provider.displayName}
-                        className="h-10 w-10 rounded"
-                      />
-                    )}
+                    <ProviderMark provider={provider.providerKey} />
                     <CardTitle className="text-base">
                       {provider.displayName}
                     </CardTitle>
@@ -326,4 +315,9 @@ export function OAuthConnectionsList({
       </AlertDialog>
     </div>
   );
+}
+
+function ProviderMark({ provider }: { provider: string }) {
+  const Icon = accountBrand(provider)?.icon;
+  return Icon ? <Icon size={40} /> : null;
 }

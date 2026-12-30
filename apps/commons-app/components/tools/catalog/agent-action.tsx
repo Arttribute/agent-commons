@@ -39,7 +39,7 @@ export function ApprovalKey({ privateOnly }: { privateOnly?: boolean }) {
   );
 }
 
-export function ApprovalChoice({ label, description, mode, busy, disabled, blocked, sensitive, privateOnly, onChange }: {
+export function ApprovalChoice({ label, description, mode, busy, disabled, blocked, sensitive, privateOnly, automaticReason, blockedReason, onChange }: {
   label: string;
   description?: string | null;
   mode: ApprovalMode;
@@ -48,6 +48,8 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
   blocked?: boolean;
   sensitive?: boolean;
   privateOnly?: boolean;
+  automaticReason?: string;
+  blockedReason?: string;
   onChange: (next: ApprovalMode) => void;
 }) {
   const id = useId();
@@ -108,8 +110,8 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
               {modes.map((value) => {
                 const { Icon, name, help, tone } = choices[value];
                 const reason = privateOnly && value === "automatic"
-                  ? "Paused for Google Workspace."
-                  : blocked && value !== "never" ? "Grant account access first." : help;
+                  ? automaticReason ?? "Paused for Google Workspace."
+                  : blocked && value !== "never" ? blockedReason ?? "Grant account access first." : help;
                 return (
                   <Menu.RadioItem key={value} value={value}
                     disabled={unavailable(value)} textValue={name}

@@ -135,10 +135,19 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     isPlatform: true,
   },
   {
+    providerKey: 'instagram', displayName: 'Instagram',
+    description: 'Publish a reviewed photo to a dedicated Instagram Professional profile.',
+    authUrl: 'https://www.instagram.com/oauth/authorize', tokenUrl: 'https://api.instagram.com/oauth/access_token',
+    userInfoUrl: 'https://graph.instagram.com/v27.0/me?fields=user_id,username',
+    clientIdEnv: 'INSTAGRAM_OAUTH_CLIENT_ID', clientSecretEnv: 'INSTAGRAM_OAUTH_CLIENT_SECRET',
+    scopes: { default: ['instagram_business_basic'], publish: ['instagram_business_content_publish'] },
+    authorizationParams: { enable_fb_login: '0', force_authentication: '1' }, tokenParams: {}, isPlatform: true,
+  },
+  {
     providerKey: 'x',
     displayName: 'X (Twitter)',
     description:
-      'Connect an X account so approved agents can read, search, publish, reply to, and delete posts.',
+      'Publish an individually reviewed update to a labeled X account.',
     logoUrl: 'https://abs.twimg.com/favicons/twitter.3.ico',
     authUrl: 'https://x.com/i/oauth2/authorize',
     tokenUrl: 'https://api.x.com/2/oauth2/token',

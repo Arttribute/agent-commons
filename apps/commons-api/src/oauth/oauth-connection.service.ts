@@ -70,6 +70,10 @@ export class OAuthConnectionService {
       });
 
       if (existing) {
+        if (params.providerMetadata?.socialOwner &&
+            (existing.providerMetadata as any)?.socialOwner !== params.providerMetadata.socialOwner) {
+          throw new ConflictException('This grant belongs to another owner.');
+        }
         // A refresh token belongs to one provider identity for its lifetime.
         if ((existing.providerUserId || params.providerUserId) &&
             existing.providerUserId !== params.providerUserId) {

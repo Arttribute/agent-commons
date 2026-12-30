@@ -183,17 +183,18 @@ const { data: execution } = await commons.agents.execComputer("agt_...", {
 });
 ```
 
-## Connected accounts
+## Connected accounts and social publishing
 
 ```ts
 const { providers } = await commons.oauth.listProviders();
-
-const authorization = await commons.oauth.connect({
-  providerKey: providers[0].providerKey,
-});
-
-console.log(authorization.authorizationUrl);
+const available = providers.filter(p => p.isActive);
 ```
+
+Use a signed-in owner client for personal accounts. See the
+[connector API reference](https://docs.agentcommons.io/docs/connectors) for
+`mcp.addChannel`, `mcp.addPreset`, `mcp.setApproval`, `connectedApps.list`,
+`socials` and `reviews`. A call to `socials.proposePost` returns a review ID.
+Keep `reviews.decide` behind an explicit owner choice.
 
 ## Manage developer projects and API keys
 

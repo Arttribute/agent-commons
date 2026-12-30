@@ -1,27 +1,15 @@
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 import {
-  SiGithub,
-  SiGithubHex,
-  SiGmail,
-  SiGmailHex,
-  SiGooglecalendar,
-  SiGooglecalendarHex,
   SiGooglechat,
   SiGooglechatHex,
   SiGoogledocs,
   SiGoogledocsHex,
-  SiGoogledrive,
-  SiGoogledriveHex,
   SiGoogleforms,
   SiGoogleformsHex,
-  SiGooglesheets,
-  SiGooglesheetsHex,
   SiGoogleslides,
   SiGoogleslidesHex,
   SiGoogletasks,
   SiGoogletasksHex,
-  SiLinear,
-  SiLinearHex,
   SiNotion,
   SiNotionHex,
   SiPostgresql,
@@ -38,23 +26,75 @@ export interface BrandIcon {
   monochrome?: boolean;
 }
 
+// Local assets keep Tool views independent of third-party hosts. Use the
+// catalog ID for built-in connectors, even when a label changes or is translated.
+function mark(file: string, style = "", hex = "currentColor"): BrandIcon {
+  return {
+    hex,
+    icon: ({ size = 20, className }) => createElement("img", {
+      src: `/brand-icons/${file}`, alt: "", width: size, height: size,
+      className: `shrink-0 object-contain ${style} ${className ?? ""}`,
+      style: { width: size, height: size }, draggable: false,
+    }),
+  };
+}
+
+const slack = mark("slack-icon.svg");
+const hubspot = mark("hubspot.svg");
+const connectors: Record<string, BrandIcon> = {
+  "google:gmail": mark("google-gmail.svg"),
+  "google:drive": mark("google-drive.svg"),
+  "google:calendar": mark("google-calendar.svg"),
+  "google:sheets": mark("google-sheets.svg"),
+  "oauth:github": mark("github-icon.svg", "dark:invert"),
+  "oauth:instagram": mark("instagram.svg"),
+  "oauth:x": mark("x.svg", "dark:invert"),
+  "oauth:canva": mark("canva.svg"),
+  "oauth:slack": slack, "channel:slack": slack,
+  "oauth:hubspot": hubspot, "oauth:hubspot-mcp": hubspot,
+  "channel:discord": mark("discord.svg"),
+  "mcp:deepwiki": mark("deepwiki.png", "rounded-md"),
+  "mcp:linear": mark("linear-icon.svg", "dark:invert"),
+  "mcp:aws-knowledge": mark("amazon.svg", "dark:rounded dark:bg-white dark:p-0.5"),
+  "mcp:microsoft-learn": mark("microsoft.svg"),
+  "mcp:cloudflare-docs": mark("cloudflare.svg"),
+};
+
+export function connectorBrand(id: string) {
+  return Object.hasOwn(connectors, id) ? connectors[id] : undefined;
+}
+
+const googleAccount = mark("google-icon.svg");
+export function accountBrand(provider: string) {
+  if (["google", "google_workspace", "google_oauth"].includes(provider)) return googleAccount;
+  return connectorBrand("oauth:" + (provider === "twitter" ? "x" : provider.replaceAll("_", "-")));
+}
+
 const BRAND_MATCHERS: Array<{ pattern: RegExp; brand: BrandIcon }> = [
-  { pattern: /gmail/, brand: { icon: SiGmail, hex: SiGmailHex } },
-  { pattern: /google[\s_-]?drive/, brand: { icon: SiGoogledrive, hex: SiGoogledriveHex } },
-  { pattern: /google[\s_-]?calendar/, brand: { icon: SiGooglecalendar, hex: SiGooglecalendarHex } },
+  { pattern: /gmail/, brand: connectors["google:gmail"] },
+  { pattern: /google[\s_-]?drive/, brand: connectors["google:drive"] },
+  { pattern: /google[\s_-]?calendar/, brand: connectors["google:calendar"] },
+  { pattern: /google[\s_-]?sheets?|spreadsheet/, brand: connectors["google:sheets"] },
+  { pattern: /deepwiki/, brand: connectors["mcp:deepwiki"] },
+  { pattern: /github/, brand: connectors["oauth:github"] },
+  { pattern: /(^|[\s_-])linear(?:$|[\s_-])/, brand: connectors["mcp:linear"] },
+  { pattern: /instagram/, brand: connectors["oauth:instagram"] },
+  { pattern: /(^x(?:$|_)|twitter)/, brand: connectors["oauth:x"] },
+  { pattern: /discord/, brand: connectors["channel:discord"] },
+  { pattern: /hubspot/, brand: hubspot },
+  { pattern: /canva\b|canva_/, brand: connectors["oauth:canva"] },
+  { pattern: /slack/, brand: slack },
+  { pattern: /aws[\s_-]knowledge/, brand: connectors["mcp:aws-knowledge"] },
+  { pattern: /cloudflare/, brand: connectors["mcp:cloudflare-docs"] },
+  { pattern: /microsoft[\s_-]learn/, brand: connectors["mcp:microsoft-learn"] },
   { pattern: /google[\s_-]?docs?/, brand: { icon: SiGoogledocs, hex: SiGoogledocsHex } },
-  { pattern: /google[\s_-]?sheets?|spreadsheet/, brand: { icon: SiGooglesheets, hex: SiGooglesheetsHex } },
   { pattern: /google[\s_-]?slides?/, brand: { icon: SiGoogleslides, hex: SiGoogleslidesHex } },
   { pattern: /google[\s_-]?chat/, brand: { icon: SiGooglechat, hex: SiGooglechatHex } },
   { pattern: /google[\s_-]?forms?/, brand: { icon: SiGoogleforms, hex: SiGoogleformsHex } },
   { pattern: /google[\s_-]?tasks?/, brand: { icon: SiGoogletasks, hex: SiGoogletasksHex } },
-  { pattern: /github/, brand: { icon: SiGithub, hex: SiGithubHex, monochrome: true } },
   { pattern: /notion/, brand: { icon: SiNotion, hex: SiNotionHex, monochrome: true } },
   { pattern: /postgres/, brand: { icon: SiPostgresql, hex: SiPostgresqlHex } },
-  { pattern: /\blinear\b/, brand: { icon: SiLinear, hex: SiLinearHex } },
   { pattern: /stripe/, brand: { icon: SiStripe, hex: SiStripeHex } },
-  // Slack and Canva marks aren't in simple-icons (trademark removals) —
-  // those tools fall back to the node-type icon.
 ];
 
 /**

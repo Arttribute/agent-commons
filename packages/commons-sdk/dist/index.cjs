@@ -549,11 +549,14 @@ var CommonsClient = class _CommonsClient {
       /** Assign a tool to an agent. */
       addTool: (agentId, params) => this.request("POST", `/v1/agents/${agentId}/tools`, params),
       /** Update an agent tool assignment. */
-      updateTool: (assignmentId, params) => this.request(
-        "PATCH",
-        `/v1/agents/tools/${encodeURIComponent(assignmentId)}`,
-        params
-      ),
+      updateTool: (assignmentId, params) => {
+        const { enabled, ...body } = params;
+        return this.request(
+          "PATCH",
+          `/v1/agents/tools/${encodeURIComponent(assignmentId)}`,
+          { ...body, isEnabled: body.isEnabled ?? enabled }
+        );
+      },
       /** Remove a tool assignment from an agent. */
       removeTool: (assignmentId) => this.request(
         "DELETE",
@@ -894,6 +897,32 @@ var CommonsClient = class _CommonsClient {
     };
   }
   // ── OAuth Connections ─────────────────────────────────────────────────────
+  /** Owner-authorized accounts and actions. Discovery asks the remote server for tool definitions. */
+  get connectedApps() {
+    return {
+      list: (options) => this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : ""))
+    };
+  }
+  /** Render the preview privately. Only submit the owner's explicit decision. */
+  get reviews() {
+    const path = (id2) => `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`;
+    return {
+      preview: (id2) => this.request("GET", path(id2)),
+      decide: (id2, action) => this.request("POST", path(id2), { action })
+    };
+  }
+  /** Manage an agent's dedicated social accounts. Posting always requires an owner decision. */
+  get socials() {
+    const path = (agentId, provider) => `/v1/socials/${encodeURIComponent(agentId)}` + (provider ? "/" + encodeURIComponent(provider) : "");
+    return {
+      list: (agentId) => this.request("GET", path(agentId)),
+      connect: (agentId, provider) => this.request("POST", path(agentId, provider) + "/connect"),
+      setApproval: (agentId, provider, permission) => this.request("PATCH", path(agentId, provider), permission),
+      /** Queue for review. Never publishes by itself. */
+      proposePost: (agentId, provider, post) => this.request("POST", path(agentId, provider) + "/posts", post),
+      disconnect: (agentId, provider) => this.request("DELETE", path(agentId, provider))
+    };
+  }
   get oauth() {
     return {
       /** List OAuth providers available on the platform (Google Workspace, GitHub, …). */
@@ -1322,17 +1351,52 @@ var CommonsClient = class _CommonsClient {
   // ── MCP ───────────────────────────────────────────────────────────────────
   get mcp() {
     return {
+      /** Save a private Discord or Slack incoming webhook. Call connect and sync next. */
+      addChannel: (agentId, { channelLabel, url }) => this.mcp.createServer({
+        name: "Channel " + channelLabel,
+        connectionType: "channel-webhook",
+        connectionConfig: { channelLabel, url },
+        isPublic: false,
+        ownerType: "agent",
+        ownerId: agentId
+      }),
+      /** Save a private server using a fixed provider address. No tools are invoked. */
+      addPreset: (agentId, preset) => {
+        const owner = { ownerId: agentId, ownerType: "agent", isPublic: false };
+        if (preset.id === "hubspot-mcp") {
+          return this.mcp.createServer({
+            ...owner,
+            name: "HubSpot MCP",
+            connectionType: "hubspot-mcp",
+            connectionConfig: { connectionId: preset.connectionId }
+          });
+        }
+        const [name, url] = {
+          "aws-knowledge": ["AWS Knowledge", "https://knowledge-mcp.global.api.aws"],
+          "cloudflare-docs": ["Cloudflare Docs", "https://docs.mcp.cloudflare.com/mcp"],
+          "deepwiki": ["DeepWiki", "https://mcp.deepwiki.com/mcp"],
+          "microsoft-learn": ["Microsoft Learn", "https://learn.microsoft.com/api/mcp"],
+          "linear": ["Linear", "https://mcp.linear.app/mcp"]
+        }[preset.id];
+        return this.mcp.createServer({
+          ...owner,
+          name,
+          connectionType: "streamable-http",
+          connectionConfig: preset.id === "linear" ? { url, apiKey: preset.apiKey } : { url }
+        });
+      },
+      setApproval: (toolId, approvalMode) => this.request("PATCH", `/v1/mcp/tools/${encodeURIComponent(toolId)}`, { approvalMode }),
       /** List MCP servers for an owner. */
       listServers: (ownerId, ownerType) => this.request(
         "GET",
-        `/v1/mcp/servers?ownerId=${ownerId}&ownerType=${ownerType}`
+        `/v1/mcp/servers?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`
       ),
       /** Create a new MCP server. */
       createServer: (params) => {
         const { ownerId, ownerType, ...dto } = params;
         return this.request(
           "POST",
-          `/v1/mcp/servers?ownerId=${ownerId}&ownerType=${ownerType}`,
+          `/v1/mcp/servers?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`,
           dto
         );
       },
@@ -1357,7 +1421,7 @@ var CommonsClient = class _CommonsClient {
       /** List all MCP tools across all servers for a given owner. */
       listToolsByOwner: (ownerId, ownerType) => this.request(
         "GET",
-        `/v1/mcp/tools?ownerId=${ownerId}&ownerType=${ownerType}`
+        `/v1/mcp/tools?ownerId=${encodeURIComponent(ownerId)}&ownerType=${ownerType}`
       ),
       /** List resources from an MCP server. */
       listResources: (serverId) => this.request("GET", `/v1/mcp/servers/${serverId}/resources`),

@@ -30,7 +30,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
   const hubspot = template?.authProviderKey === "hubspot_mcp";
   const visibleServers = servers.filter((server) => channel || hubspot
     ? server.presetId === template?.id
-    : server.connectionType !== "channel-webhook" && server.connectionType !== "hubspot-mcp");
+    : !server.connectionType.startsWith("social-") && server.connectionType !== "channel-webhook" && server.connectionType !== "hubspot-mcp");
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
     if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");

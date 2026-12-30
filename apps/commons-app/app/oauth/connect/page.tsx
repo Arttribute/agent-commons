@@ -2,6 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { AuthShell, AuthTitle, authPrimaryButtonClass, authSecondaryButtonClass } from "@/components/auth/auth-shell";
+import { accountBrand } from "@/lib/brand-icons";
 import { describeOAuthScope } from "@/lib/oauth-scope-labels";
 
 import { Suspense, useState, useEffect, useCallback } from "react";
@@ -25,7 +26,11 @@ function OAuthConnectContent() {
   const providerKey = searchParams.get("provider");
   const returnUrl = safeInternalReturnUrl(searchParams.get("returnUrl"));
   const requestedScopes = searchParams.get("scopes");
-  const toolLabel = searchParams.get("label");
+  // Never let a link label impersonate another service on a consent screen.
+  const requestedLabel = searchParams.get("label");
+  const toolLabel = providerKey && ["google_workspace", "google", "google_oauth"].includes(providerKey) &&
+    requestedLabel && ["Gmail", "Google Drive", "Google Calendar", "Google Sheets"].includes(requestedLabel)
+    ? requestedLabel : undefined;
 
   const fetchProvider = useCallback(
     async (key: string) => {
@@ -65,7 +70,7 @@ function OAuthConnectContent() {
   );
 
   useEffect(() => {
-    if (!providerKey) {
+    if (!providerKey || !/^[a-z0-9_-]+$/.test(providerKey)) {
       toast({
         title: "Error",
         description: "Missing provider parameter",
@@ -135,6 +140,7 @@ function OAuthConnectContent() {
     return null;
   }
 
+  const Mark = accountBrand(provider.providerKey)?.icon;
   const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
   const permissions = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes;
   const pending = permissions.some((scope) => provider.pendingScopes?.includes(scope));
@@ -144,10 +150,7 @@ function OAuthConnectContent() {
 
   return (
     <AuthShell>
-      {provider.logoUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={provider.logoUrl} alt="" className="mb-4 h-10 w-10 rounded-[10px]" />
-      )}
+      {Mark && <Mark size={40} className="mb-4 dark:!invert-0" />}
       <AuthTitle description="Choose which actions each agent can use. Disconnect at any time in Studio → Tools.">
         Connect {toolLabel || provider.displayName}
       </AuthTitle>
@@ -158,6 +161,12 @@ function OAuthConnectContent() {
       )}
       {error && (
         <p className="mb-4 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700" role="alert">{error}</p>
+      )}
+      {provider.providerKey === "hubspot_mcp" && (
+        <p className="mb-5 text-sm leading-6 text-stone-700">
+          Select your portal on HubSpot. Check the optional permissions before connecting.
+          Clear any preselected access you don’t need. These choices can affect other users in the account.
+        </p>
       )}
       {scopes.length > 0 && (
         <>

@@ -20,10 +20,13 @@ import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
+import { SocialAccount } from "@/components/tools/catalog/social-account";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
 import type { CreateMcpServerRequest } from "@/types/mcp";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
+import { setupNames, type Setup } from "@/lib/tools/connector-setup";
+import { connectorBrand } from "@/lib/brand-icons";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
@@ -197,13 +200,14 @@ function ToolRow({
 }
 
 function McpQuickConnectDialog({
-  item, agents, onClose,
+  item, agents, onClose, initialAgentId,
 }: {
+  initialAgentId?: string;
   item: ToolCatalogItem;
   agents: ToolCatalogItem[];
   onClose: () => void;
 }) {
-  const [agentId, setAgentId] = useState("");
+  const [agentId, setAgentId] = useState(initialAgentId ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const { toast } = useToast();
@@ -342,9 +346,22 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
   );
 }
 
-function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents: ToolCatalogItem[] }) {
-  const [agentId, setAgentId] = useState("");
-  const account = <ScopePermissions item={item} returnUrl="/studio/tools" title="Account permissions" />;
+function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCatalogItem; agents: ToolCatalogItem[]; initialAgentId?: string }) {
+  const [agentId, setAgentId] = useState(initialAgentId ?? "");
+  if (["oauth:x", "oauth:instagram"].includes(item.id)) {
+    return (
+      <div className="space-y-3">
+        <Label htmlFor="social-agent">Agent</Label>
+        <select id="social-agent" value={agentId} onChange={event => setAgentId(event.target.value)}
+          className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm">
+          <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
+          {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+        </select>
+        {agentId && <SocialAccount key={agentId} agentId={agentId} provider={item.authProviderKey!} />}
+      </div>
+    );
+  }
+  const account = <ScopePermissions item={item} returnUrl={initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
   if (!item.tools?.length && !hubspot) return account;
   return (
@@ -371,12 +388,14 @@ function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents
 }
 
 function ToolDetailsDialog({
+  initialAgentId,
   item,
   agents,
   open,
   onOpenChange,
   onAction,
 }: {
+  initialAgentId?: string;
   item: ToolCatalogItem | null;
   agents: ToolCatalogItem[];
   open: boolean;
@@ -410,7 +429,7 @@ function ToolDetailsDialog({
           <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
 
           {isOauth ? (
-            <AccountAndAgentAccess key={item.id} item={item} agents={agents} />
+            <AccountAndAgentAccess key={item.id} item={item} agents={agents} initialAgentId={initialAgentId} />
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant="secondary" className="text-xs">
@@ -452,6 +471,42 @@ function ToolDetailsDialog({
   );
 }
 
+/** The same Studio dialogs are mounted only after a person opens the card.
+ * No account details, credentials or decisions flow back to the chat. */
+export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
+  const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const Icon = connectorBrand(catalogId)?.icon ?? PlugZap;
+  async function open() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const response = await desktopApiFetch("/api/tools/catalog", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const { items }: { items: ToolCatalogItem[] } = await response.json();
+      const item = items.find(row => row.id === catalogId && (row.connectionMode === "oauth" || row.mcpTemplate));
+      const agents = items.filter(row => row.agent?.agentId);
+      if (!item || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
+      setState({ item, agents });
+    } catch { setFailed(true); } finally { setBusy(false); }
+  }
+  const close = () => setState(undefined);
+  return (
+    <div className="not-prose my-2">
+      <Button type="button" variant="outline" disabled={busy} onClick={() => void open()} className="h-10 gap-2 rounded-xl">
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Icon size={18} />}
+        Set up {setupNames[catalogId]} <ChevronRight className="size-4 text-muted-foreground" />
+      </Button>
+      {failed && <p role="alert" className="mt-1 text-xs">Check the agent and your access in <a className="underline" href="/studio/tools">Studio Tools</a>.</p>}
+      {state && (state.item.mcpTemplate
+        ? <McpQuickConnectDialog {...state} initialAgentId={agentId} onClose={close} />
+        : <ToolDetailsDialog {...state} initialAgentId={agentId} open onOpenChange={open => !open && close()} onAction={close} />)}
+    </div>
+  );
+}
+
 export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
   const router = useRouter();
   const { mode } = useWorkspaceMode();
@@ -477,6 +532,15 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Failed to load catalog");
       setItems(data.items ?? []);
+      const id = new URLSearchParams(window.location.search).get("app");
+      if (id && Object.hasOwn(setupNames, id) && !local) {
+        const selected = data.items?.find((row: ToolCatalogItem) => row.id === id);
+        if (selected?.mcpTemplate) setQuickConnectItem(selected);
+        else if (selected?.connectionMode === "oauth") setDetailsItem(selected);
+        const url = new URL(window.location.href);
+        url.searchParams.delete("app");
+        window.history.replaceState(window.history.state, "", url);
+      }
     } catch (error: any) {
       toast({
         title: "Could not load tools",

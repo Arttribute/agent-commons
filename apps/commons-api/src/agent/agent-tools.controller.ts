@@ -100,6 +100,15 @@ export class AgentToolsController {
       throw new BadRequestException(`Agent "${agentId}" not found`);
     }
 
+    // A setup request can never be shadowed by an MCP or custom tool. Pass
+    // only the fixed identifier and optional target, never arbitrary arguments.
+    if (functionName === 'prepareConnector') {
+      const ownerId = await this.sessionOwner(metadata, agent);
+      return this.commonToolService.prepareConnector({
+        connector: args?.connector, targetAgentId: args?.targetAgentId,
+      }, { agentId, ownerId });
+    }
+
     // Initialize execution logging
     const startTime = Date.now();
     let executionLogId: string | null = null;
