@@ -289,7 +289,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
       <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
         <div ref={dockRef} />
         <p className="text-center text-xs tabular-nums text-muted-foreground">
-          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · Uses credits{!saveError && " · Transcript saved in chat"}
+          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · {voice.externalVoice ? "Uses Realtime and speech credits" : "Uses credits"}{!saveError && " · Saves to this chat"}
         </p>
       </div>
     </section>

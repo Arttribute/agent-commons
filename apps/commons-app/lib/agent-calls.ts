@@ -30,6 +30,7 @@ export async function startAgentCall({ agentId, sdp, channel, sessionId, project
     return { ticket: data };
   } catch (error) {
     if (error instanceof CommonsError) {
+      if (error.status === 400 && error.message.includes("ElevenLabs")) return { error: "This ElevenLabs voice is unavailable. Choose another voice in the agent’s profile." };
       if (error.status === 402) return { error: "You need more credits for live voice." };
       if (error.status === 403) return { error: "Hands-free mode is available for agents you own." };
       if (error.status === 404) return { error: "This chat or project is no longer available." };

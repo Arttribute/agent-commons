@@ -78,7 +78,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAgentSkills } from "@/hooks/use-skills";
 import { notifyAgentsChanged } from "@/hooks/use-agents";
 import { ModelField } from "@/components/agents/model-field";
-import { MediaDefaultsFields } from "@/components/agents/media-defaults";
+import { AgentVoicePicker, MediaDefaultsFields } from "@/components/agents/media-defaults";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useAgentWallet, useWalletActivity } from "@/hooks/use-wallet";
 import { walletNetwork } from "@/lib/wallet-networks";
@@ -389,6 +389,11 @@ export function SetupView({
                   }
                 />
               </div>
+              {part === "profile" && mode !== "private-local" && (
+                <AgentVoicePicker value={form} disabled={!isOwner}
+                  copilot={agent.isSystemManaged && agent.isDefault}
+                  onChange={(voice) => setForm((current) => ({ ...current, ...voice }))} />
+              )}
               <div className="grid gap-1.5">
                 <Label>Description</Label>
                 <Textarea
@@ -692,6 +697,7 @@ export function SetupView({
             {show("model") && (
               <div className="mt-6">
                 <MediaDefaultsFields
+                  copilot={agent.isSystemManaged && agent.isDefault}
                   local={mode === "private-local"}
                   disabled={!isOwner}
                   value={{ ttsProvider: form.ttsProvider, ttsVoice: form.ttsVoice, mediaModels: form.mediaModels }}

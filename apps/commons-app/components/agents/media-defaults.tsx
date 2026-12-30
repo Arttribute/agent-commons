@@ -3,7 +3,7 @@
 // The voice an agent speaks with and the models it uses for pictures, video,
 // speech and music. "Automatic" leaves the choice to Agent Commons.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -29,25 +29,26 @@ const localOptions: Partial<Record<Kind, Option[]>> = {
 };
 const titled = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
-async function voicesFrom(provider: string): Promise<Option[]> {
-  const response = await fetch(`/api/tts/voices?provider=${provider}`);
-  if (!response.ok) return [];
+async function voicesFrom(provider: string, signal: AbortSignal): Promise<Option[]> {
+  const response = await fetch(`/api/tts/voices?provider=${provider}`, { signal });
+  if (!response.ok) throw new Error("Could not load voices");
   const { data } = (await response.json()) as { data?: Option[] };
   return (data ?? []).map((voice) => ({ id: `${provider}/${voice.id}`, name: titled(voice.name) }));
 }
 
-function Choice({ id, label, value, groups, disabled, onChange }: {
+function Choice({ id, label, value, groups, disabled, onChange, automatic = "Automatic", fallback }: {
   id: string; label: string; value: string; groups: { label?: string; options: Option[] }[]; disabled?: boolean; onChange: (value: string) => void;
+  automatic?: string; fallback?: string;
 }) {
   const known = !value || groups.some((group) => group.options.some((option) => option.id === value));
   return (
     <div className="grid min-w-0 gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value || AUTOMATIC} disabled={disabled} onValueChange={(next) => onChange(next === AUTOMATIC ? "" : next)}>
-        <SelectTrigger id={id} className="rounded-lg"><SelectValue /></SelectTrigger>
+        <SelectTrigger id={id} className="min-w-0 rounded-lg [&>span]:truncate"><SelectValue /></SelectTrigger>
         <SelectContent className="max-h-80">
-          <SelectItem value={AUTOMATIC}>Automatic</SelectItem>
-          {!known && <SelectItem value={value}>{value.split(/[:/]/).pop()}</SelectItem>}
+          <SelectItem value={AUTOMATIC}>{automatic}</SelectItem>
+          {!known && <SelectItem value={value}>{fallback ?? value.split(/[:/]/).pop()}</SelectItem>}
           {groups.filter((group) => group.options.length > 0).map((group) => (
             <SelectGroup key={group.label ?? "all"}>
               {group.label && <SelectLabel>{group.label}</SelectLabel>}
@@ -60,11 +61,63 @@ function Choice({ id, label, value, groups, disabled, onChange }: {
   );
 }
 
-export function MediaDefaultsFields({ value, onChange, disabled, local }: {
-  value: MediaDefaults; onChange: (value: MediaDefaults) => void; disabled?: boolean; local?: boolean;
+export type VoicePreference = Pick<MediaDefaults, "ttsProvider" | "ttsVoice">;
+
+export function AgentVoicePicker({ value, onChange, disabled, copilot }: {
+  value: VoicePreference; onChange: (value: VoicePreference) => void; disabled?: boolean; copilot?: boolean;
+}) {
+  const id = useId();
+  const [voices, setVoices] = useState<{ builtIn: Option[]; elevenLabs: Option[] }>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setFailed(false);
+    void Promise.allSettled(["openai", "elevenlabs"].map((provider) => voicesFrom(provider, abort.signal)))
+      .then(([builtIn, elevenLabs]) => {
+        if (abort.signal.aborted) return;
+        setVoices({
+          builtIn: builtIn.status === "fulfilled" ? builtIn.value : [],
+          elevenLabs: elevenLabs.status === "fulfilled" ? elevenLabs.value : [],
+        });
+        setFailed(builtIn.status === "rejected" || elevenLabs.status === "rejected");
+      });
+    return () => abort.abort();
+  }, [attempt]);
+
+  const selected = value.ttsVoice ? `${value.ttsProvider || "openai"}/${value.ttsVoice}` : "";
+  const missing = !failed && voices && selected.startsWith("elevenlabs/") && !voices.elevenLabs.some(({ id }) => id === selected);
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <Choice id={id} label="Voice" disabled={disabled || !voices}
+        automatic={copilot ? "Automatic · Meridian" : "Automatic · Marin"}
+        value={selected}
+        fallback={!voices ? "Loading voices…" : value.ttsProvider === "elevenlabs" ? "Saved ElevenLabs voice" : undefined}
+        groups={[
+          { label: "Built in", options: voices?.builtIn ?? [] },
+          { label: "ElevenLabs · extra speech credits", options: voices?.elevenLabs ?? [] },
+        ]}
+        onChange={(choice) => {
+          const [provider, voice] = choice.split("/");
+          onChange({ ttsProvider: provider || "", ttsVoice: voice || "" });
+        }}
+      />
+      {missing ? (
+        <p className="text-xs text-destructive">This voice is unavailable. Choose another voice to use hands-free mode.</p>
+      ) : selected.startsWith("elevenlabs/") && (
+        <p className="text-xs text-muted-foreground">ElevenLabs reads replies aloud and uses extra speech credits.</p>
+      )}
+      {failed && <button type="button" className="w-fit text-xs underline" onClick={() => retry(attempt + 1)}>
+        Some voices didn’t load. Retry
+      </button>}
+    </div>
+  );
+}
+
+export function MediaDefaultsFields({ value, onChange, disabled, local, copilot }: {
+  value: MediaDefaults; onChange: (value: MediaDefaults) => void; disabled?: boolean; local?: boolean; copilot?: boolean;
 }) {
   const [models, setModels] = useState<Partial<Record<Kind, Option[]>>>(local ? localOptions : {});
-  const [voices, setVoices] = useState<{ builtIn: Option[]; elevenLabs: Option[] }>({ builtIn: [], elevenLabs: [] });
 
   useEffect(() => {
     let left = false;
@@ -83,17 +136,11 @@ export function MediaDefaultsFields({ value, onChange, disabled, local }: {
           ])));
         })
         .catch(() => undefined);
-      void Promise.all(["openai", "elevenlabs"].map((provider) => voicesFrom(provider).catch(() => [])))
-        .then(([builtIn, elevenLabs]) => { if (!left) setVoices({ builtIn, elevenLabs }); });
     }
     return () => { left = true; };
   }, [local]);
 
   const pickModel = (key: Kind, model: string) => onChange({ ...value, mediaModels: { ...value.mediaModels, [key]: model } });
-  const pickVoice = (voice: string) => {
-    const [provider, ...name] = voice.split("/");
-    onChange({ ...value, ttsProvider: voice ? provider : "", ttsVoice: name.join("/") });
-  };
 
   return (
     <section aria-labelledby="media-defaults" className="grid gap-3 border-t border-border pt-5">
@@ -103,14 +150,8 @@ export function MediaDefaultsFields({ value, onChange, disabled, local }: {
       </h3>
       <div className="grid gap-3 sm:grid-cols-2">
         {!local && (
-          <Choice
-            id="agent-voice"
-            label="Voice"
-            disabled={disabled}
-            value={value.ttsVoice ? `${value.ttsProvider || "openai"}/${value.ttsVoice}` : ""}
-            groups={[{ label: voices.elevenLabs.length ? "Built in" : undefined, options: voices.builtIn }, { label: "ElevenLabs", options: voices.elevenLabs }]}
-            onChange={pickVoice}
-          />
+          <AgentVoicePicker value={value} copilot={copilot} disabled={disabled}
+            onChange={(voice) => onChange({ ...value, ...voice })} />
         )}
         {(local ? localFields : cloudFields).map(({ key, label }) => (
           <Choice key={key} id={`agent-${key}`} label={label} disabled={disabled} value={value.mediaModels[key] ?? ""} groups={[{ options: models[key] ?? [] }]} onChange={(model) => pickModel(key, model)} />
