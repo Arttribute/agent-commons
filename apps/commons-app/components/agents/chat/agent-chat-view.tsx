@@ -23,6 +23,7 @@ import { localAgentToCommon } from "@/lib/local-agent-adapter";
 import { normalizePrincipalId } from "@/lib/principal-id";
 import { shortTime } from "@/lib/short-time";
 import { createChat } from "@/lib/start-chat";
+import { useChatLaunchStore } from "@/stores/chat-launch-store";
 import { cn } from "@/lib/utils";
 import type { CommonAgent } from "@/types/agent";
 import { AgentDetailsPanel, type DetailsTab } from "./agent-details-panel";
@@ -500,10 +501,15 @@ function NewAgentChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const launch = async (value: ComposerLaunch) => {
+  const launch = async (value: ComposerLaunch, existingSessionId?: string) => {
     if (sending) return;
     setSending(value);
     try {
+      if (existingSessionId) {
+        useChatLaunchStore.getState().setLaunch(existingSessionId, value);
+        onCreated(existingSessionId);
+        return;
+      }
       onCreated(await createChat({ agentId: agent.agentId, projectId: projectId ?? undefined, launch: value }));
     } catch (cause) {
       setInputText(value.text);
@@ -519,7 +525,9 @@ function NewAgentChat({
       agentId={agent.agentId}
       sessionId=""
       userId={userAddress}
-      onLaunch={(value) => void launch(value)}
+      projectId={projectId ?? undefined}
+      onSessionCreated={onCreated}
+      onLaunch={launch}
       isLoadingSession={Boolean(sending)}
       pendingLaunch={sending}
       composerVariant="compact"

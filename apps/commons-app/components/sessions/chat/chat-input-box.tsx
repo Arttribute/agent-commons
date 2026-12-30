@@ -1,7 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { HandsFreeButton, VoiceRecap, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
+import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
 import { useEffect, useRef, useState } from "react";
 import { ComposerSurface } from "@agent-commons/ui";
@@ -179,7 +179,7 @@ export default function ChatInputBox({
    * Knowledge Spaces to this callback instead of streaming inline. Used by
    * launchers that open the new chat in its session view.
    */
-  onLaunch?: (launch: ComposerLaunch) => void;
+  onLaunch?: (launch: ComposerLaunch, existingSessionId?: string) => void;
   /** Auto-send this launch once on mount (the destination of a launcher). */
   initialLaunch?: ComposerLaunch | null;
   onInitialLaunchSent?: () => void;
@@ -732,6 +732,7 @@ export default function ChatInputBox({
   const showSend = !handsFreeAgent || Boolean(inputText.trim() || attachments.length || isLoading);
   const handsFree = handsFreeAgent && (
     <HandsFreeButton agent={handsFreeAgent} agentId={agentId} sessionId={voiceSessionId ?? sessionId}
+      projectId={projectId} onSaved={sessionId ? undefined : onSessionCreated}
       primary={!showSend} disabled={!!isLoading || isUploading || outOfCredits} />
   );
 
@@ -818,12 +819,13 @@ export default function ChatInputBox({
 
     // A typed message (including files and tools) is a normal text turn.
     // Release the mic and settle voice before handing it to the chat.
-    dock?.leave();
+    const runSessionId = dock ? await dock.leave(true) : sessionId;
+    if (runSessionId === false) return;
     const userMessage = baseText || "Please review the attached file(s).";
 
     if (isRunning && !onLaunch) {
       if (steerInFlightRef.current || !baseText || sendAttachments.length) return;
-      const targetId = sessionId || activeRunSessionRef.current;
+      const targetId = runSessionId || activeRunSessionRef.current;
       if (!targetId) { setSteerError("Wait for the conversation to start, then send your prompt."); return; }
       steerInFlightRef.current = true;
       setSteerError(null);
@@ -860,7 +862,7 @@ export default function ChatInputBox({
         webSearchEnabled,
         mcpServerIds,
         workspaceRoot: workspaceRemoved ? null : desktopWorkspace ?? undefined,
-      });
+      }, runSessionId || undefined);
       setInputText("");
       setAttachments([]);
       onSent?.();
@@ -890,8 +892,9 @@ export default function ChatInputBox({
     accumulatedRef.current = "";
     runningToolActivitiesRef.current.clear();
     activityArgsRef.current.clear();
-    activeRunSessionRef.current = sessionId;
-    markRunning(sessionId);
+    if (runSessionId && !sessionId) onSessionCreated?.(runSessionId);
+    activeRunSessionRef.current = runSessionId;
+    markRunning(runSessionId);
     onSent?.();
 
     addMessage({
@@ -903,7 +906,7 @@ export default function ChatInputBox({
         knowledgeSpaceIds: selectedKnowledgeSpaceIds,
       },
       timestamp: new Date().toISOString(),
-    }, sessionId);
+    }, runSessionId);
 
     // Placeholder for the streaming AI message
     addMessage({
@@ -912,18 +915,18 @@ export default function ChatInputBox({
       metadata: {},
       timestamp: new Date().toISOString(),
       isStreaming: true,
-    }, sessionId);
+    }, runSessionId);
 
     const runWorkspace = launched?.workspaceRoot !== undefined ? launched.workspaceRoot : workspaceRemoved ? null : desktopWorkspace;
     const runKnowledgeMode = launched?.knowledgeMode ?? knowledgeMode;
-    if (!local && sessionId) localStorage.setItem(`commons-chat-context:${sessionId}`, JSON.stringify({ workspaceRoot: runWorkspace, knowledgeMode: runKnowledgeMode, spaceIds: selectedKnowledgeSpaceIds }));
+    if (!local && runSessionId) localStorage.setItem(`commons-chat-context:${runSessionId}`, JSON.stringify({ workspaceRoot: runWorkspace, knowledgeMode: runKnowledgeMode, spaceIds: selectedKnowledgeSpaceIds }));
     try {
       const cliContext = !local
-        ? await window.agentCommonsDesktop?.getToolContext(runWorkspace, sessionId)
+        ? await window.agentCommonsDesktop?.getToolContext(runWorkspace, runSessionId)
         : null;
       await stream({
         agentId,
-        sessionId,
+        sessionId: runSessionId,
         uiContext: !local && window.agentCommonsDesktop
           ? { ...uiContext, desktopMode: "cloud" }
           : uiContext,
@@ -941,7 +944,7 @@ export default function ChatInputBox({
         provenance,
         cliContext: cliContext ?? undefined,
         localWorkspaceRoot: runWorkspace,
-        projectId: sessionId ? undefined : projectId,
+        projectId: runSessionId ? undefined : projectId,
       });
     } finally {
       sendInFlightRef.current = false;
@@ -1430,7 +1433,6 @@ export default function ChatInputBox({
         </div>
       )}
       {headerSlot}
-      {!dock && handsFreeAgent && <VoiceRecap agentId={agentId} sessionId={voiceSessionId ?? sessionId} name={handsFreeAgent.name} />}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {attachments.map((attachment) => (
@@ -1527,7 +1529,7 @@ export default function ChatInputBox({
                   handleSend();
                 }
               }}
-              disabled={disabled || launching}
+              disabled={disabled || launching || dock?.saving}
               className="h-9 max-h-40 min-h-9 min-w-0 flex-1 rounded-none px-1.5 py-2 leading-5"
             />
             {!dock && <>
@@ -1555,6 +1557,7 @@ export default function ChatInputBox({
               busy={Boolean((isLoading && !isRunning) || isUploading)}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full p-0"
               disabled={
+                dock?.saving ||
                 (!inputText.trim() && uploadedAttachments.length === 0) ||
                 (isLoading && !isRunning) ||
                 (isRunning && !inputText.trim()) ||

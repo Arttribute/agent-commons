@@ -1,20 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatLines, nearLatest, voiceContext, voiceLines } from "./voice-transcript.ts";
+import { chatLines, nearLatest, withVoiceMessages, voiceLines } from "./voice-transcript.ts";
 
-test("hands-free mode keeps chat scrollback and sends only recent bounded conversational text", () => {
+test("hands-free mode keeps conversational scrollback", () => {
   const messages = [
     { role: "system", content: "private" }, { role: "tool", content: "tool result" },
     { role: "ai", content: { file: "doc" } }, { role: "user", content: "  " },
-    { role: "human", content: " hello " }, { role: "ai", content: "hi" },
+    { role: "human", content: " hello " },
+    { role: "ai", content: [{ type: "text", text: "hi" }, { type: "tool_use", text: "ignore" }] },
   ];
   const lines = chatLines(messages);
   assert.deepEqual(lines, [{ role: "user", text: "hello" }, { role: "assistant", text: "hi" }]);
-  const long = [...Array(6).fill(lines).flat(), { role: "user", text: "a".repeat(2400) }];
-  const context = voiceContext(long);
-  assert.equal(context.length, 10);
-  assert.equal(context.at(-1).text.length, 2000);
-  assert.equal(long.at(-1).text.length, 2400);
+});
+
+test("typed and spoken turns are one ordered history even after a refresh or a repeated close", () => {
+  const typed = { role: "human", content: "Continue" };
+  const spoken = ["human", "ai"].map((role) => ({ role, content: "Continue", metadata: { voiceCallId: "A" } }));
+  const history = withVoiceMessages([typed], spoken);
+  assert.deepEqual(history, [typed, ...spoken]);
+  assert.equal(withVoiceMessages(history, spoken), history);
+  const resumed = withVoiceMessages([...history, typed], [{ ...spoken[0], metadata: { voiceCallId: "B" } }]);
+  assert.deepEqual(chatLines(resumed).map((line) => line.role), ["user", "user", "assistant", "user", "user"]);
 });
 
 test("blocked captions stay out of the transcript and interrupted replies are marked", () => {

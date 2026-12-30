@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ChatInputBox, { type ComposerLaunch } from "@/components/sessions/chat/chat-input-box";
 import { beginChat } from "@/lib/start-chat";
+import { useChatLaunchStore } from "@/stores/chat-launch-store";
 import { AgentSidebarSwitcher } from "@/components/studio/agent-sidebar-switcher";
 import { useAgentContext } from "@/context/AgentContext";
 import { normalizeConversationStarters } from "@/lib/conversation-starters";
@@ -104,7 +105,13 @@ export function StudioAgentLauncher({
   // while the session is created in the background. A message sent before an
   // agent is chosen goes out as soon as one is.
   const queuedLaunchRef = useRef<ComposerLaunch | null>(null);
-  const handleLaunch = (launch: ComposerLaunch) => {
+  const openChat = (sessionId: string) => router.push(`/sessions/${encodeURIComponent(sessionId)}`);
+  const handleLaunch = (launch: ComposerLaunch, existingSessionId?: string) => {
+    if (existingSessionId) {
+      useChatLaunchStore.getState().setLaunch(existingSessionId, launch, selectedAgent ?? undefined);
+      openChat(existingSessionId);
+      return;
+    }
     if (!selectedAgent) {
       queuedLaunchRef.current = launch;
       return;
@@ -133,6 +140,8 @@ export function StudioAgentLauncher({
         agentId={selectedAgentId}
         sessionId=""
         userId={userAddress}
+        projectId={projectId ?? chosenProjectId ?? undefined}
+        onSessionCreated={openChat}
         onLaunch={handleLaunch}
         placeholder={
           placeholder ??
