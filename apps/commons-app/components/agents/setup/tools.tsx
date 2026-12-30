@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, Loader2 } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { canUseAction } from "@/lib/agent-setup";
 import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { Input } from "@/components/ui/input";

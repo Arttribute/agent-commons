@@ -551,9 +551,12 @@ export default function SessionInterfaceImproved({
         resource: { setupStep, setupStyle: "guided" },
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       } : uiContext}
-      externalPrompt={composerPrompt}
+      externalPrompt={composerPrompt?.setupOnly && !setupStep ? null : composerPrompt}
       headerSlot={composerHeader}
-      onSent={onComposerSent}
+      onSent={() => {
+        if (composerPrompt?.setupOnly) setComposerPrompt(null);
+        onComposerSent?.();
+      }}
       localContext={setupStep ? localSetupHelp(setupStep) : composerLocalContext}
       placeholder={setupStep ? {
         purpose: "What should I do?",
