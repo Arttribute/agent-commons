@@ -8,7 +8,7 @@ import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { notifySessionsChanged } from "@/hooks/sessions/use-user-sessions";
 import { callLabels, useLiveCall } from "@/hooks/use-live-call";
 import { startAgentCall, endAgentCall } from "@/lib/agent-calls";
-import { defaultLook, handsFreeView, portrait, readLook } from "@/lib/agent-look";
+import { defaultLook, portrait, readLook } from "@/lib/agent-look";
 import { chatLines, nearLatest, withVoiceMessages, voiceLines, type VoiceLine } from "@/lib/voice-transcript";
 import { cn } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
@@ -258,7 +258,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
       <div className="flex h-[51%] min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3">
         <div className="flex h-[66%] max-h-[14.5rem] w-full max-w-[18rem] items-center justify-center">
           {photo ? <AgentAvatar agentId={agentId} name={agent.name} src={photo} size={130} className="!h-auto max-h-full max-w-full aspect-square" />
-            : <CharacterCanvas look={look} view={handsFreeView(look)} stage={voice.stage} voice />}
+            : <CharacterCanvas look={look} stage={voice.stage} voice />}
         </div>
         <div className="flex max-w-full items-center gap-2 text-sm">
           <span className="truncate font-medium">{agent.name}</span>

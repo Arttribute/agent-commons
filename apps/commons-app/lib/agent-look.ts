@@ -16,17 +16,17 @@ export type Character = {
   bolts: boolean;
   finish: "clay" | "flat";
   tempo: "calm" | "steady" | "quick";
-  voiceView?: "face" | "body";
+  view?: "face" | "body";
 };
 
-export function handsFreeView(look: Character) {
-  return look.voiceView ?? (look.preset === "suit" ? "body" : "face");
+export function avatarView(look: Character) {
+  return look.view ?? (look.preset === "suit" ? "body" : "face");
 }
 
-/** An optional last fragment field travels with the agent across devices.
- * The still image URL and the normal chat avatar stay the same. */
+/** The last field used to select the hands-free view only. Keep the same
+ * format so existing choices apply across the app without a migration. */
 export function faceUrl(look: Character) {
-  return encodeFace(look) + (look.voiceView ? `-${look.voiceView}` : "");
+  return encodeFace(look) + (look.view ? `-${look.view}` : "");
 }
 
 export function presetLook(preset: LookPreset): Character {
@@ -88,13 +88,13 @@ export function readLook(url?: string | null): Character | undefined {
   const [image, value, extra] = url.split("#v1-");
   if (!value || extra !== undefined) return;
   const parts = value.split("-");
-  const [preset, face, paper, accent, glasses, decoration, bolts, finish, tempo, voiceView] = parts;
-  if (parts.length !== 9 && !(parts.length === 10 && (voiceView === "face" || voiceView === "body"))) return;
+  const [preset, face, paper, accent, glasses, decoration, bolts, finish, tempo, view] = parts;
+  if (parts.length !== 9 && !(parts.length === 10 && (view === "face" || view === "body"))) return;
   if (image !== still(preset, face) || !characters.some((x) => x === preset) || !faces.some((x) => x === face)
     || ![paper, accent].every((color) => /^[a-f\d]{6}$/i.test(color))
     || !["none", "square", "shades"].includes(glasses) || !["none", "halo", "horns"].includes(decoration)
     || !["0", "1"].includes(bolts) || !["clay", "flat"].includes(finish) || !["calm", "steady", "quick"].includes(tempo)) return;
-  return { preset, face, paper: "#" + paper, accent: "#" + accent, glasses, decoration, bolts: bolts === "1", finish, tempo, ...(voiceView ? { voiceView } : {}) } as Character;
+  return { preset, face, paper: "#" + paper, accent: "#" + accent, glasses, decoration, bolts: bolts === "1", finish, tempo, ...(view ? { view } : {}) } as Character;
 }
 
 export function portrait(src?: string | null) {

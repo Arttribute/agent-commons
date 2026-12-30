@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { CharacterCanvas } from "@/components/agents/character";
-import { LookControls, labelOf } from "@/components/agents/look-controls";
+import { AvatarViewPicker, LookControls, labelOf } from "@/components/agents/look-controls";
 import { Button } from "@/components/ui/button";
 import { faceUrl, newAgentLook, portrait, readLook, type Character } from "@/lib/agent-look";
 import { stillImage, uploadPortrait } from "@/lib/agent-portrait";
@@ -76,17 +76,13 @@ export function SetupAppearance({
             {photo ? (
               <AgentAvatar src={photo} name={agent.name} size={80} />
             ) : (
-              <CharacterCanvas
-                look={look}
-                interactive
-                view={section === "character" || look.preset === "suit" ? "body" : "face"}
-              />
+              <CharacterCanvas look={look} interactive />
             )}
           </div>
           <div className="min-w-0">
             <p className="truncate font-medium">{agent.name}</p>
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
-              {photo ? "Static image, including in calls" : "Animated in chat and calls"}
+              {photo ? "Static image everywhere" : "Animated in chat and hands-free mode"}
             </p>
             <input
               ref={input}
@@ -120,10 +116,11 @@ export function SetupAppearance({
               setError("");
             }}
           >
-            Use an animated face
+            Use an animated avatar
           </Button>
         ) : (
           <>
+            <AvatarViewPicker look={look} onChange={setLook} />
             <div role="group" aria-label="Appearance options" className="flex gap-1 rounded-full bg-muted p-1">
               {sections.map((key) => (
                 <button
@@ -138,7 +135,7 @@ export function SetupAppearance({
                   )}
                   onClick={() => setSection(key)}
                 >
-                  {labelOf(key)}
+                  {key === "face" ? "Features" : labelOf(key)}
                 </button>
               ))}
             </div>
