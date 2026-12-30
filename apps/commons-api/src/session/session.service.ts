@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   forwardRef,
   Inject,
   Injectable,
@@ -19,6 +20,7 @@ import { first } from 'lodash';
 import { inArray } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { EncryptionService } from '~/modules/encryption';
+import { recordSetupReply } from './agent-setup';
 import { commonsSessionPredicate } from './session-visibility';
 
 const sessionSummaryColumns = {
@@ -238,6 +240,22 @@ export class SessionService {
       childSessions: childSessions || [],
       spaces: spaceDetails || [],
     };
+  }
+
+  /** Preserve the setup transcript across refreshes, OAuth redirects and devices. */
+  public async answerSetup(id: string, owner: string, input: unknown) {
+    const sessions = schema.session;
+    const owned = and(eq(sessions.sessionId, id), eq(sessions.initiator, owner.toLowerCase()));
+    const row = await this.db.query.session.findFirst({ where: owned, columns: { query: true } });
+    if (!row?.query) throw new NotFoundException('Setup chat not found');
+    const { metadata } = row.query;
+    const replies = recordSetupReply(metadata?.agentSetup, input);
+    const [updated] = await this.db.update(sessions)
+      .set({ query: { ...row.query, metadata: { ...metadata, agentSetup: replies } }, updatedAt: new Date() })
+      .where(and(owned, eq(sessions.query, row.query)))
+      .returning({ sessionId: sessions.sessionId });
+    if (!updated) throw new ConflictException('Setup changed in another tab. Reload this chat.');
+    return replies;
   }
 
   public async updateSession(props: {
