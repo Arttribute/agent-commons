@@ -259,7 +259,6 @@ export default function AgentOutput({
             isStreaming={Boolean(isStreaming)}
             hasContent={Boolean(content)}
           />
-          {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {mode !== "private-local" && !isStreaming && resourceApprovals.map((change) => <ResourceApprovalCard key={change.changeId} change={change} onApproved={onResourcesApproved} />)}
           {hasComputerUse && (
             <MiniComputer
@@ -404,6 +403,7 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {!isStreaming && <ResultCalendar events={calendarItems} />}
           {entities.map((entity) => (
             <EntityCard key={entity.key} entity={entity} />
