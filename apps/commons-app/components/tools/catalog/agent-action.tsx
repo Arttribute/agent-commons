@@ -60,7 +60,7 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
         </div>
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground" id={group + "-hint"}>
-        {blocked ? "Grant account access above to use this action." : hint}
+        {blocked ? "Grant account access to use this action." : hint}
       </p>
     </fieldset>
   );
