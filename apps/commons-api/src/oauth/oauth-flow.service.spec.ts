@@ -34,6 +34,7 @@ describe('OAuthFlowService X OAuth', () => {
     consumeState: jest.fn().mockResolvedValue({
       ownerId: 'user-1',
       providerId: 'provider-x',
+      socialAgentId: 'agent-1',
       redirectUri: 'https://staging.agentcommons.io/api/oauth/callback/x',
       requestedScopes: [
         'tweet.read',
@@ -60,10 +61,19 @@ describe('OAuthFlowService X OAuth', () => {
     global.fetch = originalFetch;
   });
 
+  it('reserves write consent for a dedicated agent profile', async () => {
+    await expect(service.initiateFlow({
+      userId: 'user-1', providerKey: 'x', requestedScopes: ['tweet.write'],
+      redirectUri: 'https://staging.agentcommons.io/api/oauth/callback/x',
+    })).rejects.toThrow();
+    expect(stateService.createState).not.toHaveBeenCalled();
+  });
+
   it('creates an X authorization URL with PKCE and offline access', async () => {
     const result = await service.initiateFlow({
       userId: 'user-1',
       providerKey: 'x',
+      socialAgentId: 'agent-1',
       requestedScopes: [
         'tweet.read',
         'tweet.write',
@@ -121,6 +131,7 @@ describe('OAuthFlowService X OAuth', () => {
     expect(body.has('client_secret')).toBe(false);
     expect(connectionService.createConnection).toHaveBeenCalledWith(
       expect.objectContaining({
+        ownerType: 'agent', ownerId: 'agent-1', providerMetadata: { socialOwner: 'user-1' },
         providerUserId: '42',
         providerUserName: 'agentcommons',
         refreshToken: 'refresh',

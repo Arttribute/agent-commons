@@ -1,3 +1,4 @@
+import type { SetupConnector } from '~/agent/copilot-connectors';
 import { createHash } from "node:crypto";
 import { posix } from 'node:path';
 import {
@@ -78,6 +79,17 @@ type ToolExecutionMetadata = {
 };
 
 export interface CommonTool {
+  /**
+   * Prepare the secure Studio setup card for an app, channel or social account.
+   * Use only when the owner asks to connect or manage a service. Omit
+   * targetAgentId to let the user choose, or use a real agent ID from
+   * listCommonsResources. Never request tokens, webhook URLs or codes.
+   */
+  prepareConnector(props: {
+    connector: SetupConnector;
+    targetAgentId?: string;
+  }): Promise<Record<string, unknown>>;
+
   /**
    * Inspect the calling Commons Copilot owner's platform resources before
    * designing or changing account state.
@@ -1393,6 +1405,14 @@ export class CommonToolService {
     if (!metadata?.ownerId || metadata.ownerId === owner.principalId) return owner;
     return { principalId: metadata.ownerId, workspaceId: null };
   }
+  async prepareConnector(
+    props: { connector: SetupConnector; targetAgentId?: string },
+    metadata?: ToolExecutionMetadata,
+  ) {
+    if (!metadata?.agentId || !metadata.ownerId) throw new BadRequestException('Use a private owner chat.');
+    return this.copilot.prepareConnector(metadata.agentId, metadata.ownerId, props.connector, props.targetAgentId);
+  }
+
   async listCommonsResources(
     props: {
       resourceTypes?: Array<

@@ -1120,3 +1120,45 @@ describe("arcade", () => {
     expect(fetch.mock.calls[2][1].method).toBe("POST");
   });
 });
+
+describe("Connector permissions and social accounts", () => {
+  it("separates account consent, requests and explicit review decisions", async () => {
+    const fetch = makeFetch({ connectorReviewId: "review" });
+    const client = makeClient(fetch);
+    await client.socials.list("a");
+    await client.socials.connect("a", "x");
+    await client.socials.setApproval("a", "x", { approvalMode: "request", labeled: true });
+    const pending = await client.socials.proposePost("a", "x", { text: "Draft" });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await client.reviews.preview(pending.connectorReviewId);
+    await client.reviews.decide(pending.connectorReviewId, "reject");
+    await client.socials.disconnect("a", "x");
+    expect(fetch.mock.calls.map(([url, init]) => [init.method, new URL(url).pathname, init.body && JSON.parse(init.body)])).toEqual([
+      ["GET", "/v1/socials/a", undefined],
+      ["POST", "/v1/socials/a/x/connect", undefined],
+      ["PATCH", "/v1/socials/a/x", { approvalMode: "request", labeled: true }],
+      ["POST", "/v1/socials/a/x/posts", { text: "Draft" }],
+      ["GET", "/v1/connected-apps/reviews/review", undefined],
+      ["POST", "/v1/connected-apps/reviews/review", { action: "reject" }],
+      ["DELETE", "/v1/socials/a/x", undefined],
+    ]);
+  });
+
+  it("keeps private channel and preset credentials out of paths and scopes updates to one action", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.mcp.addChannel("a&b", { channelLabel: "updates", url: "secret" });
+    await client.mcp.addPreset("a", { id: "linear", apiKey: "secret" });
+    await client.mcp.addPreset("a", { id: "hubspot-mcp", connectionId: "grant" });
+    await client.mcp.setApproval("action/1", "request");
+    await client.agents.updateTool("assignment", { enabled: false, approvalMode: "never" });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(fetch.mock.calls[0][0]).toMatch(/ownerId=a%26b&ownerType=agent$/);
+    expect(fetch.mock.calls.every(([url]) => !url.includes("secret"))).toBe(true);
+    expect(bodies[0]).toMatchObject({ connectionType: "channel-webhook", isPublic: false });
+    expect(bodies[1].connectionConfig).toEqual({ url: "https://mcp.linear.app/mcp", apiKey: "secret" });
+    expect(bodies[2].connectionConfig).toEqual({ connectionId: "grant" });
+    expect(fetch.mock.calls[3][0]).toMatch(/tools\/action%2F1$/);
+    expect(bodies.slice(3)).toEqual([{ approvalMode: "request" }, { isEnabled: false, approvalMode: "never" }]);
+  });
+});

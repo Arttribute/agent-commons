@@ -16,6 +16,7 @@ token only into the provider request.
 | GitHub           | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/github`           | Uses a GitHub OAuth App. Its normal access token has no refresh token and is tested directly against `/user`. Native tools cover profiles, repositories, issues, and pull requests. |
 | Slack            | `SLACK_OAUTH_CLIENT_ID`, `SLACK_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/slack`            | Configure bot scopes and the redirect URL in the Slack app. Token rotation is supported.                      |
 | Canva            | `CANVA_OAUTH_CLIENT_ID`, `CANVA_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/canva`            | Enable Authorization Code with PKCE.                                                                          |
+| Instagram        | `INSTAGRAM_OAUTH_CLIENT_ID`, `INSTAGRAM_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/instagram` | Use Instagram Login with a Professional account and reviewed content publishing access. |
 | X                | `X_OAUTH_CLIENT_ID`, `X_OAUTH_CLIENT_SECRET`           | `/api/oauth/callback/x`                | Enable OAuth 2.0 Authorization Code with PKCE and offline access.                                             |
 
 Use separate provider apps for staging and production. Register the exact HTTPS
@@ -56,7 +57,8 @@ HUBSPOT_OAUTH_ENABLED=true
 GITHUB_OAUTH_ENABLED=true
 SLACK_OAUTH_ENABLED=true
 CANVA_OAUTH_ENABLED=true
-X_OAUTH_ENABLED=true
+X_OAUTH_ENABLED=false
+INSTAGRAM_OAUTH_ENABLED=false
 ```
 
 Flags default to `false` so environments without an optional provider key still
@@ -219,3 +221,50 @@ note, read it back, test expired-token refresh, then disconnect and verify that
 further calls are blocked. Repeat with Desktop Private Local using its Connected
 Apps selection. Only approved connector requests cross the network; local chat
 inference remains local. Configure separate production apps after staging passes.
+
+## Social account registration and release
+
+Use [the Studio guide](https://docs.agentcommons.io/docs/guides/connections)
+and [the API reference](https://docs.agentcommons.io/docs/connectors) for
+end-user setup. A provider registration is separate from each agent’s grant.
+
+1. Create separate staging and production registrations. Register exactly
+   `https://staging.agentcommons.io/api/oauth/callback/instagram` and
+   `https://www.agentcommons.io/api/oauth/callback/instagram` in their respective
+   apps. Use the same paths ending in `/x` for X. Store only OAuth client
+   credentials in the matching runtime secret. Leave the build flags off
+   until the platform, privacy and billing requirements have been reviewed.
+2. For [Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login/),
+   have the business administrator configure an Instagram app with a test
+   Professional profile, valid support, privacy and deletion details and
+   the registered callback. Request `instagram_business_basic` and
+   `instagram_business_content_publish`. Complete the required app review
+   before external access. Use the short-lived token and reconnect at expiry.
+   The application does not send a client secret in an exchange URL.
+3. For [X OAuth](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token),
+   configure a confidential web app with PKCE. Check the account’s pricing
+   and spending controls before enabling it. A dedicated grant requests
+   `users.read`, `tweet.read`, `tweet.write` and `offline.access`.
+   The owner must set the automated label and link the managing account.
+   Only the bio disclosure and profile identity are checked through the API.
+4. With a consenting test operator, confirm that a missing bio label blocks
+   Request, Automatic is unavailable and rejection makes no publishing call.
+   For an authorized public test verify the prefix, target profile and exact
+   content. Inspect a test post on the provider before attempting another
+   publish after a timeout. Confirm that disabling or removing the connection
+   cancels pending drafts.
+5. Enable `INSTAGRAM_OAUTH_ENABLED` or `X_OAUTH_ENABLED` only for cleared
+   environments. Check the API gateway with a signed-in owner after release.
+   To shut down an existing provider, disable the stored provider and revoke
+   grants as well as removing its build flag. A transfer or deletion removes
+   local access. An operator can also revoke access at the provider.
+
+## Commons Copilot
+
+`prepareConnector` is restricted to private owner sessions with the default
+system Copilot. It returns a built-in catalog ID, optional owned agent ID,
+availability and a Studio link. Connection secrets, OAuth URLs, labels from
+provider accounts and review decisions stay out of tool output. The web app
+resolves setup controls from the signed-in catalog. Adding a connector means
+updating the API’s `copilot-connectors.ts`, the web `connector-setup.ts`
+allowlist, provider instructions and both test sets.

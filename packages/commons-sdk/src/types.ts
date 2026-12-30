@@ -1189,13 +1189,81 @@ export interface A2ASendTaskParams {
 
 // ─── MCP ──────────────────────────────────────────────────────────────────────
 
-export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http";
+export type ApprovalMode = "never" | "request" | "automatic";
+
+export interface ConnectorApp {
+  id: string;
+  providerKey: string;
+  name: string;
+  connected: boolean;
+  connectionId?: string;
+  accountName?: string;
+  error?: string;
+  tools: { name: string; readOnly: boolean; schema: unknown }[];
+}
+
+export interface ConnectorPreview {
+  id: string;
+  title: string;
+  account?: string;
+  args: Record<string, unknown>;
+  expiresAt: string;
+}
+
+export interface PendingReview {
+  connectorReviewId: string;
+  requiresConfirmation: true;
+  message: string;
+}
+
+export type SocialProvider = "instagram" | "x";
+export type SocialPermission =
+  | { approvalMode: "never" }
+  | { approvalMode: "request"; labeled: true };
+
+export interface SocialProfile {
+  provider: SocialProvider;
+  enabled: boolean;
+  connected: boolean;
+  handle?: string | null;
+  label: "AI agent";
+  reconnect: boolean;
+  approvalMode: SocialPermission["approvalMode"];
+}
+
+export type SocialPost<P extends SocialProvider> = P extends "instagram"
+  ? { text: string; imageUrl: string }
+  : { text: string; imageUrl?: never };
+
+export type McpPreset =
+  | { id: "linear"; apiKey: string }
+  | { id: "hubspot-mcp"; connectionId: string }
+  | { id: "aws-knowledge" | "cloudflare-docs" | "deepwiki" | "microsoft-learn" };
+
+export interface McpToolDefinition {
+  mcpToolId: string;
+  serverId: string;
+  serverName: string;
+  toolName: string;
+  displayName: string | null;
+  description: string | null;
+  inputSchema: Record<string, unknown>;
+  approvalMode: ApprovalMode;
+  isActive: boolean;
+  usageCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp";
 
 export interface McpServer {
   serverId: string;
   name: string;
   description?: string;
-  connectionType: McpConnectionType;
+  connectionType: McpConnectionType | "social-x" | "social-instagram";
+  presetId?: string | null;
   connectionConfig: Record<string, any>;
   status: "connected" | "disconnected" | "error";
   toolsCount: number;
@@ -2191,6 +2259,9 @@ export interface Goal {
 }
 
 export interface OAuthProvider {
+  defaultScopes?: string[];
+  pendingScopes?: string[];
+  isPlatform?: boolean;
   providerKey: string;
   displayName: string;
   isActive: boolean;

@@ -2,6 +2,7 @@ import { filterPlatformToolsForAgent } from './copilot-tool-policy';
 
 describe('filterPlatformToolsForAgent', () => {
   const tools = [
+    { name: 'prepareConnector' },
     { name: 'listCommonsResources' },
     { name: 'proposeSkillChange' },
     { name: 'generateImage' },

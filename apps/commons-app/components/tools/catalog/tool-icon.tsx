@@ -34,7 +34,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
-import { getBrandIcon } from "@/lib/brand-icons";
+import { connectorBrand, getBrandIcon } from "@/lib/brand-icons";
 import { cn } from "@/lib/utils";
 
 const lucideMap: Record<string, ElementType> = {
@@ -79,9 +79,9 @@ const categoryChip: Record<string, string> = {
 };
 
 const sizeStyles = {
-  sm: { chip: "h-8 w-8 rounded-lg", brand: 16, lucide: "h-4 w-4", badge: "h-3.5 w-3.5" },
-  md: { chip: "h-10 w-10 rounded-xl", brand: 20, lucide: "h-5 w-5", badge: "h-4 w-4" },
-  lg: { chip: "h-12 w-12 rounded-2xl", brand: 24, lucide: "h-6 w-6", badge: "h-5 w-5" },
+  sm: { chip: "h-8 w-8 rounded-lg", brand: 18, lucide: "h-4 w-4", badge: "h-3.5 w-3.5" },
+  md: { chip: "h-10 w-10 rounded-xl", brand: 22, lucide: "h-5 w-5", badge: "h-4 w-4" },
+  lg: { chip: "h-12 w-12 rounded-2xl", brand: 28, lucide: "h-6 w-6", badge: "h-5 w-5" },
 } as const;
 
 export function ToolIcon({
@@ -96,7 +96,8 @@ export function ToolIcon({
   className?: string;
 }) {
   const styles = sizeStyles[size];
-  const brand = getBrandIcon(item.name, item.displayName);
+  const brand = connectorBrand(item.id) ??
+    (item.category === "system" ? getBrandIcon(item.name, item.displayName) : null);
   const Lucide = lucideMap[item.icon] ?? Wrench;
   const connected = showConnected && item.status === "connected";
 

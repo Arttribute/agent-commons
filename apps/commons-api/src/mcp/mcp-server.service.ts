@@ -180,7 +180,7 @@ export class McpServerService {
   ): Promise<McpServerResponseDto> {
     try {
       const server = await this.record(serverId);
-      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType)) {
+      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
         throw new BadRequestException('Remove this connection and add a new one to change the destination.');
       }
       if (dto.connectionConfig) {

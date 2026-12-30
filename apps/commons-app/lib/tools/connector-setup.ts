@@ -1,0 +1,37 @@
+// Copilot may select a built-in setup form. It cannot supply a URL, scopes,
+// credentials or an approval choice. All options come from the signed-in UI.
+export const setupNames = {
+  "google:gmail": "Gmail", "google:calendar": "Google Calendar",
+  "google:drive": "Google Drive", "google:sheets": "Google Sheets",
+  "oauth:github": "GitHub", "oauth:slack": "Slack",
+  "oauth:hubspot-mcp": "HubSpot MCP", "oauth:hubspot": "HubSpot",
+  "oauth:canva": "Canva", "oauth:x": "X", "oauth:instagram": "Instagram",
+  "channel:discord": "Discord", "channel:slack": "Slack channel",
+  "mcp:linear": "Linear", "mcp:deepwiki": "DeepWiki",
+  "mcp:cloudflare-docs": "Cloudflare Docs", "mcp:aws-knowledge": "AWS Knowledge",
+  "mcp:microsoft-learn": "Microsoft Learn",
+} as const;
+
+export type Setup = { catalogId: keyof typeof setupNames; agentId?: string };
+
+export function connectorSetups(results: unknown[]): Setup[] {
+  const forms = new Map<string, Setup>();
+  for (let value of results) {
+    try {
+      for (let depth = 0; depth < 5; depth++) {
+        if (typeof value === "string" && value.length < 32000) value = JSON.parse(value);
+        if (!value || typeof value !== "object") break;
+        const row = value as Record<string, unknown>;
+        if (row.connectorSetup && typeof row.connectorSetup === "object") {
+          const { catalogId, agentId } = row.connectorSetup as Setup;
+          if (typeof catalogId !== "string" || !Object.hasOwn(setupNames, catalogId)) break;
+          if (agentId !== undefined && (typeof agentId !== "string" || !/^[a-f0-9-]{36}$/i.test(agentId))) break;
+          forms.set(catalogId + agentId, { catalogId, agentId });
+          break;
+        }
+        value = row.toolData ?? row.output ?? row.data;
+      }
+    } catch { /* Ignore unrelated tool output. */ }
+  }
+  return [...forms.values()].slice(0, 6);
+}

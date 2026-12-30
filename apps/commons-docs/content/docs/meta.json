@@ -45,6 +45,7 @@
     "guides/provenance",
     "---Reference---",
     "api",
+    "connectors",
     "sdk",
     "cli",
     "ui"

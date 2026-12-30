@@ -3,6 +3,7 @@ type PlatformToolFunction = {
 };
 
 const COMMONS_COPILOT_ONLY_TOOLS = new Set([
+  'prepareConnector',
   'listCommonsResources',
   'proposeWorkflowChange',
   'proposeAgentChange',

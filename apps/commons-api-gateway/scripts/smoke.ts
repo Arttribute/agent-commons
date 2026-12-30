@@ -8,12 +8,20 @@ delete process.env.AGENT_COMMONS_INTERNAL_URL;
 delete process.env.COMMON_OS_INTERNAL_URL;
 export {};
 
-const { createGatewayApp, publicAssetRequestHeaders } = await import(
+const { createGatewayApp, publicAssetRequestHeaders, requiredScope } = await import(
   "../src/index.js"
 );
 const app = createGatewayApp();
 
 const failures: string[] = [];
+
+for (const path of ["/v1/socials/agent", "/v1/socials/agent/x/posts", "/v1/mcp/tools/tool",
+  "/v1/connected-apps/reviews/review", "/v1/oauth/connections/grant"]) {
+  for (const method of ["GET", "HEAD", "POST", "PATCH", "DELETE"]) {
+    const expected = ["GET", "HEAD"].includes(method) ? "agents:read" : "agents:write";
+    if (requiredScope(method, path) !== expected) failures.push(`${method} ${path} should require ${expected}`);
+  }
+}
 
 const sanitizedPublicHeaders = publicAssetRequestHeaders({
   authorization: "Bearer should-not-leave-the-gateway",

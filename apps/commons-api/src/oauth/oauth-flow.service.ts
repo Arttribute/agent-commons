@@ -48,6 +48,8 @@ function providerRuntimeConfig(providerKey: string): ProviderRuntimeConfig {
         revokeRefreshToken: true,
         includeClientCredentialsOnRevoke: true,
       };
+    case 'instagram':
+      return { scopeDelimiter: ',' };
     case 'slack':
       return {
         scopeDelimiter: ',',
@@ -95,7 +97,7 @@ function extractTokenSet(providerKey: string, payload: any): ProviderTokenSet {
     refreshToken: payload?.refresh_token,
     idToken: payload?.id_token,
     expiresIn: payload?.expires_in,
-    scope: payload?.scope ?? payload?.scopes,
+    scope: providerKey === 'instagram' ? payload?.permissions ?? [] : payload?.scope ?? payload?.scopes,
   };
 }
 
@@ -117,6 +119,10 @@ function extractProviderUserIdentity(
 
   if (providerKey === 'hubspot') {
     return { id: optionalString(userInfo?.user_id ?? tokenPayload?.hub_id), email: userInfo?.user, name: userInfo?.hub_domain ?? (tokenPayload?.hub_id ? `HubSpot account ${tokenPayload.hub_id}` : undefined) };
+  }
+
+  if (providerKey === 'instagram') {
+    return { id: optionalString(userInfo?.user_id), name: userInfo?.username };
   }
 
   if (providerKey === 'slack') {
@@ -221,6 +227,7 @@ export class OAuthFlowService {
     requestedScopes?: string[]; // Optional: specific scopes to request
     scopeGroups?: string[]; // Optional: scope groups (e.g., ['classroom', 'drive'])
     redirectUri: string; // Where provider should redirect after authorization
+    socialAgentId?: string;
     userAgent?: string;
     ipAddress?: string;
   }): Promise<{
@@ -271,6 +278,10 @@ export class OAuthFlowService {
       }
       scopes = [...new Set(scopes)];
 
+      if ((provider.providerKey === 'instagram' || (provider.providerKey === 'x' && scopes.includes('tweet.write'))) &&
+          !params.socialAgentId) {
+        throw new BadRequestException('Connect this publishing account from the agent’s social settings.');
+      }
       // Create state for CSRF protection
       const runtimeConfig = providerRuntimeConfig(provider.providerKey);
       const codeVerifier = runtimeConfig.pkce
@@ -282,6 +293,7 @@ export class OAuthFlowService {
         redirectUri: params.redirectUri,
         requestedScopes: scopes,
         codeVerifier,
+        socialAgentId: params.socialAgentId,
         userAgent: params.userAgent,
         ipAddress: params.ipAddress,
       });
@@ -488,10 +500,24 @@ export class OAuthFlowService {
         throw new BadRequestException('The account identity could not be verified. Reconnect the app.');
       }
 
+      if (!stateRecord.socialAgentId && (provider.providerKey === 'instagram' ||
+          (provider.providerKey === 'x' && grantedScopes.includes('tweet.write')))) {
+        throw new BadRequestException('Connect a dedicated publishing account.');
+      }
+      if (stateRecord.socialAgentId) {
+        if (!provider.isActive || !['instagram', 'x'].includes(provider.providerKey) || tokenSet.scope === undefined || !providerUserIdentity.id ||
+            !providerUserIdentity.name || !stateRecord.requestedScopes.every((s: string) => grantedScopes.includes(s))) {
+          throw new BadRequestException('Verify the social profile and approve its publishing permissions.');
+        }
+        // Use short-lived Instagram grants. Never place an app secret in a token exchange URL.
+        if (provider.providerKey === 'instagram') {
+          accessTokenExpiresAt = new Date(Math.min(accessTokenExpiresAt?.getTime() ?? Infinity, Date.now() + 55 * 60_000));
+        }
+      }
       // Store connection
       const connection = await this.connectionService.createConnection({
-        ownerId: stateRecord.ownerId,
-        ownerType: 'user',
+        ownerId: stateRecord.socialAgentId || stateRecord.ownerId,
+        ownerType: stateRecord.socialAgentId ? 'agent' : 'user',
         providerId: provider.providerId,
         accessToken: tokenSet.accessToken,
         accessTokenExpiresAt,
@@ -501,7 +527,7 @@ export class OAuthFlowService {
         providerUserId: providerUserIdentity.id,
         providerUserEmail: providerUserIdentity.email,
         providerUserName: providerUserIdentity.name,
-        providerMetadata: {},
+        providerMetadata: stateRecord.socialAgentId ? { socialOwner: stateRecord.ownerId } : {},
       });
 
       this.logger.log(

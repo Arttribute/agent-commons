@@ -55,6 +55,9 @@ export class ToolInvocationService {
 
     const oauth = apiSpec.authType === 'oauth2';
     if (oauth && !apiSpec.oauthProviderKey) throw new BadRequestException('Missing provider.');
+    if (oauth && ['x', 'twitter', 'instagram'].includes(apiSpec.oauthProviderKey ?? '') && needsReview(apiSpec)) {
+      throw new ForbiddenException('Use the agent’s social account and review the labeled post before publishing.');
+    }
     if (oauth && requiresPrivateReview(apiSpec.oauthProviderKey) &&
         (context.privateReview !== true || context.approved !== true || !context.expectedConnectionId)) {
       throw new ForbiddenException('Approve this Google action in a private agent chat.');

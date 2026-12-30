@@ -1,3 +1,5 @@
+import { network, networks, type Network } from '~/oauth/social-profile';
+import { SocialAccountService } from '~/oauth/social-account.service';
 import { ManagedMcpService } from '~/oauth/managed-mcp.service';
 import { isDeepStrictEqual } from 'node:util';
 import { parseApprovalMode } from '~/oauth/connector-policy';
@@ -34,6 +36,7 @@ export class McpToolDiscoveryService {
     private readonly serverService: McpServerService,
     private readonly connectionService: McpConnectionService,
     private readonly managed: ManagedMcpService,
+    private readonly socials: SocialAccountService,
   ) {}
 
   private async hubspotAccount(server: InferSelectModel<typeof schema.mcpServer>) {
@@ -80,6 +83,9 @@ export class McpToolDiscoveryService {
       // Channel actions are served locally. A remote server cannot pose as
       // one of the private channel connections by publishing the same names.
       const toolsList = await this.discover(server);
+      if (toolsList.tools.some(tool => Object.values(networks).some(n => n.action === tool.name))) {
+        throw new BadRequestException('Reserved social action name.');
+      }
       if (server.connectionType !== 'channel-webhook' && toolsList.tools.some((tool) =>
         /^(discord|slack)_(post_to|reply_in)_/.test(tool.name))) {
         throw new BadRequestException('Reserved channel action name.');
@@ -266,6 +272,10 @@ export class McpToolDiscoveryService {
    */
   async setApproval(id: string, mode: unknown) {
     const approvalMode = parseApprovalMode(mode);
+    const existing = await this.getTool(id);
+    if ((await this.serverService.record(existing.serverId)).connectionType.startsWith('social-')) {
+      throw new BadRequestException('Change posting permissions in the agent’s social settings.');
+    }
     await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
       .where(eq(schema.mcpTool.mcpToolId, id));
     return this.getTool(id);
@@ -295,7 +305,9 @@ export class McpToolDiscoveryService {
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       let result;
-      if (server.connectionType === 'hubspot-mcp') {
+      if (server.connectionType.startsWith('social-')) {
+        result = await this.socials.publish(server, params);
+      } else if (server.connectionType === 'hubspot-mcp') {
         const { ownerId, connectionId } = await this.hubspotAccount(server);
         const action = await this.db.query.mcpTool.findFirst({
           where: (t) => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
@@ -473,10 +485,19 @@ export class McpToolDiscoveryService {
     return { description: result.description, messages: result.messages };
   }
 
+  async isSocialAction(serverId: string, agentId: string, provider: Network) {
+    const server = await this.serverService.record(serverId);
+    return server.ownerId === agentId && server.ownerType === 'agent' && !server.isPublic &&
+      server.status === 'connected' && server.connectionType === 'social-' + provider;
+  }
+
   async reviewDestination(serverId: string, agentId: string) {
     const server = await this.serverService.record(serverId);
     if (server.ownerType !== 'agent' || server.ownerId !== agentId || server.status !== 'connected') {
       throw new BadRequestException('Check the agent connection before continuing.');
+    }
+    if (server.connectionType.startsWith('social-')) {
+      return network(server.connectionType.slice(7)) === 'x' ? 'https://x.com' : 'https://www.instagram.com';
     }
     if (server.connectionType === 'hubspot-mcp') return 'https://mcp.hubspot.com';
     const { url } = this.serverService.transportConfig(server.connectionConfig as Record<string, any>);
