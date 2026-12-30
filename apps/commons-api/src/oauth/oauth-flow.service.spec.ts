@@ -187,7 +187,7 @@ describe('OAuthFlowService GitHub OAuth', () => {
     global.fetch = originalFetch;
   });
 
-  it('stores a GitHub OAuth App token without inventing a refresh token and resolves a private primary email', async () => {
+  it('stores a GitHub OAuth App identity without fetching private email or inventing a refresh token', async () => {
     global.fetch = jest.fn(async (url: any) => {
       if (String(url).includes('/login/oauth/access_token')) {
         return {
@@ -223,13 +223,14 @@ describe('OAuthFlowService GitHub OAuth', () => {
       redirectUri: 'https://ignored.example/callback',
     });
 
+    expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(connectionService.createConnection).toHaveBeenCalledWith(
       expect.objectContaining({
         accessToken: 'github-access',
         refreshToken: undefined,
         providerUserId: '1',
         providerUserName: 'octocat',
-        providerUserEmail: 'octocat@github.test',
+        providerUserEmail: null,
       }),
     );
   });

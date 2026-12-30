@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useMcpToolsForServer } from "@/hooks/use-mcp-tools";
+import { ApprovalChoice, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { CreateMcpServerDialog } from "./create-mcp-server-dialog";
 import { Button } from "@/components/ui/button";
@@ -9,11 +11,14 @@ import { Loader2, Plus, Server, Plug, PlugZap, RefreshCw, Trash2 } from "lucide-
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
+import type { ToolCatalogItem } from "@/lib/tools/catalog";
+
 interface Props {
+  template?: ToolCatalogItem;
   agentId: string;
 }
 
-export function AgentMcpSection({ agentId }: Props) {
+export function AgentMcpSection({ agentId, template }: Props) {
   const { servers, loading, createServer, deleteServer, connectServer, disconnectServer, syncTools, loadServers } =
     useMcpServers({ ownerId: agentId, ownerType: "agent" });
   const { toast } = useToast();
@@ -22,13 +27,18 @@ export function AgentMcpSection({ agentId }: Props) {
 
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
-    if (server) {
-      toast({ title: "MCP server added" });
-      await connectServer(server.serverId);
-      setSyncing(server.serverId);
-      const result = await syncTools(server.serverId);
+    if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");
+    setSyncing(server.serverId);
+    try {
+      const connected = await connectServer(server.serverId);
+      const result = connected?.connected && await syncTools(server.serverId);
+      if (!result || !result.success || !result.toolsDiscovered) {
+        await deleteServer(server.serverId);
+        throw new Error("No tools could be verified. Check the endpoint and credentials.");
+      }
+      toast({ title: "MCP server connected", description: `${result.toolsDiscovered} actions available.` });
+    } finally {
       setSyncing(null);
-      if (result) toast({ description: `${result.toolsDiscovered} tools discovered` });
     }
   };
 
@@ -48,6 +58,19 @@ export function AgentMcpSection({ agentId }: Props) {
 
   return (
     <div className="rounded-lg border border-border p-2">
+      {template?.mcpTemplate && !servers.some((server) => server.name === template.displayName) && (
+        <div className="space-y-2 p-2">
+          <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>
+          <p className="text-xs">Review each request before sending inputs to this server. You can change approvals after connecting.</p>
+          <Button size="sm" disabled={Boolean(syncing)} onClick={() => void handleCreate({
+            name: template.displayName,
+            connectionType: "streamable-http",
+            connectionConfig: { url: template.mcpTemplate!.url },
+          }).catch((error) => toast({ title: error.message, variant: "destructive" }))}>
+            Connect {template.displayName} to this agent
+          </Button>
+        </div>
+      )}
       <div className="flex items-center justify-between mb-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           MCP Servers
@@ -90,8 +113,8 @@ export function AgentMcpSection({ agentId }: Props) {
           {servers.map((server) => {
             const connected = server.status === "connected";
             return (
+              <div key={server.serverId}>
               <div
-                key={server.serverId}
                 className="flex items-center gap-2 px-1.5 py-1.5 rounded-md hover:bg-muted/50"
               >
                 <div className={cn("h-1.5 w-1.5 rounded-full flex-shrink-0", connected ? "bg-green-500" : "bg-muted-foreground/40")} />
@@ -139,10 +162,48 @@ export function AgentMcpSection({ agentId }: Props) {
                   </Button>
                 </div>
               </div>
+              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} />}
+              </div>
             );
           })}
         </div>
       )}
     </div>
+  );
+}
+
+function McpActions({ serverId }: { serverId: string }) {
+  const { tools, loadTools, loading, error } = useMcpToolsForServer({ serverId });
+  const [saving, setSaving] = useState("");
+  const [failed, setFailed] = useState(false);
+  const save = async (mcpToolId: string, approvalMode: ApprovalMode) => {
+    setSaving(mcpToolId);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/mcp/tools", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mcpToolId, approvalMode }),
+      });
+      if (!res.ok || (await res.json()).approvalMode !== approvalMode) throw new Error();
+      await loadTools();
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving("");
+    }
+  };
+  return (
+    <details className="my-1 px-2">
+      <summary className="cursor-pointer text-xs font-medium">Action approvals</summary>
+      {(failed || error) && <p role="alert" className="mt-2 text-xs text-destructive">Couldn’t update permissions. Try again.</p>}
+      {loading && <Loader2 className="mt-2 size-4 animate-spin" />}
+      <div className="divide-y divide-border">
+        {tools.map((tool) => (
+          <ApprovalChoice key={tool.mcpToolId} label={tool.toolName} description={tool.description?.slice(0, 180)}
+            mode={tool.approvalMode ?? "request"} busy={saving === tool.mcpToolId} disabled={!!saving || loading}
+            sensitive onChange={(mode) => void save(tool.mcpToolId, mode)} />
+        ))}
+      </div>
+    </details>
   );
 }

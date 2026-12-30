@@ -1,0 +1,83 @@
+import { agentApproval, assertProviderDestination, hasToolScopes, needsReview } from './connector-policy';
+import { OAuthTokenInjectionService } from './oauth-token-injection.service';
+import { OAuthFlowService } from './oauth-flow.service';
+import { ToolInvocationService } from '~/tool/tool-invocation.service';
+
+describe('Connector boundaries', () => {
+  const google = 'https://www.googleapis.com/auth/';
+  it('requires every scope and respects existing broader read grants', () => {
+    expect(hasToolScopes(['repo'], [])).toBe(false);
+    expect(hasToolScopes(['read:user'], ['repo'])).toBe(false);
+    expect(hasToolScopes([google + 'gmail.readonly'], [google + 'gmail.send'])).toBe(false);
+    expect(hasToolScopes([google + 'drive.readonly'], [google + 'drive.metadata.readonly'])).toBe(true);
+    expect(hasToolScopes([google + 'calendar.readonly'], [google + 'calendar.events'])).toBe(false);
+    expect(hasToolScopes([google + 'calendar.events.owned.readonly'], [google + 'calendar.events.owned'])).toBe(false);
+    expect(hasToolScopes([google + 'calendar.events.owned'], [google + 'calendar.events.owned.readonly'])).toBe(true);
+    expect(hasToolScopes([google + 'calendar.events'], [google + 'calendar.events.owned'])).toBe(true);
+    expect(hasToolScopes(['read'], ['read', 'write'])).toBe(false);
+  });
+
+  it('uses the owner choice for reads and writes and denies invalid policies', () => {
+    for (const method of ['GET', 'POST']) {
+      expect(agentApproval({ isEnabled: false, approvalMode: 'automatic' }, { method })).toBe('never');
+      expect(agentApproval({ isEnabled: true, approvalMode: 'request' }, { method })).toBe('request');
+      expect(agentApproval({ isEnabled: true, approvalMode: 'automatic' }, { method })).toBe('automatic');
+      expect(() => agentApproval({ isEnabled: true, approvalMode: 'yes' }, { method })).toThrow();
+    }
+    expect(agentApproval({ isEnabled: true }, { method: 'POST' })).toBe('request');
+  });
+
+  it('limits token delivery to the provider origin and rejects embedded credentials', () => {
+    expect(() => assertProviderDestination('github', 'https://api.github.com/user')).not.toThrow();
+    for (const url of ['https://example.org/', 'http://api.github.com/', 'https://api.github.com.example.org/', 'https://u:p@api.github.com/']) {
+      expect(() => assertProviderDestination('github', url)).toThrow();
+    }
+  });
+
+  it('does not borrow the agent owner’s token or use a different connection', async () => {
+    const connections = { getConnectionByOwner: jest.fn().mockResolvedValue(null) };
+    const flow = { getFreshAccessToken: jest.fn() };
+    const service = new OAuthTokenInjectionService(connections as any, flow as any);
+    const request = {
+      toolConfig: { authType: 'oauth2', oauthProviderKey: 'github', oauthScopes: ['repo'] },
+      sessionInitiator: 'alice', agentOwnerId: 'bob', expectedConnectionId: 'alice-1',
+      httpRequest: { url: 'https://api.github.com/user/repos', method: 'GET', headers: {} },
+    };
+    await expect(service.injectOAuthToken(request)).rejects.toThrow();
+    expect(connections.getConnectionByOwner).toHaveBeenCalledTimes(1);
+    expect(connections.getConnectionByOwner).toHaveBeenCalledWith('alice', 'github', 'user');
+    connections.getConnectionByOwner.mockResolvedValue({ connectionId: 'alice-2', scopes: ['repo'], status: 'active' });
+    await expect(service.injectOAuthToken(request)).rejects.toThrow();
+    expect(flow.getFreshAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('prevents model-authored approval and Gmail header injection', async () => {
+    const service = new ToolInvocationService({} as any);
+    const spec = { authType: 'oauth2', oauthProviderKey: 'github', method: 'POST', baseUrl: 'https://api.github.com', path: '/user/repos' };
+    await expect(service.invokeDynamicTool(spec, { confirmed: true })).rejects.toThrow(/confirmation/);
+    expect(needsReview({ ...spec, method: 'DELETE' })).toBe(true);
+    expect(needsReview({ ...spec, method: 'GET' })).toBe(false);
+    for (const key of ['to', 'cc', 'bcc']) {
+      expect(() => service.applyBodyTransform('gmailRawMessage', { to: 'demo@example.org', [key]: 'a@example.org\r\nX-Test: demo' })).toThrow();
+    }
+  });
+
+  it('restricts incremental authorization to the allowed scopes and uses PKCE', async () => {
+    const states = {
+      createState: jest.fn().mockResolvedValue({ stateId: 'opaque' }),
+      generateCodeVerifier: () => 'verifier', generateCodeChallenge: () => 'challenge',
+    };
+    const provider = { getProvider: async () => ({
+      providerKey: 'google_workspace', authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+      scopes: { default: ['openid', 'email'], gmail: [google + 'gmail.send'] }, isActive: true,
+    }) };
+    const service = new OAuthFlowService(provider as any, {} as any, states as any);
+    const params = { providerKey: 'google_workspace', userId: 'alice', redirectUri: 'https://example.org/oauth' };
+    await expect(service.initiateFlow({ ...params, requestedScopes: [google + 'drive'] })).rejects.toThrow(/Unsupported/);
+    expect(states.createState).not.toHaveBeenCalled();
+    const result = await service.initiateFlow({ ...params, requestedScopes: [google + 'gmail.send'] });
+    const query = new URL(result.authorizationUrl).searchParams;
+    expect(query.get('code_challenge_method')).toBe('S256');
+    expect(query.get('scope')).toBe('openid email ' + google + 'gmail.send');
+  });
+});

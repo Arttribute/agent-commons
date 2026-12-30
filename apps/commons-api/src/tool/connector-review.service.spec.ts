@@ -1,0 +1,50 @@
+import { ConnectorReviewService } from './connector-review.service';
+jest.mock('~/mcp/mcp-tool-discovery.service', () => ({ McpToolDiscoveryService: class {} }));
+jest.mock('./tool.service', () => ({ ToolService: class {} }));
+
+describe('Agent action reviews', () => {
+  const setup = () => {
+    const spec = { method: 'POST', authType: 'oauth2', oauthProviderKey: 'github', oauthScopes: ['repo'] };
+    const tool = { name: 'create', apiSpec: spec, ownerType: 'platform', visibility: 'platform', toolId: 't' };
+    const execute = jest.fn().mockResolvedValue([{ review_id: 'one' }]);
+    const assignment = { isEnabled: true, toolId: 't' };
+    const db = { execute, query: { agentTool: { findFirst: async () => assignment } } };
+    const args = { title: 'Original' };
+    const encryption = { encrypt: jest.fn(() => ({ encryptedValue: 'ciphertext' })),
+      decrypt: () => JSON.stringify({ name: 'create', spec, args }) };
+    const connection = { status: 'active', connectionId: 'c', scopes: ['repo'] };
+    const invoke = jest.fn();
+    const service = new ConnectorReviewService(db as any, encryption as any,
+      { getConnectionByOwner: async () => connection } as any, { getToolByName: async () => tool } as any,
+      { invokeDynamicTool: invoke } as any, {} as any);
+    const pending = [{ review_id: 'one', connection_id: 'c', assignment_id: 'assignment', payload: {} }];
+    return { service, pending, connection, invoke, execute, tool, assignment, encryption };
+  };
+
+  it('never executes a proposal, returns only a handle, and consumes the approved arguments once', async () => {
+    const { service, execute, pending, invoke, tool, encryption } = setup();
+    const proposed = await service.propose('alice', 'assignment', tool as any, { title: 'Original', confirmed: true });
+    expect(JSON.stringify(proposed)).not.toContain('Original');
+    expect(encryption.encrypt).toHaveBeenCalledWith(expect.not.stringContaining('confirmed'));
+    expect(invoke).not.toHaveBeenCalled();
+    execute.mockResolvedValueOnce(pending).mockResolvedValueOnce(pending).mockResolvedValue([]);
+    expect(await service.review('alice', 'one', 'preview')).toMatchObject({ args: { title: 'Original' } });
+    expect(invoke).not.toHaveBeenCalled();
+    await service.review('alice', 'one', 'approve');
+    await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/expired/);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith(tool.apiSpec, { title: 'Original' },
+      { expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true });
+  });
+
+  it('rechecks the account and assignment at execution and never invokes a rejection', async () => {
+    const { service, execute, pending, connection, assignment, invoke } = setup();
+    execute.mockResolvedValue(pending);
+    await service.review('alice', 'one', 'reject');
+    connection.connectionId = 'other';
+    await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/account/);
+    assignment.isEnabled = false;
+    await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/permissions/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});

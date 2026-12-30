@@ -119,12 +119,14 @@ export function purposeDraft(message?: {
 // Older seeded Google tools don't specify scopes in apiSpec. Match the
 // permissions offered by the app picker before enabling an action.
 const actionScopes: Record<string, string[]> = {
-  google_gmail_send_message: ["gmail.send", "gmail.modify"],
+  google_gmail_send_message: ["gmail.send", "gmail.compose", "gmail.modify"],
   google_gmail_search_messages: ["gmail.readonly", "gmail.modify"],
   google_gmail_get_message: ["gmail.readonly", "gmail.modify"],
-  google_calendar_create_event: ["calendar.events", "calendar"],
-  google_calendar_list_calendars: ["calendar.readonly", "calendar"],
-  google_calendar_list_events: ["calendar.readonly", "calendar.events", "calendar"],
+  google_calendar_create_event: ["calendar.events.owned", "calendar.events", "calendar"],
+  google_calendar_list_calendars: ["calendar.calendarlist.readonly", "calendar.readonly", "calendar"],
+  google_drive_search_files: ["drive.metadata.readonly", "drive.readonly", "drive"],
+  google_sheets_get_values: ["spreadsheets.readonly", "spreadsheets", "drive.readonly", "drive"],
+  google_calendar_list_events: ["calendar.events.owned.readonly", "calendar.events.owned", "calendar.events.readonly", "calendar.readonly", "calendar.events", "calendar"],
 };
 
 export function canUseAction(item: ToolCatalogItem, tool: Tool) {
@@ -132,12 +134,13 @@ export function canUseAction(item: ToolCatalogItem, tool: Tool) {
   if (item.status !== "connected") return false;
   if (item.authProviderKey === "hubspot_mcp") return true;
   const granted = new Set(item.grantedScopes);
-  if (tool.apiSpec?.oauthScopes?.length) return tool.apiSpec.oauthScopes.every((scope) => granted.has(scope));
-  if (item.category !== "google_workspace") return true;
+  if (item.category !== "google_workspace") {
+    return Boolean(tool.apiSpec?.oauthScopes?.length && tool.apiSpec.oauthScopes.every((scope) => granted.has(scope)));
+  }
   if (item.id === "google:gmail" && granted.has("https://mail.google.com/")) return true;
   const alternatives = Object.hasOwn(actionScopes, tool.name) ? actionScopes[tool.name] : undefined;
   if (alternatives) return alternatives.some((scope) => granted.has(`https://www.googleapis.com/auth/${scope}`));
-  return Boolean(item.oauthScopes?.some((scope) => granted.has(scope)));
+  return Boolean(tool.apiSpec?.oauthScopes?.length && tool.apiSpec.oauthScopes.every((scope) => granted.has(scope)));
 }
 
 export type Cadence = "once" | "daily" | "weekdays" | "weekly";

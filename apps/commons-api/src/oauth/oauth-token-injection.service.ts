@@ -1,22 +1,11 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
 
-/**
- * OAuthTokenInjectionService
- *
- * Automatically injects OAuth tokens into tool HTTP requests.
- * Handles token resolution, refresh, and injection based on tool configuration.
- *
- * Key features:
- * - Automatic OAuth connection resolution (initiator → owner priority)
- * - Auto-refresh expired tokens
- * - Flexible token injection (header/query/body)
- * - Usage tracking
- */
+import { assertProviderDestination, hasToolScopes } from './connector-policy';
+
 @Injectable()
 export class OAuthTokenInjectionService {
-  private readonly logger = new Logger(OAuthTokenInjectionService.name);
 
   constructor(
     private readonly connectionService: OAuthConnectionService,
@@ -33,12 +22,10 @@ export class OAuthTokenInjectionService {
     toolConfig: {
       authType?: string;
       oauthProviderKey?: string;
-      oauthTokenLocation?: 'header' | 'query' | 'body';
-      oauthTokenKey?: string;
-      oauthTokenPrefix?: string;
+      oauthScopes?: string[];
     };
     sessionInitiator?: string; // Wallet address of user who started conversation
-    agentOwnerId?: string; // Wallet address of agent owner
+    expectedConnectionId?: string;
     httpRequest: {
       url: string;
       method: string;
@@ -51,108 +38,34 @@ export class OAuthTokenInjectionService {
     headers: Record<string, string>;
     body?: any;
   }> {
-    try {
-      // Check if tool requires OAuth
-      if (
-        params.toolConfig.authType !== 'oauth2' ||
-        !params.toolConfig.oauthProviderKey
-      ) {
-        // No OAuth needed, return request unchanged
-        return params.httpRequest;
-      }
-
-      // Resolve OAuth connection
-      const connection = await this.resolveOAuthConnection({
-        providerKey: params.toolConfig.oauthProviderKey,
-        sessionInitiator: params.sessionInitiator,
-        agentOwnerId: params.agentOwnerId,
-      });
-
-      if (!connection) {
-        throw new UnauthorizedException(
-          `No OAuth connection found for provider: ${params.toolConfig.oauthProviderKey}. ` +
-            `Please connect your account at /oauth/connect`,
-        );
-      }
-
-      // Get fresh access token (auto-refresh if needed)
-      const accessToken = await this.getFreshAccessToken(
-        connection.connectionId,
-      );
-
-      // Inject token into request
-      const modifiedRequest = this.injectTokenIntoRequest(
-        params.httpRequest,
-        accessToken,
-        params.toolConfig,
-      );
-
-      // Track usage
-      await this.connectionService.incrementUsage(connection.connectionId);
-
-      this.logger.debug(
-        `Injected OAuth token for provider ${params.toolConfig.oauthProviderKey} into request`,
-      );
-
-      return modifiedRequest;
-    } catch (error: any) {
-      this.logger.error(
-        `Failed to inject OAuth token: ${error.message}`,
-      );
-      throw error;
+    const { toolConfig, httpRequest, sessionInitiator, expectedConnectionId } = params;
+    if (toolConfig.authType !== 'oauth2') return httpRequest;
+    const providerKey = toolConfig.oauthProviderKey;
+    if (!providerKey) throw new UnauthorizedException('Missing connector provider.');
+    assertProviderDestination(providerKey, httpRequest.url);
+    const connection = await this.resolveOAuthConnection({ providerKey, sessionInitiator });
+    if (!connection || (expectedConnectionId && expectedConnectionId !== connection.connectionId) ||
+        !hasToolScopes(connection.scopes, toolConfig.oauthScopes)) {
+      throw new UnauthorizedException('Connect the correct account and grant the required permissions.');
     }
+    const accessToken = await this.getFreshAccessToken(connection.connectionId);
+    await this.connectionService.incrementUsage(connection.connectionId);
+    return {
+      ...httpRequest,
+      headers: { ...httpRequest.headers, Authorization: `Bearer ${accessToken}` },
+    };
   }
 
-  /**
-   * Resolve OAuth connection for tool execution
-   * Priority: session initiator → agent owner
-   *
-   * @param params - Resolution parameters
-   * @returns Connection or null
-   */
+  /** A shared agent never lends the agent owner's account to another caller. */
   async resolveOAuthConnection(params: {
     providerKey: string;
     sessionInitiator?: string;
-    agentOwnerId?: string;
   }) {
-    // Priority 1: Session initiator's connection (user who started conversation)
-    if (params.sessionInitiator) {
-      const initiatorConnection =
-        await this.connectionService.getConnectionByOwner(
-          params.sessionInitiator,
-          params.providerKey,
-          'user',
-        );
-
-      if (initiatorConnection && initiatorConnection.status === 'active') {
-        this.logger.debug(
-          `Resolved OAuth connection via session initiator: ${params.sessionInitiator}`,
-        );
-        return initiatorConnection;
-      }
-    }
-
-    // Priority 2: Agent owner's connection (fallback)
-    if (params.agentOwnerId) {
-      const ownerConnection =
-        await this.connectionService.getConnectionByOwner(
-          params.agentOwnerId,
-          params.providerKey,
-          'user',
-        );
-
-      if (ownerConnection && ownerConnection.status === 'active') {
-        this.logger.debug(
-          `Resolved OAuth connection via agent owner: ${params.agentOwnerId}`,
-        );
-        return ownerConnection;
-      }
-    }
-
-    this.logger.debug(
-      `No active OAuth connection found for provider: ${params.providerKey}`,
+    if (!params.sessionInitiator) return null;
+    const connection = await this.connectionService.getConnectionByOwner(
+      params.sessionInitiator, params.providerKey, 'user',
     );
-    return null;
+    return connection?.status === 'active' ? connection : null;
   }
 
   /**
@@ -163,83 +76,6 @@ export class OAuthTokenInjectionService {
    */
   async getFreshAccessToken(connectionId: string): Promise<string> {
     return this.flowService.getFreshAccessToken(connectionId);
-  }
-
-  /**
-   * Inject token into HTTP request based on configuration
-   *
-   * @param request - Original HTTP request
-   * @param accessToken - Access token to inject
-   * @param config - Tool OAuth configuration
-   * @returns Modified request
-   */
-  private injectTokenIntoRequest(
-    request: {
-      url: string;
-      method: string;
-      headers: Record<string, string>;
-      body?: any;
-    },
-    accessToken: string,
-    config: {
-      oauthTokenLocation?: 'header' | 'query' | 'body';
-      oauthTokenKey?: string;
-      oauthTokenPrefix?: string;
-    },
-  ): {
-    url: string;
-    method: string;
-    headers: Record<string, string>;
-    body?: any;
-  } {
-    // Defaults
-    const location = config.oauthTokenLocation || 'header';
-    const tokenKey = config.oauthTokenKey || 'Authorization';
-    const tokenPrefix = config.oauthTokenPrefix || 'Bearer ';
-
-    const modifiedRequest = { ...request };
-
-    switch (location) {
-      case 'header':
-        // Inject into headers (most common)
-        modifiedRequest.headers = {
-          ...modifiedRequest.headers,
-          [tokenKey]: `${tokenPrefix}${accessToken}`,
-        };
-        break;
-
-      case 'query':
-        // Inject into query string
-        const url = new URL(modifiedRequest.url);
-        url.searchParams.append(tokenKey, accessToken);
-        modifiedRequest.url = url.toString();
-        break;
-
-      case 'body':
-        // Inject into body (for POST/PUT requests)
-        if (typeof modifiedRequest.body === 'object') {
-          modifiedRequest.body = {
-            ...modifiedRequest.body,
-            [tokenKey]: accessToken,
-          };
-        } else {
-          this.logger.warn(
-            'Cannot inject token into body: body is not an object',
-          );
-        }
-        break;
-
-      default:
-        this.logger.warn(
-          `Unknown token location: ${location}, defaulting to header`,
-        );
-        modifiedRequest.headers = {
-          ...modifiedRequest.headers,
-          [tokenKey]: `${tokenPrefix}${accessToken}`,
-        };
-    }
-
-    return modifiedRequest;
   }
 
   /**
@@ -282,7 +118,6 @@ export class OAuthTokenInjectionService {
   async hasOAuthConnection(params: {
     providerKey: string;
     sessionInitiator?: string;
-    agentOwnerId?: string;
   }): Promise<boolean> {
     const connection = await this.resolveOAuthConnection(params);
     return connection !== null && connection.status === 'active';
@@ -297,7 +132,6 @@ export class OAuthTokenInjectionService {
   async getOAuthConnectionInfo(params: {
     providerKey: string;
     sessionInitiator?: string;
-    agentOwnerId?: string;
   }): Promise<{
     hasConnection: boolean;
     status?: string;

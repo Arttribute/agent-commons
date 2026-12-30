@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 // src/tool/tool.controller.ts
 
 import {
@@ -51,6 +52,9 @@ export class ToolController {
     @Req() req: Request,
   ) {
     const principal = (req as any).principal;
+    if (body.ownerType === 'platform' || body.visibility === 'platform' || body.apiSpec?.authType === 'oauth2') {
+      throw new BadRequestException('Platform connectors are provisioned by the service.');
+    }
     const created = await this.toolService.createTool({
       ...body,
       ...(principal?.principalType === 'user'
@@ -131,9 +135,12 @@ export class ToolController {
       rateLimitPerHour?: number;
     },
   ) {
+    if (body.apiSpec?.authType === 'oauth2' || body.visibility === 'platform') {
+      throw new BadRequestException('Platform connectors are provisioned by the service.');
+    }
     const updated = await this.toolService.updateToolByName({
-      name,
       ...body,
+      name,
     });
     return { data: updated };
   }

@@ -69,13 +69,13 @@ export class OAuthStateService {
         .returning();
 
       this.logger.debug(
-        `Created OAuth state ${stateId} for user ${params.ownerId}`,
+        `Created OAuth state`,
       );
 
       return state;
     } catch (error: any) {
-      this.logger.error(`Failed to create state: ${error.message}`);
-      throw new Error(`Failed to create state: ${error.message}`);
+      this.logger.error(`Failed to create state`);
+      throw new Error(`Failed to create state`);
     }
   }
 
@@ -95,12 +95,12 @@ export class OAuthStateService {
     });
 
     if (!state) {
-      throw new NotFoundException(`State ${stateId} not found`);
+      throw new NotFoundException(`State not found`);
     }
 
     // Check if expired
     if (new Date() > state.expiresAt) {
-      this.logger.warn(`State ${stateId} has expired`);
+      this.logger.warn(`State has expired`);
       // Delete expired state
       await this.deleteState(stateId);
       throw new Error('State has expired');
@@ -149,9 +149,9 @@ export class OAuthStateService {
         .delete(oauthSchema.oauthState)
         .where(eq(oauthSchema.oauthState.stateId, stateId));
 
-      this.logger.debug(`Deleted OAuth state ${stateId}`);
+      this.logger.debug(`Deleted OAuth state`);
     } catch (error: any) {
-      this.logger.error(`Failed to delete state ${stateId}: ${error.message}`);
+      this.logger.error(`Failed to delete state`);
       // Don't throw - deletion failure shouldn't break the flow
     }
   }
@@ -178,7 +178,7 @@ export class OAuthStateService {
 
       return result.length;
     } catch (error: any) {
-      this.logger.error(`Failed to cleanup expired states: ${error.message}`);
+      this.logger.error(`Failed to cleanup expired states`);
       return 0;
     }
   }
@@ -237,7 +237,7 @@ export class OAuthStateService {
       return result.length;
     } catch (error: any) {
       this.logger.error(
-        `Failed to delete states for user ${ownerId}: ${error.message}`,
+        `Failed to delete states for user ${ownerId}`,
       );
       return 0;
     }

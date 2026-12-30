@@ -27,3 +27,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
+
+export async function PATCH(request: NextRequest) {
+  const { user, response } = await requireCurrentCommonsUser();
+  if (!user) return response;
+  if (!baseUrl || !request.headers.get("content-type")?.startsWith("application/json"))
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const { mcpToolId, approvalMode } = await request.json().catch(() => ({}));
+  if (typeof mcpToolId !== "string" || !/^[0-9a-f-]{36}$/i.test(mcpToolId) ||
+      !["never", "request", "automatic"].includes(approvalMode))
+    return NextResponse.json({ error: "Invalid permission" }, { status: 400 });
+  const res = await fetch(`${baseUrl}/v1/mcp/tools/${mcpToolId}`, {
+    method: "PATCH", headers: { ...await backendAuthHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ approvalMode }), cache: "no-store", redirect: "error",
+  });
+  return NextResponse.json(await res.json(), { status: res.status });
+}

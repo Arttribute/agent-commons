@@ -1,3 +1,4 @@
+import { parseApprovalMode } from '~/oauth/connector-policy';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { answerMessage, dropRequestCopy } from './final-answer';
 import { LOADED_AGENT } from './loaded-agent';
@@ -3599,16 +3600,19 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       with: { tool: true },
     });
   }
-  async addAgentTool(agentId: string, toolId: string, usageComments?: string) {
+  async addAgentTool(agentId: string, toolId: string, usageComments?: string, mode?: string) {
+    const choice = mode === undefined ? undefined : parseApprovalMode(mode);
+    const approvalMode = choice === 'never' ? null : choice ?? null;
+    const isEnabled = choice !== 'never';
     // Upsert: re-adding a tool that was previously assigned (possibly
     // disabled) re-enables it instead of tripping the unique index.
     const [inserted] = await this.db
       .insert(schema.agentTool)
-      .values({ agentId, toolId, usageComments })
+      .values({ agentId, toolId, usageComments, isEnabled, approvalMode })
       .onConflictDoUpdate({
         target: [schema.agentTool.agentId, schema.agentTool.toolId],
         set: {
-          isEnabled: true,
+          isEnabled, approvalMode,
           ...(usageComments !== undefined ? { usageComments } : {}),
           updatedAt: new Date(),
         },
@@ -3625,12 +3629,22 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     updates: {
       usageComments?: string;
       isEnabled?: boolean;
+      approvalMode?: string;
       config?: Record<string, any>;
     },
   ) {
+    const choice = updates.approvalMode === undefined ? undefined : parseApprovalMode(updates.approvalMode);
+    const isEnabled = choice === undefined ? updates.isEnabled : choice !== 'never';
+    if (isEnabled !== undefined && typeof isEnabled !== 'boolean') throw new BadRequestException('Invalid assignment.');
     const [updated] = await this.db
       .update(schema.agentTool)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({
+        usageComments: updates.usageComments,
+        isEnabled,
+        approvalMode: choice === 'never' || isEnabled === false ? null : choice,
+        config: updates.config,
+        updatedAt: new Date(),
+      })
       .where(eq(schema.agentTool.id, id))
       .returning();
     const withTool = await this.db.query.agentTool.findFirst({

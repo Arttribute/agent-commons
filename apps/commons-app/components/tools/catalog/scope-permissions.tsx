@@ -11,16 +11,30 @@ import { useToast } from "@/hooks/use-toast";
 
 /** Friendly names for well-known OAuth scopes; falls back to the scope's tail */
 const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
+  "read:user": { label: "Read GitHub profile", hint: "Identify the account you connect" },
+  repo: { label: "Read and write repositories", hint: "GitHub includes public and private code, issues and pull requests. Grant only if needed." },
+  "https://www.googleapis.com/auth/drive.metadata.readonly": {
+    label: "Search Drive", hint: "See file names and metadata across Drive, without opening file contents",
+  },
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly": {
+    label: "List calendars", hint: "See the calendars you subscribe to",
+  },
+  "https://www.googleapis.com/auth/calendar.events.owned.readonly": {
+    label: "Read events", hint: "See event details on calendars you own. This action reads your primary calendar.",
+  },
+  "https://www.googleapis.com/auth/spreadsheets.readonly": {
+    label: "Read spreadsheets", hint: "Read cells in any spreadsheet you can access",
+  },
   oauth: { label: "Connect account", hint: "Authorize access to your HubSpot account" },
   "crm.objects.contacts.read": { label: "Read contacts and notes", hint: "Find CRM contacts and their notes" },
-  "crm.objects.contacts.write": { label: "Manage contacts and notes", hint: "Create or update CRM contacts and notes after approval" },
+  "crm.objects.contacts.write": { label: "Manage contacts and notes", hint: "Create or update CRM contacts and notes" },
   "tweet.read": {
     label: "Read posts",
     hint: "Read posts visible to the connected X account",
   },
   "tweet.write": {
     label: "Publish posts",
-    hint: "Publish, reply to, quote, and delete posts after confirmation",
+    hint: "Publish, reply to, quote, and delete posts",
   },
   "users.read": {
     label: "Read profiles",
@@ -54,9 +68,9 @@ const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
     label: "Read calendar",
     hint: "Check availability and list events",
   },
-  "https://www.googleapis.com/auth/calendar.events": {
+  "https://www.googleapis.com/auth/calendar.events.owned": {
     label: "Manage events",
-    hint: "Create and update events",
+    hint: "Google grants access to view, edit and delete events on calendars you own. This action creates events on your primary calendar.",
   },
   "https://www.googleapis.com/auth/documents": {
     label: "Read & write Docs",
@@ -134,18 +148,14 @@ export function ScopePermissions({
     : `${item.displayName} account`;
 
   useEffect(() => {
-    // Connected: reflect what's actually granted. Not connected: propose all.
-    setSelected(
-      new Set(
-        connected ? requested.filter((scope) => granted.has(scope)) : requested,
-      ),
-    );
+    // New grants always require an explicit selection.
+    setSelected(new Set(requested.filter((scope) => granted.has(scope))));
   }, [item.id, connected, requested, granted]);
 
   if ((!remotePermissions && requested.length === 0) || !item.authProviderKey) return null;
 
   const toggle = (scope: string) => {
-    if (granted.has(scope)) return;
+    if (granted.has(scope) || applying || providerUnavailable) return;
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(scope)) next.delete(scope);
@@ -212,12 +222,15 @@ export function ScopePermissions({
         <div>
           <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">
-            {subtitle ?? `Choose what ${item.displayName} is allowed to do.`}
+            {subtitle ?? `Choose permissions for this account.`}
           </p>
         </div>
         <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
       </div>
 
+      {item.category === "google_workspace" && (
+        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.</p>
+      )}
       {remotePermissions && <p className="text-xs text-muted-foreground">Choose your HubSpot account and permissions on its approval screen. Available tools follow those permissions.</p>}
       <div className="divide-y divide-border/70 rounded-xl border border-border">
         {requested.map((scope) => {
@@ -226,8 +239,8 @@ export function ScopePermissions({
           return (
             <div key={scope} className="flex items-center gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate text-sm capitalize">{label}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium">{label}</p>
                   {connected && (
                     <span
                       className={cn(
@@ -241,9 +254,9 @@ export function ScopePermissions({
                     </span>
                   )}
                 </div>
-                <p className="truncate text-xs text-muted-foreground">{hint}</p>
+                <p className="text-xs text-muted-foreground">{hint}</p>
                 {isGranted && (
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Disconnect the account to remove this granted permission.
                   </p>
                 )}
@@ -251,7 +264,7 @@ export function ScopePermissions({
               <Switch
                 checked={selected.has(scope)}
                 onCheckedChange={() => toggle(scope)}
-                disabled={isGranted}
+                disabled={isGranted || applying || providerUnavailable}
                 aria-label={`Allow: ${label}`}
               />
             </div>
@@ -263,10 +276,10 @@ export function ScopePermissions({
         <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
             ? `${item.displayName} needs its platform OAuth app configured before accounts can connect.`
-            : "Access is granted on your workspace connection and applies to agents that use this tool."}
+            : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}
         </p>
         <div className="flex shrink-0 items-center gap-2">
-          {!onAuthorize && connected && item.oauthConnectionId && (
+          {!onAuthorize && item.oauthConnectionId && (
             <Button
               size="sm"
               variant="outline"

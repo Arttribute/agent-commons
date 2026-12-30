@@ -22,12 +22,13 @@ import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dial
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
+import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -193,161 +194,172 @@ function ToolRow({
 }
 
 function McpQuickConnectDialog({
-  item,
-  open,
-  onOpenChange,
-  onConnected,
+  item, agents, onClose,
 }: {
-  item: ToolCatalogItem | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onConnected: () => void;
+  item: ToolCatalogItem;
+  agents: ToolCatalogItem[];
+  onClose: () => void;
 }) {
-  const { toast } = useToast();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [agentId, setAgentId] = useState("");
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    const env = item?.mcpTemplate?.env ?? {};
-    setValues(Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value || ""])));
-  }, [item]);
-
-  if (!item?.mcpTemplate) return null;
-  const template = item.mcpTemplate;
-
-  const required = template.requiredEnv ?? [];
+  const [error, setError] = useState("");
+  const { toast } = useToast();
   const submit = async () => {
-    const missing = required.filter((key) => !values[key]?.trim());
-    if (missing.length > 0) {
-      toast({
-        title: "Missing configuration",
-        description: `Add ${missing.join(", ")} before connecting.`,
-        variant: "destructive",
-      });
-      return;
-    }
-
+    if (!item.mcpTemplate || !agentId) return;
     setLoading(true);
+    setError("");
+    let created: string | undefined;
     try {
-      const replacePlaceholders = (value: string) =>
-        Object.entries(values).reduce(
-          (next, [key, envValue]) => next.replaceAll(`$${key}`, envValue),
-          value,
-        );
-
-      const connectionConfig =
-        template.connectionType === "sse"
-          ? { url: template.url }
-          : {
-              command: template.command,
-              args: template.args?.map(replacePlaceholders) ?? [],
-              env: values,
-            };
-
-      const createRes = await fetch("/api/mcp/servers", {
+      const response = await fetch("/api/mcp/servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: item.displayName,
-          description: item.description,
-          connectionType: template.connectionType,
-          connectionConfig,
-          tags: item.tags,
+          name: item.displayName, description: item.description,
+          ownerType: "agent", ownerId: agentId,
+          connectionType: item.mcpTemplate.connectionType,
+          connectionConfig: { url: item.mcpTemplate.url },
+          tags: item.tags, isPublic: false,
         }),
       });
-      const server = await createRes.json();
-      if (!createRes.ok) throw new Error(server.message || server.error || "Failed to create MCP server");
-
-      const serverId = server.serverId || server.data?.serverId;
-      if (serverId) {
-        await fetch(`/api/mcp/servers/${serverId}/connect`, { method: "POST" });
-        await fetch(`/api/mcp/servers/${serverId}/sync`, { method: "POST" });
-      }
-
-      toast({
-        title: "MCP server connected",
-        description: `${item.displayName} is ready for tool discovery.`,
-      });
-      onOpenChange(false);
-      onConnected();
-    } catch (error: any) {
-      toast({
-        title: "Connection failed",
-        description: error.message || "Could not connect MCP server.",
-        variant: "destructive",
-      });
+      const server = await response.json();
+      if (!response.ok || !server.serverId) throw new Error("Could not save the connection.");
+      created = server.serverId;
+      const endpoint = `/api/mcp/servers/${created}`;
+      const connect = await fetch(`${endpoint}/connect`, { method: "POST" });
+      if (!connect.ok || !(await connect.json()).connected) throw new Error("The MCP server could not connect.");
+      const sync = await fetch(`${endpoint}/sync`, { method: "POST" });
+      const result = await sync.json();
+      if (!sync.ok || !result.success || !result.toolsDiscovered) throw new Error("No tools could be verified.");
+      toast({ title: `${item.displayName} connected`, description: `${result.toolsDiscovered} actions available to the selected agent.` });
+      onClose();
+    } catch {
+      if (created) await fetch(`/api/mcp/servers/${created}`, { method: "DELETE" }).catch(() => undefined);
+      setError("Could not verify this server’s tools. Check the agent’s connections and try again.");
     } finally {
       setLoading(false);
     }
   };
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open onOpenChange={(open) => !open && !loading && onClose()}>
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Configure {item.displayName}</DialogTitle>
-          <DialogDescription>
-            Add the values needed to start and discover this MCP server.
-          </DialogDescription>
+          <DialogTitle>Connect {item.displayName}</DialogTitle>
+          <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
-            <div className="font-medium">{template.connectionType.toUpperCase()}</div>
-            {template.command && (
-              <code className="mt-1 block break-all text-muted-foreground">
-                {template.command} {(template.args ?? []).join(" ")}
-              </code>
-            )}
-            {template.url && (
-              <code className="mt-1 block break-all text-muted-foreground">{template.url}</code>
-            )}
-          </div>
-          {Object.keys(values).map((key) => (
-            <div key={key} className="space-y-1.5">
-              <Label htmlFor={`mcp-${key}`} className="text-xs">
-                {key}
-              </Label>
-              <Input
-                id={`mcp-${key}`}
-                value={values[key] ?? ""}
-                onChange={(event) => setValues((prev) => ({ ...prev, [key]: event.target.value }))}
-                placeholder={required.includes(key) ? "Required" : "Optional"}
-                type={key.toLowerCase().includes("token") || key.toLowerCase().includes("key") ? "password" : "text"}
-              />
-            </div>
-          ))}
-          {Object.keys(values).length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              This server does not require extra values.
-            </p>
-          )}
-        </div>
+        <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>
+        <Label htmlFor="mcp-agent">Allow this agent to use the server’s tools</Label>
+        <select id="mcp-agent" className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm"
+          value={agentId} disabled={loading} onChange={(event) => setAgentId(event.target.value)}>
+          <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
+          {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+        </select>
+        <p className="text-xs text-muted-foreground">New actions ask before sending inputs to this server. Set approvals or disconnect in the agent’s Tools settings.</p>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Connect
-          </Button>
+          <Button variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>
+          <Button disabled={!agentId || loading} onClick={submit}>{loading ? "Checking tools…" : "Connect agent"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
+type AgentAssignment = {
+  id: string;
+  toolId: string;
+  isEnabled: boolean;
+  approvalMode?: ApprovalMode | null;
+};
+
+function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogItem }) {
+  const endpoint = `/api/agents/${encodeURIComponent(agentId)}/tools`;
+  const [assignments, setAssignments] = useState<AgentAssignment[]>();
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const abort = new AbortController();
+    void fetch(endpoint, { cache: "no-store", signal: abort.signal }).then(async (response) => {
+      if (!response.ok) throw new Error();
+      const { data } = await response.json();
+      if (!Array.isArray(data)) throw new Error();
+      if (!abort.signal.aborted) setAssignments(data);
+    }).catch(() => {
+      if (!abort.signal.aborted) setError("Couldn’t load permissions for this agent.");
+    });
+    return () => abort.abort();
+  }, [endpoint]);
+
+  const save = async (toolId: string, approvalMode: ApprovalMode, entry?: AgentAssignment) => {
+    setError("");
+    setBusy(toolId);
+    try {
+      const response = await fetch(entry ? `/api/agents/tools/${entry.id}` : endpoint, {
+        method: entry ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(entry ? { approvalMode } : { toolId, approvalMode }),
+      });
+      const { data } = await response.json();
+      if (!response.ok || data?.toolId !== toolId ||
+          (data.isEnabled ? data.approvalMode : "never") !== approvalMode) throw new Error();
+      setAssignments((list) => [...(list ?? []).filter((row) => row.toolId !== toolId), data]);
+    } catch {
+      setError("Couldn’t save this change. Reopen the app to check the current permission.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="divide-y divide-border">
+      {error && <p role="alert" className="py-2 text-xs text-destructive">{error}</p>}
+      {!assignments && !error && <Loader2 className="my-3 size-4 animate-spin" aria-label="Loading approvals" />}
+      {assignments && item.tools?.map((tool) => {
+        const entry = assignments.find((row) => row.toolId === tool.toolId);
+        return <AgentAction key={tool.toolId} tool={tool} item={item} assignment={entry}
+          busy={busy === tool.toolId} disabled={!!busy}
+          onChange={(mode) => void save(tool.toolId, mode, entry)} />;
+      })}
+    </div>
+  );
+}
+
+function AccountAndAgentAccess({ item, agents }: { item: ToolCatalogItem; agents: ToolCatalogItem[] }) {
+  const [agentId, setAgentId] = useState("");
+  const account = <ScopePermissions item={item} returnUrl="/studio/tools" title="Account permissions" />;
+  if (!item.tools?.length) return account;
+  return (
+    <Tabs defaultValue="account" className="min-w-0">
+      <TabsList className="mb-2 grid w-full grid-cols-2">
+        <TabsTrigger value="account">Account access</TabsTrigger>
+        <TabsTrigger value="agent">Agent approvals</TabsTrigger>
+      </TabsList>
+      <TabsContent value="account">{account}</TabsContent>
+      <TabsContent value="agent" className="space-y-2">
+        <Label htmlFor="approval-agent">Choose an agent</Label>
+        <select id="approval-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)}
+          className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm">
+          <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
+          {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+        </select>
+        <p className="text-xs text-muted-foreground">Never blocks an action. Request asks each time in chat. Automatic runs without asking.</p>
+        {agentId && <AgentApprovals key={agentId} agentId={agentId} item={item} />}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function ToolDetailsDialog({
   item,
+  agents,
   open,
   onOpenChange,
   onAction,
-  actionLoading,
 }: {
   item: ToolCatalogItem | null;
+  agents: ToolCatalogItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAction: (item: ToolCatalogItem) => void;
-  actionLoading?: boolean;
 }) {
   if (!item) return null;
 
@@ -356,7 +368,7 @@ function ToolDetailsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain rounded-xl p-4 sm:p-6">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <ToolIcon item={item} size="lg" showConnected />
@@ -376,7 +388,7 @@ function ToolDetailsDialog({
           <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
 
           {isOauth ? (
-            <ScopePermissions item={item} returnUrl="/studio/tools" />
+            <AccountAndAgentAccess key={item.id} item={item} agents={agents} />
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant="secondary" className="text-xs">
@@ -406,9 +418,8 @@ function ToolDetailsDialog({
                 size="sm"
                 variant={connected ? "outline" : "default"}
                 onClick={() => onAction(item)}
-                disabled={actionLoading || item.status === "coming_soon"}
+                disabled={item.status === "coming_soon"}
               >
-                {actionLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {item.actionLabel}
               </Button>
             )}
@@ -428,7 +439,6 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filter, setFilter] = useState<FilterValue>("all");
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [quickConnectItem, setQuickConnectItem] = useState<ToolCatalogItem | null>(null);
   const [detailsItem, setDetailsItem] = useState<ToolCatalogItem | null>(null);
 
@@ -483,52 +493,8 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
 
   const handleAction = async (item: ToolCatalogItem) => {
     if (item.connectionMode === "mcp" && item.mcpTemplate) {
-      const needsValues = Boolean(item.mcpTemplate.requiredEnv?.length || item.mcpTemplate.env);
-      if (needsValues) {
-        setDetailsItem(null);
-        setQuickConnectItem(item);
-        return;
-      }
-
-      setActionLoadingId(item.id);
-      try {
-        const createRes = await fetch("/api/mcp/servers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: item.displayName,
-            description: item.description,
-            connectionType: item.mcpTemplate.connectionType,
-            connectionConfig:
-              item.mcpTemplate.connectionType === "sse"
-                ? { url: item.mcpTemplate.url }
-                : {
-                    command: item.mcpTemplate.command,
-                    args: item.mcpTemplate.args ?? [],
-                    env: item.mcpTemplate.env ?? {},
-                  },
-            tags: item.tags,
-          }),
-        });
-        const server = await createRes.json();
-        if (!createRes.ok) throw new Error(server.message || server.error || "Failed to connect");
-        const serverId = server.serverId || server.data?.serverId;
-        if (serverId) {
-          await fetch(`/api/mcp/servers/${serverId}/connect`, { method: "POST" });
-          await fetch(`/api/mcp/servers/${serverId}/sync`, { method: "POST" });
-        }
-        toast({ title: "MCP server connected", description: `${item.displayName} is ready.` });
-        setDetailsItem(null);
-        await loadCatalog();
-      } catch (error: any) {
-        toast({
-          title: "Connection failed",
-          description: error.message || "Could not connect MCP server.",
-          variant: "destructive",
-        });
-      } finally {
-        setActionLoadingId(null);
-      }
+      setDetailsItem(null);
+      setQuickConnectItem(item);
       return;
     }
 
@@ -657,18 +623,19 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
 
       <CreateToolDialog open={showCreateTool} onOpenChange={setShowCreateTool} />
 
-      <McpQuickConnectDialog
-        item={quickConnectItem}
-        open={!!quickConnectItem}
-        onOpenChange={(open) => !open && setQuickConnectItem(null)}
-        onConnected={loadCatalog}
-      />
+      {quickConnectItem && (
+        <McpQuickConnectDialog
+          item={quickConnectItem}
+          agents={items.filter((row) => row.agent?.agentId)}
+          onClose={() => setQuickConnectItem(null)}
+        />
+      )}
       <ToolDetailsDialog
         item={detailsItem}
+        agents={items.filter((row) => row.agent?.agentId)}
         open={!!detailsItem}
         onOpenChange={(open) => !open && setDetailsItem(null)}
         onAction={handleAction}
-        actionLoading={!!detailsItem && actionLoadingId === detailsItem.id}
       />
 
       <EditToolDialog
