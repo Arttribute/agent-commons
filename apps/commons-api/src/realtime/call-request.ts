@@ -132,6 +132,7 @@ export type CallRequest = z.infer<typeof callRequest>;
 /** Everything a replica needs to take over a call. No instructions or prompts. */
 export type CallConfig = Pick<CallRequest, 'guard' | 'seconds'> & {
   handoff?: 'agent' | 'app';
+  chat?: { sessionId: string; create?: boolean; projectId?: string };
 };
 
 export const callMessage = z

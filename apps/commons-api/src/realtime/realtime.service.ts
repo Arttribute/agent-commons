@@ -12,9 +12,11 @@ import {
 } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Observable } from 'rxjs';
 import { WebSocket } from 'ws';
 import { agentCall } from './agent-call';
+import { appendVoice, prepareChat, savedVoice } from './chat-session';
 import { AgentService } from '~/agent/agent.service';
 import type { PartnerStreamEvent } from '~/agent/partner-turn';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
@@ -104,7 +106,21 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   async startForAgent(owner: Project, agentId: string, body: unknown) {
     const agent = await this.agents.getAgent({ agentId });
-    const request = agentCall(owner.principalId, agent, body);
+    const { chat, ...request } = agentCall(owner.principalId, agent, body);
+    if (chat) {
+      const prepared = await prepareChat(
+        this.db,
+        owner.principalId,
+        agentId,
+        chat,
+      );
+      return this.open(
+        owner,
+        { ...request, history: prepared.history },
+        agentId,
+        prepared.chat,
+      );
+    }
     return this.open(owner, request, agentId);
   }
 
@@ -112,7 +128,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     return this.open(p, body);
   }
 
-  private async open(p: Project, body: unknown, ownedAgentId?: string) {
+  private async open(
+    p: Project,
+    body: unknown,
+    ownedAgentId?: string,
+    chat?: CallConfig['chat'],
+  ) {
     const parsed = callRequest.safeParse(body);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -192,6 +213,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
     const endsAt = new Date(Date.now() + call.seconds * 1000);
     const config: CallConfig = {
+      chat,
       seconds: call.seconds,
       guard: call.guard,
       handoff: call.handoff?.to,
@@ -322,6 +344,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   // Settlement is idempotent, so two replicas can both reach the end safely.
   private async settle(row: CallRow, progress: CallProgress, reason: string) {
+    // Leave the last words available to the takeover worker if settlement
+    // fails after the provider has closed the connection.
+    if (row.config?.chat) await this.save(row.id, progress);
     await this.usage.settleCapability({
       reservationId: row.reservation_id,
       capability: 'realtime',
@@ -334,11 +359,18 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         durationMs: progress.seconds * 1000,
       },
     });
-    await this.db
-      .execute(sql`update realtime_call set status='ended', ended_at=now(),
+    const finish = sql`update realtime_call set status='ended', ended_at=now(),
       end_reason=${reason}, seconds=${progress.seconds}, checks_usd=${progress.checksUsd},
       strikes=${progress.strikes}, turns=(${JSON.stringify(progress.turns.slice(-400))}::text)::jsonb
-      where id=${row.id} and status='live'`);
+      where id=${row.id} and status='live'`;
+    if (!row.config?.chat) {
+      await this.db.execute(finish);
+      return;
+    }
+    await this.db.transaction(async (tx) => {
+      const [closed] = await tx.execute(sql`${finish} returning id`);
+      if (closed) await appendVoice(tx, row, progress.turns);
+    });
   }
 
   /** Take over calls whose replica stopped, and erase old transcripts. */
@@ -390,11 +422,41 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   async end(p: Project, id: string) {
     const row = await this.row(p, id);
+    const chat =
+      row.config?.chat &&
+      row.principal_id === p.principalId &&
+      p.projectId === 'commons-live:' + p.principalId;
     if (row.status === 'live') {
       const local = this.calls.get(id);
       if (local) local.end('ended');
-      else await this.once(row.provider_id, { type: 'session.close' });
+      else {
+        try {
+          await this.once(row.provider_id, { type: 'session.close' });
+        } catch (error) {
+          // The browser can already have closed the peer. The supervising
+          // replica will still receive the final usage and transcript.
+          if (!chat) throw error;
+        }
+      }
+      if (chat) {
+        // Closing the microphone and committing history are distinct events.
+        // A follow-up text run must only start after the commit on any replica.
+        const until = Date.now() + 10500;
+        for (let wait = 75; ; wait = Math.min(500, wait * 2)) {
+          const [done] = await this.db.execute(
+            sql`select 1 from realtime_call where id=${id} and status='ended'`,
+          );
+          if (done) break;
+          if (Date.now() >= until)
+            throw new ServiceUnavailableException(
+              'Voice messages are still saving',
+            );
+          await delay(wait);
+        }
+      }
     }
+    if (chat)
+      return { id, status: 'ended', chat: await savedVoice(this.db, row) };
     return { id, status: 'ended' };
   }
 
