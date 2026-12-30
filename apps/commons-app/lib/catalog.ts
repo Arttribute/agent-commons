@@ -1,3 +1,5 @@
+import type { StudioCredits } from "./studio-pricing";
+
 /** What the public catalog lists. The API decides it; this only names the fields. */
 export type ModelKind = "text" | "image" | "video" | "speech" | "music" | "transcription" | "live" | "decisions";
 export type Setting = {
@@ -10,6 +12,7 @@ export type CatalogModel = {
   description: string; tier: "frontier" | "standard" | "fast" | "free" | "local";
   access: "ready" | "own_key" | "self_hosted" | "unavailable";
   recommended?: boolean; contextWindow?: number;
+  studioCredits?: StudioCredits;
   inputs: string[]; outputs: string[]; features: string[];
   prices: { label: string; usd: number; unit: string }[];
   settings?: Setting[]; maxInputs?: number; voices?: string[];

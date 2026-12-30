@@ -16,7 +16,7 @@ async function realtime() {
 
 export async function startAgentCall({ agentId, sdp, channel, history }: Pick<LiveCallRequest, "agentId" | "sdp" | "channel" | "history">) {
   const api = await realtime();
-  if (!api) return { error: "Sign in again to start a call." };
+  if (!api) return { error: "Sign in again to start voice mode." };
   try {
     const { data } = await api.calls.start({ agentId, sdp, channel, history }, {
       headers: api.headers, signal: AbortSignal.timeout(20000),
@@ -25,10 +25,10 @@ export async function startAgentCall({ agentId, sdp, channel, history }: Pick<Li
   } catch (error) {
     if (error instanceof CommonsError) {
       if (error.status === 402) return { error: "You need more credits for live voice." };
-      if (error.status === 403) return { error: "You can only call an agent you own." };
-      if (error.status === 429) return { error: "Too many calls. Try again shortly." };
+      if (error.status === 403) return { error: "Hands-free mode is available for agents you own." };
+      if (error.status === 429) return { error: "Too many voice sessions. Try again shortly." };
     }
-    return { error: "The call could not start. Try again." };
+    return { error: "Voice mode could not start. Try again." };
   }
 }
 

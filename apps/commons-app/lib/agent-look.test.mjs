@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { canvasSize } from "./commons-motion/pixels.ts";
 import { resolve } from "./commons-motion/look.ts";
 import {
-  accents, avatarSide, characters, colors, defaultLook, faceColors, faces, faceUrl, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
+  accents, avatarSide, characters, colors, defaultLook, faceColors, faces, faceUrl, handsFreeView, motionLook, newAgentLook, portrait, presetLook, readLook, shuffleLook,
 } from "./agent-look.ts";
 
 test("image-free agents start with the supplied plain neutral face and varied accents", () => {
@@ -19,6 +19,22 @@ test("image-free agents start with the supplied plain neutral face and varied ac
   assert.equal(new Set(looks.map((look) => look.accent)).size, accents.length);
   for (const look of [...looks, shuffleLook(), ...characters.map((name) => presetLook(name))]) {
     assert.equal(look.paper, "#ffffff");
+  }
+});
+
+test("hands-free appearance is saved with the agent without changing the regular portrait", () => {
+  for (const preset of ["plain", "suit", "gamer"]) {
+    const look = presetLook(preset);
+    const original = faceUrl(look);
+    assert.equal(handsFreeView(readLook(original)), preset === "suit" ? "body" : "face");
+    for (const voiceView of ["body", "face"]) {
+      const saved = faceUrl({ ...look, voiceView });
+      assert.equal(handsFreeView(readLook(saved)), voiceView);
+      assert.deepEqual(motionLook(readLook(saved)), motionLook(look));
+      assert.equal(saved.split("#")[0], original.split("#")[0]);
+      assert.equal(readLook(saved + "-face"), undefined);
+    }
+    assert.equal(readLook(original + "-other"), undefined);
   }
 });
 

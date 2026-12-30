@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { creditLabel } from "@/lib/studio-pricing";
 
 type Run = {
   traceId: string;
@@ -26,7 +27,7 @@ type Run = {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
-  costUsd?: number;
+  credits?: number;
   anchorStatus?: string;
   bundleHash?: string;
 };
@@ -125,7 +126,7 @@ type Trajectory = {
     inputTokens?: number;
     outputTokens?: number;
     cachedTokens?: number;
-    costUsd?: number;
+    credits?: number;
   };
 };
 
@@ -229,10 +230,7 @@ export function TrajectoryView({
             (total: number, run: Run) => total + (run.cachedTokens ?? 0),
             0,
           ),
-          costUsd: runs.reduce(
-            (total: number, run: Run) => total + Number(run.costUsd ?? 0),
-            0,
-          ),
+          credits: body.data.summary?.credits,
         },
       };
     });
@@ -311,8 +309,8 @@ export function TrajectoryView({
             tokens
           </span>
           <span className="inline-flex items-center gap-1">
-            <Coins className="h-3.5 w-3.5" />$
-            {(summary.costUsd ?? 0).toFixed(4)}
+            <Coins className="h-3.5 w-3.5" />
+            {creditLabel(summary.credits)}
           </span>
           <span className="inline-flex items-center gap-1">
             <ShieldCheck className="h-3.5 w-3.5" />

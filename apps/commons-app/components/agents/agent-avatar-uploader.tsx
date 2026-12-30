@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
-import { defaultLook, faceUrl, portrait, readLook } from "@/lib/agent-look";
+import { defaultLook, faceUrl, handsFreeView, portrait, readLook } from "@/lib/agent-look";
 import { stillImage, uploadPortrait } from "@/lib/agent-portrait";
 import { AgentAvatar } from "./agent-avatar";
 import { CharacterCanvas } from "./character";
@@ -37,7 +37,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
     if (show) {
       const initial = current();
       setLook(initial);
-      setView(initial.preset === "suit" ? "body" : "face");
+      setView(handsFreeView(initial));
       setPhoto(portrait(avatarUrl));
       setDraft(name);
       setError("");
@@ -58,7 +58,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
     setError("");
     try {
       const image = photo && photo !== avatarUrl && mode !== "private-local" ? await uploadPortrait(photo) : photo;
-      await onApply(image ?? faceUrl(look), draft.trim());
+      await onApply(image ?? faceUrl({ ...look, voiceView: view }), draft.trim());
       setOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save this look. Try again.");
@@ -90,12 +90,15 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
           </div>
           <Input aria-label="Agent name" value={draft} disabled={busy} placeholder="Agent name" maxLength={128} onChange={(event) => setDraft(event.target.value)}
             className="h-9 w-full max-w-xs rounded-lg border-transparent bg-transparent text-center text-lg font-medium shadow-none hover:border-border focus-visible:bg-background md:text-lg" />
-          {!photo && <Choices label="Preview" value={view} options={["face", "body"] as const} onChange={setView} />}
+          {!photo && <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span className="text-muted-foreground">Hands-free appearance</span>
+            <Choices label="Hands-free appearance" value={view} options={["face", "body"] as const} onChange={setView} />
+          </div>}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-3">
           {photo ? (
             <div className="space-y-3 py-4 text-center">
-              <p className="text-sm text-muted-foreground">This image stays still, even in live calls.</p>
+              <p className="text-sm text-muted-foreground">This image stays still, even in hands-free mode.</p>
               <Button type="button" variant="outline" disabled={busy} onClick={() => setPhoto(undefined)}>Use an animated face</Button>
             </div>
           ) : <LookControls look={look} onChange={(next) => {

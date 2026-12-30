@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { AudioLines, Check, ChevronLeft, FileText, Image, Play, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, rate } from "@/components/developers/kit";
 import type { CatalogModel } from "@/lib/catalog";
+import { creditLabel } from "@/lib/studio-pricing";
 import { docsUrl, type DocsTopic } from "@/lib/docs";
 import { Samples } from "../code";
 import { CopyButton, Tag } from "../ui";
@@ -37,6 +39,16 @@ export function ModelDetail({ model, others, link, play }: {
   const kind = kindOf(model.kind);
   const note = accessNote[model.access];
   const ready = model.access === "ready";
+  const example = model.studioCredits;
+  const creditGuide = useRef<HTMLElement>(null);
+  // On a first visit the router can resolve the fragment before this
+  // suspended model page mounts. Land on the explanation once it's here.
+  useEffect(() => {
+    const section = creditGuide.current;
+    if (!section || window.location.hash !== "#studio-credits") return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }, [model.id, example]);
   return (
     <div className="space-y-5">
       <Link href={link("")} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="h-4 w-4" strokeWidth={1.75} />All models</Link>
@@ -88,11 +100,27 @@ export function ModelDetail({ model, others, link, play }: {
 
         <div className="min-w-0 space-y-5">
           {model.prices.length > 0 && (
-            <Panel title="Price" className="pb-3">
+            <Panel title="API price" className="pb-3">
               <dl className="text-sm tabular-nums">{model.prices.map((price) => (
                 <div key={price.label} className="flex items-baseline justify-between gap-4 border-t border-border py-2 first:border-0 first:pt-0"><dt className="text-muted-foreground">{price.label}</dt><dd className="text-right">{rate(price.usd)} <span className="text-xs text-muted-foreground">{unitText(price.unit)}</span></dd></div>
               ))}</dl>
             </Panel>
+          )}
+          {example && (
+            <section ref={creditGuide} id="studio-credits" tabIndex={-1} aria-label="How Studio credits work" className="scroll-mt-24">
+              <Panel title="How Studio credits work">
+                <div className="space-y-3 text-sm leading-6">
+                  <p>Summarizing one page with {model.name} costs about <strong className="font-medium">{creditLabel(example.credits)}</strong> in Studio.</p>
+                  <p className="text-muted-foreground">A token is a small piece of text. For a fair comparison, we use one request that reads {example.inputTokens.toLocaleString("en-US")} uncached input tokens and writes a short summary of {example.outputTokens.toLocaleString("en-US")} output tokens.</p>
+                  <dl className="text-xs tabular-nums">
+                    <div className="flex flex-wrap justify-between gap-x-2 border-t py-2"><dt>1 million input tokens</dt><dd>{creditLabel(example.inputPerMillion)}</dd></div>
+                    <div className="flex flex-wrap justify-between gap-x-2 border-y py-2"><dt>1 million output tokens</dt><dd>{creditLabel(example.outputPerMillion)}</dd></div>
+                  </dl>
+                  <p className="text-muted-foreground">Studio adds the reading and writing costs and rounds up to a whole credit for each paid request. Chat history, tools and longer replies can add to the cost. Reusing cached text can lower it.</p>
+                  <p className="text-muted-foreground">Developer API requests use the separate dollar rates on this page.</p>
+                </div>
+              </Panel>
+            </section>
           )}
           <Panel title="Details" className="pb-3">
             <dl className="text-sm [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&>div]:border-t [&>div]:border-border [&>div]:py-2 [&>div:first-child]:border-0 [&>div:first-child]:pt-0 [&_dt]:shrink-0 [&_dt]:text-muted-foreground">
