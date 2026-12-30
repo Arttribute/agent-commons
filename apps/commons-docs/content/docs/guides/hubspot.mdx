@@ -1,0 +1,93 @@
+---
+title: Connect HubSpot to an agent
+description: Choose a HubSpot account, limit CRM permissions, review each agent action and remove the connection in Studio or HubSpot.
+---
+
+[Open HubSpot MCP in Studio](https://www.agentcommons.io/studio/customize/tools?app=oauth%3Ahubspot-mcp)
+to connect an agent you own. You need permission to install the app in the HubSpot
+account you choose. If your organization requires approval, contact your HubSpot
+administrator first.
+
+Developers can check availability with a project key before showing a Connect
+button. This example reads the provider catalog without accessing a CRM.
+
+```typescript
+import { CommonsClient } from "@agent-commons/sdk";
+
+const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY! });
+const { providers } = await commons.oauth.listProviders();
+const available = providers.some(p => p.providerKey === "hubspot_mcp" && p.isActive);
+console.log(available ? "HubSpot MCP is available" : "Provider setup is pending");
+```
+
+## Choose an account and permissions
+
+1. In **Studio**, open **Customize**, then **Tools** and **HubSpot MCP**. You can also ask Commons Copilot to “Help me connect HubSpot to my sales agent.” Open the setup card and check the agent name.
+2. Choose **Connect** and check the account on HubSpot’s site. Make sure it is the correct organization before continuing.
+3. Review the required access to account information, including the domain and user email addresses. Clear optional permissions with **None**. Add back only what the agent needs. For example, leave editing off if you only need a summary.
+4. Review any installation warnings with your administrator. If the app or requested access is unexpected, cancel. Only approve an installation your organization allows.
+5. Return to Studio. Open **Agent approvals**, pick your agent and choose **Add HubSpot to this agent**. Studio asks HubSpot for action definitions. This step does not run a search or edit a record.
+
+HubSpot applies the [signed-in user’s permissions](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server).
+Available actions also depend on your HubSpot subscription and the permissions
+you approved. **HubSpot MCP** and the separate **HubSpot** CRM connection have
+independent permissions.
+
+## Review a first request
+
+Each discovered action starts on **Request**. Set unused actions to **Never**.
+Leave changes to records on **Request**. **Automatic** lets the agent run an
+action without asking you again.
+
+In a private chat, ask the agent to look up a synthetic test contact in an
+approved test account. Check the proposed action, account and search value.
+Choose **Reject** to test the review without sending the search. If there is no
+review, check the [action settings](/docs/guides/connections#action-approvals)
+and the permissions you selected in HubSpot.
+
+Running an action sends its inputs to HubSpot. Returned data can reach the
+selected model and be stored in chat history. Limit each request to the fields
+you need. Keep tokens, private records and sign-in codes out of setup messages.
+See the [privacy policy](https://www.agentcommons.io/privacy).
+
+## Change or remove access
+
+- **One action**. Set it to **Never** on the agent. Choose **Sync tools** to refresh the list after a permission change.
+- **One agent**. Choose **Remove** beside HubSpot MCP on that agent. Other agents keep their own settings.
+- **The whole connection**. In Tools, open **HubSpot MCP**, then **Account access** and **Disconnect**. This removes access for all agents using that connection.
+- **In HubSpot**. An administrator can also go to **Settings**, **Integrations**, **Connected Apps** and choose **Actions** then **Uninstall** for Agent Commons. Check who uses the app before [uninstalling it](https://knowledge.hubspot.com/marketplace/install-apps-in-the-hubspot-marketplace).
+
+Disconnecting does not undo completed changes or erase earlier chat messages.
+
+## Troubleshoot setup
+
+If the provider is pending, check availability again before retrying. If no
+actions appear, confirm the account, the permissions granted and the HubSpot
+user’s access. Required account information alone may leave you with no usable
+CRM actions. Reconnect only if you need to change the grant. Never send support
+staff a token, consent link or screenshot containing CRM records.
+
+## Add the connection with the SDK
+
+Use an [authenticated owner client](/docs/connectors#authenticate-an-owner).
+After the user approves HubSpot in their browser, find the `hubspot_mcp`
+connection ID in `owner.oauth.listConnections()`. Run this once for the chosen
+agent. The `connect` call discovers actions. No separate sync is needed.
+
+```typescript
+import type { CommonsClient } from "@agent-commons/sdk";
+
+export async function addHubSpot(owner: CommonsClient, agentId: string, connectionId: string) {
+  const server = await owner.mcp.addPreset(agentId, { id: "hubspot-mcp", connectionId });
+  const result = await owner.mcp.connect(server.serverId);
+  if (!result.connected || !result.toolsDiscovered) {
+    throw new Error("Check the HubSpot account and granted permissions");
+  }
+  const { tools } = await owner.mcp.listTools(server.serverId);
+  return tools.map(({ mcpToolId, toolName, approvalMode }) =>
+    ({ mcpToolId, toolName, approvalMode }));
+}
+```
+
+Use the [connector API reference](/docs/connectors#action-permissions) to update
+individual approvals.

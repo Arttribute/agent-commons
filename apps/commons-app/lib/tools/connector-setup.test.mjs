@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connectorSetups, setupNames } from "./connector-setup.ts";
+import { connectorSetups, customizeToolsUrl, setupNames } from "./connector-setup.ts";
 import { buildToolCatalog } from "./catalog.ts";
 
 test("Copilot can open only built-in catalog forms and cannot prefill secrets or grants", () => {
@@ -12,6 +12,17 @@ test("Copilot can open only built-in catalog forms and cannot prefill secrets or
   ]), [{ catalogId: "channel:discord", agentId }]);
   const catalog = buildToolCatalog({ providers: [], connections: [], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] });
   for (const key of Object.keys(setupNames)) assert.ok(catalog.some(item => item.id === key), key);
+});
+
+test("Studio redirects keep one supported setup and discard unrelated OAuth parameters", () => {
+  const tools = "/studio/customize/tools";
+  for (const id of Object.keys(setupNames)) {
+    assert.equal(customizeToolsUrl(`?code=example&app=${id}&state=example`),
+      `${tools}?app=${encodeURIComponent(id)}`);
+  }
+  for (const query of ["", "?app=constructor", "?app=//example.com", "?app=oauth:x&app=oauth:github"]) {
+    assert.equal(customizeToolsUrl(query), tools);
+  }
 });
 
 test("social profiles never reuse a personal X connection", () => {
