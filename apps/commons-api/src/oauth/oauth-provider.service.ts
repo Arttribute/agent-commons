@@ -629,8 +629,15 @@ export class OAuthProviderService implements OnModuleInit {
    * @returns Sanitized provider
    */
   private sanitizeProvider(provider: any) {
+    // Older deployments keep their encrypted registration in the database
+    // without injecting client credentials at startup. Give those accounts
+    // the same permission choices without rotating or replacing their client.
+    const workspace = provider.isPlatform && providerAliases('google_workspace').includes(provider.providerKey)
+      ? PLATFORM_PROVIDER_DEFINITIONS.find((definition) => definition.providerKey === 'google_workspace')
+      : undefined;
     return {
       ...provider,
+      ...(workspace && { scopes: workspace.scopes, description: workspace.description }),
       encryptedClientSecret: undefined,
       secretIv: undefined,
       secretTag: undefined,
