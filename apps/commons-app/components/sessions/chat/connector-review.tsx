@@ -28,11 +28,13 @@ export function ConnectorReview({ id }: { id: string }) {
   const [status, setStatus] = useState("");
   const [result, setResult] = useState<ReturnType<typeof privateResult>>();
   const [showDetails, setShowDetails] = useState(false);
+  const [resolvedTitle, setResolvedTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const path = `/api/connected-apps/reviews/${id}`;
   useEffect(() => {
     const controller = new AbortController();
     setStatus("");
+    setResolvedTitle("");
     setShowDetails(false);
     setResult(undefined);
     setPreview(undefined);
@@ -64,6 +66,7 @@ export function ConnectorReview({ id }: { id: string }) {
       if (!response.ok) throw new Error();
       const outcome = await response.json();
       if (outcome.result != null) setResult(privateResult(preview?.title ?? "", outcome.result));
+      setResolvedTitle(preview?.title ?? "");
       setStatus(action === "approve" ? "Action completed." : "Action declined.");
     } catch {
       setStatus("Could not confirm the result. Check the app before trying again.");
@@ -75,7 +78,10 @@ export function ConnectorReview({ id }: { id: string }) {
 
   if (status) return (
     <div className="not-prose my-2 min-w-0 text-sm text-foreground">
-      <p role="status">{status}</p>
+      <div role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2">
+        {resolvedTitle && <div className="text-xs text-muted-foreground">{resolvedTitle}</div>}
+        <div className="font-medium">{status}</div>
+      </div>
       {result && (
         <details className="mt-1" onToggle={(event) => { if (!event.currentTarget.open) setShowDetails(false); }}>
           <summary className="cursor-pointer text-xs">View private result</summary>
