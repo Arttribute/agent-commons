@@ -3,12 +3,14 @@
 import type { ElementType } from "react";
 import {
   AlertCircle,
+  BookOpenText,
   Bot,
   Brain,
   CalendarDays,
   Check,
   ClipboardList,
   Clock3,
+  Cloud,
   CreditCard,
   Database,
   FileText,
@@ -37,11 +39,13 @@ import { cn } from "@/lib/utils";
 
 const lucideMap: Record<string, ElementType> = {
   AlertCircle,
+  BookOpenText,
   Bot,
   Brain,
   CalendarDays,
   ClipboardList,
   Clock3,
+  Cloud,
   CreditCard,
   Database,
   FileText,

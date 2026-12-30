@@ -320,6 +320,24 @@ const mcpSeed = [
     docs: "https://learn.microsoft.com/training/support/mcp",
     template: { connectionType: "streamable-http", url: "https://learn.microsoft.com/api/mcp" },
   },
+  {
+    id: "mcp:aws-knowledge",
+    displayName: "AWS Knowledge",
+    description: "Search public AWS guides and check regional availability. AWS receives your request. No AWS account access is needed.",
+    icon: "Cloud",
+    tags: ["aws", "documentation", "mcp"],
+    docs: "https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server",
+    template: { connectionType: "streamable-http", url: "https://knowledge-mcp.global.api.aws" },
+  },
+  {
+    id: "mcp:cloudflare-docs",
+    displayName: "Cloudflare Docs",
+    description: "Search public Cloudflare documentation. Cloudflare receives your request. No Cloudflare account access is needed.",
+    icon: "Globe2",
+    tags: ["cloudflare", "documentation", "mcp"],
+    docs: "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+    template: { connectionType: "streamable-http", url: "https://docs.mcp.cloudflare.com/mcp" },
+  },
 ] as const;
 
 export function buildToolCatalog(params: {
