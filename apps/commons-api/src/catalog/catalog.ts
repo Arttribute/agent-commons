@@ -3,7 +3,8 @@ import type { MediaModelDescriptor, MediaSettingField } from '~/media/media.type
 import { DEFAULT_TRANSCRIPTION_MODEL } from '~/audio/audio-models';
 import { speechCost, speechReady, speechVoices } from '~/audio/speech';
 import { publishedRates } from '~/billing/rate-card';
-import { offeredModels, replacedBy, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
+import { studioCredits, studioRate } from '~/credit/studio-pricing';
+import { calculateCost, offeredModels, replacedBy, DEFAULT_MODEL_ID, type ModelRegistryEntry } from '~/modules/model-provider/model-registry';
 import { supportsJson } from '~/partner/chat-completions';
 import { mediaId, mediaReady, textModelAccess, type Access } from './access';
 
@@ -26,6 +27,7 @@ export type ModelKind =
 
 export type Price = { label: string; usd: number; unit: string };
 export type CatalogModel = {
+  studioCredits?: ReturnType<typeof studioExample>;
   /** Send this as `model`. */
   id: string;
   name: string;
@@ -83,8 +85,23 @@ const speech = { method: 'POST', path: '/v1/runtime/speech', scope: 'runtime:spe
 
 type Rates = ReturnType<typeof publishedRates>;
 
+/** A single uncached call with the same reading and writing task for each model. */
+function studioExample(model: ModelRegistryEntry, access: Access) {
+  if (access !== 'ready' || model.tier === 'free' || model.tier === 'local') return;
+  const inputTokens = 750;
+  const outputTokens = 250;
+  const inputPerMillion = studioRate(model.inputPricePer1kTokens * 1000);
+  const outputPerMillion = studioRate(model.outputPricePer1kTokens * 1000);
+  const credits = studioCredits(
+    calculateCost(model.provider, model.modelId, inputTokens, outputTokens),
+  );
+  if (!inputPerMillion || !outputPerMillion || !credits) return;
+  return { inputTokens, outputTokens, inputPerMillion, outputPerMillion, credits };
+}
+
 async function textModel(model: ModelRegistryEntry, rates: Rates): Promise<CatalogModel> {
   const info = about[model.modelId];
+  const access = await textModelAccess(model.provider);
   const rate = rates.models.find((item) => item.provider === model.provider && item.modelId === model.modelId);
   const maker = info?.maker ?? (model.provider in makers ? (model.provider as Maker) : 'openai');
   const reasoning = /^(gpt-[5-9]|openai\/gpt-oss|claude|gemini-3|deepseek)/.test(model.modelId);
@@ -97,7 +114,8 @@ async function textModel(model: ModelRegistryEntry, rates: Rates): Promise<Catal
     ...(info?.host ? { host: info.host } : {}),
     description: info?.text ?? '',
     tier: model.tier,
-    access: await textModelAccess(model.provider),
+    access,
+    studioCredits: studioExample(model, access),
     ...(info?.recommended ? { recommended: true } : {}),
     contextWindow: model.contextWindow,
     inputs: model.supportsVision ? ['text', 'image'] : ['text'],
@@ -327,6 +345,7 @@ export async function modelList() {
         ...rest,
         access,
         replaces: replacedBy(model.provider, model.modelId),
+        studioCredits: studioExample(model, access),
         ...(model.modelId === DEFAULT_MODEL_ID ? { default: true } : {}),
         inputPricePer1kTokens: thousand(rate?.inputPerMillion),
         cachedInputPricePer1kTokens: thousand(rate?.cachedInputPerMillion),

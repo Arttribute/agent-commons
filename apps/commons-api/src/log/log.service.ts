@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database/database.service';
+import { chargedCredits } from '~/modules/usage/charged-credits';
 import * as schema from '#/models/schema';
 import { Injectable, NotFoundException } from '@nestjs/common';
 
@@ -132,6 +133,7 @@ export class LogService {
     });
 
     const usageEvents = await this.db.query.usageEvent.findMany({
+      extras: (t) => ({ credits: chargedCredits(t.eventId).as('credits') }),
       where: (t) =>
         and(
           eq(t.agentId, agentId),
@@ -243,6 +245,7 @@ export class LogService {
         summary.cachedTokens += event.cachedTokens || 0;
         summary.totalTokens += event.totalTokens || 0;
         summary.totalCostUsd += Number(event.costUsd || 0);
+        summary.totalCredits += event.credits;
         return summary;
       },
       {
@@ -252,6 +255,7 @@ export class LogService {
         cachedTokens: 0,
         totalTokens: 0,
         totalCostUsd: 0,
+        totalCredits: 0,
         avgDurationMs: average(usageDurations),
       },
     );
@@ -324,6 +328,7 @@ export class LogService {
             cachedTokens: event.cachedTokens,
             totalTokens: event.totalTokens,
             costUsd: event.costUsd,
+            credits: event.credits,
             durationMs: event.durationMs,
             sessionId: event.sessionId,
             taskId: event.taskId,
@@ -568,7 +573,7 @@ function buildToolRollups(tools: ObservabilityToolSignal[]) {
 }
 
 function buildModelRollups(
-  events: Array<typeof schema.usageEvent.$inferSelect>,
+  events: Array<typeof schema.usageEvent.$inferSelect & { credits: number }>,
 ) {
   const map = new Map<
     string,
@@ -580,6 +585,7 @@ function buildModelRollups(
       outputTokens: number;
       totalTokens: number;
       costUsd: number;
+      credits: number;
       durations: number[];
     }
   >();
@@ -596,6 +602,7 @@ function buildModelRollups(
         outputTokens: 0,
         totalTokens: 0,
         costUsd: 0,
+        credits: 0,
         durations: [],
       };
     existing.calls += 1;
@@ -603,6 +610,7 @@ function buildModelRollups(
     existing.outputTokens += event.outputTokens || 0;
     existing.totalTokens += event.totalTokens || 0;
     existing.costUsd += Number(event.costUsd || 0);
+    existing.credits += event.credits;
     if (event.durationMs) existing.durations.push(event.durationMs);
     map.set(key, existing);
   });

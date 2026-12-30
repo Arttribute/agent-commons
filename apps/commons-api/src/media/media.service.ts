@@ -20,6 +20,7 @@ import {
   currentSettings,
   getMediaModel,
   isMediaModelPriceConfigured,
+  studioMediaExample,
   MEDIA_MODEL_REGISTRY,
 } from './media-model.registry';
 import { BytePlusMediaProvider } from './providers/byteplus-media.provider';
@@ -69,6 +70,7 @@ export class MediaService {
     return {
       models: MEDIA_MODEL_REGISTRY.map((model) => ({
         ...model,
+        studioExample: studioMediaExample(model),
         available: Boolean(configured[model.provider]) && isMediaModelPriceConfigured(model),
         unavailableReason: !configured[model.provider]
           ? 'provider_not_configured'

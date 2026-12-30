@@ -11,6 +11,7 @@ import type {
 import { CONTEXT_URI } from '@provenancekit/eaa-types';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
+import { traceCredits } from '~/modules/usage/charged-credits';
 import type {
   FinishProvenanceRunInput,
   ProvenanceCaptureMode,
@@ -813,6 +814,7 @@ export class ProvenanceService implements OnApplicationShutdown {
 
   async getSessionTrajectory(sessionId: string, since?: Date) {
     const runs = await this.db.query.provenanceRun.findMany({
+      extras: (t) => ({ credits: traceCredits(t.traceId).as('credits') }),
       where: eq(schema.provenanceRun.sessionId, sessionId),
       orderBy: [asc(schema.provenanceRun.startedAt)],
     });
@@ -869,6 +871,7 @@ export class ProvenanceService implements OnApplicationShutdown {
 
   async getScopeTrajectory(scopeType: string, scopeId: string) {
     const runs = await this.db.query.provenanceRun.findMany({
+      extras: (t) => ({ credits: traceCredits(t.traceId).as('credits') }),
       where: and(
         eq(schema.provenanceRun.scopeType, scopeType),
         eq(schema.provenanceRun.scopeId, scopeId),
@@ -1380,6 +1383,7 @@ export class ProvenanceService implements OnApplicationShutdown {
         0,
       ),
       costUsd: runs.reduce((total, run) => total + Number(run.costUsd ?? 0), 0),
+      credits: runs.reduce((total, run) => total + Number(run.credits ?? 0), 0),
       droppedEvents: runs.reduce(
         (total, run) => total + (run.droppedEventCount ?? 0),
         0,
