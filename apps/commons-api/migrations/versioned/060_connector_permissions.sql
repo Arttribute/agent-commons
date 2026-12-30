@@ -375,6 +375,14 @@ UPDATE tool SET schema = jsonb_set(
 WHERE owner_type = 'platform' AND api_spec->>'authType' = 'oauth2'
   AND (schema #> '{function,parameters,required}') ? 'confirmed';
 
+-- Keep tool instructions consistent with the schema for existing clients.
+UPDATE tool SET schema = jsonb_set(schema, '{function,description}', to_jsonb(
+  regexp_replace(schema #>> '{function,description}',
+    '(, then| and|[.]) set confirmed=true.*$', '. Agent Commons asks the user to review this action in chat.', 'i')
+))
+WHERE owner_type = 'platform' AND api_spec->>'authType' = 'oauth2'
+  AND schema #>> '{function,description}' ILIKE '%confirmed=true%';
+
 CREATE TABLE IF NOT EXISTS connector_review (
   review_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id text NOT NULL,
