@@ -708,10 +708,12 @@ const ROUTE_SCOPES = {
 
 export function requiredScope(method: string, path: string, service = false) {
   // The signed-in Commons app runs its own agent over voice. Only its
-  // delegated service can open/end calls with agents:run. Project keys
+  // delegated service can open, speak and end calls with agents:run. Project keys
   // still require runtime:realtime, as do transcript and steering requests.
   if (service && ((method === "POST" && path === "/v1/realtime/calls") ||
+    (method === "POST" && /^\/v1\/realtime\/calls\/[0-9a-f-]{36}\/speech$/.test(path)) ||
     (method === "DELETE" && /^\/v1\/realtime\/calls\/[0-9a-f-]{36}$/.test(path)))) return "agents:run";
+  if (method === "POST" && /^\/v1\/realtime\/calls\/[0-9a-f-]{36}\/speech$/.test(path)) return "runtime:speech";
   if (path === "/v1/chat/completions") return "runtime:chat";
   if (path.startsWith("/v1/runtime/decisions")) return "runtime:decisions";
   if (path.startsWith("/v1/runtime/media")) return "runtime:media";
@@ -743,6 +745,8 @@ export function requiredScope(method: string, path: string, service = false) {
 // credentials retain their current route policy. Never interpret an unclassified
 // endpoint as a grant to a restricted project.
 export function partnerScope(method: string, path: string) {
+  if (method === "GET" && path === "/v1/agents/tts/voices") return "agents:read";
+  if (method === "POST" && /^\/v1\/realtime\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/speech$/.test(path)) return "runtime:speech";
   if (method === "POST" && path === "/v1/chat/completions") return "runtime:chat";
   if (!AGENT_NAMES_IN_USE.test(path)) {
     const route = AGENT_ROUTES.find(([verb, pattern]) => verb === method && pattern.test(path));

@@ -598,7 +598,7 @@ export class AgentController {
 
   // ──────────────── TTS VOICES ────────────────
   /**
-   * GET /v1/agents/voices?provider=openai|elevenlabs&q=search
+   * GET /v1/agents/tts/voices?provider=openai|elevenlabs&q=search
    * Returns a list of voices from the selected TTS provider.
    */
   @Get('tts/voices')

@@ -132,7 +132,7 @@ await commons.realtime.tell(callId, { type: 'say', text: 'Your picture is ready.
 | Option | Meaning |
 | --- | --- |
 | `model` | `live-fast` (default) replies soonest. `live` is the newest conversation model |
-| `voice` | Voice name, `marin` by default |
+| `voice` | A built-in voice name (default `marin`) or `elevenlabs:<voice_id>` |
 | `history` | Earlier messages, up to 40 |
 | `expressions` | Names your character can show, 2 to 16. The page gets `expression` events |
 | `opening` | What the agent says first. Leave it out to wait for the person |
@@ -141,9 +141,21 @@ await commons.realtime.tell(callId, { type: 'say', text: 'Your picture is ready.
 
 The agent says goodbye shortly before the limit.
 
+## ElevenLabs voices
+
+Use `GET /v1/agents/tts/voices?provider=elevenlabs` with `agents:read` to list the available premade voices. Each entry in `data` has an `id`, `name` and `provider`. For a saved Commons agent, set `ttsProvider` to `elevenlabs` and `ttsVoice` to that ID. For a built-in voice, use `openai` and the voice name.
+
+For a call from a project, use a server key with both `runtime:realtime` and `runtime:speech`. Set `voice` to `elevenlabs:` followed by the ID when you open the call. The ticket includes `speech.provider`, `speech.voice` and `speech.format`.
+
+1. Set `playback: false` in `startLiveCall` to silence the built-in track.
+2. Collect new words from the agent's `caption` events into short phrases. Each event includes all the words in that turn so far. Send each new phrase once through your server as `{"text":"Hello there."}` to `POST /v1/realtime/calls/{id}/speech`. The limit is 600 characters per request.
+3. Play the returned `audio/pcm` streams in order as mono, 24 kHz, signed 16-bit little-endian samples. Cancel queued playback and pending requests when the person interrupts or the call ends.
+
+Only the text you send for speech goes to ElevenLabs. Each phrase uses speech credits in addition to live minutes. Use a built-in voice for calls that require a speech guard.
+
 ## Read and end calls
 
-`commons.realtime.get(id)` returns the status, length and transcript. Commons erases the transcript one hour after the call ends, so save what you need before then. `commons.realtime.end(id)` ends a call from your server.
+`commons.realtime.get(id)` returns the status, length and transcript. Commons erases the temporary call transcript one hour after the call ends, so save what you need before then. `commons.realtime.end(id)` ends a call from your server. In the signed-in Commons app, spoken messages remain in the same chat history as typed messages.
 
 ## Cost
 

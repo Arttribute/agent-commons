@@ -38,7 +38,7 @@ export const callRequest = z
     instructions: z.string().trim().min(1).max(24_000).optional(),
     voice: z
       .string()
-      .regex(/^[a-z]{2,32}$/)
+      .regex(/^(?:[a-z]{2,32}|elevenlabs:[A-Za-z0-9_-]{5,80})$/)
       .default('marin'),
     pace: z.enum(['quick', 'balanced', 'patient']).default('quick'),
     history: z
@@ -131,6 +131,7 @@ export type CallRequest = z.infer<typeof callRequest>;
 
 /** Everything a replica needs to take over a call. No instructions or prompts. */
 export type CallConfig = Pick<CallRequest, 'guard' | 'seconds'> & {
+  elevenVoice?: string;
   handoff?: 'agent' | 'app';
   chat?: { sessionId: string; create?: boolean; projectId?: string };
 };
@@ -239,7 +240,13 @@ Delegate before you answer. The backend writes the whole answer, so never start,
     model: liveModels[call.model],
     instructions: [base, ...policy].filter(Boolean).join('\n\n'),
     speech_eagerness: eagerness[call.pace],
-    audio: { output: { voice: call.voice } },
+    // External voices render captions through the metered speech endpoint.
+    // Their provider-specific IDs never go to the conversation model.
+    audio: {
+      output: {
+        voice: call.voice.startsWith('elevenlabs:') ? 'marin' : call.voice,
+      },
+    },
     delegation: { type: 'client', acknowledgement_delay_ms: 400 },
     store: false,
     ...(input.length ? { input } : {}),

@@ -74,6 +74,7 @@ export function agentCall(
     persona?: string | null;
     instructions?: string | null;
     isSystemManaged?: boolean;
+    isDefault?: boolean;
     ttsProvider?: string | null;
     ttsVoice?: string | null;
   },
@@ -84,21 +85,25 @@ export function agentCall(
   const input = offer.safeParse(body);
   if (!input.success)
     throw new BadRequestException('Invalid call offer or history');
+  const copilot = agent.isSystemManaged && agent.isDefault;
   const voice =
-    agent.ttsProvider !== 'elevenlabs' &&
-    voices.find((name) => name === agent.ttsVoice);
+    agent.ttsProvider === 'elevenlabs' && agent.ttsVoice
+      ? 'elevenlabs:' + agent.ttsVoice
+      : voices.find((name) => name === agent.ttsVoice);
   return {
     ...input.data,
     subject: owner,
     seconds: 600,
     standbyAfter: 15,
-    voice: voice || 'marin',
+    voice: voice || (copilot ? 'meridian' : 'marin'),
     instructions: [
       `You are ${agent.name}. You are in a live voice conversation.`,
       agent.persona,
       agent.isSystemManaged
         ? 'Help the user work with Agent Commons.'
         : agent.instructions,
+      copilot &&
+        'Speak in a relaxed, warm, conversational tone at an easy pace. Leave short natural pauses. Keep the energy low-key.',
       'Use concise spoken replies. You have no access to tools or files in this call. Never claim to take actions. Suggest using text chat for those requests.',
     ]
       .filter(Boolean)
