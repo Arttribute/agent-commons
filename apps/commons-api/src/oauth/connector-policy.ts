@@ -7,8 +7,14 @@ const publicWorkspaceScopes = new Set([
   'openid', 'email', google + 'calendar.calendarlist.readonly',
 ]);
 
+// Until Workspace processing has been approved for each model route,
+// only a private, single-use review can receive Google tool results.
+export function requiresPrivateReview(provider?: string) {
+  return !!provider && ['google_workspace', 'google', 'google_oauth'].includes(provider);
+}
+
 export function pendingWorkspaceScopes(providerKey: string, scopes: string[], origin = process.env.APP_ORIGIN) {
-  if (!['google_workspace', 'google', 'google_oauth'].includes(providerKey)) return [];
+  if (!requiresPrivateReview(providerKey)) return [];
   if (origin?.replace(/\/+$/, '') === 'https://staging.agentcommons.io') return [];
   if (process.env.NODE_ENV !== 'production' && (!origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(origin))) return [];
   return [...new Set(scopes.filter((scope) => !publicWorkspaceScopes.has(scope)))];
@@ -82,6 +88,8 @@ export function agentApproval(
   spec: Parameters<typeof needsReview>[0],
 ): ApprovalMode {
   if (!assignment.isEnabled) return 'never';
-  if (assignment.approvalMode == null) return needsReview(spec) ? 'request' : 'automatic';
-  return parseApprovalMode(assignment.approvalMode);
+  const mode = assignment.approvalMode == null
+    ? (needsReview(spec) ? 'request' : 'automatic')
+    : parseApprovalMode(assignment.approvalMode);
+  return mode === 'automatic' && requiresPrivateReview(spec.oauthProviderKey) ? 'request' : mode;
 }

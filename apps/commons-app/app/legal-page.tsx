@@ -32,7 +32,7 @@ export function LegalPage({
 
         <div className="mt-12 space-y-10">
           {document.sections.map((section) => (
-            <section key={section.title}>
+            <section key={section.title} id={section.id} className="scroll-mt-24">
               <h2 className="mb-3 text-lg font-semibold text-foreground">
                 {section.title}
               </h2>
@@ -47,6 +47,15 @@ export function LegalPage({
                     ))}
                   </ul>
                 ) : null}
+                {section.links && (
+                  <ul className="space-y-1">
+                    {section.links.map(({ label, href }) => (
+                      <li key={href}>
+                        <a href={href} className="text-foreground underline underline-offset-4" rel="noreferrer">{label}</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </section>
           ))}
