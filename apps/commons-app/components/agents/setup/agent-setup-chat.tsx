@@ -64,7 +64,7 @@ export function AgentSetupChat({
   const active = useRef<HTMLDivElement>(null);
   const prompts = {
     purpose: `Hi, I’m ${agent.name}. What would you like me to help you with?`,
-    appearance: "How would you like me to look?",
+    appearance: local ? "How would you like me to look?" : "How would you like me to look and sound?",
     tools: "Which apps would you like me to use?",
     routines: "What would you like me to do for you on a schedule?",
     computer: local

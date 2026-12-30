@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { CharacterCanvas } from "@/components/agents/character";
-import { LookControls, labelOf } from "@/components/agents/look-controls";
+import { AgentVoicePicker } from "@/components/agents/media-defaults";
+import { AvatarViewPicker, LookControls, labelOf } from "@/components/agents/look-controls";
 import { Button } from "@/components/ui/button";
 import { faceUrl, newAgentLook, portrait, readLook, type Character } from "@/lib/agent-look";
 import { stillImage, uploadPortrait } from "@/lib/agent-portrait";
@@ -23,6 +24,7 @@ export function SetupAppearance({
 }: SetupQuestionProps & { agent: CommonAgent; onAgentUpdated?: (agent: CommonAgent) => void }) {
   const [look, setLook] = useState<Character>(() => readLook(agent.avatar) ?? newAgentLook());
   const [photo, setPhoto] = useState(() => portrait(agent.avatar));
+  const [voice, setVoice] = useState({ ttsProvider: agent.ttsProvider ?? "", ttsVoice: agent.ttsVoice ?? "" });
   const [section, setSection] = useState<(typeof sections)[number]>("face");
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState("");
@@ -54,12 +56,18 @@ export function SetupAppearance({
     try {
       const image = photo && photo !== agent.avatar && !local ? await uploadPortrait(photo) : photo;
       const avatar = image ?? faceUrl(look);
-      if (agent.avatar !== avatar) await saveProfile(agent.agentId, local, { avatar }, onAgentUpdated);
-      const answer = photo ? "Use my image." : "Use this look.";
+      const changedVoice = !local && (voice.ttsVoice !== (agent.ttsVoice ?? "") || voice.ttsProvider !== (agent.ttsProvider ?? ""));
+      if (agent.avatar !== avatar || changedVoice) {
+        await saveProfile(agent.agentId, local, {
+          avatar,
+          ...(changedVoice ? { ttsProvider: voice.ttsProvider || null, ttsVoice: voice.ttsVoice || null } : {}),
+        }, onAgentUpdated);
+      }
+      const answer = changedVoice ? "Use this look and voice." : photo ? "Use my image." : "Use this look.";
       setConfirmed(answer);
       onAnswer(answer);
     } catch {
-      setError("Couldn’t save this look. Please try again.");
+      setError("Couldn’t save these preferences. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -76,17 +84,13 @@ export function SetupAppearance({
             {photo ? (
               <AgentAvatar src={photo} name={agent.name} size={80} />
             ) : (
-              <CharacterCanvas
-                look={look}
-                interactive
-                view={section === "character" || look.preset === "suit" ? "body" : "face"}
-              />
+              <CharacterCanvas look={look} interactive />
             )}
           </div>
           <div className="min-w-0">
             <p className="truncate font-medium">{agent.name}</p>
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
-              {photo ? "Static image, including in calls" : "Animated in chat and calls"}
+              {photo ? "Static image everywhere" : "Animated in chat and hands-free mode"}
             </p>
             <input
               ref={input}
@@ -109,6 +113,8 @@ export function SetupAppearance({
             </button>
           </div>
         </div>
+        {!local && <AgentVoicePicker value={voice} onChange={setVoice}
+          copilot={agent.isSystemManaged && agent.isDefault} disabled={busy || Boolean(confirmed)} />}
         {photo ? (
           <Button
             type="button"
@@ -120,10 +126,11 @@ export function SetupAppearance({
               setError("");
             }}
           >
-            Use an animated face
+            Use an animated avatar
           </Button>
         ) : (
           <>
+            <AvatarViewPicker look={look} onChange={setLook} />
             <div role="group" aria-label="Appearance options" className="flex gap-1 rounded-full bg-muted p-1">
               {sections.map((key) => (
                 <button
@@ -138,7 +145,7 @@ export function SetupAppearance({
                   )}
                   onClick={() => setSection(key)}
                 >
-                  {labelOf(key)}
+                  {key === "face" ? "Features" : labelOf(key)}
                 </button>
               ))}
             </div>
@@ -160,7 +167,7 @@ export function SetupAppearance({
           onClick={() => void save()}
         >
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {confirmed ? "Continue" : "Save look"}
+          {confirmed ? "Continue" : local ? "Save look" : "Save preferences"}
         </Button>
         {!confirmed && (
           <Button

@@ -218,11 +218,11 @@ function CanvasChatInner() {
   }, [attached, context, pathname]);
 
   const begin = useCallback(
-    async (value: ComposerLaunch) => {
+    async (value: ComposerLaunch, existingSessionId?: string) => {
       if (!agent) return;
       setStarting(true);
       try {
-        let id = sessionId;
+        let id = existingSessionId || sessionId;
         if (!id) {
           const response = await desktopApiFetch("/api/sessions", {
             method: "POST",
@@ -233,8 +233,8 @@ function CanvasChatInner() {
           id = payload?.data?.sessionId;
           if (!response.ok || !id) throw new Error(apiErrorMessage(payload, "The chat could not be started"));
           setSessionHistory(id, []);
-          setSessionId(id);
         }
+        setSessionId(id);
         activateSession(id);
         const file = context?.artifact;
         const attachments = file && !value.attachments.some((item) => item.fileId === file.itemId)
@@ -355,10 +355,16 @@ function CanvasChatInner() {
         <ChatInputBox
           voiceAgent={agent}
           voiceSessionId={sessionId}
+          projectId={projectId ?? undefined}
+          onSessionCreated={(id) => {
+            setSessionId(id);
+            activateSession(id);
+            setMode("panel");
+          }}
           agentId={agent.agentId}
           sessionId=""
           userId={userId}
-          onLaunch={(value) => void begin(value)}
+          onLaunch={begin}
           launching={starting}
           allowComputer={false}
           placeholder={sessionId ? `Reply to ${agent.name}` : "Ask about this file"}

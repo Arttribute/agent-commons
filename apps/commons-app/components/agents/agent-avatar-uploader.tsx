@@ -6,11 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
-import { defaultLook, faceUrl, handsFreeView, portrait, readLook } from "@/lib/agent-look";
+import { defaultLook, faceUrl, portrait, readLook } from "@/lib/agent-look";
 import { stillImage, uploadPortrait } from "@/lib/agent-portrait";
 import { AgentAvatar } from "./agent-avatar";
 import { CharacterCanvas } from "./character";
-import { Choices, LookControls } from "./look-controls";
+import { AvatarViewPicker, LookControls } from "./look-controls";
 
 export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 88, disabled, onApply, save = false }: {
   agentId?: string;
@@ -30,14 +30,11 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
   const [look, setLook] = useState(current);
   const [photo, setPhoto] = useState(portrait(avatarUrl));
   const [draft, setDraft] = useState(name);
-  const [view, setView] = useState<"face" | "body">("face");
 
   const toggle = (show: boolean) => {
     if (busy) return;
     if (show) {
-      const initial = current();
-      setLook(initial);
-      setView(handsFreeView(initial));
+      setLook(current());
       setPhoto(portrait(avatarUrl));
       setDraft(name);
       setError("");
@@ -58,7 +55,7 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
     setError("");
     try {
       const image = photo && photo !== avatarUrl && mode !== "private-local" ? await uploadPortrait(photo) : photo;
-      await onApply(image ?? faceUrl({ ...look, voiceView: view }), draft.trim());
+      await onApply(image ?? faceUrl(look), draft.trim());
       setOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save this look. Try again.");
@@ -86,25 +83,19 @@ export default function AgentAvatarUploader({ agentId, name, avatarUrl, size = 8
           <DialogTitle className="sr-only">Customize agent</DialogTitle>
           <DialogDescription className="sr-only">Choose a character and color or upload a static image.</DialogDescription>
           <div className="flex h-[clamp(72px,17dvh,150px)] w-48 items-center justify-center">
-            {photo ? <AgentAvatar src={photo} name={draft} size={80} /> : <CharacterCanvas look={look} view={view} interactive />}
+            {photo ? <AgentAvatar src={photo} name={draft} size={80} /> : <CharacterCanvas look={look} interactive />}
           </div>
           <Input aria-label="Agent name" value={draft} disabled={busy} placeholder="Agent name" maxLength={128} onChange={(event) => setDraft(event.target.value)}
             className="h-9 w-full max-w-xs rounded-lg border-transparent bg-transparent text-center text-lg font-medium shadow-none hover:border-border focus-visible:bg-background md:text-lg" />
-          {!photo && <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-            <span className="text-muted-foreground">Hands-free appearance</span>
-            <Choices label="Hands-free appearance" value={view} options={["face", "body"] as const} onChange={setView} />
-          </div>}
+          {!photo && <AvatarViewPicker look={look} onChange={setLook} />}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-3">
           {photo ? (
             <div className="space-y-3 py-4 text-center">
               <p className="text-sm text-muted-foreground">This image stays still, even in hands-free mode.</p>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setPhoto(undefined)}>Use an animated face</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setPhoto(undefined)}>Use an animated avatar</Button>
             </div>
-          ) : <LookControls look={look} onChange={(next) => {
-            if (next.preset === "suit" && look.preset !== "suit") setView("body");
-            setLook(next);
-          }} />}
+          ) : <LookControls look={look} onChange={setLook} />}
         </div>
         {error && <p role="alert" className="px-5 py-2 text-sm text-destructive">{error}</p>}
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-3">

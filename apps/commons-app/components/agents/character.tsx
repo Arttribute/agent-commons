@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Presence } from "@agent-commons/sdk/presence";
 import type { Agent, Phase, View } from "@/lib/commons-motion/agent";
-import { avatarSide, motionLook, type AvatarSide, type Character } from "@/lib/agent-look";
+import { avatarSide, avatarView, motionLook, type AvatarSide, type Character } from "@/lib/agent-look";
 import { cn } from "@/lib/utils";
 
 type Drawing = { agent: Agent; follow: typeof import("@/lib/commons-motion/follow").follow };
 
-export function CharacterCanvas({ look, view = "face", facing = avatarSide(look), live = true, stage,
+export function CharacterCanvas({ look, view = avatarView(look), facing = avatarSide(look), live = true, stage,
   voice = false, phase = "idle", className, interactive = false, approval = false }: {
   look: Character;
   view?: View;
