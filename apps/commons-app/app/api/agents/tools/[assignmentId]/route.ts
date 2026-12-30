@@ -8,6 +8,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ as
   const { assignmentId } = await params;
   if (!baseUrl) return NextResponse.json({ error: "Server base URL not configured" }, { status: 500 });
   try {
+    if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+      return NextResponse.json({ error: "Use a JSON request." }, { status: 415 });
+    }
     const body = await req.json();
     const res = await fetch(`${baseUrl}/v1/agents/tools/${assignmentId}`, {
       method: "PATCH",

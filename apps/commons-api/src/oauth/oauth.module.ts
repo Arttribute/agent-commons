@@ -20,7 +20,7 @@ import { ManagedMcpService } from './managed-mcp.service';
  * - OAuth flow handling (authorization, callback, refresh)
  * - Secure token storage with AES-256-GCM encryption
  * - Automatic token injection into tool API calls
- * - Connection resolution (initiator → owner priority)
+ * - Connection resolution for the initiating user
  */
 @Module({
   imports: [],

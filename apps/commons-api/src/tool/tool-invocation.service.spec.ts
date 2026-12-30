@@ -1,4 +1,4 @@
-import { ToolInvocationService } from './tool-invocation.service';
+import { gmailMessage, ToolInvocationService } from './tool-invocation.service';
 
 /**
  * The shared dynamic tool executor (used by both the agent runtime and the
@@ -28,6 +28,17 @@ describe('ToolInvocationService', () => {
     expect(body.associations[0].types[0].associationTypeId).toBe(202);
     expect(Number.isFinite(Date.parse(body.properties.hs_timestamp))).toBe(true);
     expect(() => service.applyBodyTransform('hubspotContactNote', { contactId: '../other', note: 'No' })).toThrow(/valid HubSpot contact/);
+  });
+
+  it('returns only safe Gmail headers and explicitly requested plain text', () => {
+    const data = { id: 'example', raw: 'private', payload: {
+      mimeType: 'multipart/mixed',
+      headers: [{ name: 'Received', value: 'private' }, { name: 'Subject', value: 'Demo' }],
+      parts: [{ mimeType: 'text/plain', filename: 'secret.txt', body: { data: 'cHJpdmF0ZQ' } },
+        { mimeType: 'text/plain', body: { data: 'ZGVtbw' } }],
+    } };
+    expect(gmailMessage(data, false)).toEqual({ id: 'example', headers: [{ name: 'Subject', value: 'Demo' }] });
+    expect(gmailMessage(data, true).text).toBe('demo');
   });
 
   describe('query param encoding', () => {

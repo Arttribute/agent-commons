@@ -1,3 +1,5 @@
+import { ConnectorReviewService } from '~/tool/connector-review.service';
+import { isPlatformConnector, agentApproval } from '~/oauth/connector-policy';
 // src/agent/agent-tools.controller.ts
 import { TypedBody } from '@nestia/core';
 import {
@@ -20,7 +22,6 @@ import { EthereumToolService } from '~/tool/tools/ethereum-tool.service';
 import { ToolService } from '~/tool/tool.service';
 import {
   ToolInvocationService,
-  DynamicInvocationContext,
 } from '~/tool/tool-invocation.service';
 import { SpaceToolsService } from '~/space/space-tools.service';
 import { SessionService } from '~/session/session.service';
@@ -54,6 +55,7 @@ export class AgentToolsController {
 
     // Shared OAuth-aware dynamic tool executor (also used by workflows)
     private readonly toolInvocation: ToolInvocationService,
+    private readonly reviews: ConnectorReviewService,
   ) {}
 
   @Post('tools')
@@ -98,8 +100,6 @@ export class AgentToolsController {
       throw new BadRequestException(`Agent "${agentId}" not found`);
     }
 
-    console.log('Tool Call', { functionName, args, metadata });
-
     // Initialize execution logging
     const startTime = Date.now();
     let executionLogId: string | null = null;
@@ -113,10 +113,12 @@ export class AgentToolsController {
         ? this.spaceTools.findToolByName(functionName, spaceId)
         : null;
       if (spaceToolMatch) {
+        if ('authType' in spaceToolMatch.tool.apiSpec && spaceToolMatch.tool.apiSpec.authType === 'oauth2') {
+          throw new ForbiddenException('Only platform actions can use a connected account.');
+        }
         const result = await this.toolInvocation.invokeDynamicTool(
           spaceToolMatch.tool.apiSpec,
           args,
-          await this.resolveInjectionContext(metadata),
         );
         await this.logToolSuccess(executionLogId, startTime, result);
         return result;
@@ -125,29 +127,25 @@ export class AgentToolsController {
       // ------------------------------------------------------------------------------------
       // 3b) MCP tools - Check for tools from MCP servers
       // ------------------------------------------------------------------------------------
-      try {
-        const mcpTools = await this.mcpToolDiscovery.getToolsByOwner({
-          ownerId: agent.ownerUserId || agent.owner || agentId,
-          ownerType: agent.ownerUserId || agent.owner ? 'user' : 'agent',
-        });
-        const mcpTool = mcpTools.find((t) => t.toolName === functionName);
-
-        if (mcpTool) {
-          console.log('Executing MCP tool:', functionName);
-          const result = await this.mcpToolDiscovery.invokeTool({
-            serverId: mcpTool.serverId,
-            toolName: mcpTool.toolName,
-            args,
-          });
-          await this.logToolSuccess(executionLogId, startTime, result);
-          return result;
+      // Only servers explicitly attached to this agent can contribute actions.
+      const mcpTools = await this.mcpToolDiscovery.getToolsByOwner({
+        ownerId: agentId, ownerType: 'agent',
+      });
+      const mcpTool = mcpTools.find((t) => t.toolName === functionName);
+      if (mcpTool) {
+        const caller = await this.sessionCaller(metadata);
+        if (caller !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
+          throw new ForbiddenException('Only the agent owner can use these MCP connections.');
         }
-      } catch (mcpError) {
-        console.warn('MCP tool check failed:', mcpError);
-        // Continue to next tool source
+        if (mcpTool.approvalMode === 'never') throw new ForbiddenException('This action is disabled.');
+        if (mcpTool.approvalMode !== 'automatic') {
+          return this.reviews.proposeMcp(caller, agentId, mcpTool, args);
+        }
+        return this.mcpToolDiscovery.invokeTool({
+          serverId: mcpTool.serverId, toolName: mcpTool.toolName, args,
+        });
       }
 
-      // ------------------------------------------------------------------------------------
       // 3c) DB-based "tool" from the tool table
       // If found AND has an apiSpec, do dynamic approach. Otherwise, fallback to next check.
       // ------------------------------------------------------------------------------------
@@ -160,29 +158,27 @@ export class AgentToolsController {
         dbTool = null;
       }
 
-      // Create execution log entry
-      if (toolId || dbTool) {
-        executionLogId = await this.logToolStart(
-          toolId,
-          agentId,
-          metadata.sessionId,
-          args,
-        );
+      // Keep connected-account arguments and results out of execution logs.
+      if (dbTool?.apiSpec?.authType === 'oauth2') {
+        if (!isPlatformConnector(dbTool)) throw new ForbiddenException('Only platform actions can use a connected account.');
+        const assignment = await this.assertAgentToolEnabled(dbTool.toolId, functionName, agentId);
+        const sessionInitiator = await this.sessionCaller(metadata);
+        if (sessionInitiator !== (agent.ownerUserId || agent.owner)?.toLowerCase()) {
+          throw new ForbiddenException('Only the agent owner can use account actions.');
+        }
+        const approval = agentApproval(assignment, dbTool.apiSpec);
+        if (approval === 'never') throw new ForbiddenException('This action is disabled.');
+        if (approval === 'request') {
+          return this.reviews.propose(sessionInitiator, assignment.id, dbTool, args);
+        }
+        return this.toolInvocation.invokeDynamicTool(dbTool.apiSpec, args, { sessionInitiator, approved: approval === 'automatic' });
       }
 
-      if (dbTool && dbTool.apiSpec) {
-        // OAuth-backed tools act with a user's connected account, so they
-        // must be explicitly enabled for this agent — platform visibility
-        // alone is not enough.
-        if (dbTool.apiSpec.authType === 'oauth2') {
-          await this.assertAgentToolEnabled(dbTool.toolId, functionName, agentId);
-        }
-        // => dynamic approach (API fetch)
-        const result = await this.toolInvocation.invokeDynamicTool(
-          dbTool.apiSpec,
-          args,
-          await this.resolveInjectionContext(metadata),
-        );
+      if (toolId || dbTool) {
+        executionLogId = await this.logToolStart(toolId, agentId, metadata.sessionId, args);
+      }
+      if (dbTool?.apiSpec) {
+        const result = await this.toolInvocation.invokeDynamicTool(dbTool.apiSpec, args);
         await this.logToolSuccess(executionLogId, startTime, result);
         return result;
       } else if (dbTool) {
@@ -247,7 +243,8 @@ export class AgentToolsController {
   private assertInternalCaller(internalSecret?: string) {
     const expected = process.env.API_SECRET_KEY;
     const authRequired = process.env.API_AUTH_REQUIRED !== 'false';
-    if (!expected || !authRequired) return;
+    if (!authRequired) return;
+    if (!expected) throw new UnauthorizedException('Internal tools are unavailable');
 
     const provided = internalSecret ?? '';
     const expectedBuf = Buffer.from(expected);
@@ -278,7 +275,7 @@ export class AgentToolsController {
       where: (t) => sql`${t.agentId}::text = ${agentId}`,
     });
 
-    const enabled = mappings.some(
+    const enabled = mappings.find(
       (m: any) => m.toolId === toolId && m.isEnabled,
     );
 
@@ -288,37 +285,16 @@ export class AgentToolsController {
           `Enable it for the agent in Studio → Agents → Tools before use.`,
       );
     }
+    return enabled;
   }
 
-  /**
-   * Resolve the OAuth account context for a dynamic tool call: the session's
-   * initiator and the calling agent's owner. Delegated execution lives in
-   * ToolInvocationService (shared with the workflow executor).
-   */
-  private async resolveInjectionContext(metadata: {
-    agentId: string;
-    sessionId?: string;
-  }): Promise<DynamicInvocationContext> {
-    let sessionInitiator: string | undefined;
-    let agentOwnerId: string | undefined;
-
-    if (metadata.sessionId) {
-      try {
-        const session = await this.sessionService.getSession({
-          id: metadata.sessionId,
-        });
-        sessionInitiator = session?.initiator || undefined;
-      } catch (err) {
-        console.warn('Failed to get session for OAuth resolution:', err);
-      }
+  private async sessionCaller(metadata: { agentId: string; sessionId?: string; spaceId?: string }) {
+    if (!metadata.sessionId || metadata.spaceId) throw new ForbiddenException('Use a private session to access connected apps.');
+    const session = await this.sessionService.getSession({ id: metadata.sessionId });
+    if (!session?.initiator || session.agentId !== metadata.agentId) {
+      throw new ForbiddenException('This session cannot use connected accounts.');
     }
-
-    if (metadata.agentId) {
-      const agent = await this.agent.getAgent({ agentId: metadata.agentId });
-      agentOwnerId = agent?.ownerUserId || agent?.owner || undefined;
-    }
-
-    return { sessionInitiator, agentOwnerId };
+    return session.initiator.toLowerCase();
   }
 
   /**

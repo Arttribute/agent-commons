@@ -16,21 +16,16 @@ function requireBaseUrl() {
   return baseUrl.replace(/\/$/, '');
 }
 
-function redactSecrets(value: string) {
-  return value
-    .replace(/\bsk_(test|live)_[A-Za-z0-9_]+/g, 'sk_$1_[redacted]')
-    .replace(/\bpk_(test|live)_[A-Za-z0-9_]+/g, 'pk_$1_[redacted]')
-    .replace(/\bwhsec_[A-Za-z0-9_]+/g, 'whsec_[redacted]');
+function logOAuthProxyError(method: string, _error: unknown) {
+  console.error(`OAuth ${method} request failed`);
 }
 
-function getSafeErrorMessage(error: unknown) {
-  return error instanceof Error ? redactSecrets(error.message) : 'Unknown error';
-}
-
-function logOAuthProxyError(method: string, error: unknown) {
-  console.error(`OAuth ${method} error:`, {
-    message: getSafeErrorMessage(error),
-  });
+function validPath(method: string, segments: string[]) {
+  if (segments.some((segment) => !/^[a-z0-9_-]+$/i.test(segment))) return false;
+  const path = segments.join('/');
+  if (method === 'GET') return /^(providers(\/[^/]+)?|callback\/[^/]+|connections(\/[^/]+(\/test)?)?)$/.test(path);
+  if (method === 'POST') return path === 'connect' || /^connections\/[^/]+\/refresh$/.test(path);
+  return /^connections\/[^/]+$/.test(path);
 }
 
 /**
@@ -54,10 +49,12 @@ export async function GET(
 ) {
   try {
     const { path: pathArray } = await params;
+    if (!validPath(request.method, pathArray)) return NextResponse.json({ error: 'Unknown route' }, { status: 404 });
     const path = pathArray.join('/');
     const { searchParams } = new URL(request.url);
     const serviceAllowed = path.startsWith('providers') || path.startsWith('callback/');
     const user = await getCurrentCommonsUser();
+    if (!serviceAllowed && !user) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
 
     // Build query string
     const forwardedParams = new URLSearchParams(searchParams);
@@ -93,7 +90,14 @@ export async function GET(
     if (res.status === 302 || res.status === 301) {
       const location = res.headers.get('location');
       if (location) {
-        return NextResponse.redirect(new URL(location, request.url));
+        const target = new URL(location, request.url);
+        if (target.origin !== new URL(request.url).origin || !['/oauth/error', '/oauth/success'].includes(target.pathname)) {
+          throw new Error('Unexpected OAuth redirect');
+        }
+        const result = NextResponse.redirect(target);
+        result.headers.set('Referrer-Policy', 'no-referrer');
+        result.headers.set('Cache-Control', 'no-store');
+        return result;
       }
     }
 
@@ -117,6 +121,7 @@ export async function POST(
 ) {
   try {
     const { path: pathArray } = await params;
+    if (!validPath(request.method, pathArray)) return NextResponse.json({ error: 'Unknown route' }, { status: 404 });
     const path = pathArray.join('/');
     const body = await request.json();
     const { user, response } = await requireCurrentCommonsUser();
@@ -163,6 +168,7 @@ export async function PUT(
 ) {
   try {
     const { path: pathArray } = await params;
+    if (!validPath(request.method, pathArray)) return NextResponse.json({ error: 'Unknown route' }, { status: 404 });
     const path = pathArray.join('/');
     const body = await request.json();
     const { user, response } = await requireCurrentCommonsUser();
@@ -210,6 +216,7 @@ export async function DELETE(
 ) {
   try {
     const { path: pathArray } = await params;
+    if (!validPath(request.method, pathArray)) return NextResponse.json({ error: 'Unknown route' }, { status: 404 });
     const path = pathArray.join('/');
     const { user, response } = await requireCurrentCommonsUser();
     if (!user) return response;

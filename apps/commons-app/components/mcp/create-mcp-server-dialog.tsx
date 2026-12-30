@@ -30,6 +30,7 @@ export function CreateMcpServerDialog({
   onSubmit,
   trigger,
 }: CreateMcpServerDialogProps) {
+  const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [connectionType, setConnectionType] = useState<
@@ -47,6 +48,13 @@ export function CreateMcpServerDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
+    const url = formData.connectionConfig.url || "";
+    const endpoint = URL.canParse(url) && new URL(url);
+    if (!endpoint || endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      setError("Enter an HTTPS URL without embedded credentials, query parameters or fragments.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -54,7 +62,7 @@ export function CreateMcpServerDialog({
       setOpen(false);
       resetForm();
     } catch (error) {
-      console.error("Failed to create MCP server:", error);
+      setError(error instanceof Error ? error.message : "Could not connect this server.");
     } finally {
       setLoading(false);
     }
@@ -80,7 +88,7 @@ export function CreateMcpServerDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { resetForm(); setError(""); } setOpen(next); }}>
       <DialogTrigger asChild>
         {trigger || (
           <Button>

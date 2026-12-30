@@ -1,9 +1,10 @@
+import { safeFetch } from '~/utils/safe-fetch';
 import { Injectable, Logger, BadRequestException, OnModuleDestroy } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpServerService } from './mcp-server.service';
-import { requireCloudMcpTransport } from './mcp-cloud-transport';
+import { cloudMcpUrl, requireCloudMcpTransport } from './mcp-cloud-transport';
 import { InferSelectModel } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 
@@ -72,9 +73,9 @@ export class McpConnectionService implements OnModuleDestroy {
       this.logger.log(`Connected to MCP server: ${server.name}`);
       return client;
     } catch (error: any) {
-      this.logger.error(`Failed to connect to ${server.name}: ${error.message}`);
-      await this.serverService.updateStatus(server.serverId, 'error', error.message);
-      throw new BadRequestException(`Failed to connect to MCP server: ${error.message}`);
+      const reason = 'Could not reach the MCP server. Check the HTTPS endpoint and credentials.';
+      await this.serverService.updateStatus(server.serverId, 'error', reason);
+      throw new BadRequestException(reason);
     }
   }
 
@@ -91,7 +92,12 @@ export class McpConnectionService implements OnModuleDestroy {
 
   async disconnect(serverId: string): Promise<void> {
     const conn = this.pool.get(serverId);
-    if (!conn) return;
+    this.reconnectAttempts.delete(serverId);
+    if (!conn) {
+      await this.serverService.updateStatus(serverId, 'disconnected');
+      return;
+    }
+    this.pool.delete(serverId);
     try {
       await conn.client.close();
     } catch (e: any) {
@@ -103,7 +109,10 @@ export class McpConnectionService implements OnModuleDestroy {
   }
 
   async disconnectAll(): Promise<void> {
-    await Promise.all([...this.pool.keys()].map((id) => this.disconnect(id)));
+    const clients = [...this.pool.values()];
+    this.pool.clear();
+    this.reconnectAttempts.clear();
+    await Promise.allSettled(clients.map((conn) => conn.client.close()));
   }
 
   isConnected(serverId: string): boolean {
@@ -123,40 +132,34 @@ export class McpConnectionService implements OnModuleDestroy {
   private async buildConnection(
     server: InferSelectModel<typeof schema.mcpServer>,
   ): Promise<{ client: Client; transport: AnyTransport }> {
-    const config = server.connectionConfig as Record<string, any>;
-    const type = server.connectionType as string;
+    const config = this.serverService.transportConfig(server.connectionConfig);
+    const endpoint = cloudMcpUrl(config.url);
+    const headers = new Headers(config.headers);
+    if (config.apiKey) headers.set('Authorization', `Bearer ${config.apiKey}`);
 
-    let transport: AnyTransport;
-
-    requireCloudMcpTransport(type);
-    if (type === 'sse') {
-      // Legacy SSE transport — MCP spec prior to 2025-03-26
-      if (!config.url) throw new Error('sse connection requires a "url" field');
-      const headers: Record<string, string> = config.headers ?? {};
-      if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`;
-      transport = new SSEClientTransport(new URL(config.url), { requestInit: { headers } });
-    } else if (type === 'http' || type === 'streamable-http') {
-      // StreamableHTTP — MCP spec 2025-03-26 (production default)
-      if (!config.url) throw new Error('http connection requires a "url" field');
-      const headers: Record<string, string> = config.headers ?? {};
-      if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`;
-      transport = new StreamableHTTPClientTransport(new URL(config.url), {
-        requestInit: { headers },
-      });
-    } else {
-      throw new BadRequestException(
-        `Unsupported MCP connection type "${type}". Use: sse | http | streamable-http`,
-      );
-    }
+    // Apply the same network policy to discovery, SSE callbacks and tool calls.
+    const guardedFetch = (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin !== endpoint.origin || url.username || url.password) {
+        throw new BadRequestException('MCP requests must stay on the configured origin.');
+      }
+      const merged = new Headers(init?.headers);
+      headers.forEach((value, name) => merged.set(name, value));
+      return safeFetch(url.href, { ...init, headers: merged, redirect: 'error' });
+    };
+    const transport = server.connectionType === 'sse'
+      ? new SSEClientTransport(endpoint, { fetch: guardedFetch, eventSourceInit: { fetch: guardedFetch } })
+      : new StreamableHTTPClientTransport(endpoint, { fetch: guardedFetch });
 
     const client = new Client(
       { name: 'commons-api', version: '1.0.0' },
       { capabilities: { roots: { listChanged: true } } },
     );
 
-    client.onerror = (error) => {
-      this.logger.error(`MCP client error [${server.name}]: ${error.message}`);
-      this.handleDisconnect(server.serverId, error.message).catch(() => undefined);
+    client.onerror = () => {
+      if (this.pool.get(server.serverId)?.client === client) {
+        this.handleDisconnect(server.serverId, 'MCP connection closed.').catch(() => undefined);
+      }
     };
 
     await client.connect(transport);
@@ -183,9 +186,9 @@ export class McpConnectionService implements OnModuleDestroy {
 
     setTimeout(async () => {
       try {
-        const serverDto = await this.serverService.getServer(serverId);
-        const serverRecord = serverDto as any; // McpServerResponseDto has all fields we need
-        await this.connect(serverRecord);
+        if (!this.reconnectAttempts.has(serverId)) return;
+        const record = await this.serverService.record(serverId);
+        if (record.status === 'error') await this.connect(record);
       } catch (e: any) {
         this.logger.error(`Reconnect failed for ${serverId}: ${e.message}`);
       }
@@ -197,7 +200,8 @@ export class McpConnectionService implements OnModuleDestroy {
     for (const [id, conn] of this.pool.entries()) {
       if (conn.lastUsedAt.getTime() < cutoff) {
         this.logger.log(`Evicting idle MCP connection: ${id}`);
-        this.disconnect(id).catch(() => undefined);
+        this.pool.delete(id);
+        conn.client.close().catch(() => undefined);
       }
     }
   }

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { canUseAction } from "@/lib/agent-setup";
+import { AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
@@ -15,7 +15,7 @@ import type { SetupQuestionProps } from "./agent-setup-chat";
 import { SetupActions } from "./actions";
 import { rankApps } from "@/lib/setup-drafts";
 
-type Assignment = { id: string; toolId: string; isEnabled?: boolean };
+type Assignment = { id: string; toolId: string; isEnabled?: boolean; approvalMode?: ApprovalMode };
 const actions = (item: ToolCatalogItem) => (item.tools?.length ? item.tools : item.tool ? [item.tool] : []);
 
 export function SetupTools({ local, onAnswer, ...props }: SetupQuestionProps & { onToolsChange?: () => void }) {
@@ -94,19 +94,19 @@ function CloudTools({
   }
 
   const enabled = (id: string) => assigned.find((a) => a.toolId === id && a.isEnabled !== false);
-  async function toggle(toolId: string) {
+  async function setApproval(toolId: string, approvalMode: ApprovalMode) {
     if (busy) return;
-    const existing = enabled(toolId);
+    const existing = assigned.find((entry) => entry.toolId === toolId);
     setError("");
     setBusy(toolId);
     try {
       const response = await fetch(existing ? `/api/agents/tools/${encodeURIComponent(existing.id)}` : endpoint, {
         method: existing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(existing ? { isEnabled: false } : { toolId }),
+        body: JSON.stringify(existing ? { approvalMode } : { toolId, approvalMode }),
       });
       const result = (await response.json()).data;
-      if (!response.ok || result?.toolId !== toolId || (result.isEnabled !== false) === Boolean(existing))
+      if (!response.ok || result?.toolId !== toolId || (result.isEnabled !== false) === (approvalMode === "never") || (approvalMode !== "never" && result.approvalMode !== approvalMode))
         throw new Error();
       setAssigned((prev) => [...prev.filter((a) => a.toolId !== toolId), result]);
       onToolsChange?.();
@@ -218,35 +218,16 @@ function CloudTools({
                                   <legend className="mb-1 text-xs text-muted-foreground">
                                     Actions for this agent
                                   </legend>
-                                  {tools.map((tool) => {
-                                    const name = tool.displayName || tool.name;
-                                    const lacksPermission = !canUseAction(item, tool);
-                                    return (
-                                      <label
-                                        key={tool.toolId}
-                                        className="flex items-center justify-between gap-3 py-2 text-sm"
-                                      >
-                                        <span>
-                                          {name}
-                                          {lacksPermission && (
-                                            <span className="block text-xs text-muted-foreground">
-                                              Account permission required
-                                            </span>
-                                          )}
-                                        </span>
-                                        {busy === tool.toolId ? (
-                                          <Loader2 className="size-4 animate-spin" />
-                                        ) : (
-                                          <Switch
-                                            aria-label={name}
-                                            checked={Boolean(enabled(tool.toolId))}
-                                            disabled={Boolean(lacksPermission && !enabled(tool.toolId))}
-                                            onCheckedChange={() => void toggle(tool.toolId)}
-                                          />
-                                        )}
-                                      </label>
-                                    );
-                                  })}
+                                  {tools.map((tool) => (
+                                    <AgentAction
+                                      key={tool.toolId}
+                                      tool={tool}
+                                      item={item}
+                                      assignment={enabled(tool.toolId)}
+                                      busy={busy === tool.toolId}
+                                      onChange={(mode) => void setApproval(tool.toolId, mode)}
+                                    />
+                                  ))}
                                 </fieldset>
                               ) : (
                                 <p className="text-xs text-muted-foreground">

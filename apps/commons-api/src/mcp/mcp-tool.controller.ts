@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
 import { McpToolDiscoveryService } from './mcp-tool-discovery.service';
 import { McpOwnerGuard, type McpRequest } from './mcp-owner.guard';
 import {
@@ -31,6 +31,11 @@ export class McpToolController {
   /**
    * Get a specific MCP tool
    */
+  @Patch(':mcpToolId')
+  changeApproval(@Param('mcpToolId') id: string, @Body('approvalMode') mode: unknown) {
+    return this.toolDiscovery.setApproval(id, mode);
+  }
+
   @Get(':mcpToolId')
   async getTool(
     @Param('mcpToolId') mcpToolId: string,

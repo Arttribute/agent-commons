@@ -39,14 +39,14 @@ describe('MCP connection account ownership', () => {
     await expect(guard.canActivate(context(own))).resolves.toBe(true);
   });
 
-  it('allows owned agent connections and signed workspace access, rejecting another account', async () => {
+  it('allows owned agent connections and denies another account in the same workspace', async () => {
     db.query.mcpServer.findFirst.mockResolvedValue({ serverId, ownerId: agentId, ownerType: 'agent' });
     const own = user(); own.params.serverId = serverId;
     await expect(guard.canActivate(context(own))).resolves.toBe(true);
     const foreign = user('account-b'); foreign.params.serverId = serverId;
     await expect(guard.canActivate(context(foreign))).rejects.toThrow('do not own');
     foreign.principal.workspaceId = 'workspace-a';
-    await expect(guard.canActivate(context(foreign))).resolves.toBe(true);
+    await expect(guard.canActivate(context(foreign))).rejects.toThrow('do not own');
     foreign.principal.workspaceId = 'workspace-b';
     await expect(guard.canActivate(context(foreign))).rejects.toThrow('do not own');
     const agent = user(agentId); agent.principal.principalType = 'agent'; agent.query = { ownerId: agentId, ownerType: 'agent' };

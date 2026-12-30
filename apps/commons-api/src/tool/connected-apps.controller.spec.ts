@@ -4,20 +4,20 @@ jest.mock('~/oauth/managed-mcp.service', () => ({ ManagedMcpService: class {} })
 
 describe('connected apps preserve account and permission boundaries', () => {
   const setup = () => {
-    const tool = { name: 'hubspot_search_contacts', ownerType: 'platform', visibility: 'platform', tags: ['read'], apiSpec: { method: 'POST', authType: 'oauth2', oauthProviderKey: 'hubspot', oauthScopes: ['crm.objects.contacts.read'] } };
+    const tool = { name: 'hubspot_search_contacts', ownerType: 'platform', visibility: 'platform', tags: ['read'], apiSpec: { method: 'POST', path: '/crm/v3/objects/contacts/search', authType: 'oauth2', oauthProviderKey: 'hubspot', oauthScopes: ['crm.objects.contacts.read'] } };
     const tools = { getToolByName: jest.fn().mockResolvedValue(tool), getAllTools: jest.fn().mockResolvedValue([tool]) };
     const providers = { listProviders: jest.fn().mockResolvedValue([{ providerKey: 'hubspot', displayName: 'HubSpot', scopes: { default: ['oauth'] } }]) };
     const connections = { getConnectionByOwner: jest.fn().mockResolvedValue({ status: 'active', connectionId: 'alice-connection', scopes: ['crm.objects.contacts.read'] }) };
     const invocation = { invokeDynamicTool: jest.fn().mockResolvedValue({ results: [] }) };
     const mcp = { invoke: jest.fn().mockResolvedValue({ content: [] }), list: jest.fn().mockResolvedValue([]) };
-    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any), tools, connections, invocation, mcp };
+    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any), tools, connections, invocation, mcp };
   };
   const request = { principal: { principalId: 'alice', principalType: 'user' }, headers: { 'x-initiator': 'bob' } } as any;
   it('uses the authenticated account and strips internal connection IDs from provider inputs', async () => {
     const { controller, connections, invocation } = setup();
     await controller.invoke(request, 'hubspot_search_contacts', { query: 'Amina', _commonsConnectionId: 'alice-connection' });
     expect(connections.getConnectionByOwner).toHaveBeenCalledWith('alice', 'hubspot', 'user');
-    expect(invocation.invokeDynamicTool).toHaveBeenCalledWith(expect.anything(), { query: 'Amina' }, { sessionInitiator: 'alice' });
+    expect(invocation.invokeDynamicTool).toHaveBeenCalledWith(expect.anything(), { query: 'Amina' }, { sessionInitiator: 'alice', expectedConnectionId: 'alice-connection', approved: false });
   });
   it('blocks missing scopes and changed accounts before making a provider request', async () => {
     const { controller, connections, invocation } = setup();
@@ -31,6 +31,12 @@ describe('connected apps preserve account and permission boundaries', () => {
     tools.getToolByName.mockResolvedValue({ ownerType: 'user', apiSpec: { authType: 'oauth2', oauthProviderKey: 'hubspot' } } as any);
     await expect(controller.invoke(request, 'custom', {})).rejects.toThrow(/not found/);
     expect(invocation.invokeDynamicTool).not.toHaveBeenCalled();
+  });
+  it('does not trust a model confirmation flag or pass it to the provider', async () => {
+    const { controller, invocation } = setup();
+    await controller.invoke(request, 'hubspot_search_contacts', { confirmed: true, query: 'example' });
+    expect(invocation.invokeDynamicTool).toHaveBeenCalledWith(expect.anything(), { query: 'example' },
+      expect.objectContaining({ approved: false }));
   });
   it('routes HubSpot MCP calls separately and keeps confirmation out of the remote tool input', async () => {
     const { controller, mcp } = setup();

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { parseApprovalMode } from '~/oauth/connector-policy';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '~/modules/database/database.service';
 import { McpServerService } from './mcp-server.service';
@@ -93,6 +95,10 @@ export class McpToolDiscoveryService {
               displayName: mcpTool.name,
               description: mcpTool.description || null,
               inputSchema: mcpTool.inputSchema,
+              ...(!isDeepStrictEqual(existing.inputSchema, mcpTool.inputSchema) ||
+                  existing.description !== (mcpTool.description || null)
+                ? { approvalMode: existing.approvalMode === 'automatic' ? 'request' as const : existing.approvalMode }
+                : {}),
               updatedAt: new Date(),
             })
             .where(eq(schema.mcpTool.mcpToolId, existing.mcpToolId));
@@ -142,8 +148,7 @@ export class McpToolDiscoveryService {
       };
     } catch (error: any) {
       this.logger.error(
-        `Failed to sync tools from server ${serverId}: ${error.message}`,
-        error.stack,
+        `Failed to sync tools from server ${serverId}`,
       );
 
       return {
@@ -153,7 +158,7 @@ export class McpToolDiscoveryService {
         toolsUpdated: 0,
         toolsRemoved: 0,
         syncedAt: new Date(),
-        error: error.message,
+        error: 'Could not sync tools. Check the server and permissions.',
       };
     }
   }
@@ -187,7 +192,7 @@ export class McpToolDiscoveryService {
   }): Promise<McpToolResponseDto[]> {
     const servers = await this.db.query.mcpServer.findMany({
       where: (s) =>
-        and(eq(s.ownerId, params.ownerId), eq(s.ownerType, params.ownerType)),
+        and(eq(s.ownerId, params.ownerId), eq(s.ownerType, params.ownerType), eq(s.status, 'connected')),
       with: {
         tools: {
           where: (t) => eq(t.isActive, true),
@@ -230,6 +235,13 @@ export class McpToolDiscoveryService {
   /**
    * Invoke an MCP tool
    */
+  async setApproval(id: string, mode: unknown) {
+    const approvalMode = parseApprovalMode(mode);
+    await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
+      .where(eq(schema.mcpTool.mcpToolId, id));
+    return this.getTool(id);
+  }
+
   async invokeTool(params: {
     serverId: string;
     toolName: string;
@@ -249,7 +261,7 @@ export class McpToolDiscoveryService {
         throw new BadRequestException(`Server ${params.serverId} not found`);
       }
 
-      // Get connection
+      if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       const client = await this.connectionService.getConnection(server);
 
       // Call the tool
@@ -266,11 +278,10 @@ export class McpToolDiscoveryService {
       return result;
     } catch (error: any) {
       this.logger.error(
-        `Failed to invoke MCP tool ${params.toolName}: ${error.message}`,
-        error.stack,
+        `Failed to invoke MCP tool ${params.toolName}`,
       );
       throw new BadRequestException(
-        `Failed to invoke MCP tool: ${error.message}`,
+        'MCP action failed. Check the connection and permissions.',
       );
     }
   }
@@ -458,6 +469,7 @@ export class McpToolDiscoveryService {
       description: tool.description,
       inputSchema: tool.inputSchema as any,
       isActive: tool.isActive || false,
+      approvalMode: tool.approvalMode,
       usageCount: tool.usageCount || 0,
       lastUsedAt: tool.lastUsedAt,
       createdAt: tool.createdAt,

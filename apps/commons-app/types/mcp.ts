@@ -57,6 +57,7 @@ export interface McpTool {
     properties?: Record<string, any>;
     required?: string[];
   };
+  approvalMode: 'never' | 'request' | 'automatic';
   isActive: boolean;
   usageCount: number;
   lastUsedAt: Date | null;
