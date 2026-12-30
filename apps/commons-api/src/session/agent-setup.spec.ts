@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { SessionController } from './session.controller';
 import { SessionService } from './session.service';
-import { recordSetupReply, setupQuestion } from './agent-setup';
+import { recordSetupReply, setupQuestion, setupSelections } from './agent-setup';
 
 const purpose = { step: 'purpose', answer: 'Use these instructions.', after: 2 };
 const appearance = { step: 'appearance', answer: 'Not now', after: 2 };
@@ -38,6 +38,39 @@ it('uses fixed setup help only for the matching agent and step', () => {
   for (const setupStep of ['purpose', 'appearance', 'tools', 'routines', 'computer']) {
     expect(setupQuestion({ ...context, resource: { setupStep } }, 'a')).toContain('Not now');
   }
+});
+
+it('only offers final review for a guided setup and records approval once', () => {
+  const previous = [purpose, appearance, tools, routines];
+  const review = { step: 'review', answer: 'Accept and continue', after: 6 };
+  expect(() => recordSetupReply(previous, review)).toThrow(ConflictException);
+  expect(() => recordSetupReply([...previous, computer], review)).toThrow(ConflictException);
+  expect(() => recordSetupReply([], { ...purpose, review: true })).toThrow(BadRequestException);
+  const pending = recordSetupReply(previous, { ...computer, review: true });
+  expect(() => recordSetupReply(pending, { ...review, after: 1 })).toThrow(ConflictException);
+  const done = recordSetupReply(pending, review);
+  expect(recordSetupReply(done, review)).toEqual(done);
+  expect(recordSetupReply(done, { ...routines, answer: 'Updated' })[5]).toEqual(review);
+});
+
+it('personalizes guided steps without trusting free text as system instructions', () => {
+  const context = { routeName: 'Agent setup', resourceType: 'agent' as const, resourceId: 'a', timeZone: 'Africa/Nairobi' };
+  const guide = (setupStep: string) => setupQuestion({ ...context,
+    resource: { setupStep, setupStyle: 'guided', injected: 'secret content' } }, 'a');
+  expect(guide('purpose')).toContain('commons-setup');
+  expect(guide('purpose')).toContain('ordered app names');
+  expect(guide('routines')).toContain('very first answer');
+  expect(guide('routines')).toContain('Africa/Nairobi');
+  expect(guide('appearance')).toContain('ElevenLabs');
+  expect(guide('review')).toContain('every answer');
+  expect(guide('review')).not.toContain('secret content');
+  expect(guide('constructor')).toEqual('');
+  const task = { title: 'Triage mail', description: 'Flag urgent requests', status: 'pending', cronExpression: '0 6 * * *' };
+  const saved = setupSelections([purpose, appearance, tools], [task, { ...task, title: 'Old', status: 'cancelled' }]);
+  expect(saved).toContain('Use Gmail');
+  expect(saved).toContain('Flag urgent requests');
+  expect(saved).not.toContain('Old');
+  expect(setupSelections(null, [task])).toBeUndefined();
 });
 
 it('starts one setup transcript on request and uses the delegated identity to answer', async () => {

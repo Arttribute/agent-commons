@@ -35,7 +35,7 @@ export interface OwnerResourceOptions {
   /**
    * Which schema table to look up.
    */
-  table: 'agent' | 'task' | 'workflow' | 'tool' | 'wallet' | 'memory';
+  table: 'agent' | 'agentTool' | 'task' | 'workflow' | 'tool' | 'wallet' | 'memory';
   /**
    * Route param name holding the resource ID (default: same as table + 'Id', e.g. 'agentId')
    */
@@ -44,6 +44,8 @@ export interface OwnerResourceOptions {
   idBody?: string;
   /** Private activity requires the effective owner even for metadata readers. */
   privateLogs?: boolean;
+  /** Changing a personal connector requires the effective account owner. */
+  personalTools?: boolean;
 }
 
 /**
@@ -132,6 +134,15 @@ export class OwnerGuard implements CanActivate {
       throw new NotFoundException(`${opts.table} ${resourceId} not found`);
     }
 
+    if (opts.personalTools || opts.table === 'agentTool') {
+      const account = owner?.ownerUserId || owner?.legacyOwner;
+      if (!account || account.toLowerCase() !== callerId.toLowerCase() ||
+          principal?.principalType === 'agent' ||
+          (principal?.projectId && owner?.workspaceId && owner.workspaceId !== principal.workspaceId)) {
+        throw new ForbiddenException('Only the agent owner can manage tool access.');
+      }
+      return true;
+    }
     if (opts.privateLogs) {
       // Service access to agent metadata must not grant access to log contents.
       // A moved agent may still have the old account in its legacy owner field.
@@ -226,6 +237,14 @@ export class OwnerGuard implements CanActivate {
     | undefined
   > {
     switch (table) {
+      case 'agentTool': {
+        if (!UUID_PATTERN.test(id)) throw new BadRequestException('Invalid tool assignment.');
+        const assignment = await this.db.query.agentTool.findFirst({
+          where: (t) => eq(t.id, id), columns: { agentId: true },
+        });
+        if (!assignment) return null;
+        return this.resolveOwner('agent', assignment.agentId);
+      }
       case 'agent': {
         const row = await this.db.query.agent.findFirst({
           where: (t) => eq(t.agentId, id),

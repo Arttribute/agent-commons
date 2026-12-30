@@ -20,6 +20,7 @@ import {
   type AppChatResponse,
 } from "@/components/plugins/app-chat-card";
 import { MiniComputer } from "@/components/computers/mini-computer";
+import { ConnectorReview, reviewIds } from "./connector-review";
 import { collectResourceApprovals, ResourceApprovalCard } from "@/components/computers/resource-approval-card";
 import type { AgentComputer } from "@/components/computers/computer-types";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
@@ -160,6 +161,10 @@ export default function AgentOutput({
 
   const router = useRouter();
   const { mode } = useWorkspaceMode();
+  const connectorReviews = reviewIds([
+    ...(metadata?.toolCalls ?? []).map((call) => call.result),
+    ...(metadata?.activity ?? []).map((activity) => activity.payload?.output ?? activity.payload?.result ?? (activity as any).result),
+  ]);
   const resourceApprovals = collectResourceApprovals([
     ...(metadata?.toolCalls ?? []).map((call) => call.result),
     ...(metadata?.activity ?? []).map((activity) => (activity as any).result),
@@ -214,6 +219,7 @@ export default function AgentOutput({
     generatedArtifacts.length === 0 &&
     calendarItems.length === 0 &&
     entities.length === 0
+    && connectorReviews.length === 0
     && resourceApprovals.length === 0
   ) {
     return (
@@ -253,6 +259,7 @@ export default function AgentOutput({
             isStreaming={Boolean(isStreaming)}
             hasContent={Boolean(content)}
           />
+          {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {mode !== "private-local" && !isStreaming && resourceApprovals.map((change) => <ResourceApprovalCard key={change.changeId} change={change} onApproved={onResourcesApproved} />)}
           {hasComputerUse && (
             <MiniComputer

@@ -21,6 +21,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { agentId } = await params;
   if (!baseUrl) return NextResponse.json({ error: "Server base URL not configured" }, { status: 500 });
   try {
+    if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+      return NextResponse.json({ error: "Use a JSON request." }, { status: 415 });
+    }
     const body = await request.json();
     const res = await fetch(`${baseUrl}/v1/agents/${agentId}/tools`, {
       method: "POST",

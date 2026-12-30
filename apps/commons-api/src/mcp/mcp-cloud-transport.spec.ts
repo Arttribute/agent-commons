@@ -1,6 +1,6 @@
 import { McpConnectionService } from './mcp-connection.service';
 import { McpServerService } from './mcp-server.service';
-import { requireCloudMcpTransport } from './mcp-cloud-transport';
+import { cloudMcpUrl, requireCloudMcpTransport } from './mcp-cloud-transport';
 
 describe('Cloud MCP execution location', () => {
   const status = { updateStatus: jest.fn() };
@@ -15,9 +15,32 @@ describe('Cloud MCP execution location', () => {
       );
   });
 
+  it('rejects insecure endpoints and credentials embedded in URLs', () => {
+    expect(cloudMcpUrl('https://mcp.deepwiki.com/mcp').pathname).toBe('/mcp');
+    for (const url of ['http://localhost', 'https://a:b@example.org/mcp', 'https://example.org/?key=value', 'https://example.org/#token']) {
+      expect(() => cloudMcpUrl(url)).toThrow(/HTTPS/);
+    }
+  });
+
+  it('stores connection details encrypted and never returns credentials', async () => {
+    const config = { url: 'https://example.org/mcp', apiKey: 'fixture-secret' };
+    const encryption = { encrypt: () => ({ encryptedValue: 'encrypted', iv: 'iv', tag: 'tag' }),
+      decrypt: () => JSON.stringify(config) };
+    const values = jest.fn((row) => ({ returning: async () => [{ serverId: 'fixture', ...row }] }));
+    const db = { insert: () => ({ values }) };
+    const service = new McpServerService(db as any, encryption as any);
+    const response = await service.createServer({ ownerId: 'a', ownerType: 'agent', dto: {
+      name: 'Example', connectionType: 'streamable-http', connectionConfig: config,
+    } });
+    const stored = values.mock.calls[0][0].connectionConfig;
+    expect(JSON.stringify(stored)).not.toContain(config.apiKey);
+    expect(response.connectionConfig).toEqual({});
+    expect(service.transportConfig(stored)).toEqual(config);
+  });
+
   it('blocks command registration before storing any configuration', async () => {
     const db = { insert: jest.fn() };
-    const service = new McpServerService(db as any);
+    const service = new McpServerService(db as any, {} as any);
     await expect(
       service.createServer({
         ownerId: 'fixture-owner',

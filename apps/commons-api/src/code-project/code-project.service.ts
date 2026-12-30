@@ -190,10 +190,9 @@ export class CodeProjectService {
     const connection = await this.oauthTokens.resolveOAuthConnection({
       providerKey: 'github',
       sessionInitiator: ownerId,
-      agentOwnerId: ownerId,
     });
-    if (!connection) {
-      throw new BadRequestException('Connect GitHub before exporting this app');
+    if (!connection?.scopes?.includes('repo')) {
+      throw new BadRequestException('Connect GitHub with repository access before exporting this app');
     }
     const token = await this.oauthTokens.getFreshAccessToken(
       connection.connectionId,
@@ -213,6 +212,7 @@ export class CodeProjectService {
         100,
       );
       const created = await fetch('https://api.github.com/user/repos', {
+        redirect: 'error',
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -241,11 +241,12 @@ export class CodeProjectService {
     });
     for (const file of files) {
       const endpoint = `https://api.github.com/repos/${fullName}/contents/${file.path.split('/').map(encodeURIComponent).join('/')}`;
-      const existing = await fetch(endpoint, { headers }).then(
+      const existing = await fetch(endpoint, { headers, redirect: 'error' }).then(
         async (response) =>
           response.ok ? (response.json() as Promise<any>) : null,
       );
       const response = await fetch(endpoint, {
+        redirect: 'error',
         method: 'PUT',
         headers,
         body: JSON.stringify({

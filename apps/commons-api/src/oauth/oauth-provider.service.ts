@@ -41,7 +41,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'google_workspace',
     displayName: 'Google Workspace',
     description:
-      'Connect Google Workspace for Gmail, Drive, Calendar, Docs, Sheets, Classroom, and related tools.',
+      'Connect Gmail, Calendar, Drive search and Google Sheets.',
     logoUrl:
       'https://www.gstatic.com/images/branding/product/1x/googleg_48dp.png',
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -51,38 +51,18 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     clientIdEnv: 'GOOGLE_OAUTH_CLIENT_ID',
     clientSecretEnv: 'GOOGLE_OAUTH_CLIENT_SECRET',
     scopes: {
-      default: ['openid', 'email', 'profile'],
-      classroom: [
-        'https://www.googleapis.com/auth/classroom.courses.readonly',
-        'https://www.googleapis.com/auth/classroom.announcements',
-        'https://www.googleapis.com/auth/classroom.coursework.students',
-        'https://www.googleapis.com/auth/classroom.coursework.me',
-        'https://www.googleapis.com/auth/classroom.rosters.readonly',
-      ],
-      drive: [
-        'https://www.googleapis.com/auth/drive.readonly',
-        'https://www.googleapis.com/auth/drive.file',
-      ],
+      default: ['openid', 'email'],
+      drive: ['https://www.googleapis.com/auth/drive.metadata.readonly'],
       calendar: [
-        'https://www.googleapis.com/auth/calendar.readonly',
-        'https://www.googleapis.com/auth/calendar.events',
+        'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+        'https://www.googleapis.com/auth/calendar.events.owned.readonly',
+        'https://www.googleapis.com/auth/calendar.events.owned',
       ],
       gmail: [
         'https://www.googleapis.com/auth/gmail.readonly',
         'https://www.googleapis.com/auth/gmail.send',
       ],
-      docs: [
-        'https://www.googleapis.com/auth/documents',
-        'https://www.googleapis.com/auth/drive.file',
-      ],
-      sheets: [
-        'https://www.googleapis.com/auth/spreadsheets',
-        'https://www.googleapis.com/auth/drive.file',
-      ],
-      slides: [
-        'https://www.googleapis.com/auth/presentations',
-        'https://www.googleapis.com/auth/drive.file',
-      ],
+      sheets: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
     },
     authorizationParams: {
       access_type: 'offline',
@@ -106,14 +86,8 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     clientIdEnv: 'GITHUB_OAUTH_CLIENT_ID',
     clientSecretEnv: 'GITHUB_OAUTH_CLIENT_SECRET',
     scopes: {
-      default: ['read:user', 'user:email'],
+      default: ['read:user'],
       repo: ['repo'],
-      issues: ['repo'],
-      pull_requests: ['repo'],
-      workflow: ['workflow'],
-      org: ['read:org'],
-      gist: ['gist'],
-      packages: ['read:packages', 'write:packages'],
     },
     authorizationParams: {},
     tokenParams: {},
@@ -133,7 +107,8 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     clientIdEnv: 'SLACK_OAUTH_CLIENT_ID',
     clientSecretEnv: 'SLACK_OAUTH_CLIENT_SECRET',
     scopes: {
-      default: ['channels:read', 'chat:write'],
+      default: ['channels:read'],
+      send: ['chat:write'],
       messages: [
         'channels:history',
         'groups:history',
@@ -654,8 +629,15 @@ export class OAuthProviderService implements OnModuleInit {
    * @returns Sanitized provider
    */
   private sanitizeProvider(provider: any) {
+    // Older deployments keep their encrypted registration in the database
+    // without injecting client credentials at startup. Give those accounts
+    // the same permission choices without rotating or replacing their client.
+    const workspace = provider.isPlatform && providerAliases('google_workspace').includes(provider.providerKey)
+      ? PLATFORM_PROVIDER_DEFINITIONS.find((definition) => definition.providerKey === 'google_workspace')
+      : undefined;
     return {
       ...provider,
+      ...(workspace && { scopes: workspace.scopes, description: workspace.description }),
       encryptedClientSecret: undefined,
       secretIv: undefined,
       secretTag: undefined,

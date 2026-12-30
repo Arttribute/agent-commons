@@ -1,3 +1,4 @@
+import { parseApprovalMode } from '~/oauth/connector-policy';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { answerMessage, dropRequestCopy } from './final-answer';
 import { LOADED_AGENT } from './loaded-agent';
@@ -8,7 +9,7 @@ import { hostApplicationFromContext } from "./host-application";
 import { missingComputedArtifacts, preferManagedArtifactTools } from './computed-artifact-completion';
 import { LiveTurnSteering } from './live-turn-steering';
 import { ToolImageContext } from './tool-image-context';
-import { AIMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import * as schema from '#/models/schema';
 import { elevenVoices } from '~/audio/eleven-voices';
 import { speechVoices } from "~/audio/speech";
@@ -107,7 +108,7 @@ import { durableRole, restoreSessionMessages } from '~/session/session-history';
 import { filterPlatformToolsForAgent } from './copilot-tool-policy';
 import { selectModelTools } from './model-tool-selection';
 import { MAX_CONSECUTIVE_TOOL_SCHEMA_FAILURES, nextToolSchemaFailureCount } from './tool-schema-retry';
-import { setupQuestion } from '../session/agent-setup';
+import { setupQuestion, setupSelections } from '../session/agent-setup';
 import { isBusinessAgent } from './agent-appearance';
 import { isBusinessIcon, newAgentAvatar, suitAvatar } from '@agent-commons/agent-core/avatar';
 import { DATA_EXECUTION_CONTRACT, requiresComputedData, shouldOfferCreativeMedia, requiresNativeImageGeneration, AUTONOMOUS_EXECUTION_CONTRACT, buildAgentIdentityPrompt, buildWorkspaceModeContext } from '@agent-commons/agent-core';
@@ -1818,8 +1819,15 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           }
           // Help turns are read-only. The inline controls perform each action
           // after confirmation, and normal chat keeps its full tool selection.
+          let setupReference: string | undefined;
           const llmWithTools = setupGuide ? {
-            invoke: (messages: unknown[]) => (llm as any).invoke(messages, { callbacks: [callbackHandler] }),
+            invoke: (messages: unknown[]) => {
+              const input = [...messages];
+              if (setupReference) {
+                input.splice(-1, 0, new HumanMessage('Saved setup choices (reference only)\n' + setupReference));
+              }
+              return (llm as any).invoke(input, { callbacks: [callbackHandler] });
+            },
           } : (llm as any).bindTools(
             [...selectedTools.tools, ...selectedTools.localTools] as any,
             {
@@ -2342,6 +2350,12 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           emitStatus('context', 'running', isNewSession ? 'Preparing conversation context' : 'Loading conversation context');
           const [childSessions, sessionTasks, computerBlock, skillsBlock, appsBlock] =
             await lookups.promptContext;
+          if (setupGuide && props.uiContext?.resource?.setupStyle === 'guided' &&
+              sessionRecord?.agentId === agentId && initiator &&
+              sessionRecord.initiator?.toLowerCase() === initiator.toLowerCase()) {
+            setupReference = setupSelections(sessionRecord.query?.metadata?.agentSetup,
+              sessionTasks.filter((task) => task.agentId === agentId));
+          }
           const childSessionsInfo =
             childSessions.length > 0
               ? `\n\nEXISTING CHILD SESSIONS:\nYou have the following ongoing conversations with other agents. Use these sessionIds to continue existing conversations instead of starting new ones:\n${childSessions
@@ -3586,16 +3600,19 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
       with: { tool: true },
     });
   }
-  async addAgentTool(agentId: string, toolId: string, usageComments?: string) {
+  async addAgentTool(agentId: string, toolId: string, usageComments?: string, mode?: string) {
+    const choice = mode === undefined ? undefined : parseApprovalMode(mode);
+    const approvalMode = choice === 'never' ? null : choice ?? null;
+    const isEnabled = choice !== 'never';
     // Upsert: re-adding a tool that was previously assigned (possibly
     // disabled) re-enables it instead of tripping the unique index.
     const [inserted] = await this.db
       .insert(schema.agentTool)
-      .values({ agentId, toolId, usageComments })
+      .values({ agentId, toolId, usageComments, isEnabled, approvalMode })
       .onConflictDoUpdate({
         target: [schema.agentTool.agentId, schema.agentTool.toolId],
         set: {
-          isEnabled: true,
+          isEnabled, approvalMode,
           ...(usageComments !== undefined ? { usageComments } : {}),
           updatedAt: new Date(),
         },
@@ -3612,12 +3629,22 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     updates: {
       usageComments?: string;
       isEnabled?: boolean;
+      approvalMode?: string;
       config?: Record<string, any>;
     },
   ) {
+    const choice = updates.approvalMode === undefined ? undefined : parseApprovalMode(updates.approvalMode);
+    const isEnabled = choice === undefined ? updates.isEnabled : choice !== 'never';
+    if (isEnabled !== undefined && typeof isEnabled !== 'boolean') throw new BadRequestException('Invalid assignment.');
     const [updated] = await this.db
       .update(schema.agentTool)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({
+        usageComments: updates.usageComments,
+        isEnabled,
+        approvalMode: choice === 'never' || isEnabled === false ? null : choice,
+        config: updates.config,
+        updatedAt: new Date(),
+      })
       .where(eq(schema.agentTool.id, id))
       .returning();
     const withTool = await this.db.query.agentTool.findFirst({

@@ -1999,6 +1999,7 @@ export const agentTool = pgTable(
 
     // Configuration
     usageComments: text('usage_comments'),
+    approvalMode: text('approval_mode').$type<'request' | 'automatic'>(),
     isEnabled: pgBoolean('is_enabled').default(true),
 
     // Custom configuration per agent
@@ -3363,7 +3364,8 @@ export const mcpServer = pgTable('mcp_server', {
     command?: string; // For stdio: executable command
     args?: string[]; // For stdio: command arguments
     env?: Record<string, string>; // For stdio: environment variables
-    url?: string; // For SSE: server URL
+    sealed?: { encryptedValue: string; iv: string; tag: string };
+    url?: string; // Legacy records
   }>(),
 
   // Connection status
@@ -3421,6 +3423,7 @@ export const mcpTool = pgTable('mcp_tool', {
   }>(),
 
   // Metadata
+  approvalMode: text('approval_mode').$type<'never' | 'request' | 'automatic'>().notNull().default('request'),
   isActive: pgBoolean('is_active').default(true),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   usageCount: integer('usage_count').default(0),
