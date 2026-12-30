@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { AudioLines, Mic, MicOff, X } from "lucide-react";
 import { commonExpressions } from "@agent-commons/sdk/presence";
 import { callLabels as says, useLiveCall } from "@/hooks/use-live-call";
 import { presetLook } from "@/lib/agent-look";
@@ -67,8 +67,8 @@ export function LivePlay({ project, catalog }: PlayProps) {
           <div className={cn("flex items-center justify-center transition-[height] duration-300", turns.length ? "h-24" : "h-44")}>
             <CharacterCanvas look={look} view={view} stage={stage} voice className="w-56" />
           </div>
-          <div className="my-2"><Choices label="Call view" options={["face", "body", "eyes"] as const} value={view} onChange={setView} /></div>
-          <h2 className="text-lg font-medium tracking-tight" aria-live="polite">{state ? says[state] : "Have a live call"}</h2>
+          <div className="my-2"><Choices label="Avatar view" options={["face", "body", "eyes"] as const} value={view} onChange={setView} /></div>
+          <h2 className="text-lg font-medium tracking-tight" aria-live="polite">{state ? says[state] : "Try hands-free mode"}</h2>
           <p className="mt-1 text-sm tabular-nums text-muted-foreground">
             {on || state === "ended" ? <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}{perMinute !== undefined && <span className="ml-3">About {money((seconds / 60) * perMinute)}</span>}{reply !== null && <span className="ml-3">Replied in {(reply / 1000).toFixed(1)}s</span>}</>
               : <>Talk to it like a person. You can cut in at any time.{perMinute !== undefined && ` ${money(perMinute)} a minute.`}</>}
@@ -76,8 +76,8 @@ export function LivePlay({ project, catalog }: PlayProps) {
           <div className="mt-5 flex gap-2">
             {on ? <>
               <Button variant="outline" className="h-10 rounded-full px-4" aria-pressed={muted} disabled={state === "connecting"} onClick={mute}>{muted ? <MicOff strokeWidth={1.75} /> : <Mic strokeWidth={1.75} />}{muted ? "Unmute" : "Mute"}</Button>
-              <Button className="h-10 rounded-full bg-red-600 px-4 text-white hover:bg-red-700" onClick={stop}><PhoneOff strokeWidth={1.75} />End call</Button>
-            </> : <Button className="h-10 rounded-full px-5" onClick={() => void start()}><Phone strokeWidth={1.75} />{state === "ended" ? "Call again" : "Start call"}</Button>}
+              <Button className="h-10 rounded-full px-4" onClick={stop}><X strokeWidth={1.75} />Stop</Button>
+            </> : <Button className="h-10 rounded-full px-5" onClick={() => void start()}><AudioLines strokeWidth={1.75} />Start hands-free mode</Button>}
           </div>
         </div>
         {error && <ErrorNote error={error} className="mt-6 w-full max-w-xl" />}

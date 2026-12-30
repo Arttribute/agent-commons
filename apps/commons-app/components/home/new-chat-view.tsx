@@ -9,6 +9,7 @@ import { useUserSessions } from "@/hooks/sessions/use-user-sessions";
 import { useSessionRuns } from "@/hooks/use-agent-activity";
 import { normalizePrincipalId } from "@/lib/principal-id";
 import { StudioAgentLauncher } from "@/components/studio/agent-launcher";
+import { HandsFreeChat } from "@/components/agents/hands-free-chat";
 import { LauncherGreeting } from "@/components/studio/launcher-greeting";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
 import { MobileMenuButton } from "@/components/layout/dashboard-side-bar";
@@ -70,6 +71,7 @@ export function NewChatView({ userAddress: userOverride }: { userAddress?: strin
 
       {/* Phones: greeting and suggestions scroll, the composer stays at the
           bottom above the keyboard. Larger screens: one centered group. */}
+      <HandsFreeChat scope={userAddress}>
       <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
         <div className="mx-auto flex min-h-0 w-full max-w-[46rem] flex-1 flex-col px-3 sm:px-4 md:my-auto md:flex-none md:pb-[8vh]">
           <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto overscroll-contain py-6 md:flex-none md:overflow-visible md:py-0">
@@ -84,6 +86,7 @@ export function NewChatView({ userAddress: userOverride }: { userAddress?: strin
           <StartSuggestionList items={suggestions} agents={menuAgents} onPick={pickSuggestion} className="mt-3 hidden md:block" />
         </div>
       </div>
+      </HandsFreeChat>
     </div>
   );
 }

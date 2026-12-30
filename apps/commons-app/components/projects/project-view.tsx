@@ -1,5 +1,7 @@
 "use client";
 
+import { HandsFreeChat } from "@/components/agents/hands-free-chat";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -216,6 +218,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
+          <HandsFreeChat scope={project.projectId} className="h-[calc(100dvh-12rem)] min-h-[22rem]">
           <StudioAgentLauncher
             agents={launcherAgents}
             loading={agentsLoading}
@@ -254,6 +257,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
               </p>
             )}
           </section>
+          </HandsFreeChat>
         </div>
 
         <aside className="h-fit overflow-hidden rounded-2xl border border-border bg-white shadow-card">

@@ -1,10 +1,10 @@
-import { accents, colors, isBusinessIcon, still } from "@agent-commons/agent-core/avatar";
+import { accents, colors, faceUrl as encodeFace, isBusinessIcon, still } from "@agent-commons/agent-core/avatar";
 import type { FaceName } from "./commons-motion/face";
 import { LOOKS, resolve, type Look, type LookPreset } from "./commons-motion/look.ts";
 
 export const faces = ["sweet", "sly", "bolt", "cool", "square", "singer", "clever"] as const;
 export const characters = Object.keys(LOOKS) as LookPreset[];
-export { accents, colors, faceColors, faceUrl, newAgentLook } from "@agent-commons/agent-core/avatar";
+export { accents, colors, faceColors, newAgentLook } from "@agent-commons/agent-core/avatar";
 
 export type Character = {
   preset: LookPreset;
@@ -16,7 +16,18 @@ export type Character = {
   bolts: boolean;
   finish: "clay" | "flat";
   tempo: "calm" | "steady" | "quick";
+  voiceView?: "face" | "body";
 };
+
+export function handsFreeView(look: Character) {
+  return look.voiceView ?? (look.preset === "suit" ? "body" : "face");
+}
+
+/** An optional last fragment field travels with the agent across devices.
+ * The still image URL and the normal chat avatar stay the same. */
+export function faceUrl(look: Character) {
+  return encodeFace(look) + (look.voiceView ? `-${look.voiceView}` : "");
+}
 
 export function presetLook(preset: LookPreset): Character {
   const look = resolve({ preset });
@@ -77,12 +88,13 @@ export function readLook(url?: string | null): Character | undefined {
   const [image, value, extra] = url.split("#v1-");
   if (!value || extra !== undefined) return;
   const parts = value.split("-");
-  const [preset, face, paper, accent, glasses, decoration, bolts, finish, tempo] = parts;
-  if (parts.length !== 9 || image !== still(preset, face) || !characters.some((x) => x === preset) || !faces.some((x) => x === face)
+  const [preset, face, paper, accent, glasses, decoration, bolts, finish, tempo, voiceView] = parts;
+  if (parts.length !== 9 && !(parts.length === 10 && (voiceView === "face" || voiceView === "body"))) return;
+  if (image !== still(preset, face) || !characters.some((x) => x === preset) || !faces.some((x) => x === face)
     || ![paper, accent].every((color) => /^[a-f\d]{6}$/i.test(color))
     || !["none", "square", "shades"].includes(glasses) || !["none", "halo", "horns"].includes(decoration)
     || !["0", "1"].includes(bolts) || !["clay", "flat"].includes(finish) || !["calm", "steady", "quick"].includes(tempo)) return;
-  return { preset, face, paper: "#" + paper, accent: "#" + accent, glasses, decoration, bolts: bolts === "1", finish, tempo } as Character;
+  return { preset, face, paper: "#" + paper, accent: "#" + accent, glasses, decoration, bolts: bolts === "1", finish, tempo, ...(voiceView ? { voiceView } : {}) } as Character;
 }
 
 export function portrait(src?: string | null) {

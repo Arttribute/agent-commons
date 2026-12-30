@@ -1,5 +1,7 @@
 "use client";
 
+import { HandsFreeChat } from "@/components/agents/hands-free-chat";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -327,6 +329,7 @@ function CanvasChatInner() {
   if (mode === "composer") {
     return (
       <div className="fixed bottom-5 right-5 z-40 w-[min(440px,calc(100vw-2.5rem))]">
+        <HandsFreeChat scope={`${workspaceMode}:${agent.agentId}:${sessionId}`} className="h-[min(42rem,calc(100dvh-2.5rem))] rounded-2xl border border-border bg-background shadow-floating">
         <div className="mb-2 flex items-center justify-between gap-2">
           <ProjectChip projects={projects} projectId={projectId} onChange={(next) => void changeProject(next)} />
           <div className="flex items-center gap-1">
@@ -350,7 +353,8 @@ function CanvasChatInner() {
           </div>
         </div>
         <ChatInputBox
-          callAgent={agent}
+          voiceAgent={agent}
+          voiceSessionId={sessionId}
           agentId={agent.agentId}
           sessionId=""
           userId={userId}
@@ -363,6 +367,7 @@ function CanvasChatInner() {
           hideThinking
           externalPrompt={panelPrompt}
         />
+        </HandsFreeChat>
       </div>
     );
   }

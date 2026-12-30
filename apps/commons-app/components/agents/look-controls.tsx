@@ -19,7 +19,7 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
         <button type="button" key={option} aria-pressed={option === value} onClick={() => onChange(option)}
           className={cn("min-h-9 rounded-lg border px-2.5 text-xs transition-colors",
             option === value ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted")}>
-          {labelOf(option)}
+          {option === "body" ? "Full body" : labelOf(option)}
         </button>
       ))}
     </div>
