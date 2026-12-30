@@ -128,6 +128,7 @@ export type ComposerLaunch = {
 export type ExternalComposerPrompt = {
   id: string;
   text: string;
+  setupOnly?: boolean;
   mode?: "send" | "draft";
   attachment?: {
     fileId: string;
@@ -797,9 +798,9 @@ export default function ChatInputBox({
     computerSessionRef.current = { agentId, sessionId };
   }, [agentId, sessionId]);
 
-  const handleSend = async (overrideText?: string, launched?: ComposerLaunch) => {
+  const handleSend = async (overrideText?: string, launched?: ComposerLaunch, setupOnly = false) => {
     const baseText = (overrideText ?? launched?.text ?? inputText).trim();
-    const sendAttachments = launched?.attachments ?? uploadedAttachments.map((attachment) => ({
+    const sendAttachments = setupOnly ? [] : launched?.attachments ?? uploadedAttachments.map((attachment) => ({
       fileId: attachment.fileId!,
       name: attachment.name,
       mimeType: attachment.mimeType,
@@ -874,7 +875,7 @@ export default function ChatInputBox({
     restoreComposerFocusRef.current = true;
 
     const computerRequest =
-      allowComputer && computerEnabled
+      !setupOnly && allowComputer && computerEnabled
         ? {
             enabled: true,
           }
@@ -882,13 +883,14 @@ export default function ChatInputBox({
     const messageAttachments = sendAttachments.map(({ previewUrl: _previewUrl, ...attachment }) => attachment);
     const selectedKnowledgeSpaceIds = launched?.knowledgeSpaceIds ?? [...knowledgeSpaceIds];
     const effort = launched?.reasoningEffort ?? (thinkingLevel === "auto" ? undefined : thinkingLevel);
-    setInputText("");
     setOutOfCredits(false);
-    previewUrlsRef.current.forEach((previewUrl) =>
-      URL.revokeObjectURL(previewUrl),
-    );
-    previewUrlsRef.current.clear();
-    setAttachments([]);
+    // An automatic setup review must not consume unsent text or files.
+    if (!setupOnly) {
+      setInputText("");
+      previewUrlsRef.current.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+      previewUrlsRef.current.clear();
+      setAttachments([]);
+    }
     accumulatedRef.current = "";
     runningToolActivitiesRef.current.clear();
     activityArgsRef.current.clear();
@@ -1003,7 +1005,7 @@ export default function ChatInputBox({
     }
     if (isLoading) return;
     externalPromptIdRef.current = externalPrompt.id;
-    handleSend(externalPrompt.text);
+    handleSend(externalPrompt.text, undefined, externalPrompt.setupOnly);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalPrompt?.id, externalPrompt?.mode, isLoading, setInputText]);
 

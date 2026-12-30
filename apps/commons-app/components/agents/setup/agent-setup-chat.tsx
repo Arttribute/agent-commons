@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { SetupAppearance } from "./appearance";
 import { SetupPurpose } from "./purpose";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
-import { saveSetup, setupSteps, type PurposeDraft, type SetupReply, type SetupStep } from "@/lib/agent-setup";
+import { nextSetupStep, purposeDraft, saveSetup, setupSteps, type SetupReply, type SetupStep } from "@/lib/agent-setup";
+import { setupDraft, type SetupDraft, type RoutineDraft } from "@/lib/setup-drafts";
 import type { CommonAgent } from "@/types/agent";
 import { SetupTools } from "./tools";
 import { SetupRoutines } from "./routines";
@@ -18,6 +19,10 @@ export type SetupQuestionProps = {
   sessionId: string;
   local: boolean;
   onAnswer: (answer: string) => void;
+  goal?: string;
+  recommendations?: string[];
+  suggestions?: RoutineDraft[];
+  technical?: boolean;
 };
 
 const questions = {
@@ -40,7 +45,7 @@ export function AgentSetupChat({
   onToolsChange,
   onAgentUpdated,
   onDraftRequest,
-  proposal,
+  turnData,
   streaming,
 }: {
   agent: CommonAgent;
@@ -52,28 +57,53 @@ export function AgentSetupChat({
   onComputerChange: () => void;
   onToolsChange?: () => void;
   onAgentUpdated?: (agent: CommonAgent) => void;
-  onDraftRequest: () => void;
-  proposal?: { index: number; draft: PurposeDraft };
+  onDraftRequest: (final: boolean) => void;
+  turnData: ({ role: string; content: string; isStreaming?: boolean } | undefined)[];
   streaming: boolean;
 }) {
   const [replies, setReplies] = useState(setup.replies);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [review, setReview] = useState<SetupStep>();
-  const current = review ?? setupSteps[replies.length];
+  const current = review ?? nextSetupStep(replies);
+  const requestReview = useRef(false);
   const active = useRef<HTMLDivElement>(null);
+  const end = nextSetupStep(replies) || review ? turns.length : replies.at(-1)?.after ?? 0;
+  const purposeEnd = replies[0]?.after ?? end;
+  const goal = turnData.slice(0, purposeEnd)
+    .filter((item) => item?.role === "human" || item?.role === "user")
+    .map((item) => item?.content).join(" ");
+  const plans = new Map<number, SetupDraft>();
+  let role: SetupDraft | undefined;
+  let suggestions: RoutineDraft[] | undefined;
+  for (let i = 0; i < end; i++) {
+    const item = turnData[i];
+    if (item?.role !== "ai" || typeof item.content !== "string") continue;
+    const plan = setupDraft(item.content, !!item.isStreaming, purposeDraft(item));
+    if (!plan) continue;
+    plans.set(i, plan);
+    if (i < purposeEnd && plan.profile) role = plan;
+    if (plan.tasks) suggestions = plan.tasks;
+  }
+  const technical = /\b(coding|code|deploy\w*|devops|repos?|testing|browser automation|scripts?|terminal|software|python|github)\b/i.test(goal);
+  const showRole = replies[0]?.answer !== "Not now" ? role : undefined;
   const prompts = {
-    purpose: `Hi, I’m ${agent.name}. What would you like me to help you with?`,
-    appearance: local ? "How would you like me to look?" : "How would you like me to look and sound?",
-    tools: "Which apps would you like me to use?",
-    routines: "What would you like me to do for you on a schedule?",
+    purpose: `Hi, I’m ${agent.name}. What would you like me to take off your plate?`,
+    appearance: local ? "How would you like me to look?" : showRole?.appearance || "How would you like me to look and sound?",
+    tools: showRole?.tools || "Which apps would you like me to use?",
+    routines: showRole?.routines || (role?.tasks?.length ? "Here’s the routine you mentioned. What would you change?" : "What should I do regularly, and when?"),
     computer: local
       ? "Would you like to set up my workspace on this computer?"
-      : "Would you like me to have my own computer?",
+      : showRole?.computer || "Would you like me to have my own computer?",
+    review: "Let’s make sure I’ve got everything right.",
   };
 
   useEffect(() => {
     onStep(current);
+    if (current === "review" && requestReview.current) {
+      requestReview.current = false;
+      onDraftRequest(true);
+    }
     if (!current && turns.length > (replies.at(-1)?.after ?? 0)) return;
     active.current?.scrollIntoView({ block: "nearest" });
     // Scroll on a change of question only. Normal messages use the chat's scroll.
@@ -85,7 +115,8 @@ export function AgentSetupChat({
     setError("");
     const next = review
       ? replies.map((reply) => (reply.step === step ? { ...reply, answer: text } : reply))
-      : [...replies, { step, answer: text, after: Math.max(turns.length, replies.at(-1)?.after ?? 0) }];
+      : [...replies, { step, answer: text, after: Math.max(turns.length, replies.at(-1)?.after ?? 0),
+          ...(step === "computer" ? { review: true as const } : {}) }];
     if (setup.synced) {
       setSaving(true);
       try {
@@ -109,6 +140,9 @@ export function AgentSetupChat({
       saveSetup(setup.key, next);
       setReplies(next);
     }
+    if (!review && step === "computer" && (goal.trim() || next.some((reply) => reply.answer !== "Not now"))) {
+      requestReview.current = true;
+    }
     setReview(undefined);
   }
 
@@ -116,24 +150,27 @@ export function AgentSetupChat({
   return (
     <>
       {setupSteps.map((step, index) => {
-        if (index > replies.length) return null;
+        if (index >= replies.length && step !== current) return null;
         const reply = replies[index];
         const through = reply?.after ?? turns.length;
-        const chat = turns.slice(offset, through);
+        const from = offset;
+        const chat = turns.slice(from, through);
         offset = through;
-        const Question = step === "purpose" ? undefined : questions[step];
-        const writing = current === "purpose" && step === current;
-        if (writing && proposal && proposal.index < chat.length) {
-          chat[proposal.index] = (
-            <fieldset className="min-w-0" key={proposal.index} disabled={saving || streaming}>
-              <SetupPurpose
-                agent={agent}
-                local={local}
-                proposal={proposal.draft}
-                onAgentUpdated={onAgentUpdated}
-                onAnswer={(text) => void answer("purpose", text)}
-              />
-            </fieldset>
+        const Question = step === "purpose" || step === "review" ? undefined : questions[step];
+        const writing = !Question && step === current;
+        const proposal = [...plans.keys()].reverse().find((key) => key >= from && key < through && plans.get(key)?.profile);
+        for (const [key, plan] of plans) {
+          if (key < from || key >= through) continue;
+          chat[key - from] = (
+            <div key={key} className="mb-4 max-w-xl break-words text-[15px] leading-6">
+              <p>{plan.summary || "Putting your draft together…"}</p>
+              {writing && key === proposal && plan.profile && (
+                <fieldset className="min-w-0" disabled={saving || streaming}>
+                  <SetupPurpose agent={agent} local={local} final={step === "review"} proposal={plan.profile}
+                    onAgentUpdated={onAgentUpdated} onAnswer={(text) => void answer(step, text)} />
+                </fieldset>
+              )}
+            </div>
           );
         }
         return (
@@ -147,18 +184,18 @@ export function AgentSetupChat({
                 <AgentAvatar agentId={agent.agentId} name={agent.name} src={agent.avatar} size={28} />
                 <span className="truncate text-sm font-medium">{agent.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {index + 1} of {setupSteps.length}
+                  {index + 1} of {replies[4] && !replies[4].review ? 5 : setupSteps.length}
                 </span>
               </div>
               <p className="break-words text-[15px] leading-6" aria-live="polite">
                 {prompts[step]}
               </p>
-              {writing && !chat.length && (
+              {step === "purpose" && writing && !chat.length && (
                 <p className="max-w-lg text-sm leading-6 text-muted-foreground">
-                  Tell me about a task, who it’s for and how you like things done. I’ll draft a description and
-                  instructions for you to review.
+                  Tell me what a good result looks like, which apps you use and when you need it.
                 </p>
               )}
+              {step === "routines" && chat}
               {current === step && Question && (
                 <fieldset disabled={saving || streaming} className="min-w-0" aria-busy={saving}>
                   <Question
@@ -167,6 +204,10 @@ export function AgentSetupChat({
                     agentId={agent.agentId}
                     sessionId={sessionId}
                     local={local}
+                    goal={goal}
+                    technical={technical}
+                    recommendations={showRole?.apps}
+                    suggestions={suggestions}
                     onToolsChange={onToolsChange}
                     onComputerChange={onComputerChange}
                     onAnswer={(text) => void answer(step, text)}
@@ -179,18 +220,18 @@ export function AgentSetupChat({
                 </fieldset>
               )}
             </div>
-            {chat}
-            {writing && !proposal && (
+            {step !== "routines" && chat}
+            {writing && proposal === undefined && !streaming && (
               <div className="mb-4 flex flex-wrap gap-2">
-                {chat.length > 0 && !streaming && (
+                {(chat.length > 0 || step === "review") && (
                   <Button
                     type="button"
                     size="sm"
                     className="rounded-full"
                     disabled={saving}
-                    onClick={onDraftRequest}
+                    onClick={() => onDraftRequest(step === "review")}
                   >
-                    Draft instructions
+                    {step === "review" ? "Review setup" : "Suggest a role"}
                   </Button>
                 )}
                 <Button
@@ -199,9 +240,9 @@ export function AgentSetupChat({
                   variant="outline"
                   className="rounded-full px-4"
                   disabled={saving || streaming}
-                  onClick={() => void answer("purpose", "Not now")}
+                  onClick={() => void answer(step, step === "review" ? "Keep my current settings." : "Not now")}
                 >
-                  Not now
+                  {step === "review" ? "Keep current" : "Not now"}
                 </Button>
               </div>
             )}
@@ -212,7 +253,7 @@ export function AgentSetupChat({
             )}
             {current === step &&
               chat.length > 0 &&
-              (!writing || (proposal && proposal.index < chat.length - 1)) && (
+              step !== "routines" && (!writing || (proposal !== undefined && proposal < through - 1)) && (
                 <button
                   type="button"
                   className="mb-2 inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs hover:bg-muted"
@@ -228,7 +269,7 @@ export function AgentSetupChat({
               )}
             {reply && review !== step && (
               <div className="mb-5 flex items-center justify-end gap-2">
-                {!current && step === "purpose" && (
+                {!current && (step === "purpose" || step === "review") && (
                   <Link
                     className="rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label="Edit instructions"
@@ -239,7 +280,7 @@ export function AgentSetupChat({
                     <Pencil className="size-3.5" />
                   </Link>
                 )}
-                {!current && step !== "purpose" && (
+                {!current && step !== "purpose" && step !== "review" && (
                   <button
                     type="button"
                     aria-label={`Review ${step}`}
