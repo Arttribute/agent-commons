@@ -22,40 +22,22 @@ test("image-free agents start with the supplied plain neutral face and varied ac
   }
 });
 
-test("every recommended tint can start a new plain face and retains dark ink when saved", (t) => {
-  const choices = Object.values(faceColors).filter((color) => color !== colors.White);
-  const random = t.mock.method(Math, "random");
-  const seen = new Set();
-  for (let i = 0; i < choices.length; i++) {
-    random.mock.mockImplementation(() => (i + 0.5) / choices.length);
-    const look = newAgentLook();
-    seen.add(look.paper);
-    assert.deepEqual(look, { ...presetLook("plain"), paper: look.paper, accent: look.accent });
-    assert.equal(motionLook(look).colors.ink, colors.Ink);
-    assert.deepEqual(readLook(faceUrl(look)), look);
-    assert.ok(accents.includes(look.accent));
+test("creation keeps the plain white default regardless of the previous agent", () => {
+  for (const paper of Object.values(faceColors)) {
+    const agents = [{ avatar: faceUrl({ ...presetLook("gamer"), paper }) }];
+    const draft = newAgentLook(agents);
+    assert.deepEqual(draft, presetLook("plain"));
+    assert.equal(draft.paper, colors.White);
+    assert.ok(["left", "right"].includes(avatarSide(draft)));
+    assert.deepEqual(readLook(faceUrl(draft)), draft);
   }
-  assert.deepEqual(seen, new Set(choices));
 });
 
-test("exclude the last created face color regardless of activity order or canceled drafts", (t) => {
-  const random = t.mock.method(Math, "random");
-  const saved = (paper, day) => ({
-    avatar: faceUrl({ ...presetLook("gamer"), paper }),
-    createdAt: "2026-11-0" + day + "T12:00:00Z",
-  });
-  for (const previous of Object.values(faceColors)) {
-    const agents = [saved(faceColors.Sky, 1), saved(previous.toUpperCase(), 3),
-      saved(faceColors.Honey, 2), { ...saved(faceColors.Aqua, 4), isSystemManaged: true }];
-    const seen = new Set();
-    for (let i = 0; i < 16; i++) {
-      random.mock.mockImplementation(() => i / 16);
-      const draft = newAgentLook(agents);
-      assert.notEqual(draft.paper, previous);
-      assert.deepEqual(newAgentLook(agents.toReversed()), draft);
-      seen.add(draft.paper);
-    }
-    assert.deepEqual(seen, new Set(Object.values(faceColors).filter((color) => color !== previous && color !== colors.White)));
+test("recommended colors remain explicit choices with legible ink", () => {
+  for (const paper of Object.values(faceColors)) {
+    const selected = { ...newAgentLook(), paper };
+    assert.equal(motionLook(selected).colors.ink, colors.Ink);
+    assert.deepEqual(readLook(faceUrl(selected)), selected);
   }
 });
 

@@ -37,6 +37,7 @@ export class SessionController {
       initiator?: string;
       title?: string;
       source?: string;
+      agentSetup?: boolean;
       projectId?: string;
     },
     @Req() req: Request,
@@ -62,6 +63,9 @@ export class SessionController {
         agentId: body.agentId,
         initiator,
         title: body.title,
+        ...(body.agentSetup === true && scopedCaller.userId ? {
+          query: { text: '', timestamp: new Date().toISOString(), metadata: { agentSetup: [] } },
+        } : {}),
         projectId,
         // Accept 'cli' | 'web' from the caller; default to 'web' if not provided
         initiatorType: body.source === 'cli' ? 'cli' : body.source ?? 'web',
@@ -186,9 +190,15 @@ export class SessionController {
   async renameSession(
     @Param('id') id: string,
     @Body()
-    body: { title?: string; projectId?: string | null; initiator?: string },
+    body: { title?: string; projectId?: string | null; initiator?: string; setupReply?: unknown },
     @Req() req: Request,
   ) {
+    if (body.setupReply !== undefined) {
+      const owner = this.scopedCaller(req).userId;
+      if (!owner) throw new NotFoundException('Session not found');
+      const replies = await this.sessionService.answerSetup(id, owner, body.setupReply);
+      return { data: { sessionId: id, replies } };
+    }
     const movesProject = body.projectId !== undefined;
     if (
       !movesProject &&

@@ -695,7 +695,7 @@ export class PrivateLocalRuntime {
         state.agents.push({
           id: randomUUID(),
           name,
-          avatar: input.avatar || newAgentAvatar(state.agents),
+          avatar: input.avatar || newAgentAvatar(),
           description: input.description,
           persona: input.persona,
           copilotAccessMode: input.copilotAccessMode,

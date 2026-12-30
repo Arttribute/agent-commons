@@ -50,7 +50,6 @@ import {
   InferInsertModel,
   InferSelectModel,
   inArray,
-  like,
   or,
   sql,
 } from 'drizzle-orm';
@@ -107,6 +106,7 @@ import { durableRole, restoreSessionMessages } from '~/session/session-history';
 import { filterPlatformToolsForAgent } from './copilot-tool-policy';
 import { selectModelTools } from './model-tool-selection';
 import { MAX_CONSECUTIVE_TOOL_SCHEMA_FAILURES, nextToolSchemaFailureCount } from './tool-schema-retry';
+import { setupQuestion } from '../session/agent-setup';
 import { isBusinessAgent } from './agent-appearance';
 import { isBusinessIcon, newAgentAvatar, suitAvatar } from '@agent-commons/agent-core/avatar';
 import { DATA_EXECUTION_CONTRACT, requiresComputedData, shouldOfferCreativeMedia, requiresNativeImageGeneration, AUTONOMOUS_EXECUTION_CONTRACT, buildAgentIdentityPrompt, buildWorkspaceModeContext } from '@agent-commons/agent-core';
@@ -298,33 +298,14 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /* ─────────────────────────  CREATE & GET AGENT  ───────────────────────── */
-  /** API and Copilot-created agents without an editor preview use the
-   * same recommendation as the web form. Explicit choices always win. */
+  /** Every creation surface uses the same white face unless a look is supplied. */
   async avatarForNewAgent(input: Pick<typeof schema.agent.$inferInsert,
     'ownerUserId' | 'owner' | 'workspaceId' | 'avatar' | 'instructions' | 'isSystemManaged' | 'isDefault'>
     & { metadata?: Record<string, unknown> }) {
     if (isBusinessIcon(input.avatar)) return suitAvatar();
     if (input.avatar) return input.avatar;
     if (input.isSystemManaged || input.isDefault) return COMMONS_COPILOT_AVATAR;
-    const owner = input.ownerUserId ?? input.owner;
-    const workspace = input.workspaceId;
-    const preset = isBusinessAgent(input) ? 'suit' : 'plain';
-    if (!owner && !workspace) return newAgentAvatar([], preset);
-    const last = await this.db.query.agent.findFirst({
-      columns: { avatar: true },
-      where: (t) => and(
-        or(
-          owner ? eq(t.ownerUserId, owner) : undefined,
-          owner ? eq(t.owner, owner) : undefined,
-          workspace ? eq(t.workspaceId, workspace) : undefined,
-        ),
-        eq(t.isSystemManaged, false),
-        eq(t.isDefault, false),
-        like(t.avatar, '/agent-face/%.png#v1-%'),
-      ),
-      orderBy: (t) => [desc(t.createdAt)],
-    });
-    return newAgentAvatar(last ? [last] : [], preset);
+    return isBusinessAgent(input) ? suitAvatar() : newAgentAvatar();
   }
 
   async createAgent(props: {
@@ -926,9 +907,10 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           turnCount = 0, // default 0
           maxTurns = 3, // default 3
         } = props;
+        const setupGuide = setupQuestion(props.uiContext, agentId);
         let currentSessionId = sessionId;
         let computerRequest: RunComputerRequest | undefined =
-          props.computerRequest;
+          setupGuide ? undefined : props.computerRequest;
         let computerPreparationBlock = '';
         let computerUnavailable = false;
         let creditReservationId: string | undefined;
@@ -1849,7 +1831,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             : '';
           const managedArtifactTask = toolDefs.some((entry) => entry.function.name === 'runPythonAnalysis')
             && preferManagedArtifactTools(requestText, Boolean(props.cliContext));
-          const selectedTools = selectModelTools(
+          const selectedTools = setupGuide ? { tools: [], localTools: [], omitted: 0 } : selectModelTools(
             toolDefs.filter((entry) => (knowledgeMode !== "off" || !/Knowledge/.test(entry.function.name))
               && (shouldOfferCreativeMedia(requestText) || !["generateImage", "generateMedia"].includes(entry.function.name))
               && (!managedArtifactTask || !['runComputerCommand', 'writeComputerFiles'].includes(entry.function.name))),
@@ -1862,7 +1844,11 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
               `Selected ${selectedTools.tools.length + selectedTools.localTools.length} of ${toolDefs.length + cliToolSchemas.length} tools for run ${traceId}; ${selectedTools.omitted} omitted to fit the model tool limit`,
             );
           }
-          const llmWithTools = (llm as any).bindTools(
+          // Help turns are read-only. The inline controls perform each action
+          // after confirmation, and normal chat keeps its full tool selection.
+          const llmWithTools = setupGuide ? {
+            invoke: (messages: unknown[]) => (llm as any).invoke(messages, { callbacks: [callbackHandler] }),
+          } : (llm as any).bindTools(
             [...selectedTools.tools, ...selectedTools.localTools] as any,
             {
               parallel_tool_calls: true,
@@ -2042,7 +2028,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           // ── CLI local tools (only injected when the request has cliContext) ──
           // These run on the user's machine. The server emits a cli_tool_request
           // SSE event; the CLI executes locally and POSTs the result back.
-          if (props.cliContext) {
+          if (!setupGuide && props.cliContext) {
             // Maximum time the server waits for the CLI to execute a local tool
             // and POST the result back. Must be well above the CLI's own command
             // timeout (currently up to 300s). Set to 360s to give breathing room.
@@ -2346,7 +2332,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             }));
             const reply = await llmWithTools.invoke([...s.messages, ...steering, ...toolImages]);
             dropRequestCopy(reply);
-            if (!reply.tool_calls?.length) {
+            if (!setupGuide && !reply.tool_calls?.length) {
               const missing = missingComputedArtifacts(liveSteering.request, attachmentContext?.attachments.map(file => file.name) ?? [], executedCalls, Boolean(props.cliContext));
               if (missing.length) {
                 if (artifactRepairAttempts >= 2) throw new Error(`The agent did not produce the requested Library outputs: ${missing.join(', ')}. Its executed tool results are preserved; this task is incomplete.`);
@@ -2608,6 +2594,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             props.cliContext,
             computerSelectionBlock,
             computerPreparationBlock,
+            setupGuide,
           ]
             .filter(Boolean)
             .join('\n\n');
@@ -2640,7 +2627,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           while (loop++ < maxTaskCycles) {
             // ✅ Check for next executable task using new TaskExecutionService
             const [nextTask] = await Promise.all([
-              liveSteering.stopped ? null : this.taskExecution.getNextExecutableTask(
+              liveSteering.stopped || setupGuide ? null : this.taskExecution.getNextExecutableTask(
                 agentId,
                 currentSessionId,
               ),
@@ -2787,7 +2774,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             }
 
             // Check for more pending tasks
-            const pending = await this.taskExecution.getNextExecutableTask(
+            const pending = setupGuide ? null : await this.taskExecution.getNextExecutableTask(
               agentId,
               currentSessionId,
             );

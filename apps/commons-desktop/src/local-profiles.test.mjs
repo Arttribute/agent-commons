@@ -50,9 +50,9 @@ test('account switching separates real local agents, files, canvas notes, secret
     const auto = { name: 'B private agent', model: 'B-model', instructions: 'Private B' };
     runtime.saveAgent(auto);
     const first = runtime.state().agents.at(-1).avatar;
-    assert.match(first, /^\/agent-face\/sweet.png#v1-plain-sweet-/);
+    assert.equal(first, '/agent-face/sweet.png#v1-plain-sweet-ffffff-ff2e88-none-none-0-clay-steady');
     runtime.saveAgent({ ...auto, name: 'Another B agent' });
-    assert.notEqual(runtime.state().agents.at(-1).avatar.split('-')[4], first.split('-')[4]);
+    assert.equal(runtime.state().agents.at(-1).avatar, first);
     runtime.close();
     runtime = new PrivateLocalRuntime(profiles.select(null), root);
     assert.equal(runtime.state().account, undefined);
