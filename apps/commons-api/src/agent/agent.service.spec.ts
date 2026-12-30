@@ -276,3 +276,23 @@ describe('system prompt caching', () => {
     expect(second.slice(0, context)).toBe(first.slice(0, context));
   });
 });
+
+describe('Workspace action settings', () => {
+  it('declines automatic assignment creation and edits before writing', async () => {
+    const service = Object.create(AgentService.prototype) as AgentService;
+    const tool = { apiSpec: { oauthProviderKey: 'google_workspace' } };
+    const db = {
+      query: {
+        tool: { findFirst: async () => tool },
+        agentTool: { findFirst: async () => ({ tool }) },
+      },
+      insert: jest.fn(),
+      update: jest.fn(),
+    };
+    Object.assign(service, { db });
+    await expect(service.addAgentTool('agent', 'gmail', undefined, 'automatic')).rejects.toThrow(/Request or Never/);
+    await expect(service.updateAgentTool('assignment', { approvalMode: 'automatic' })).rejects.toThrow(/Request or Never/);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+});

@@ -139,7 +139,7 @@ export class ConnectorReviewService {
       };
     }
     const result = await this.invocation.invokeDynamicTool(tool.apiSpec, args, {
-      sessionInitiator: ownerId, expectedConnectionId: row.connection_id, approved: true,
+      sessionInitiator: ownerId, expectedConnectionId: row.connection_id, approved: true, privateReview: true,
     });
     return { status: 'completed', result: needsReview(tool.apiSpec) ? undefined : result };
   }

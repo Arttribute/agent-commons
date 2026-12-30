@@ -35,7 +35,21 @@ describe('Agent action reviews', () => {
     await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/expired/);
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith(tool.apiSpec, { title: 'Original' },
-      { expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true });
+      { expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true, privateReview: true });
+  });
+
+  it('returns a Workspace read only to the owner who consumes the review', async () => {
+    const { service, execute, pending, invoke, tool, connection, assignment } = setup();
+    Object.assign(tool.apiSpec, { oauthProviderKey: 'google_workspace', method: 'GET', oauthScopes: ['mail.read'] });
+    connection.scopes = ['mail.read'];
+    Object.assign(assignment, { approvalMode: 'automatic' });
+    invoke.mockResolvedValue({ text: 'sample' });
+    execute.mockResolvedValueOnce(pending).mockResolvedValue([]);
+    await expect(service.review('alice', 'one', 'approve')).resolves.toMatchObject({ result: { text: 'sample' } });
+    expect(invoke).toHaveBeenCalledWith(tool.apiSpec, expect.anything(), {
+      expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true, privateReview: true,
+    });
+    await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/expired/);
   });
 
   it('rejects a stale approval after a transfer even when the new account differs only by case', async () => {

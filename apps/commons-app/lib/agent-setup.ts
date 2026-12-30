@@ -200,3 +200,21 @@ export function taskSchedule(
     cronExpression: `${at.getUTCMinutes()} ${at.getUTCHours()} * * ${days}`,
   };
 }
+
+type ActionMode = "never" | "request" | "automatic";
+
+/** The API also applies this to assignments created before the processing hold. */
+export function effectiveActionMode(enabled: boolean, saved: ActionMode | null | undefined, write: boolean, privateOnly: boolean): ActionMode {
+  if (!enabled || saved === "never") return "never";
+  if (privateOnly) return "request";
+  return saved ?? (write ? "request" : "automatic");
+}
+
+/** Treat unknown operations as writes. HubSpot's contact search is a read-only POST. */
+export function isWriteAction(tool: Tool): boolean {
+  const spec = tool.apiSpec;
+  if (spec?.requiresConfirmation) return true;
+  const method = spec?.method?.toUpperCase();
+  if (method === "GET" || method === "HEAD") return false;
+  return !(method === "POST" && tool.name === "hubspot_search_contacts" && spec?.oauthProviderKey === "hubspot");
+}

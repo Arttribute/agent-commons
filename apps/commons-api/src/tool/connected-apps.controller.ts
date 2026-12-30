@@ -1,6 +1,6 @@
 import { ConnectorReviewService } from './connector-review.service';
-import { hasToolScopes, needsReview } from '~/oauth/connector-policy';
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { hasToolScopes, needsReview, requiresPrivateReview } from '~/oauth/connector-policy';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { resolveCallerId } from '~/modules/auth';
 import { OAuthProviderService } from '~/oauth/oauth-provider.service';
@@ -35,7 +35,7 @@ export class ConnectedAppsController {
   async catalog(@Req() req: Request, @Query('discover') discover?: string) {
     const ownerId = this.caller(req);
     const [tools, providers] = await Promise.all([this.tools.getAllTools({ ownerType: 'platform', visibility: 'platform' }), this.providers.listProviders()]);
-    const apps = await Promise.all(providers.map(async (provider) => {
+    const apps = await Promise.all(providers.filter((p) => !requiresPrivateReview(p.providerKey)).map(async (provider) => {
       const connection = await this.connections.getConnectionByOwner(ownerId, provider.providerKey, 'user');
       const appTools = tools.filter((tool) => tool.apiSpec?.authType === 'oauth2' && tool.apiSpec.oauthProviderKey === provider.providerKey);
       const scopes = [...new Set([...((provider.scopes as any)?.default ?? []), ...appTools.flatMap((tool) => tool.apiSpec?.oauthScopes ?? [])])];
@@ -59,6 +59,9 @@ export class ConnectedAppsController {
     const tool = await this.tools.getToolByName(name);
     const spec = tool.apiSpec;
     if (tool.ownerType !== 'platform' || tool.visibility !== 'platform' || spec?.authType !== 'oauth2' || !spec.oauthProviderKey) throw new NotFoundException('Connected app tool not found.');
+    if (requiresPrivateReview(spec.oauthProviderKey)) {
+      throw new ForbiddenException('Use a private agent chat and approve this Google action once.');
+    }
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) throw new UnauthorizedException('Connect this app and approve the required permissions first.');
     if (expectedConnectionId && connection.connectionId !== expectedConnectionId) throw new UnauthorizedException('The connected account changed. Select the app again.');

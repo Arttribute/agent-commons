@@ -75,6 +75,21 @@ After Google approves specific permissions, add those exact scopes to
 the provider's `pendingScopes` field in production after promotion.
 See [Google's guidance for changed scopes](https://support.google.com/cloud/answer/13464018).
 
+### Workspace results during processor review
+
+Google Workspace requires a one-use decision in a private agent chat.
+Disabled actions stay off. Earlier automatic grants and enabled assignments
+without a saved mode resolve to Request. The API rejects new automatic
+assignments. The separate local-model catalog and direct invocation route
+exclude Workspace. Unattended workflows cannot run these actions.
+The owner can open a read result locally in the chat component.
+The original user prompt and tool inputs can still reach the model and history.
+
+Keep the processing restriction independent of Google scope verification.
+Before any future change, document permitted model routes, storage and
+deletion, recheck the [Google AI guidance](https://support.google.com/cloud/answer/13463817?hl=en)
+and require fresh opt-in for previously automatic assignments.
+
 ## Account and agent access
 
 Select account permissions in Studio → Tools. Then enable individual actions in

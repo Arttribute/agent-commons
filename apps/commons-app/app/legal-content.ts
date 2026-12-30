@@ -1,5 +1,7 @@
 export type LegalSection = {
   title: string;
+  id?: string;
+  links?: { label: string; href: string }[];
   body?: string[];
   bullets?: string[];
 };
@@ -28,11 +30,10 @@ export const privacyPolicy: LegalDocument = {
   title: "Privacy Policy",
   description:
     "How Agent Commons collects, uses, shares, protects, and retains personal data across the Agent Commons ecosystem.",
-  effectiveDate: legalMeta.effectiveDate,
+  effectiveDate: "30 December 2026",
   intro: [
     `This Privacy Policy explains how ${legalMeta.company} collects, uses, discloses, and protects personal data when you use the ${legalMeta.ecosystem}, including ${legalMeta.product}, ${legalMeta.commonLab}, Commons Identity, our APIs, SDKs, websites, agent workspaces, course experiences, and related services.`,
     "Some products may include feature-specific notices at the point of collection. Those notices supplement this Privacy Policy for the feature they describe.",
-    "This is a practical, legal-ready policy draft for a modern AI, education, identity, and developer platform. It should be reviewed by qualified counsel before production reliance.",
   ],
   sections: [
     {
@@ -57,6 +58,23 @@ export const privacyPolicy: LegalDocument = {
         "Payment and commercial data, such as checkout status, purchases, invoices, refunds, credits, balances, and transaction references. Payment card details are processed by payment providers and are not stored by us.",
         "Developer and integration data, such as API keys, OAuth connection metadata, tool definitions, MCP server details, webhook endpoints, and app registration information.",
         "Device, usage, security, and analytics data, including IP address, browser type, pages viewed, feature use, API requests, errors, timestamps, login events, and abuse-prevention signals.",
+      ],
+    },
+    {
+      id: "google-workspace",
+      title: "3a. Google account and Workspace data",
+      body: [
+        "Google sign-in uses your Google account identifier, email address and basic profile to identify you. When you connect Google Workspace in Tools, you choose which additional permissions to grant. Gmail, Calendar, Drive and Sheets share one connection. Each agent has separate action settings.",
+        "Gmail search and reading use the search terms, matching message identifiers, selected headers and message text. Sending uses the recipients, subject and message you approve. Calendar can list calendars, read events on your primary calendar and create an event there. Drive searches file names and metadata, including identifiers, links and modification times. That search does not open the file contents. Sheets reads values from a specified range.",
+        "We send the information needed to carry out the requested action to Google. Our hosting and database providers process data to operate these features. With Request, you review the account and proposed inputs in private chat before each action. You can open the result of an approved read privately. Opening it does not send it to the agent’s model. Information you type or paste into chat can go to the selected model provider and remain in chat history. Keep sensitive content out of prompts.",
+        "We encrypt stored access and refresh tokens and pending review details. A review expires after ten minutes. We remove it when you approve or decline, or during cleanup after expiry. Tokens are kept to maintain the connection. Disconnecting Google Workspace in Tools removes the local connection and stops future actions through it for all four apps. You can also revoke access in your Google Account.",
+        `Disconnecting does not erase existing chat history or undo actions such as sending mail or creating an event. Manage those records separately. For a data access or deletion request, contact ${legalMeta.privacyEmail}. Section 10 describes our general retention practices.`,
+        "Google’s API Services User Data Policy, including its Limited Use requirements, governs how we may use and transfer information received from Google APIs. The Google Workspace rules also restrict model training and human access.",
+      ],
+      links: [
+        { label: "Google API Services User Data Policy", href: "https://developers.google.com/terms/api-services-user-data-policy" },
+        { label: "Google Workspace data policy", href: "https://developers.google.com/workspace/workspace-api-user-data-developer-policy" },
+        { label: "Manage your Google Account connections", href: "https://myaccount.google.com/connections" },
       ],
     },
     {

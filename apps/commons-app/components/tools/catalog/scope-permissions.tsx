@@ -232,7 +232,9 @@ export function ScopePermissions({
       </div>
 
       {item.category === "google_workspace" && (
-        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.</p>
+        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.{" "}
+          <a className="underline underline-offset-2" href="/privacy#google-workspace" target="_blank" rel="noopener noreferrer">How we handle Google data</a>
+        </p>
       )}
       {waiting && (
         <p className="pb-2 text-xs text-muted-foreground">Some new permissions are waiting for Google verification. Existing grants still work.</p>
@@ -284,7 +286,9 @@ export function ScopePermissions({
         <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
             ? `${item.displayName} needs its platform OAuth app configured before accounts can connect.`
-            : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}
+            : item.category === "google_workspace"
+              ? "Review each action in a private chat. Results open only for you. Anything you type or paste into chat may be sent to your model and saved in history."
+              : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           {!onAuthorize && item.oauthConnectionId && (
