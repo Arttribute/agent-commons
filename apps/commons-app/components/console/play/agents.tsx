@@ -176,7 +176,7 @@ export function AgentForm({ open, onOpenChange, agents, agent, call, catalog, on
     if (!open) return;
     setAvatar(agent ? agent.avatar : newAgentAvatar());
     setName(agent?.name ?? ""); setInstructions(agent ? agent.instructions ?? "" : starters[0].text);
-    setModel((agent ? agent.modelId : startModel(catalog, kinds)?.id) ?? ""); setError(null);
+    setModel(agent?.modelId ?? startModel(catalog, kinds, catalog.defaultModel)?.id ?? ""); setError(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setBusy(true); setError(null);

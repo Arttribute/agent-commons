@@ -52,9 +52,9 @@ export type CatalogModel = {
 const about: Record<string, { text: string; maker?: Maker; host?: string; recommended?: boolean }> = {
   'gpt-6.3-astra': { text: 'OpenAI\'s most capable model, for long research, hard code and careful judgement.' },
   'gpt-6.2-astra': { text: 'Strong at demanding reasoning and long documents. The generation before 6.3.' },
-  'gpt-6.2-sol': { text: 'Near the top in quality at a much lower price. A good default for production apps.', recommended: true },
+  'gpt-6.2-sol': { text: 'The default for new agents. Handles reasoning, code and tasks that use several tools.', recommended: true },
   'gpt-5.6-sol': { text: 'Dependable at multi-step work that uses tools, with a long context.' },
-  'gpt-5.5': { text: 'The default for new agents. Balanced writing, code and tool use.' },
+  'gpt-5.5': { text: 'Balanced writing, code and tool use.' },
   'gpt-5.4': { text: 'Capable general model with a long context, at half the price of 5.5.' },
   'gpt-5.4-mini': { text: 'Quick and inexpensive, for chat, extraction and simple tools.', recommended: true },
   'gpt-6.1-terra': { text: 'Everyday quality at a low price, for chat, writing and apps that use tools.' },

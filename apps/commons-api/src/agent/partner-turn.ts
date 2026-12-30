@@ -9,7 +9,7 @@ import { Observable } from 'rxjs';
 import { z } from 'zod';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import type { ModelProviderFactory } from '~/modules/model-provider/model-provider.factory';
-import { calculateCost } from '~/modules/model-provider/model-registry';
+import { calculateCost, DEFAULT_MODEL_ID } from '~/modules/model-provider/model-registry';
 import type { UsageService } from '~/modules/usage/usage.service';
 import { extractTokenUsageFromLLMResult } from '~/modules/usage/token-usage.util';
 import type { AgentService } from './agent.service';
@@ -171,8 +171,8 @@ async function partnerAgent(
     );
   }
   const model = models.resolveRunModel({
-    provider: agent.modelProvider,
-    modelId: agent.modelId,
+    provider: agent.modelProvider ?? 'openai',
+    modelId: agent.modelId ?? DEFAULT_MODEL_ID,
   });
   return { agent, instructions, model };
 }

@@ -149,7 +149,8 @@ npx -y @agent-commons/cli requests
 ## 4. Give it a memory and tools
 
 A chat call forgets everything. An agent keeps its instructions, tools and
-conversations between calls.
+conversations between calls. New agents use GPT-6.2 Sol by default.
+To choose a different model, pass `modelProvider` and `modelId` when creating the agent.
 
 ```typescript
 import { CommonsClient } from "@agent-commons/sdk";
@@ -159,8 +160,6 @@ const commons = new CommonsClient({ apiKey: process.env.AGENT_COMMONS_API_KEY })
 const { data: agent } = await commons.agents.create({
   name: "Support helper",
   instructions: "You answer questions about orders. Keep replies short.",
-  modelProvider: "openai",
-  modelId: "gpt-5.4-mini",
 });
 
 let sessionId: string | undefined;

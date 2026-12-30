@@ -18,7 +18,8 @@ describe('model catalog', () => {
   it('names the default model and the stopped models each one answers for', async () => {
     configure(keys);
     const list = await modelList();
-    expect(list.filter((model) => model.default).map((model) => model.modelId)).toEqual(['gpt-5.5']);
+    expect(list.filter((model) => model.default).map((model) => model.modelId)).toEqual(['gpt-6.2-sol']);
+    expect((await catalog()).defaultModel).toBe('gpt-6.2-sol');
     expect(list.find((model) => model.modelId === 'gpt-6-luna')?.replaces).toContain('gpt-4o');
     // A stopped name moves to one model of the same provider, and is not offered itself.
     const names = list.flatMap((model) => model.replaces.map((name) => `${model.provider}/${name}`));
@@ -49,6 +50,7 @@ describe('model catalog', () => {
     configure(['OPENAI_API_KEY']);
     const { models } = await catalog();
     const of = (id: string) => models.find((model) => model.id === id);
+    expect(of('gpt-6.2-sol')).toMatchObject({ access: 'ready', endpoint: { path: '/v1/chat/completions' } });
     expect(of('gpt-5.5')).toMatchObject({ access: 'ready', endpoint: { path: '/v1/chat/completions' } });
     expect(of('claude-opus-5-6')).toMatchObject({ access: 'own_key' });
     expect(of('kling-v3')).toBeUndefined();
