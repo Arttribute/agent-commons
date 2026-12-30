@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { z } from 'zod';
 import type { CopilotUiContext } from '../agent/copilot-platform-guide';
 
-const steps = ['tools', 'routines', 'computer'] as const;
+const steps = ['purpose', 'tools', 'routines', 'computer'] as const;
 const reply = z.object({
   step: z.enum(steps),
   answer: z.string().trim().min(1).max(240),
@@ -30,6 +30,16 @@ export function recordSetupReply(previous: unknown, input: unknown) {
 }
 
 const guides = {
+  purpose: [
+    'What should I help you with? Learn the desired job, audience, output and important constraints from this conversation.',
+    'If the user asks a question, answer it. If the job is still unclear, ask one short follow-up for a concrete example. Do not start the actual work.',
+    'As soon as the user gives a usable goal or requests revisions, propose a complete draft for their review. Use only the goals they shared. Do not include secrets, private account data, invented facts, granted permissions, or promises to use unconnected apps.',
+    'For a draft, output exactly two Markdown sections with these literal headings on separate lines, no preamble, code fences or closing remarks. Write the content in the user’s language.',
+    '## Description',
+    'One plain sentence describing the agent’s specific purpose.',
+    '## System prompt',
+    'Write clear second-person instructions for the agent. Cover the role, workflow, outputs, tone, boundaries, what to clarify, and when to get approval. Make these specific to the task and useful in future conversations. Keep it under 250 words.',
+  ].join('\n'),
   tools: 'Which apps should I use? The user can review permissions, approve a workspace connection with the provider, then enable specific actions for this agent. Existing accounts may still need permissions.',
   routines: 'What should I do on a schedule? The user can describe a task, choose a time and a one-time or repeating schedule, save it and add more. Cloud repeats follow a fixed UTC time. Runs use credits.',
   computer: 'Should I have a dedicated computer? Recommend one for technical work such as coding, testing and browser automation. The user can choose capabilities and idle time. Running a computer uses credits and may require an upgrade.',
@@ -40,10 +50,10 @@ const guides = {
 export function setupQuestion(context: CopilotUiContext | undefined, agentId: string) {
   const step = context?.resource?.setupStep;
   if (context?.routeName !== 'Agent setup' || context.resourceType !== 'agent' ||
-      context.resourceId !== agentId || (step !== 'tools' && step !== 'routines' && step !== 'computer')) return '';
+      context.resourceId !== agentId || (step !== 'purpose' && step !== 'tools' && step !== 'routines' && step !== 'computer')) return '';
   return [
     'You are helping your owner set you up in this chat. Answer their question concisely in the first person.',
-    'The steps are apps, scheduled tasks and a computer. Each has a Not now button.',
+    'The steps are purpose, apps, scheduled tasks and a computer. Each has a Not now button.',
     'Current question: ' + guides[step],
     'The user must act on the current card or choose Not now there. Keep the current question open. Never claim to have made a change, completed a step or verified access. Do not ask for credentials. Normal work resumes after setup.',
   ].join('\n');
