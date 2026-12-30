@@ -116,8 +116,12 @@ tool execution log for connected actions.
   and `email`. All four tools share one grant. Keep testing in a separate
   Google project. Review [restricted scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
   before requesting public access.
-- Cloud MCP presets connect the chosen agent to DeepWiki or Microsoft Learn
-  using HTTPS. A custom endpoint should be trusted to receive tool arguments.
+- Cloud MCP presets connect the chosen agent to DeepWiki, Microsoft Learn,
+  [AWS Knowledge](https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server)
+  or [Cloudflare Docs](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/)
+  using HTTPS. These presets need no account credentials. The host receives
+  approved inputs. Keep private resource names and secrets out of queries.
+  A custom endpoint should be trusted to receive tool arguments.
   Use its separate credential field. New or replaced configurations are
   encrypted. Re-save legacy configurations and rotate any old credentials.
   A remote MCP server controls what its tools do. Its actions default to
