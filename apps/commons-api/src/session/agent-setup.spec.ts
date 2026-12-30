@@ -4,21 +4,24 @@ import { SessionService } from './session.service';
 import { recordSetupReply, setupQuestion } from './agent-setup';
 
 const purpose = { step: 'purpose', answer: 'Use these instructions.', after: 2 };
+const appearance = { step: 'appearance', answer: 'Not now', after: 2 };
 const tools = { step: 'tools', answer: 'Use Gmail', after: 2 };
 const routines = { step: 'routines', answer: 'Not now', after: 2 };
 const computer = { step: 'computer', answer: 'Not now', after: 4 };
 
 it('requires an explicit, ordered answer at every stage, including Not now', () => {
   expect(() => recordSetupReply([], tools)).toThrow(ConflictException);
-  const first = recordSetupReply(recordSetupReply([], purpose), tools);
+  const goal = recordSetupReply([], purpose);
+  expect(() => recordSetupReply(goal, tools)).toThrow(ConflictException);
+  const first = recordSetupReply(recordSetupReply(goal, appearance), tools);
   expect(recordSetupReply(first, tools)).toEqual(first);
   expect(() => recordSetupReply(first, computer)).toThrow(ConflictException);
   expect(() => recordSetupReply(first, { ...routines, after: 1 })).toThrow(ConflictException);
   expect(() => recordSetupReply(first, { ...routines, answer: '' })).toThrow(BadRequestException);
   expect(() => recordSetupReply(null, tools)).toThrow(BadRequestException);
   const done = recordSetupReply(recordSetupReply(first, routines), computer);
-  expect(done).toEqual([purpose, tools, routines, computer]);
-  expect(recordSetupReply(done, { ...routines, answer: 'One routine' })[3]).toEqual(computer);
+  expect(done).toEqual([purpose, appearance, tools, routines, computer]);
+  expect(recordSetupReply(done, { ...routines, answer: 'One routine' })[4]).toEqual(computer);
 });
 
 it('uses fixed setup help only for the matching agent and step', () => {
@@ -32,7 +35,7 @@ it('uses fixed setup help only for the matching agent and step', () => {
   expect(guide).toContain('## Description');
   expect(guide).toContain('## System prompt');
   expect(guide).toContain('follow-up');
-  for (const setupStep of ['purpose', 'tools', 'routines', 'computer']) {
+  for (const setupStep of ['purpose', 'appearance', 'tools', 'routines', 'computer']) {
     expect(setupQuestion({ ...context, resource: { setupStep } }, 'a')).toContain('Not now');
   }
 });

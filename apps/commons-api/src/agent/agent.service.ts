@@ -50,7 +50,6 @@ import {
   InferInsertModel,
   InferSelectModel,
   inArray,
-  like,
   or,
   sql,
 } from 'drizzle-orm';
@@ -299,33 +298,14 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /* ─────────────────────────  CREATE & GET AGENT  ───────────────────────── */
-  /** API and Copilot-created agents without an editor preview use the
-   * same recommendation as the web form. Explicit choices always win. */
+  /** Every creation surface uses the same white face unless a look is supplied. */
   async avatarForNewAgent(input: Pick<typeof schema.agent.$inferInsert,
     'ownerUserId' | 'owner' | 'workspaceId' | 'avatar' | 'instructions' | 'isSystemManaged' | 'isDefault'>
     & { metadata?: Record<string, unknown> }) {
     if (isBusinessIcon(input.avatar)) return suitAvatar();
     if (input.avatar) return input.avatar;
     if (input.isSystemManaged || input.isDefault) return COMMONS_COPILOT_AVATAR;
-    const owner = input.ownerUserId ?? input.owner;
-    const workspace = input.workspaceId;
-    const preset = isBusinessAgent(input) ? 'suit' : 'plain';
-    if (!owner && !workspace) return newAgentAvatar([], preset);
-    const last = await this.db.query.agent.findFirst({
-      columns: { avatar: true },
-      where: (t) => and(
-        or(
-          owner ? eq(t.ownerUserId, owner) : undefined,
-          owner ? eq(t.owner, owner) : undefined,
-          workspace ? eq(t.workspaceId, workspace) : undefined,
-        ),
-        eq(t.isSystemManaged, false),
-        eq(t.isDefault, false),
-        like(t.avatar, '/agent-face/%.png#v1-%'),
-      ),
-      orderBy: (t) => [desc(t.createdAt)],
-    });
-    return newAgentAvatar(last ? [last] : [], preset);
+    return isBusinessAgent(input) ? suitAvatar() : newAgentAvatar();
   }
 
   async createAgent(props: {
