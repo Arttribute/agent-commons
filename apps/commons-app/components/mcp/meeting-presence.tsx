@@ -15,12 +15,15 @@ export type MeetingPreview = {
   botName: string;
   freeLimitMinutes?: number | null;
   presence?: boolean;
+  playback?: boolean;
+  cloud?: { ready: boolean; autoWake: boolean };
   avatar?: string;
   preferences?: Presence & { inviteOnCreate: boolean };
 };
 
 export type Presence = {
   mode: "listen" | "chat" | "voice";
+  followUps?: boolean;
   showAvatar: boolean;
   background: string;
   accent?: string;
@@ -36,7 +39,7 @@ export function presenceApproval(meeting: MeetingPreview, value: Presence, liveC
     botName: meeting.botName,
     mode: value.mode,
     ...(value.showAvatar && meeting.avatar && { avatar: meeting.avatar, background: value.background, ...(value.accent && { accent: value.accent }) }),
-    ...(value.mode === "voice" && { voice: value.voice, role: value.role, liveConsent }),
+    ...(value.mode === "voice" && { voice: value.voice, role: value.role, ...(value.followUps && { followUps: true }), liveConsent }),
   };
 }
 
@@ -178,6 +181,13 @@ export function MeetingPresence({ meeting, value, onChange, disabled, defaults }
               </select>
             </label>
           </div>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={!!value.followUps}
+              onChange={e => onChange({ ...value, followUps: e.target.checked })} />
+            <span>Answer direct follow-ups
+              <span className="mt-0.5 block text-muted-foreground">After a named question, continue the exchange until someone else speaks or the topic changes.</span>
+            </span>
+          </label>
           <p className="rounded-lg bg-muted px-3 py-2 leading-4">
             <a href="https://docs.recall.ai/docs/meeting-agents-openai" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">Set up OpenAI in Recall</a>{" "}
             first. Recall bills for a four-core bot. OpenAI bills for Realtime. {!meeting.freeLimitMinutes && "Recording stops after an hour."} No private memory or tools are shared.

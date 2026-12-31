@@ -68,6 +68,11 @@ describe('Private meeting connectors', () => {
     const settings = JSON.parse(http.mock.calls[0][1].body);
     expect(settings.output_media.audio.config.session.instructions).toContain(voice.briefing);
     expect(JSON.stringify(settings.metadata)).not.toContain(voice.briefing);
+    expect(settings.output_media.audio.config.session.instructions).not.toContain('immediate follow-up');
+    reply({ id: 'bot' });
+    await call('recall', 'join', {}, { ...voice, followUps: true });
+    expect(JSON.parse(http.mock.calls[1][1].body).output_media.audio.config.session.instructions).toContain('immediate follow-up');
+    await expect(call('recall', 'join', {}, { ...invite, followUps: true })).rejects.toThrow();
   });
 
   it('only remembers exact settings, never credentials, time or consent', () => {
@@ -371,7 +376,7 @@ describe('Private meeting connectors', () => {
       mcpTool: { findFirst: async () => tool },
       mcpServer: { findFirst: async () => server, findMany: async () => [server] },
     } };
-    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any, { limit: async () => 15 } as any);
+    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any, { limit: async () => 15 } as any, { allowed: async () => true, cloud: async () => undefined, forget: async () => {} } as any);
     jest.spyOn(discovery as any, 'incrementUsage').mockResolvedValue(undefined);
     await expect(discovery.setApproval('t', 'automatic')).rejects.toThrow();
     let stored = '';

@@ -82,6 +82,7 @@ const publicRoutes: Array<[string, RequestInit?]> = [
   ["/v1/oauth/providers/google"],
   ["/v1/oauth/callback/google"],
   ["/v1/billing/webhook", { method: "POST" }],
+  ["/v1/meeting-events/recall", { method: "POST" }],
   ["/v1/files/upload-direct?ticket=invalid", { method: "POST" }],
   ["/v1/previews/example-project/"],
   ["/v1/previews/example-project/assets/index.js"],
@@ -99,6 +100,7 @@ for (const [path, init] of publicRoutes) {
   );
 }
 
+await expectStatus("Recall only permits POST", app.request("/v1/meeting-events/recall"), 401);
 await expectStatus(
   "page metadata is read-only",
   app.request("/v1/project-pages/camp", { method: "POST" }),

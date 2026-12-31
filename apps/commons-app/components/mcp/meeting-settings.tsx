@@ -93,7 +93,7 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
       </div>
       <div className="space-y-2 border-t pt-4">
         <h3 className="font-medium">Join now or schedule</h3>
-        <p className="text-xs leading-4 text-muted-foreground">Use Recall.ai with Google Meet, Zoom or Teams. Choose Join and transcribe to enter a private link and time.</p>
+        <p className="text-xs leading-4 text-muted-foreground">Use Recall.ai with Google Meet, Zoom or Teams. Under Join and transcribe, choose Present without me to schedule slides or let the agent use its own computer during the meeting.</p>
         {connection ? <AgentMcpSection agentId={agentId} template={connection} /> :
           <a className="text-xs underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=meeting%3Arecall`}>Connect Recall.ai in Tools</a>}
       </div>

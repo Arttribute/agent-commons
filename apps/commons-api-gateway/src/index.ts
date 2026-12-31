@@ -157,6 +157,11 @@ export function createGatewayApp() {
     headers.delete("host");
     headers.delete("content-length");
     headers.delete("authorization");
+    if (targetPath === "/v1/meeting-events/recall") {
+      for (const key of Array.from(headers.keys())) {
+        if (!["content-type", "webhook-id", "webhook-timestamp", "webhook-signature"].includes(key)) headers.delete(key);
+      }
+    }
     // A card tells other agents where to send work, so it needs this address.
     if (isAgentCardPath(targetPath))
       headers.set("x-forwarded-host", new URL(publicApiUrl()).host);
@@ -254,6 +259,11 @@ export function createGatewayApp() {
         c.req.path,
       ),
     );
+  // Only this POST can deliver signed Recall utterances. Preserve the raw
+  // bytes and webhook headers for verification with the per-meeting key.
+  app.post("/v1/meeting-events/recall", (c) =>
+    publicProxy(c, "agent-commons", process.env.AGENT_COMMONS_INTERNAL_URL, c.req.path),
+  );
   // Stripe posts webhooks with no Commons credential (it authenticates via the
   // stripe-signature header, verified downstream). Pass it through publicly,
   // preserving the raw body for signature verification.

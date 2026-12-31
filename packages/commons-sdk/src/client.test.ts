@@ -1201,6 +1201,18 @@ describe("Connector permissions and social accounts", () => {
     expect(bodies[2]).toEqual({ action: "approve", meeting: { url: "https://meet.google.com/abc-defg-hij", consent: true } });
   });
 
+  it("keeps presentation frames and the signing secret in the one-use decision body", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const presentation = { frames: ["/9j/synthetic"], control: "host" as const, verificationSecret: "whsec_synthetic", shareConsent: true as const };
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, mode: "listen", botName: "AI transcription - Demo", presentation } as const;
+    await client.meetings.prepare("agent", "join");
+    await client.meetings.approveInvite("review", meeting);
+    expect(JSON.stringify(fetch.mock.calls[0])).not.toContain("whsec_");
+    expect(fetch.mock.calls[1][0]).not.toContain("whsec_");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: "approve", meeting });
+  });
+
   it("sends live voice settings only on an invitation decision and chat only as a proposal", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);
