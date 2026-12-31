@@ -1160,6 +1160,23 @@ describe("Connector permissions and social accounts", () => {
     expect(bodies[3]).toEqual({ action: "approve", approvedUsd: "0.03" });
   });
 
+  it("scopes preferences to the owner’s agent and sends future times only at approval", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const prefs = { mode: "listen", voice: "cedar", role: "recap", background: "#1b1a19", inviteOnCreate: true, showAvatar: false } as const;
+    await client.meetings.getPreferences("my agent");
+    await client.meetings.savePreferences("my agent", prefs);
+    await client.meetings.resetPreferences("my agent");
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, mode: "listen",
+      botName: "AI transcription - Demo", joinAt: new Date(Date.now() + 3600000).toISOString() } as const;
+    await client.meetings.approveInvite("review", meeting);
+    await client.meetings.approveEventWithInvite("event", { ...meeting, actionId: "join" });
+    expect(fetch.mock.calls[0][0]).toContain("/meeting-preferences/my%20agent");
+    expect(fetch.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body))).toEqual([
+      prefs, { reset: true }, { action: "approve", meeting }, { action: "approve", meeting: { ...meeting, actionId: "join" } },
+    ]);
+  });
+
   it("keeps meeting links out of proposals and credentials out of URLs", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

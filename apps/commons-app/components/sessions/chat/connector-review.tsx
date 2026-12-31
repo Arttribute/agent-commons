@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, Clock3, Hand, Loader2, LockKeyhole, X } from "lucide-react";
 import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
-import { MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
+import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
 import { Button } from "@/components/ui/button";
 
 export function reviewIds(results: unknown[]) {
@@ -24,7 +24,7 @@ export function reviewIds(results: unknown[]) {
   return Array.from(ids).slice(0, 10);
 }
 
-type Preview = { generation?: { model: string }; meeting?: MeetingPreview; meetingChat?: boolean; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
+type Preview = { calendarInvite?: { actionId: string; joinAt: string }; generation?: { model: string }; meeting?: MeetingPreview; meetingChat?: boolean; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
 type Decision = "approve" | "reject";
 type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
@@ -95,6 +95,13 @@ function PendingReview({ id }: { id: string }) {
   const [consent, setConsent] = useState(false);
   const [presence, setPresence] = useState(defaultPresence);
   const [liveConsent, setLiveConsent] = useState(false);
+  const [include, setInclude] = useState(true);
+  const [later, setLater] = useState(false);
+  const [localTime, setLocalTime] = useState("");
+  const inviting = (!preview?.calendarInvite || include) && preview?.meeting;
+  const scheduled = inviting && (later || preview?.calendarInvite);
+  const start = new Date(preview?.calendarInvite?.joinAt || localTime);
+  const validTime = !scheduled || start.getTime() > Date.now() + 600_000;
   const live = preview?.meeting?.presence && presence.mode === "voice";
   function resetConsent() {
     setConsent(false);
@@ -113,6 +120,7 @@ function PendingReview({ id }: { id: string }) {
       if (data.id !== id || !Number.isFinite(Date.parse(data.expiresAt)) ||
           typeof data.title !== "string" || !data.title || (data.account != null && typeof data.account !== "string") ||
           !data.args || typeof data.args !== "object" || Array.isArray(data.args)) throw new Error();
+      if (data.meeting?.preferences) setPresence(data.meeting.preferences);
       setPreview(data);
     }).catch(() => {
       if (!controller.signal.aborted) setReceipt({ state: "error", message: "Could not load the review. Reload chat to try again." });
@@ -150,9 +158,11 @@ function PendingReview({ id }: { id: string }) {
     if (!preview || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
     const generating = action === "approve" && preview.generation;
     if (pricing || (generating && !price)) return;
-    const joining = action === "approve" && preview.meeting;
-    if (joining && (!consent || !platform || !joinLink.current?.value.trim() || (live && !liveConsent))) return;
-    const meeting = joining ? { url: joinLink.current?.value.trim(), consent, ...presenceApproval(joining, presence, liveConsent) } : undefined;
+    const joining = action === "approve" && inviting;
+    if (joining && (!validTime || !consent || !platform || !joinLink.current?.value.trim() || (live && !liveConsent))) return;
+    const meeting = joining ? { url: joinLink.current?.value.trim(), consent,
+      ...(scheduled && { joinAt: start.toISOString() }), ...preview.calendarInvite,
+      ...presenceApproval(joining, presence, liveConsent) } : undefined;
     if (joinLink.current) joinLink.current.value = "";
     submitted.current = true;
     setBusy(action);
@@ -168,8 +178,14 @@ function PendingReview({ id }: { id: string }) {
       if (!response.ok) throw new Error();
       const outcome = await response.json();
       if (action === "approve" && outcome.status === "completed") {
-        if (outcome.result != null) setResult(privateResult(title, outcome.result));
-        setReceipt({ title, state: "approved", message: generating ? "Submitted. Save the request ID in your private result to check progress." : joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
+        if (outcome.calendarInvite === "unconfirmed") {
+          setReceipt({ title, state: "error", message: "Event created. Check Recall for the invitation before scheduling again." });
+          return;
+        }
+        if (outcome.result != null) setResult(privateResult(outcome.calendarInvite ? "Join and transcribe" : title, outcome.result));
+        setReceipt({ title, state: "approved", message: generating ? "Submitted. Save the request ID in your private result to check progress." :
+          joining && scheduled ? `${preview.calendarInvite ? "Event created. " : ""}Scheduled for ${start.toLocaleString()}. Save the bot ID to cancel.` :
+          joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
       } else if (action === "reject" && outcome.status === "rejected") {
         setReceipt({ title, state: "declined", message: "Action declined." });
       } else throw new Error();
@@ -198,8 +214,38 @@ function PendingReview({ id }: { id: string }) {
           {preview.account && <p className="text-xs leading-4 text-muted-foreground"><bdi>{preview.account}</bdi></p>}
         </div>
       </div>
-      {preview.meeting && (
+      {preview.calendarInvite && preview.meeting && (
+        <label className="mt-3 flex items-center gap-2 font-medium">
+          <input type="checkbox" checked={include} disabled={!!busy}
+            onChange={e => { setInclude(e.target.checked); setPlatform(""); resetConsent(); }} />
+          Include <bdi>{preview.meeting.botName.replace(/^AI transcription - /, "")}</bdi> in this event
+        </label>
+      )}
+      {inviting && preview.meeting && (
         <div className="mt-3 space-y-2.5">
+          <MeetingLimit meeting={preview.meeting} />
+          {preview.calendarInvite ? (
+            <p className="text-xs text-muted-foreground">Join at {start.toLocaleString()}. The private link goes to Recall only. If the event changes, cancel the invitation separately.</p>
+          ) : preview.meeting.provider === "recall" && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium">Join meeting</span>
+              <div role="group" aria-label="When to join" className="flex gap-1 rounded-lg bg-muted p-1">
+                {["Now", "Later"].map((label, index) => (
+                  <button key={label} type="button" disabled={!!busy} aria-pressed={later === !!index}
+                    onClick={() => { setLater(!!index); resetConsent(); }}
+                    className="min-h-8 rounded-md px-3 text-xs font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {later && (
+            <label className="block text-xs font-medium">Start time · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+              <input type="datetime-local" value={localTime} disabled={!!busy}
+                onChange={e => { setLocalTime(e.target.value); resetConsent(); }}
+                className="mt-1 block h-10 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-sm" />
+            </label>
+          )}
+          {scheduled && !validTime && <p role="status" className="text-xs text-muted-foreground">Choose a time more than 10 minutes ahead.</p>}
           {preview.meeting.provider === "recall" && preview.meeting.presence && (
             <MeetingPresence meeting={preview.meeting} value={presence} disabled={!!busy}
               onChange={next => { resetConsent(); setPresence(next); }} />
@@ -277,8 +323,8 @@ function PendingReview({ id }: { id: string }) {
           <Button type="button" disabled={pricing || !!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy || pricing || (!!preview.generation && !price) || (!!preview.meeting && (!platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
-            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : preview.meeting ? "Invite once" : preview.meetingChat ? "Send once" : "Approve once"}
+          <Button type="button" disabled={!!busy || pricing || (!!preview.generation && !price) || (!!inviting && (!validTime || !platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : inviting ? (preview.calendarInvite ? "Create & invite" : later ? "Schedule once" : "Invite once") : preview.meetingChat ? "Send once" : "Approve once"}
           </Button>
         </div>
       </div>

@@ -21,6 +21,7 @@ import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { SocialAccount } from "@/components/tools/catalog/social-account";
+import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
 import type { CreateMcpServerRequest } from "@/types/mcp";
@@ -481,6 +482,7 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
   const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [selection, setSelection] = useState(agentId ?? "");
   const Icon = connectorBrand(catalogId)?.icon ?? PlugZap;
   async function open() {
     if (busy) return;
@@ -505,7 +507,19 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
       </Button>
       {failed && <p role="alert" className="mt-1 text-xs">Check the agent and your access in <a className="underline" href="/studio/tools">Studio Tools</a>.</p>}
       {state && (state.item.mcpTemplate
-        ? <McpQuickConnectDialog {...state} initialAgentId={agentId} onClose={close} />
+        ? <section className="mt-2 max-w-xl space-y-2 rounded-2xl border bg-background p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <select aria-label="Choose your agent" className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-2"
+                value={selection} onChange={event => setSelection(event.target.value)}>
+                <option value="">{state.agents.length ? "Choose an agent" : "Create an agent first"}</option>
+                {state.agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+              </select>
+              <Button type="button" size="sm" variant="ghost" onClick={close}>Done</Button>
+            </div>
+            {selection && state.agents.some(row => row.agent?.agentId === selection) && (catalogId === "meeting:recall"
+              ? <MeetingSettings agentId={selection} template={state.item} />
+              : <AgentMcpSection key={selection} agentId={selection} template={state.item} />)}
+          </section>
         : <ToolDetailsDialog {...state} initialAgentId={agentId} open onOpenChange={open => !open && close()} onAction={close} />)}
     </div>
   );

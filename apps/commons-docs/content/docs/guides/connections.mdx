@@ -127,10 +127,45 @@ history. Choose **Recent meetings**, review the provider, then approve once.
 Check the plan, key, region and workspace permissions if access fails.
 A provider may charge for bots or transcription.
 
+### Set meeting preferences in Studio or chat
+
+Open **Studio → your agent → Meetings** or ask the agent “Set up my meetings.”
+In the agent’s own chat, open **Meetings** next to its name. Choose a role,
+camera and colors, then **Save preferences**. These choices follow this agent
+across chats. **Reset** removes the saved choices. It leaves invitations in place.
+
+Try “Change your avatar”, “Connect Slack”, “Set up a recurring task” or
+“Open agent settings” for other controls. Chat uses the current agent and
+recent requests to suggest a single panel. Opening it makes no changes.
+Keep keys, links and passcodes in the private fields.
+
+**Include this agent when I create an event** prepares an invitation during
+Google Calendar event review where event creation is available. It requires
+one connected Recall account with **Join and transcribe** on **Request**,
+an explicit time zone and more than 10 minutes’ notice. Uncheck the agent
+to create only the event. Otherwise confirm the link and permission, then
+choose **Create & invite**. The private link goes directly to Recall and
+isn’t added to the Calendar event. Events created elsewhere are not monitored.
+
+While Google reviews Calendar access, use **Join and transcribe → Later**.
+Choose a local time more than 10 minutes away, enter the link privately and
+confirm **Schedule once**. Save the bot ID in the private result. If plans
+change, use **Cancel invitation** with that ID before the meeting, then
+schedule a new one. Calendar edits and cancellations do not update Recall.
+If the event succeeds but the invitation is uncertain, check Recall before
+retrying. Use **Sync** on older connections to see new actions.
+
+Free accounts can invite an agent for up to **15 minutes per meeting**.
+For Recall this includes time in the lobby from the requested start.
+Choose **Upgrade for longer meetings** before approving a longer call.
+[Recall](https://docs.recall.ai/docs/automatic-leaving-behavior) and
+[Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live)
+apply their own limits and charges. Network delays can affect when the bot exits.
+
 ### Invite a notetaker
 
 1. Tell the host and participants about recording, transcription and which provider will receive the meeting. Obtain the required permission before continuing. Respect organization rules and remove the notetaker if someone objects.
-2. Open **Recall.ai** or **Fireflies** in the agent’s Tools. Select **Join and transcribe** for a meeting happening now. You can also ask the agent in private chat to prepare an invitation without giving it the link.
+2. Open **Recall.ai** or **Fireflies** in the agent’s Tools. Select **Join and transcribe** for a meeting happening now, or schedule a future call with Recall. You can also ask the agent in private chat to prepare an invitation without giving it the link.
 3. For Recall, choose [how the agent participates](#choose-how-your-agent-participates). Paste a direct Google Meet, Zoom or Microsoft Teams link into the private review. Use a standard Meet code, a Zoom `/j/` link, or a Teams `/meet/` or `/l/meetup-join/` link. Check the displayed platform and provider, confirm permission, then choose **Invite once**. The provider receives the link, including any embedded join code.
 4. Confirm the host admits the notetaker. A successful invitation only confirms a request. A waiting room, sign-in policy, recording controls or a provider limit may prevent admission. Check the call before retrying. This action does not schedule recurring joins.
 5. For Recall, open **Recent meetings** for status. Use **Leave meeting** with the bot ID to request an exit. A host can remove either notetaker from the call. Disconnecting a key does not stop a bot already in a meeting.
@@ -168,7 +203,7 @@ Ask the agent by name, for example “Ari, what did we decide?” Anyone in
 the call can address it. It can miss a cue or reply unexpectedly. This
 separate voice session uses live audio and the selected role. It has no
 access to your agent’s private memory, chat history or connected tools.
-The voice bot requests exit after one hour of recording. Use **Leave
+On paid plans the voice bot requests exit after one hour of recording. Use **Leave
 meeting** or host controls to stop it sooner. Use Listen or Chat when
 you need to review every contribution. Meeting settings reset on each invite.
 

@@ -123,6 +123,7 @@ export type {
   HiggsfieldInput,
   MeetingConnection,
   MeetingInvite,
+  MeetingPreferences,
   PendingReview,
   SocialProvider,
   SocialProfile,

@@ -13,8 +13,10 @@ export type MeetingPreview = {
   agentId?: string;
   provider: "recall" | "fireflies";
   botName: string;
+  freeLimitMinutes?: number | null;
   presence?: boolean;
   avatar?: string;
+  preferences?: Presence & { inviteOnCreate: boolean };
 };
 
 export type Presence = {
@@ -97,7 +99,19 @@ function MeetingCamera({ meeting, value, onChange }: {
   );
 }
 
-export function MeetingPresence({ meeting, value, onChange, disabled }: {
+export function MeetingLimit({ meeting }: { meeting: MeetingPreview }) {
+  if (meeting.freeLimitMinutes !== 15) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-xs">
+      <span>Free · Up to 15 minutes per meeting{meeting.provider === "recall" ? ", including the lobby" : ""}.</span>
+      <a className="inline-flex min-h-7 items-center font-medium underline underline-offset-2" href="/settings/billing"
+        target="_blank" rel="noopener noreferrer">Upgrade for longer meetings</a>
+    </div>
+  );
+}
+
+export function MeetingPresence({ meeting, value, onChange, disabled, defaults }: {
+  defaults?: boolean;
   meeting: MeetingPreview;
   value: Presence;
   onChange: (value: Presence) => void;
@@ -129,7 +143,7 @@ export function MeetingPresence({ meeting, value, onChange, disabled }: {
       </div>
       {visible && <MeetingCamera meeting={meeting} value={value} onChange={onChange} />}
       <fieldset className="min-w-0">
-        <legend className="mb-1.5 text-sm font-medium">In this meeting</legend>
+        <legend className="mb-1.5 text-sm font-medium">{defaults ? "Participation" : "In this meeting"}</legend>
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
           {options.map(({ id, title, Icon }) => (
             <label key={id} className="relative flex cursor-pointer">
@@ -166,7 +180,7 @@ export function MeetingPresence({ meeting, value, onChange, disabled }: {
           </div>
           <p className="rounded-lg bg-muted px-3 py-2 leading-4">
             <a href="https://docs.recall.ai/docs/meeting-agents-openai" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">Set up OpenAI in Recall</a>{" "}
-            first. Recall bills for a four-core bot. OpenAI bills for Realtime. Recording stops after an hour. No private memory or tools are shared.
+            first. Recall bills for a four-core bot. OpenAI bills for Realtime. {!meeting.freeLimitMinutes && "Recording stops after an hour."} No private memory or tools are shared.
           </p>
         </>
       )}

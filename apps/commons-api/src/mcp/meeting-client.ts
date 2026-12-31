@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { recallInvitation } from './meeting-presence';
+import { safeFetch } from '~/utils/safe-fetch';
 import { providerJson as request } from './provider-json';
 import { meetingAction, meetingInvite, type MeetingConnection } from './meeting-tools';
 
@@ -9,7 +10,7 @@ function recent(items: any[]) {
   const meetings = items.slice(0, 10).map(item => ({
     id: text(item.id).slice(0, 160),
     title: text(item.title ?? item.name ?? item.bot_name).slice(0, 180),
-    date: text(item.dateString ?? item.happenedAt ?? item.created_at ?? item.join_at).slice(0, 40),
+    date: text(item.dateString ?? item.happenedAt ?? item.join_at ?? item.created_at).slice(0, 40),
     ...(['listen', 'chat', 'voice'].includes(item.metadata?.ac_mode) && { mode: item.metadata.ac_mode }),
     ...(item.status_changes && { status: text(item.status_changes.at(-1)?.code).slice(0, 60) }),
   }));
@@ -27,12 +28,12 @@ function transcript(data: unknown, offset: number) {
   return { transcript: full.slice(offset, end), ...(end < full.length && { nextOffset: end }) };
 }
 
-async function recall(config: MeetingConnection, serverId: string, action: string, id: string, offset: number, message: string, invite?: unknown) {
+async function recall(config: MeetingConnection, serverId: string, action: string, id: string, offset: number, message: string, invite?: unknown, extended = false) {
   const base = `https://${config.region}.recall.ai/api/v1/bot/`;
   const auth = { Authorization: 'Token ' + config.apiKey };
   const belongs = (bot: any) => bot.metadata?.agent_commons === serverId;
   if (action === 'join') {
-    const { mode, settings } = await recallInvitation(config, invite);
+    const { mode, settings } = await recallInvitation(config, invite, extended);
     const created = await request(base, auth, {
       ...settings,
       metadata: { agent_commons: serverId, ac_mode: mode },
@@ -43,6 +44,10 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
       },
     });
     if (!text(created.id)) throw new Error('Invite not confirmed');
+    if (settings.join_at) return {
+      message: 'Invitation scheduled. Keep the bot ID to cancel. If the event changes, cancel this invitation and schedule a new one.',
+      botId: text(created.id), joinAt: settings.join_at,
+    };
     return { message: 'Join requested. Check the lobby and admit the notetaker. Use Recent meetings to check status.', botId: text(created.id) };
   }
   if (action === 'recent') {
@@ -57,7 +62,25 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
     await request(base + id + '/send_chat_message/', auth, { to: 'everyone', message });
     return { message: 'Chat request accepted. Check the meeting for delivery.' };
   }
+  if (action === 'cancel') {
+    const time = Date.parse(text(bot.join_at)) - Date.now();
+    const status = bot.status_changes?.at(-1)?.code;
+    if (!(time > 0) || bot.recordings?.length || (status && !['ready', 'scheduled'].includes(status))) {
+      throw new Error('Expected a scheduled bot');
+    }
+    // Recall directs cancellations inside its ten-minute start window to leave_call.
+    if (time <= 600_000) await request(base + id + '/leave_call/', auth, {});
+    else {
+      const response = await safeFetch(base + id + '/', {
+        method: 'DELETE', headers: auth, redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error('Cancellation not confirmed');
+    }
+    return { message: 'Cancellation requested. Confirm in Recall. Calendar entries are unchanged.' };
+  }
   if (action === 'leave') {
+    if (['done', 'fatal', 'call_ended'].includes(bot.status_changes?.at(-1)?.code)) return { message: 'Meeting ended.' };
     await request(base + id + '/leave_call/', auth, {});
     return { message: 'Leave requested. Confirm the notetaker has left in the meeting.' };
   }
@@ -71,7 +94,7 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
 }
 
 export async function runMeeting(config: MeetingConnection, serverId: string, name: string,
-  args: Record<string, unknown>, invite?: unknown) {
+  args: Record<string, unknown>, invite?: unknown, extended = false) {
   const action = meetingAction(config.provider, name, args);
   const id = text(args.meetingId);
   const offset = Number(args.offset ?? 0);
@@ -83,9 +106,9 @@ export async function runMeeting(config: MeetingConnection, serverId: string, na
         const query = list
           ? 'query { transcripts(limit: 10) { id title dateString } }'
           : action === 'join'
-            ? 'mutation Invite($url: String!) { addToLiveMeeting(meeting_link: $url) { success } }'
+            ? 'mutation Invite($url: String!, $duration: Int!) { addToLiveMeeting(meeting_link: $url, duration: $duration) { success } }'
             : 'query Read($id: String!) { transcript(id: $id) { sentences { speaker_name text } } }';
-        const variables = list ? {} : action === 'join' ? { url: meetingInvite(invite) } : { id };
+        const variables = list ? {} : action === 'join' ? { url: meetingInvite(invite), duration: extended ? 60 : 15 } : { id };
         const { data, errors } = await request('https://api.fireflies.ai/graphql', bearer, { query, variables });
         if (errors?.length || !data) throw new Error('Request failed');
         if (action === 'join') {
@@ -109,7 +132,7 @@ export async function runMeeting(config: MeetingConnection, serverId: string, na
           { 'x-api-key': config.apiKey, 'User-Agent': 'AgentCommons-tldv-integration/1.0' });
         return list ? recent(data.results) : transcript(data.data, offset);
       }
-      case 'recall': return await recall(config, serverId, action, id, offset, text(args.text), invite);
+      case 'recall': return await recall(config, serverId, action, id, offset, text(args.text), invite, extended);
     }
   } catch {
     throw new BadRequestException('Check the provider, plan and meeting access before trying again.');

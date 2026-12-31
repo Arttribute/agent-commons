@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
+import { CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
 import { ConnectorReview } from "@/components/sessions/chat/connector-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ const choices = [
   { key: "chat", label: "Message everyone", Icon: MessageSquare },
   { key: "recent", label: "Recent meetings", Icon: History },
   { key: "transcript", label: "Read transcript", Icon: FileText },
+  { key: "cancel", label: "Cancel invitation", Icon: CalendarX2 },
   { key: "leave", label: "Leave meeting", Icon: LogOut },
 ];
 

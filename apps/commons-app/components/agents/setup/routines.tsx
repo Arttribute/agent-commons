@@ -87,7 +87,7 @@ function DraftTask({ initial, local, busy, onAccept, onReject }: {
   );
 }
 
-export function SetupRoutines({ agentId, sessionId, local, onAnswer, suggestions = [] }: SetupQuestionProps) {
+export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone, suggestions = [] }: SetupQuestionProps) {
   const [tasks, setTasks] = useState<SavedTask[]>([]);
   const [adding, setAdding] = useState<RoutineDraft>();
   const [loading, setLoading] = useState(true);
@@ -139,7 +139,7 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, suggestions
         body: JSON.stringify({
           agentId, sessionId, title: draft.title.trim(), description: draft.description.trim(),
           executionMode: "single", ...schedule,
-          ...(!local && { context: { setupDraft: draft.id } }),
+          ...(!local && !standalone && { context: { setupDraft: draft.id } }),
         }),
       });
       const result = await response.json();
