@@ -16,6 +16,7 @@ export type MeetingConnection = {
   linkedBy: string;
   botName: string;
   avatar?: string;
+  agentId?: string;
 };
 
 const regions = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'];

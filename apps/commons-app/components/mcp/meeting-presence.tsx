@@ -1,9 +1,16 @@
 "use client";
 
-import { useId } from "react";
-import { AudioLines, Headphones, MessageSquare, VideoOff } from "lucide-react";
+import { useId, useMemo } from "react";
+import { AudioLines, Headphones, MessageSquare, Moon, Sun, Video, VideoOff } from "lucide-react";
+
+import { CharacterCanvas } from "@/components/agents/character";
+import { defaultLook, readLook } from "@/lib/agent-look";
+
+const dark = "#1b1a19";
+const light = "#ffffff";
 
 export type MeetingPreview = {
+  agentId?: string;
   provider: "recall" | "fireflies";
   botName: string;
   presence?: boolean;
@@ -13,18 +20,20 @@ export type MeetingPreview = {
 export type Presence = {
   mode: "listen" | "chat" | "voice";
   showAvatar: boolean;
+  background: string;
+  accent?: string;
   voice: "marin" | "cedar";
   role: "questions" | "recap" | "facilitator";
 };
 
-export const defaultPresence: Presence = { mode: "listen", showAvatar: false, voice: "marin", role: "questions" };
+export const defaultPresence: Presence = { mode: "listen", showAvatar: false, background: dark, voice: "marin", role: "questions" };
 
 export function presenceApproval(meeting: MeetingPreview, value: Presence, liveConsent: boolean) {
   if (!meeting.presence || meeting.provider !== "recall") return {};
   return {
     botName: meeting.botName,
     mode: value.mode,
-    ...(value.showAvatar && meeting.avatar && { avatar: meeting.avatar }),
+    ...(value.showAvatar && meeting.avatar && { avatar: meeting.avatar, background: value.background, ...(value.accent && { accent: value.accent }) }),
     ...(value.mode === "voice" && { voice: value.voice, role: value.role, liveConsent }),
   };
 }
@@ -36,6 +45,57 @@ const options = [
 ] as const;
 
 const selectStyle = "mt-1 h-9 w-full rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground";
+
+function MeetingCamera({ meeting, value, onChange }: {
+  meeting: MeetingPreview;
+  value: Presence;
+  onChange: (value: Presence) => void;
+}) {
+  const look = useMemo(() => readLook(meeting.avatar) ?? defaultLook(meeting.agentId ?? ""), [meeting.avatar, meeting.agentId]);
+  const name = meeting.botName.replace(/^AI transcription - /, "");
+  const photo = meeting.avatar?.startsWith("https://");
+  const saved = photo ? "#10b981" : look.accent;
+  const accent = value.accent ?? saved;
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(value.background.slice(i, i + 2), 16));
+  const ink = .299 * r + .587 * g + .114 * b >= 140 ? "#151413" : "#fafaf9";
+  return (
+    <div className="space-y-2">
+      <div aria-label="Meeting camera preview" role="img"
+        className="relative mx-auto aspect-video w-full max-w-sm overflow-hidden rounded-xl"
+        style={{ color: ink, background: `radial-gradient(ellipse 36% 51% at 50% 43%, ${accent}1f, transparent), ${value.background}` }}>
+        <div className="absolute left-1/2 top-[12.4%] aspect-square h-[62.2%] -translate-x-1/2">
+          {photo ? <img alt="" referrerPolicy="no-referrer" className="size-full object-contain" src={meeting.avatar} />
+            : <CharacterCanvas live={false} look={look} />}
+        </div>
+        <div className="absolute inset-x-2 top-[81%] flex items-center justify-center gap-2 text-[10px]">
+          <bdi className="truncate font-semibold">{name}</bdi>
+          <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: accent }} />
+          <span className="shrink-0 opacity-80">Agent Commons AI</span>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Camera background">
+          {[{ label: "Dark", color: dark, Icon: Moon }, { label: "Light", color: light, Icon: Sun }].map(({ label, color, Icon }) => (
+            <button type="button" key={label} aria-pressed={value.background === color}
+              onClick={() => onChange({ ...value, background: color })}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
+              <Icon aria-hidden className="size-3.5" />{label}
+            </button>
+          ))}
+          <input type="color" aria-label="Custom background color" title="Custom background color"
+            className="size-8 cursor-pointer rounded-md bg-transparent p-0.5"
+            value={value.background} onChange={e => onChange({ ...value, background: e.target.value })} />
+        </div>
+        <label className="flex items-center gap-1">Accent
+          <input type="color" aria-label="Accent color" className="size-8 cursor-pointer rounded-md bg-transparent"
+            value={accent} onChange={e => onChange({ ...value, accent: e.target.value })} />
+        </label>
+        {value.accent && <button type="button" className="min-h-8 text-muted-foreground underline underline-offset-2"
+          onClick={() => onChange({ ...value, accent: undefined })}>Use agent accent</button>}
+      </div>
+    </div>
+  );
+}
 
 export function MeetingPresence({ meeting, value, onChange, disabled }: {
   meeting: MeetingPreview;
@@ -49,17 +109,9 @@ export function MeetingPresence({ meeting, value, onChange, disabled }: {
   return (
     <fieldset className="min-w-0 space-y-3 text-xs" disabled={disabled}>
       <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border p-2.5">
-        {visible ? (
-          <div className="flex aspect-video w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-[#10362f] text-white">
-            <img alt="Still avatar shared with Recall for this meeting" src={meeting.avatar} referrerPolicy="no-referrer"
-              className="size-7 rounded-full bg-[#f3f7f4] object-cover ring-1 ring-[#82e8bf] ring-offset-1 ring-offset-[#10362f]" />
-            <span className="text-[7px] font-semibold leading-none">Agent Commons</span>
-          </div>
-        ) : (
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-            <VideoOff aria-hidden className="size-4" />
-          </span>
-        )}
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+          {visible ? <Video aria-hidden className="size-4" /> : <VideoOff aria-hidden className="size-4" />}
+        </span>
         <div className="min-w-[4.5rem] flex-1">
           <div className="text-sm font-medium"><bdi>{name}</bdi></div>
           <div className="text-xs text-muted-foreground">{visible ? "Still avatar" : "Camera off"}</div>
@@ -75,6 +127,7 @@ export function MeetingPresence({ meeting, value, onChange, disabled }: {
           </button>
         )}
       </div>
+      {visible && <MeetingCamera meeting={meeting} value={value} onChange={onChange} />}
       <fieldset className="min-w-0">
         <legend className="mb-1.5 text-sm font-medium">In this meeting</legend>
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">

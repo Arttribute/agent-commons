@@ -1060,6 +1060,15 @@ type MeetingConnection = {
     apiKey: string;
     region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1";
 };
+type MeetingCamera = {
+    avatar?: never;
+    background?: never;
+    accent?: never;
+} | {
+    avatar: string;
+    background?: string;
+    accent?: string;
+};
 type MeetingInvite = {
     url: string;
     consent: true;
@@ -1067,18 +1076,18 @@ type MeetingInvite = {
     mode?: "listen";
     botName?: never;
     avatar?: never;
-} | {
+    background?: never;
+    accent?: never;
+} | (MeetingCamera & {
     mode: "listen" | "chat";
     botName: string;
-    avatar?: string;
-} | {
+}) | (MeetingCamera & {
     mode: "voice";
     botName: string;
-    avatar?: string;
     voice: "marin" | "cedar";
     role: "questions" | "recap" | "facilitator";
     liveConsent: true;
-});
+}));
 type HiggsfieldInput = {
     prompt: string;
     aspectRatio: "1:1" | "16:9" | "9:16";
@@ -1092,6 +1101,7 @@ interface ConnectorPreview {
     meeting?: {
         provider: "fireflies" | "recall";
         botName: string;
+        agentId?: string;
         presence?: boolean;
         avatar?: string;
     };

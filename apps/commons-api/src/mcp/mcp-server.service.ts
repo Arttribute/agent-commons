@@ -1,5 +1,5 @@
 import { higgsfieldConfig, type HiggsfieldAccount } from './higgsfield';
-import { meetingAvatar } from './meeting-presence';
+import { meetingAvatar } from './meeting-camera';
 import { meetingConfig, meetingName, meetingProviders, type MeetingConnection } from './meeting-tools';
 import { channelDestination } from './channel-webhook';
 import { EncryptionService } from '~/modules/encryption';
@@ -77,7 +77,7 @@ export class McpServerService {
       throw new BadRequestException('Reconnect this account to the agent.');
     }
     if (kind === 'meeting-api' && 'provider' in config && config.provider === 'recall') {
-      return { ...config, botName: meetingName(current?.name), avatar: meetingAvatar(current?.avatar) };
+      return { ...config, agentId: server.ownerId, botName: meetingName(current?.name), avatar: meetingAvatar(current?.avatar) };
     }
     return config;
   }

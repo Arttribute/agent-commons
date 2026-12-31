@@ -13,6 +13,8 @@ node_modules
 **/*.log
 **/*.tsbuildinfo
 apps/commons-app
+!apps/commons-app/lib/agent-look.ts
+!apps/commons-app/lib/commons-motion/**
 apps/commons-courses
 apps/commons-docs
 docs

@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { meetingAvatar } from './meeting-presence';
+import { cameraImage, meetingAvatar } from './meeting-camera';
 import { safeFetch } from '~/utils/safe-fetch';
 import { meetingAction, meetingConfig, meetingInvite, meetingTools, type MeetingProvider } from './meeting-tools';
 import { runMeeting } from './meeting-client';
@@ -110,22 +110,20 @@ describe('Private meeting connectors', () => {
   });
 
   it('renders only the approved agent image and isolates the per-call voice from agent tools and prompts', async () => {
-    const avatar = meetingAvatar('/agent-face/sweet.png#v1-custom');
-    expect(avatar).toBe('/agent-face/sweet.png');
+    const source = '/agent-face/sweet.png#v1-plain-sweet-ff96c4-2b7bff-none-none-0-clay-steady';
+    const avatar = meetingAvatar(source);
+    expect(avatar).toBe(source);
     for (const source of ['/agent-face/../../config', 'https://example.org/b.png', '//example.org', '/agent-face/a.png?query']) {
       expect(meetingAvatar(source)).toBeUndefined();
     }
-    const png = await sharp({ create: { width: 72, height: 72, channels: 3, background: '#fed' } }).png().toBuffer();
-    http.mockResolvedValueOnce(new Response(new Uint8Array(png)));
     reply({ id: 'bot' });
     const account = { ...config('recall'), avatar };
     await runMeeting(account, 'server', 'agc_recall_join', {}, {
       ...invite, botName: account.botName, avatar, mode: 'voice', voice: 'cedar', role: 'recap', liveConsent: true,
     });
-    expect(http.mock.calls[0][0]).toBe('https://www.agentcommons.io/agent-face/sweet.png');
-    expect(http.mock.calls[0][1]).toMatchObject({ redirect: 'error' });
-    expect(JSON.stringify(http.mock.calls[0][1])).not.toContain(key);
-    const body = JSON.parse(http.mock.calls[1][1].body);
+    expect(http).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(http.mock.calls[0][1].body);
+    expect(JSON.stringify(body)).not.toContain(source);
     expect(body.metadata.ac_mode).toBe('voice');
     expect(body.automatic_leave.in_call_recording_timeout).toBe(3600);
     const session = body.output_media.audio.config.session;
@@ -144,7 +142,7 @@ describe('Private meeting connectors', () => {
   });
 
   it('rejects stale, redirected, invalid or oversized avatars without inviting a bot', async () => {
-    const account = { ...config('recall'), avatar: '/agent-face/sweet.png' };
+    const account = { ...config('recall'), avatar: 'https://' + (process.env.GATEWAY_URL ?? 'gateway.pinata.cloud') + '/ipfs/' + 'a'.repeat(48) };
     const attempt = (avatar: string) => runMeeting(account, 'server', 'agc_recall_join', {},
       { ...invite, botName: account.botName, avatar });
     await expect(attempt('/agent-face/cool.png')).rejects.toThrow();
@@ -155,6 +153,32 @@ describe('Private meeting connectors', () => {
       await expect(attempt(account.avatar)).rejects.toThrow();
     }
     expect(http).toHaveBeenCalledTimes(3);
+    expect(http.mock.calls[0][0]).toBe(account.avatar);
+    expect(http.mock.calls[0][1]).toMatchObject({ redirect: 'error' });
+    expect(JSON.stringify(http.mock.calls[0][1])).not.toContain(key);
+  });
+
+  it('uses the saved look, defaults to dark and accepts explicit light and custom colors', async () => {
+    const src = '/agent-face/sweet.png#v1-plain-sweet-ff96c4-2b7bff-none-none-0-clay-steady';
+    const image = async (avatar: string, background?: string, accent?: string) => {
+      const frame = await cameraImage(avatar, 'agent', 'Demo', background, accent);
+      return sharp(Buffer.from(frame.b64_data, 'base64')).raw().toBuffer();
+    };
+    const dark = await image(src);
+    const light = await image(src, '#ffffff');
+    const custom = await image(src, '#330099', '#55fe33');
+    expect(Math.max(...dark.subarray(0, 3))).toBeLessThan(35);
+    expect(Math.min(...light.subarray(0, 3))).toBeGreaterThan(249);
+    expect(custom[2]).toBeGreaterThan(140);
+    const sample = (230 * 1280 + 640) * 3;
+    const other = await image(src.replace('ff96c4', '82dce2'));
+    expect(dark[sample]).toBeGreaterThan(other[sample] + 40);
+    const account = { ...config('recall'), avatar: src };
+    for (const colors of [{ background: '#ffffff" />' }, { accent: 'blue' }, { background: '#ff00ff', avatar: undefined }]) {
+      await expect(runMeeting(account, 'server', 'agc_recall_join', {},
+        { ...invite, botName: account.botName, avatar: src, ...colors })).rejects.toThrow();
+    }
+    expect(http).not.toHaveBeenCalled();
   });
 
   it('requires a live bot with chat enabled on this connection and posts exactly once to everyone', async () => {

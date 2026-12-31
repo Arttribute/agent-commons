@@ -314,7 +314,7 @@ export class McpToolDiscoveryService {
       title: titles[action], account: meetingProviders[config.provider],
       ...(action === 'chat' && { meetingChat: true }),
       ...(action === 'join' && { meeting: { provider: config.provider,
-        ...(config.provider === 'recall' && { presence: true, avatar: config.avatar }),
+        ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar }),
         botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
     };
   }

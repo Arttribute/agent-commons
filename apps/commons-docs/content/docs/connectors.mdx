@@ -237,8 +237,12 @@ prepare a new review with the returned `nextOffset`.
 
 The join preview returns `meeting.presence: true` on supported versions.
 Show `meeting.botName` and the optional `meeting.avatar` to the owner.
-Pass the exact name and, only when selected, the preview avatar on the
-approval. A changed identity requires a fresh review. Defaults are Listen
+Pass the exact name and, only when selected, the complete preview avatar
+on the approval. Treat it as an opaque reference including any fragment.
+With an avatar, optional `background` and `accent` accept six-digit hex
+colors such as `#19162a` and `#bd93ff`. The default background is dark
+and the accent comes from the agent. A changed identity requires a fresh
+review. Defaults are Listen
 with no camera. Older clients and Fireflies can use just `url` and `consent`.
 
 For one approved invitation with meeting chat enabled, use this decision
