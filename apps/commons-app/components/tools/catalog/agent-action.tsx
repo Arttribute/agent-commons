@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Ban, Check, ChevronDown, CircleCheck, Hand, Loader2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { canUseAction, effectiveActionMode, isWriteAction } from "@/lib/agent-setup";
+import { awaitingVerification, canUseAction, effectiveActionMode, isWriteAction } from "@/lib/agent-setup";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import type { Tool } from "@/types/tool";
 
@@ -155,7 +155,7 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
         </Alert.Root>
       )}
       <p id={id} className={blocked ? "col-span-2 text-xs text-muted-foreground" : "sr-only"}>
-        {blocked ? "Grant account access to use this action." : active.help}
+        {blocked ? blockedReason ?? "Grant account access to use this action." : active.help}
       </p>
     </div>
   );
@@ -219,6 +219,7 @@ export function AgentAction({ item, tool, assignment, busy, disabled, onChange }
       busy={busy}
       disabled={disabled}
       blocked={!canUseAction(item, tool)}
+      blockedReason={awaitingVerification(item, tool) ? "Waiting for Google verification." : undefined}
       sensitive={write}
       onChange={onChange}
     />

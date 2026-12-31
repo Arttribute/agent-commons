@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 const google = 'https://www.googleapis.com/auth/';
-// Only request Google scopes cleared for new grants on the public site.
+// Only request or use Google scopes cleared on the public site.
 // Staging can demonstrate pending permissions with the test account.
 const publicWorkspaceScopes = new Set([
   'openid', 'email', google + 'calendar.calendarlist.readonly',
@@ -18,6 +18,14 @@ export function pendingWorkspaceScopes(providerKey: string, scopes: string[], or
   if (origin?.replace(/\/+$/, '') === 'https://staging.agentcommons.io') return [];
   if (process.env.NODE_ENV !== 'production' && (!origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(origin))) return [];
   return [...new Set(scopes.filter((scope) => !publicWorkspaceScopes.has(scope)))];
+}
+
+// Check the action itself, even when an older, broader token covers it.
+export function assertWorkspaceActionAvailable(providerKey: string, scopes?: string[]) {
+  if (!requiresPrivateReview(providerKey)) return;
+  if (!scopes?.length || pendingWorkspaceScopes(providerKey, scopes).length) {
+    throw new ForbiddenException('This action is waiting for Google verification.');
+  }
 }
 
 const alternatives: Record<string, string[]> = {

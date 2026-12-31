@@ -48,7 +48,8 @@ your own approval handler against cross-site requests.
 | `GET /v1/connected-apps` | `connectedApps.list()` |
 
 Look up the active provider and its `scopeGroups`. Show only available options.
-Omit `pendingScopes` from new Workspace grants. Send a specific scope list
+Omit `pendingScopes` from new Workspace grants. Disable actions that need
+those scopes, even on existing connections. Send a specific scope list
 after the user chooses. For example, this function starts GitHub profile consent.
 
 ```typescript

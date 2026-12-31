@@ -5,7 +5,7 @@ import { EncryptionService } from '~/modules/encryption';
 import { networks, socialDraft, type Network } from '~/oauth/social-profile';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
-import { agentApproval, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
+import { agentApproval, assertWorkspaceActionAvailable, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
 import { OAuthConnectionService } from '~/oauth/oauth-connection.service';
 import { ToolInvocationService } from './tool-invocation.service';
 import { ToolService } from './tool.service';
@@ -53,6 +53,7 @@ export class ConnectorReviewService {
     args: Record<string, unknown>) {
     const spec = tool.apiSpec;
     if (!isPlatformConnector(tool) || !spec?.oauthProviderKey) throw new ForbiddenException();
+    assertWorkspaceActionAvailable(spec.oauthProviderKey, spec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) {
       throw new ForbiddenException('Connect the account and grant this permission first.');
@@ -142,6 +143,7 @@ export class ConnectorReviewService {
       throw new ForbiddenException('This action or its permissions have changed.');
     }
     await this.checkAgentOwner(assignment.agentId, ownerId);
+    assertWorkspaceActionAvailable(tool.apiSpec.oauthProviderKey, tool.apiSpec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || connection.connectionId !== row.connection_id ||
         !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {

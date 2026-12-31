@@ -42,7 +42,7 @@ test("available scopes cover implemented actions without asking for full Drive o
     mcpTemplate.connectionType === "streamable-http" && mcpTemplate.url.startsWith("https://")));
 });
 
-test("pending grants stay out of connect links and previously granted actions remain usable", () => {
+test("pending scopes stay out of connect links and pause actions even on older grants", () => {
   const pendingScopes = ["gmail.send", "gmail.readonly", "drive.metadata.readonly", "spreadsheets.readonly",
     "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
   const items = buildToolCatalog({
@@ -50,12 +50,20 @@ test("pending grants stay out of connect links and previously granted actions re
     connections: [connection("gmail.send")], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [],
   });
   const gmail = items.find((i) => i.id === "google:gmail");
-  assert.equal(canUseAction(gmail, { name: "google_gmail_send_message" }), true);
+  assert.equal(gmail.status, "connected");
+  assert.equal(gmail.statusLabel, "Awaiting Google verification");
+  assert.equal(canUseAction(gmail, { name: "google_gmail_send_message" }), false);
   assert.equal(canUseAction(gmail, { name: "google_gmail_get_message" }), false);
+  assert.equal(canUseAction({ ...gmail, grantedScopes: ["https://mail.google.com/"] },
+    { name: "google_gmail_get_message" }), false);
   const drive = items.find((i) => i.id === "google:drive");
   assert.equal(drive.connectUrl, undefined);
   assert.equal(drive.statusLabel, "Awaiting Google verification");
   const cal = items.find((i) => i.id === "google:calendar");
+  const existing = { ...cal, status: "connected", grantedScopes: [google + "calendar"] };
+  assert.equal(canUseAction(existing, { name: "google_calendar_list_calendars" }), true);
+  assert.equal(canUseAction(existing, { name: "google_calendar_list_events" }), false);
+  assert.equal(canUseAction(existing, { name: "google_calendar_create_event" }), false);
   assert.equal(new URL(cal.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"),
     google + "calendar.calendarlist.readonly");
 });
