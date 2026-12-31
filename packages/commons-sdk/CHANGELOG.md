@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.31.0
+
+### Minor Changes
+
+- 99a38b3: Save and reset per-agent meeting preferences, show the free meeting limit, and schedule an approved invitation on its own or with Calendar event creation.
+
 ## 0.30.0
 
 ### Minor Changes
