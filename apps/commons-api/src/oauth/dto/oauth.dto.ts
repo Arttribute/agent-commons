@@ -69,6 +69,7 @@ export interface OAuthProviderDto {
   logoUrl: string;
   defaultScopes: string[];
   pendingScopes?: string[];
+  supportsWorkspacePermissions?: boolean;
   isActive: boolean;
   isPlatform: boolean;
 }

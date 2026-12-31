@@ -75,6 +75,7 @@ export interface ToolCatalogItem {
   authProviderKey?: string;
   oauthScopes?: string[];
   pendingScopes?: string[];
+  supportsWorkspacePermissions?: boolean;
   /** Scopes actually granted on the live OAuth connection, when one exists */
   grantedScopes?: string[];
   disabledScopes?: string[];
@@ -488,6 +489,8 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       pendingScopes,
+      // During a rolling release the site can precede the permissions API.
+      supportsWorkspacePermissions: googleProvider?.supportsWorkspacePermissions === true,
       verified: Boolean(googleProvider?.isActive) && !waiting,
       sourceLabel: "Google Workspace",
       documentationUrl: item.docs,

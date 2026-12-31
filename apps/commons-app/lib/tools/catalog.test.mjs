@@ -48,11 +48,13 @@ test("unlinked Workspace products can start identity-only and local blocks overr
   const base = { providers: [{ providerKey: "google_workspace", isActive: true, pendingScopes }],
     connections: [], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] };
   const gmail = buildToolCatalog(base).find(item => item.id === "google:gmail");
+  assert.equal(gmail.supportsWorkspacePermissions, false);
   assert.equal(gmail.actionLabel, "Connect Google");
   assert.equal(new URL(gmail.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), "openid email");
   const account = { ...connection("gmail.modify"), disabledScopes: [google + "gmail.readonly"], coveredScopes: pendingScopes };
-  const updated = buildToolCatalog({ ...base, providers: [{ ...base.providers[0], pendingScopes: [] }], connections: [account] })
+  const updated = buildToolCatalog({ ...base, providers: [{ ...base.providers[0], supportsWorkspacePermissions: true, pendingScopes: [] }], connections: [account] })
     .find(item => item.id === "google:gmail");
+  assert.equal(updated.supportsWorkspacePermissions, true);
   assert.equal(canUseAction(updated, { name: "google_gmail_send_message" }), true);
   assert.equal(canUseAction(updated, { name: "google_gmail_get_message" }), false);
   assert.equal(canUseAction(updated, { name: "google_gmail_search_messages" }), false);

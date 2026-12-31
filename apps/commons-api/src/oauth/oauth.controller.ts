@@ -149,6 +149,7 @@ export class OAuthController {
         typeof p.scopes === 'object' && p.scopes !== null
           ? (p.scopes as any).default || []
           : [],
+      ...(requiresPrivateReview(p.providerKey) && { supportsWorkspacePermissions: true }),
       pendingScopes: pendingWorkspaceScopes(p.providerKey, Object.values(p.scopes as Record<string, string[]> ?? {}).flat()),
       isActive: p.isActive,
       isPlatform: p.isPlatform,
@@ -193,6 +194,7 @@ export class OAuthController {
           provider.authorizationParams !== null
             ? (provider.authorizationParams as Record<string, any>)
             : {},
+        ...(requiresPrivateReview(provider.providerKey) && { supportsWorkspacePermissions: true }),
         pendingScopes: pendingWorkspaceScopes(provider.providerKey, Object.values(provider.scopes as Record<string, string[]> ?? {}).flat()),
         isActive: provider.isActive,
         isPlatform: provider.isPlatform,

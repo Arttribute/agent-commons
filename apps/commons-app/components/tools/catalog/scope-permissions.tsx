@@ -153,6 +153,7 @@ export function ScopePermissions({
 
   const reviewId = useId();
   const workspace = item.category === "google_workspace";
+  const canSave = workspace && item.supportsWorkspacePermissions !== false;
   const remotePermissions = item.authProviderKey === "hubspot_mcp";
   const requested = useMemo(() => item.oauthScopes ?? [], [item.oauthScopes]);
   const granted = useMemo(() => new Set([...(item.grantedScopes ?? []), ...(item.coveredScopes ?? [])]),
@@ -164,7 +165,7 @@ export function ScopePermissions({
   const connectionLabel = workspace ? "Google Workspace account (all Google tools)" : `${item.displayName} account`;
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(workspace);
+  const [loading, setLoading] = useState(canSave);
   const [refresh, reload] = useState(0);
   const [saved, setSaved] = useState(false);
   const endpoint = "/api/oauth/workspace-permissions";
@@ -174,7 +175,7 @@ export function ScopePermissions({
     setSelected(new Set(requested.filter(scope => granted.has(scope) && !item.disabledScopes?.includes(scope))));
     setError("");
     setSaved(false);
-    if (!workspace) {
+    if (!canSave) {
       setLoading(false);
       return;
     }
@@ -190,18 +191,18 @@ export function ScopePermissions({
       if (!controller.signal.aborted) setError("Couldn’t load permissions.");
     });
     return () => controller.abort();
-  }, [workspace, item.id, item.oauthConnectionId, item.disabledScopes, requested, granted, refresh]);
+  }, [canSave, item.id, item.oauthConnectionId, item.disabledScopes, requested, granted, refresh]);
 
   if ((!remotePermissions && requested.length === 0) || !item.authProviderKey) return null;
   const busy = !!saving || applying || disconnecting;
   const update = async (scope: string) => {
-    if (busy || loading || (!workspace && (pending.has(scope) || granted.has(scope) || providerUnavailable))) return;
+    if (busy || loading || (!canSave && (pending.has(scope) || granted.has(scope) || providerUnavailable))) return;
     const enabled = !selected.has(scope);
     const next = new Set(selected);
     if (enabled) next.add(scope);
     else next.delete(scope);
     setSelected(next);
-    if (!workspace) return;
+    if (!canSave) return;
     setSaved(false);
     setError("");
     setSaving(scope);
@@ -291,7 +292,7 @@ export function ScopePermissions({
         {requested.map(scope => {
           const { label, hint } = scopeLabel(scope);
           const review = pending.has(scope);
-          const locked = !workspace && (granted.has(scope) || review || providerUnavailable);
+          const locked = !canSave && (granted.has(scope) || review || providerUnavailable);
           return (
             <div key={scope} className="flex min-h-12 items-center justify-between gap-2 px-3 py-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
@@ -308,6 +309,9 @@ export function ScopePermissions({
           );
         })}
       </div>}
+      {workspace && !canSave && !providerUnavailable && <p className="text-xs text-muted-foreground">
+        Google sign-in is available. Reopen Tools after the update to edit saved access.
+      </p>}
       {workspace && !!pending.size && <p id={reviewId} className="text-xs text-muted-foreground">
         Actions in review need Google approval.
       </p>}
