@@ -24,6 +24,52 @@ const invite = { url: 'https://meet.google.com/abc-defg-hij', consent: true };
 describe('Private meeting connectors', () => {
   beforeEach(() => http.mockReset());
 
+  it('presents only an approved JPEG to the correct active bot and stops on a separate request', async () => {
+    const bot = { id: 'bot', status_changes: [{ code: 'in_call_recording' }], metadata: { agent_commons: 'server' } };
+    const args = { meetingId: 'bot' };
+    const jpeg = (await sharp({ create: { width: 480, height: 270, channels: 3, background: '#dd9944' } })
+      .withMetadata({ orientation: 1 }).jpeg().toBuffer()).toString('base64');
+    const frame = { jpeg, shareConsent: true };
+    expect(() => meetingAction('recall', 'agc_recall_present', { ...args, ...frame })).toThrow();
+    expect(() => meetingAction('fireflies', 'agc_recall_present', args)).toThrow();
+    for (const data of [{ ...frame, shareConsent: false }, { ...frame, url: invite.url }, { ...frame, jpeg: '/9j/AA==' }, {}]) {
+      reply(bot);
+      await expect(call('recall', 'present', args, data)).rejects.toThrow();
+    }
+    for (const invalid of [{ metadata: {} }, { id: 'someone' }, { status_changes: [] }]) {
+      reply({ ...bot, ...invalid });
+      await expect(call('recall', 'present', args, frame)).rejects.toThrow();
+    }
+    expect(http.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+    reply(bot);
+    reply({});
+    await call('recall', 'present', args, frame);
+    const [url, req] = http.mock.calls.at(-1)!;
+    expect(url).toBe('https://eu-central-1.recall.ai/api/v1/bot/bot/output_screenshare/');
+    expect(req.method).toBe('POST');
+    const { kind, b64_data } = JSON.parse(req.body);
+    expect(kind).toBe('jpeg');
+    const info = await sharp(Buffer.from(b64_data, 'base64')).metadata();
+    expect(info).toMatchObject({ width: 1600, height: 900 });
+    expect(info.exif).toBeUndefined();
+    reply(bot);
+    reply({});
+    await call('recall', 'stop', args);
+    expect(http.mock.calls.at(-1)![1].method).toBe('DELETE');
+  });
+
+  it('shares only explicit call notes with a voice invitation', async () => {
+    const voice = { ...invite, botName: config('recall').botName, mode: 'voice',
+      role: 'questions', voice: 'cedar', liveConsent: true, briefing: 'Revenue grew ten percent.' };
+    await expect(call('recall', 'join', {}, { ...voice, briefing: invite.url })).rejects.toThrow();
+    await expect(call('recall', 'join', {}, { ...invite, briefing: voice.briefing })).rejects.toThrow();
+    reply({ id: 'bot' });
+    await call('recall', 'join', {}, voice);
+    const settings = JSON.parse(http.mock.calls[0][1].body);
+    expect(settings.output_media.audio.config.session.instructions).toContain(voice.briefing);
+    expect(JSON.stringify(settings.metadata)).not.toContain(voice.briefing);
+  });
+
   it('only remembers exact settings, never credentials, time or consent', () => {
     const prefs = { mode: 'listen', background: '#1b1a19', showAvatar: true, inviteOnCreate: true, role: 'recap', voice: 'cedar' };
     expect(meetingPreferences(prefs)).toEqual(prefs);

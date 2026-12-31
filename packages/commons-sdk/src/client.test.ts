@@ -1177,6 +1177,16 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("never includes presentation pixels in the proposal", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.prepare("agent", "present", { meetingId: "bot" });
+    await client.meetings.approvePresentation("review", { jpeg: "/9j/synthetic", shareConsent: true });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toEqual({ agentId: "agent", actionId: "present", args: { meetingId: "bot" } });
+    expect(bodies[1]).toEqual({ action: "approve", meeting: { jpeg: "/9j/synthetic", shareConsent: true } });
+  });
+
   it("keeps meeting links out of proposals and credentials out of URLs", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

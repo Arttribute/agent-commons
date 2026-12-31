@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
+import { Presentation, ScreenShareOff, CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
 import { ConnectorReview } from "@/components/sessions/chat/connector-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import type { McpTool } from "@/types/mcp";
 
 const choices = [
   { key: "join", label: "Join and transcribe", Icon: Video },
+  { key: "present", label: "Present a snapshot", Icon: Presentation },
+  { key: "stop", label: "Stop sharing", Icon: ScreenShareOff },
   { key: "chat", label: "Message everyone", Icon: MessageSquare },
   { key: "recent", label: "Recent meetings", Icon: History },
   { key: "transcript", label: "Read transcript", Icon: FileText },

@@ -1223,7 +1223,7 @@ export type MeetingInvite = { url: string; consent: true; joinAt?: string } & (
   | { mode?: "listen"; botName?: never; avatar?: never; background?: never; accent?: never }
   | (MeetingCamera & { mode: "listen" | "chat"; botName: string })
   | (MeetingCamera & { mode: "voice"; botName: string; voice: "marin" | "cedar";
-      role: "questions" | "recap" | "facilitator"; liveConsent: true })
+      role: "questions" | "recap" | "facilitator"; liveConsent: true; briefing?: string })
 );
 
 export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9:16" } | { requestId: string };
@@ -1234,6 +1234,7 @@ export interface ConnectorPreview {
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
   meetingChat?: boolean;
+  meetingShare?: { agentId: string };
   id: string;
   title: string;
   account?: string;

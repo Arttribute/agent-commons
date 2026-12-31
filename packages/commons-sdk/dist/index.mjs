@@ -911,6 +911,8 @@ var CommonsClient = class _CommonsClient {
       }),
       /** Request review without running the action. Use the action ID from mcp.listTools. */
       prepare: (agentId, actionId, args = {}) => this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+      approvePresentation: (id2, frame) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting: frame }),
       /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
       approveInvite: (id2, meeting) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting })
     };

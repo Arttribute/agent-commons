@@ -315,9 +315,10 @@ export class McpToolDiscoveryService {
       throw new BadRequestException('Check the agent and meeting connection.');
     }
     const action = meetingAction(config.provider, name, args);
-    const titles = { cancel: 'Cancel scheduled invite', chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
+    const titles = { present: 'Present a snapshot', stop: 'Stop sharing', cancel: 'Cancel scheduled invite', chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
     return {
       title: titles[action], account: meetingProviders[config.provider],
+      ...(action === 'present' && { meetingShare: { agentId } }),
       ...(action === 'chat' && { meetingChat: true }),
       ...(action === 'join' && { meeting: { provider: config.provider, freeLimitMinutes: await this.meetingLimit(ownerId),
         ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar }),

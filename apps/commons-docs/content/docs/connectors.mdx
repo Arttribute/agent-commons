@@ -314,6 +314,35 @@ the exact text and bot ID from `owner.reviews.preview`, then call
 `owner.reviews.decide` with the owner’s decision. All participants are the
 audience. Never auto-retry a send.
 
+### Meeting presentations
+
+Refresh an existing Recall server’s actions. List its tools and locate
+`agc_recall_present` and `agc_recall_stop`. Both use `{ meetingId: botId }`
+and require separate owner reviews. The server checks bot ownership and
+admission before sharing. The model cannot provide pixels or consent.
+
+```ts
+const pendingShare = await owner.meetings.prepare(agentId, presentActionId, { meetingId: botId });
+const previewShare = await owner.reviews.preview(pendingShare.connectorReviewId);
+if (previewShare.meetingShare?.agentId !== agentId) throw new Error("Check the target");
+// Display the target and decoded frame privately. Continue only on explicit approval.
+await owner.meetings.approvePresentation(previewShare.id, { jpeg, shareConsent: true });
+```
+
+The decision body for `POST /v1/connected-apps/reviews/:id` is
+`{ action: "approve", meeting: { jpeg, shareConsent: true } }`. Submit
+one standard base64 JPEG without a data prefix, up to 1,700,000 characters
+and 1920 × 1080 pixels. The API strips metadata and fits the image into
+1600 × 900 before requesting a [Recall screenshare](https://docs.recall.ai/reference/bot_output_screenshare_create).
+Keep image bytes and signed links out of tool arguments, prompts and logs.
+Show a new review for a replacement image. Confirm screen visibility in
+the meeting and request `agc_recall_stop` with a new review to end it.
+
+For Live voice, `approveInvite` also accepts an optional `briefing` with up
+to 900 characters of owner-approved public notes on one line. No links
+or email addresses. State that Recall and OpenAI receive the notes and
+live audio. Never infer voice or screen-sharing consent from saved settings.
+
 ## Social accounts
 
 Use `x` or `instagram` for `:provider`. Each profile belongs to one agent.

@@ -220,7 +220,7 @@ export class ConnectorReviewService {
           return { id, ...preview, args, expiresAt: row.expires_at,
             ...(preferences && { meeting: { ...preview.meeting, preferences } }) };
         }
-        if (!preview.meeting && meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
+        if (!preview.meeting && !preview.meetingShare && meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
         const result = await this.mcp.invokeTool({
           serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId, meeting,
         });
