@@ -1,9 +1,10 @@
 // Decide which single control to offer locally. No model-generated arguments,
 // messages or extracted values can configure the agent or authorize a change.
-export type SettingsArea = "meetings" | "tools" | "routines" | "appearance" | "computer" | "settings";
+export type SettingsArea = "present" | "meetings" | "tools" | "routines" | "appearance" | "computer" | "settings";
 type Turn = { role: string; content: string; timestamp?: string; isStreaming?: boolean };
 
 function subject(text: string): SettingsArea | undefined {
+  if (/\b(?:present|show|share|display)\b/i.test(text) && /\b(?:slides?|spreadsheet|deck|powerpoint|excel|browser|screen|presentation|in (?:the |my )?meeting)\b/i.test(text)) return "present";
   if (/\b(?:meetings?|notetaker|recall(?:\.ai)?|google meet|zoom|microsoft teams|conference calls?|video calls?)\b/i.test(text)) return "meetings";
   if (/\b(?:permissions?|approvals?|connectors?|tools?|integrations?|apps?|gmail|drive|calendar|sheets|slack|github|linear|canva|hubspot|discord|instagram|higgsfield|granola|fireflies|tl;dv|otter|mcp)\b/i.test(text)) return "tools";
   if (/\b(?:tasks?|reminders?|routines?|recurring|schedules?|every (?:day|morning|week|month|monday|weekday))\b/i.test(text)) return "routines";
@@ -21,7 +22,7 @@ export function chatSettings(turns: Turn[]) {
   if (!text || /(?:\b(?:do not|don['’]t|never mind|cancel that|no thanks|without|stop suggesting)\b|https?:\/\/|```)/i.test(text)) return;
   let area = subject(text);
   const setup = /\b(?:set ?up|configure|configuration|settings|preferences|defaults?|permissions?|customi[sz]e|enable|disable|connect|disconnect|reconnect|turn (?:on|off)|grant|revoke)\b/i.test(text);
-  const specific = area === "meetings" ? /\b(?:join|invite|attend|schedule|create|transcribe|listen|speak|chime in|cancel|leave)\b/i :
+  const specific = area === "present" ? /\b(?:share|present|show|display)\b/i : area === "meetings" ? /\b(?:join|invite|attend|schedule|create|transcribe|listen|speak|chime in|cancel|leave)\b/i :
     area === "routines" ? /\b(?:schedule|add|create|remind|manage|start|make)\b/i : undefined;
   const edit = /\b(?:edit|change|update|adjust|switch|modify|manage|show me)\b/i.test(text);
   if (!area && (edit || setup) && /\b(?:it|that|this|those|these|them|instead|same)\b/i.test(text)) {

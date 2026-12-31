@@ -1097,6 +1097,7 @@ type MeetingInvite = {
     voice: "marin" | "cedar";
     role: "questions" | "recap" | "facilitator";
     liveConsent: true;
+    briefing?: string;
 }));
 type HiggsfieldInput = {
     prompt: string;
@@ -1122,6 +1123,9 @@ interface ConnectorPreview {
         joinAt: string;
     };
     meetingChat?: boolean;
+    meetingShare?: {
+        agentId: string;
+    };
     id: string;
     title: string;
     account?: string;
@@ -3529,6 +3533,16 @@ declare class CommonsClient {
             offset?: number;
             text?: string;
         }) => Promise<PendingReview>;
+        /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+        approvePresentation: (id: string, frame: {
+            jpeg: string;
+            shareConsent: true;
+        }) => Promise<{
+            status: "completed";
+            result: {
+                message: string;
+            };
+        }>;
         /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
         approveInvite: (id: string, meeting: MeetingInvite) => Promise<{
             status: "completed";

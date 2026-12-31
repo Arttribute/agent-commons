@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { presentSnapshot } from './meeting-presentation';
 import { recallInvitation } from './meeting-presence';
 import { safeFetch } from '~/utils/safe-fetch';
 import { providerJson as request } from './provider-json';
@@ -56,6 +57,12 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
   }
   const bot = await request(base + id + '/', auth);
   if (bot.id !== id || !belongs(bot)) throw new Error('Unknown bot');
+  if (action === 'present' || action === 'stop') {
+    if (action === 'present' && !['in_call_recording','in_call_not_recording'].includes(bot.status_changes?.at(-1)?.code)) {
+      throw new Error('Check admission before presenting');
+    }
+    return presentSnapshot(base + id + '/', auth, action === 'stop', invite);
+  }
   if (action === 'chat') {
     if (!['chat', 'voice'].includes(bot.metadata.ac_mode) ||
         bot.status_changes?.at(-1)?.code !== 'in_call_recording') throw new Error('Meeting chat unavailable');

@@ -43,6 +43,8 @@ const actions = {
   transcript: 'Read one transcript privately by meeting ID. Ask for the ID, never a link or passcode.',
   join: 'Ask the owner to invite a visible AI notetaker to Google Meet, Zoom or Microsoft Teams now or at a future time chosen in review. The owner enters the link privately during approval. Never ask for links or passwords in chat. Do not retry.',
   chat: 'Propose one short plain-text message to everyone in a live Recall meeting. Requires the bot ID, a Chat or Live voice invite and owner approval. Never include a meeting link, private notes or credentials. Do not retry.',
+  present: 'Ask the owner to approve a single visible slide, sheet or agent browser snapshot for everyone in this active Recall meeting. Use only a bot ID. Never include files, links, screenshots or approval in arguments.',
+  stop: 'Ask to stop sharing the presentation in this Recall meeting by bot ID.',
   cancel: 'Cancel a future Recall invitation by bot ID. Only for this agent’s scheduled bot. Does not change the calendar or remove past recordings.',
   leave: 'Remove this agent’s Recall.ai notetaker from a call by bot ID.',
 };
@@ -50,9 +52,9 @@ const actions = {
 export function meetingTools(provider: MeetingProvider) {
   const keys: (keyof typeof actions)[] = ['recent', 'transcript'];
   if (provider === 'recall' || provider === 'fireflies') keys.push('join');
-  if (provider === 'recall') keys.push('leave', 'chat', 'cancel');
+  if (provider === 'recall') keys.push('leave', 'chat', 'cancel', 'present', 'stop');
   return keys.map(action => {
-    const needsId = action === 'transcript' || action === 'leave' || action === 'chat' || action === 'cancel';
+    const needsId = action === 'present' || action === 'stop' || action === 'transcript' || action === 'leave' || action === 'chat' || action === 'cancel';
     const properties: Record<string, unknown> = {};
     if (needsId) properties.meetingId = { type: 'string', description: provider === 'recall' ? 'Bot ID' : 'Meeting, conversation or note ID' };
     if (action === 'chat') properties.text = { type: 'string', minLength: 1, maxLength: 360, description: 'One line for the whole meeting' };

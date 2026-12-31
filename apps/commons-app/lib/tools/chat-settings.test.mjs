@@ -6,6 +6,7 @@ const user = content => ({ role: "user", content });
 test("offers one relevant control for an explicit request, including a follow-up", () => {
   for (const [content, area] of [
     ["Invite my agent to every meeting I create", "meetings"], ["Join my Zoom call later", "meetings"],
+    ["Present the Excel sheet in my meeting", "present"], ["Share your browser screen", "present"],
     ["Change the meeting avatar", "meetings"], ["Set up permissions for Slack", "tools"],
     ["Configure computer access", "computer"], ["Edit your avatar", "appearance"],
     ["Create a recurring task", "routines"], ["Open agent settings", "settings"],

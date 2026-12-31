@@ -1449,6 +1449,9 @@ export class CommonsClient {
       /** Request review without running the action. Use the action ID from mcp.listTools. */
       prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number; text?: string } = {}): Promise<PendingReview> =>
         this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+      approvePresentation: (id: string, frame: { jpeg: string; shareConsent: true }): Promise<{ status: "completed"; result: { message: string } }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting: frame }),
       /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
       approveInvite: (id: string, meeting: MeetingInvite): Promise<{ status: "completed"; result: { message: string; botId?: string; joinAt?: string } }> =>
         this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),

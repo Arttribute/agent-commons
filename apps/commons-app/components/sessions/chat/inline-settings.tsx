@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Clock3, Monitor, Palette, SlidersHorizontal, Video, Wrench, X } from "lucide-react";
+import { ChevronDown, Clock3, Monitor, Palette, Presentation, SlidersHorizontal, Video, Wrench, X } from "lucide-react";
 import type { CommonAgent } from "@/types/agent";
 import type { SettingsArea } from "@/lib/tools/chat-settings";
+import { MeetingPresenter } from "@/components/mcp/meeting-presenter";
 import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { SetupTools } from "@/components/agents/setup/tools";
 import { SetupComputer } from "@/components/agents/setup/computer";
@@ -11,6 +12,7 @@ import { SetupAppearance } from "@/components/agents/setup/appearance";
 import { SetupRoutines } from "@/components/agents/setup/routines";
 
 const options = {
+  present: { label: "Present in a meeting", Icon: Presentation },
   meetings: { label: "Meetings", Icon: Video },
   tools: { label: "Tools and permissions", Icon: Wrench },
   routines: { label: "Scheduled tasks", Icon: Clock3 },
@@ -58,6 +60,7 @@ export function InlineSettings({ agent, sessionId, area, goal, allowComputer, on
               <Icon aria-hidden className="size-4" />{label}</button>;
           })}
         </div>}
+        {current === "present" && <MeetingPresenter agentId={agent.agentId} />}
         {current === "meetings" && <MeetingSettings agentId={agent.agentId} />}
         {current === "tools" && <SetupTools {...props} goal={goal} onToolsChange={onToolsChange} />}
         {current === "routines" && <SetupRoutines {...props} />}

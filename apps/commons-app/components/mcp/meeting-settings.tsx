@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { MeetingPresenter } from "./meeting-presenter";
 import { AgentMcpSection } from "./agent-mcp-section";
 import { defaultPresence, MeetingPresence, MeetingLimit, type MeetingPreview } from "./meeting-presence";
 
@@ -66,6 +67,10 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
   if (!meeting) return <button type="button" className="text-sm underline" onClick={() => setRetry(n => n + 1)}>Couldn’t load preferences. Try again</button>;
   return (
     <div className="not-prose mx-auto w-full min-w-0 max-w-xl space-y-4 py-2 text-sm text-foreground">
+      <details className="group rounded-xl border px-3 py-2.5">
+        <summary className="cursor-pointer text-sm font-medium">Present a file or browser view</summary>
+        <div className="mt-3"><MeetingPresenter agentId={agentId} /></div>
+      </details>
       <MeetingLimit meeting={meeting} />
       <MeetingPresence meeting={meeting} value={value} disabled={saving} defaults
         onChange={next => change({ ...next, inviteOnCreate: value.inviteOnCreate })} />
