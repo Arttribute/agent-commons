@@ -31,6 +31,16 @@ export class ConnectedAppsController {
     return this.reviews.review(this.caller(req), id, 'estimate');
   }
 
+  @Get('meeting-preferences/:agentId')
+  meetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.meetingSettings(this.caller(req), agentId);
+  }
+
+  @Post('meeting-preferences/:agentId')
+  saveMeetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
+    return this.reviews.saveMeetingSettings(this.caller(req), agentId, body);
+  }
+
   @Post('meeting-reviews')
   meetingReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
     @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {

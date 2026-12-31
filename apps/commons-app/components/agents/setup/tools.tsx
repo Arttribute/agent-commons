@@ -13,6 +13,8 @@ import { connectOAuth } from "@/lib/connect-oauth";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import type { SetupQuestionProps } from "./agent-setup-chat";
 import { SetupActions } from "./actions";
+import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
+import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { rankApps } from "@/lib/setup-drafts";
 
 type Assignment = { id: string; toolId: string; isEnabled?: boolean; approvalMode?: ApprovalMode };
@@ -37,6 +39,7 @@ function CloudTools({
   recommendations = [],
   onAnswer,
   onToolsChange,
+  standalone,
 }: Omit<SetupQuestionProps, "local"> & { onToolsChange?: () => void }) {
   const endpoint = `/api/agents/${encodeURIComponent(agentId)}/tools`;
   const [apps, setCatalog] = useState<ToolCatalogItem[]>([]);
@@ -60,7 +63,7 @@ function CloudTools({
       if (!items.ok || !tools.ok) throw new Error();
       const apps: ToolCatalogItem[] = (await items.json()).items;
       const list = apps
-        .filter((item) => item.connectionMode === "oauth" || (item.category === "custom" && actions(item).length));
+        .filter((item) => item.connectionMode === "oauth" || (item.connectionMode === "mcp" && item.mcpTemplate) || (item.category === "custom" && actions(item).length));
       if (!list.length) throw new Error();
       setCatalog(list);
       setAssigned((await tools.json()).data ?? []);
@@ -80,7 +83,7 @@ function CloudTools({
     setError("");
     setBusy(item.id);
     try {
-      const params = new URLSearchParams({ session: sessionId, setup: "1", setupApp: item.id });
+      const params = new URLSearchParams({ session: sessionId, ...(!standalone && { setup: "1" }), setupApp: item.id });
       await connectOAuth(
         item.authProviderKey,
         scopes.length ? scopes : undefined,
@@ -196,7 +199,7 @@ function CloudTools({
                           ? "Enabled"
                           : unavailable
                           ? item.statusLabel
-                          : connected(item)
+                          : item.mcpTemplate ? "Manage" : connected(item)
                           ? tools.length
                             ? "Choose actions"
                             : "Connected"
@@ -206,7 +209,10 @@ function CloudTools({
                     </button>
                     {open && (
                       <div className="space-y-3 px-3.5 pb-4">
-                        {unavailable ? (
+                        {item.id === "meeting:recall" ? <MeetingSettings agentId={agentId} template={item} /> :
+                          item.mcpTemplate ? <AgentMcpSection agentId={agentId} template={item} /> :
+                          item.authProviderKey === "hubspot_mcp" && connected(item) ? <AgentMcpSection agentId={agentId} template={item} /> :
+                          unavailable ? (
                           <p className="text-xs text-muted-foreground">
                             {item.setupVia
                               ? <a className="underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=${encodeURIComponent(item.setupVia)}`}>{item.statusLabel} in the agent’s Tools</a>

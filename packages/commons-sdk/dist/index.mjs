@@ -894,6 +894,12 @@ var CommonsClient = class _CommonsClient {
   /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
   get meetings() {
     return {
+      /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
+      getPreferences: (agentId) => this.request("GET", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`),
+      savePreferences: (agentId, preferences) => this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, preferences),
+      resetPreferences: (agentId) => this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, { reset: true }),
+      /** Approve a Calendar event and a separately confirmed scheduled Recall invitation together. */
+      approveEventWithInvite: (id2, meeting) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting }),
       /** Save a key for one agent. Connect the returned server before requesting a review. */
       add: (agentId, connection) => this.mcp.createServer({
         ownerId: agentId,

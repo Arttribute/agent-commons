@@ -11,6 +11,7 @@ import {
   NotebookText,
   Server,
   Wallet,
+  Video,
   Wrench,
   X,
   Zap,
@@ -210,6 +211,7 @@ export function AgentDetailsPanel({
             </button>
             <RowGroup>
               <Row icon={Cpu} label="Model" value={model?.displayName ?? (agent.modelId || "Default")} onClick={() => onOpenSection("model")} />
+              {!local && isOwner && <Row icon={Video} label="Meetings" onClick={() => onOpenSection("meetings")} />}
               <Row icon={Wrench} label="Tools" value={toolCount ?? undefined} onClick={() => onOpenSection("tools")} />
               <Row icon={Zap} label="Skills" value={skills.length || undefined} onClick={() => onOpenSection("skills")} />
               <Row icon={Clock} label="Scheduled tasks" onClick={() => onOpenSection("tasks")} />

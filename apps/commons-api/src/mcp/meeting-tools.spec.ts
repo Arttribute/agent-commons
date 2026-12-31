@@ -1,4 +1,6 @@
 import sharp from 'sharp';
+import { MeetingDurationService } from './meeting-duration.service';
+import { meetingPreferences, scheduledTime } from './meeting-preferences';
 import { cameraImage, meetingAvatar } from './meeting-camera';
 import { safeFetch } from '~/utils/safe-fetch';
 import { meetingAction, meetingConfig, meetingInvite, meetingTools, type MeetingProvider } from './meeting-tools';
@@ -21,6 +23,70 @@ const invite = { url: 'https://meet.google.com/abc-defg-hij', consent: true };
 
 describe('Private meeting connectors', () => {
   beforeEach(() => http.mockReset());
+
+  it('only remembers exact settings, never credentials, time or consent', () => {
+    const prefs = { mode: 'listen', background: '#1b1a19', showAvatar: true, inviteOnCreate: true, role: 'recap', voice: 'cedar' };
+    expect(meetingPreferences(prefs)).toEqual(prefs);
+    for (const params of [invite, { liveConsent: true }, { apiKey: key }, { background: 'url(x)' }, { joinAt: 'now' }, { mode: 'act' }]) {
+      expect(() => meetingPreferences({ ...prefs, ...params })).toThrow();
+    }
+  });
+
+  it('binds the limit to the server plan or an explicit principal grant', async () => {
+    const execute = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{}]);
+    const getPlan = jest.fn().mockResolvedValue({ key: 'free' });
+    const duration = new MeetingDurationService({ execute } as any, { getPlan } as any, {} as any);
+    await expect(duration.limit('free')).resolves.toBe(15);
+    await expect(duration.limit('tester')).resolves.toBeNull();
+    getPlan.mockResolvedValue({ key: 'plus' });
+    await expect(duration.limit('paid')).resolves.toBeNull();
+    expect(execute).toHaveBeenCalledTimes(2);
+    for (const extended of [false, true]) {
+      reply({ data: { addToLiveMeeting: { success: true } } });
+      await runMeeting(config('fireflies'), 's', 'agc_fireflies_join', {}, invite, extended);
+      expect(JSON.parse(http.mock.calls.at(-1)![1].body).variables.duration).toBe(extended ? 60 : 15);
+      reply({ id: 'bot' });
+      await runMeeting(config('recall'), 's', 'agc_recall_join', {}, invite, extended);
+      expect(JSON.parse(http.mock.calls.at(-1)![1].body).automatic_leave?.in_call_recording_timeout).toBe(extended ? undefined : 900);
+    }
+    await expect(call('recall', 'join', {}, { ...invite, extended: true })).rejects.toThrow();
+  });
+
+  it('requests a leave at the backup deadline for the correct bot only', async () => {
+    const db = { execute: jest.fn().mockResolvedValueOnce([{ server_id: 'server', bot_id: 'one' }])
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([{ server_id: 'server', bot_id: 'other' }]) };
+    const store = { record: jest.fn(), meetingAccount: async () => config('recall') };
+    const duration = new MeetingDurationService(db as any, {} as any, store as any);
+    reply({ id: 'one', metadata: { agent_commons: 'server' } });
+    reply({});
+    await duration.sweep();
+    expect(http.mock.calls[1][0]).toMatch(/one\/leave_call\/$/);
+    reply({ id: 'other', metadata: { agent_commons: 'another' } });
+    await duration.sweep();
+    expect(http).toHaveBeenCalledTimes(3);
+    expect(db.execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('accepts an exact future time only in private approval and cancels only the matching scheduled bot', async () => {
+    const joinAt = new Date(Date.now() + 3600_000).toISOString();
+    for (const time of ['tomorrow', Date.now(), joinAt.slice(0, -1), new Date().toISOString()]) {
+      expect(scheduledTime(time)).toBeUndefined();
+      await expect(call('recall', 'join', {}, { ...invite, joinAt: time })).rejects.toThrow();
+    }
+    expect(() => meetingAction('recall', 'agc_recall_join', { joinAt })).toThrow();
+    reply({ id: 'bot' });
+    await expect(call('recall', 'join', {}, { ...invite, joinAt })).resolves.toMatchObject({ joinAt, botId: 'bot' });
+    expect(JSON.parse(http.mock.calls[0][1].body)).toMatchObject({ join_at: joinAt, automatic_leave: { in_call_recording_timeout: 900 } });
+    const bot = { id: 'bot', join_at: joinAt, metadata: { agent_commons: 'server' } };
+    for (const invalid of [{ metadata: {} }, { recordings: [{}] }, { join_at: 'invalid' }, { status_changes: [{ code: 'done' }] }]) {
+      reply({ ...bot, ...invalid });
+      await expect(call('recall', 'cancel', { meetingId: 'bot' })).rejects.toThrow();
+    }
+    reply(bot);
+    reply({});
+    await call('recall', 'cancel', { meetingId: 'bot' });
+    expect(http.mock.calls.at(-1)![1].method).toBe('DELETE');
+  });
 
   it('binds the encrypted account to its original human owner and agent', async () => {
     const values = jest.fn(row => ({ returning: async () => [{ serverId: 'server', ...row }] }));
@@ -125,7 +191,7 @@ describe('Private meeting connectors', () => {
     const body = JSON.parse(http.mock.calls[0][1].body);
     expect(JSON.stringify(body)).not.toContain(source);
     expect(body.metadata.ac_mode).toBe('voice');
-    expect(body.automatic_leave.in_call_recording_timeout).toBe(3600);
+    expect(body.automatic_leave.in_call_recording_timeout).toBe(900);
     const session = body.output_media.audio.config.session;
     expect(session.audio.output.voice).toBe('cedar');
     expect(session.instructions).toMatch(/decisions/);
@@ -211,7 +277,7 @@ describe('Private meeting connectors', () => {
     expect(http).toHaveBeenCalledTimes(1);
     reply({ data: { addToLiveMeeting: { success: true } } });
     await expect(call('fireflies', 'join', {}, invite)).resolves.toMatchObject({ message: expect.stringMatching(/request/) });
-    expect(JSON.parse(http.mock.calls[1][1].body).variables).toEqual({ url: invite.url });
+    expect(JSON.parse(http.mock.calls[1][1].body).variables).toEqual({ url: invite.url, duration: 15 });
   });
 
   it.each([
@@ -259,7 +325,7 @@ describe('Private meeting connectors', () => {
       mcpTool: { findFirst: async () => tool },
       mcpServer: { findFirst: async () => server, findMany: async () => [server] },
     } };
-    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any);
+    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any, { limit: async () => 15 } as any);
     jest.spyOn(discovery as any, 'incrementUsage').mockResolvedValue(undefined);
     await expect(discovery.setApproval('t', 'automatic')).rejects.toThrow();
     let stored = '';

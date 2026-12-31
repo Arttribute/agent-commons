@@ -1209,7 +1209,17 @@ export type MeetingConnection =
 type MeetingCamera = { avatar?: never; background?: never; accent?: never }
   | { avatar: string; background?: string; accent?: string };
 
-export type MeetingInvite = { url: string; consent: true } & (
+export type MeetingPreferences = {
+  inviteOnCreate: boolean;
+  showAvatar: boolean;
+  background: string;
+  accent?: string;
+  mode: "listen" | "chat" | "voice";
+  voice: "marin" | "cedar";
+  role: "questions" | "recap" | "facilitator";
+};
+
+export type MeetingInvite = { url: string; consent: true; joinAt?: string } & (
   | { mode?: "listen"; botName?: never; avatar?: never; background?: never; accent?: never }
   | (MeetingCamera & { mode: "listen" | "chat"; botName: string })
   | (MeetingCamera & { mode: "voice"; botName: string; voice: "marin" | "cedar";
@@ -1220,7 +1230,9 @@ export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9
 
 export interface ConnectorPreview {
   generation?: { model: string };
-  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; avatar?: string };
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; avatar?: string;
+    freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
+  calendarInvite?: { actionId: string; joinAt: string };
   meetingChat?: boolean;
   id: string;
   title: string;

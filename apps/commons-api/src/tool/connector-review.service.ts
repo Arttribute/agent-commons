@@ -4,7 +4,10 @@ import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { EncryptionService } from '~/modules/encryption';
 import { networks, socialDraft, type Network } from '~/oauth/social-profile';
-import { reservedMeetingName } from '~/mcp/meeting-tools';
+import { meetingName, reservedMeetingName } from '~/mcp/meeting-tools';
+import { calendarStart, meetingPreferences } from '~/mcp/meeting-preferences';
+import { validateInvitation } from '~/mcp/meeting-presence';
+import { meetingAvatar } from '~/mcp/meeting-camera';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
 import { agentApproval, assertWorkspaceActionAvailable, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
@@ -71,6 +74,49 @@ export class ConnectorReviewService {
     return this.pending(row.review_id);
   }
 
+  private async savedPreferences(ownerId: string, agentId: string) {
+    const [row] = await this.db.execute<{ settings: unknown }>(sql`
+      select settings from meeting_preference where owner_id = ${ownerId} and agent_id = ${agentId}`);
+    return row ? meetingPreferences(row.settings) : undefined;
+  }
+
+  async meetingSettings(ownerId: string, agentId: string) {
+    const agent = await this.checkAgentOwner(agentId, ownerId);
+    return {
+      meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
+      preferences: (await this.savedPreferences(ownerId, agentId)) ?? null,
+    };
+  }
+
+  async saveMeetingSettings(ownerId: string, agentId: string, input: unknown) {
+    await this.checkAgentOwner(agentId, ownerId);
+    if (input && typeof input === 'object' && Object.keys(input).length === 1 && (input as { reset?: unknown }).reset === true) {
+      await this.db.execute(sql`delete from meeting_preference where owner_id = ${ownerId} and agent_id = ${agentId}`);
+      return { preferences: null };
+    }
+    const preferences = meetingPreferences(input);
+    await this.db.execute(sql`insert into meeting_preference (owner_id, agent_id, settings)
+      values (${ownerId}, ${agentId}, ${JSON.stringify(preferences)}::jsonb)
+      on conflict (agent_id, owner_id) do update set settings = excluded.settings, updated_at = now()`);
+    return { preferences };
+  }
+
+  // Only an owner-approved event created here can include a scheduled invite.
+  // Do not inspect third-party calendars, infer a link or forward a Google result.
+  private async calendarInvite(ownerId: string, agentId: string, start: unknown) {
+    const joinAt = calendarStart(start);
+    if (!joinAt) return;
+    const preferences = await this.savedPreferences(ownerId, agentId);
+    if (!preferences?.inviteOnCreate) return;
+    const tools = await this.mcp.getToolsByOwner({ ownerType: 'agent', ownerId: agentId });
+    const joins = tools.filter(t => t.toolName === 'agc_recall_join' && t.approvalMode === 'request');
+    if (joins.length !== 1) return;
+    const { serverId, mcpToolId: actionId } = joins[0];
+    const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, 'agc_recall_join', {});
+    if (preview.meeting?.provider !== 'recall') return;
+    return { serverId, actionId, joinAt, meeting: { ...preview.meeting, preferences } };
+  }
+
   proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
     return this.proposePrivate(ownerId, agentId, actionId, args, reservedMeetingName);
   }
@@ -123,9 +169,10 @@ export class ConnectorReviewService {
   private async checkAgentOwner(agentId: string, ownerId: string) {
     const agent = await this.db.query.agent.findFirst({
       where: (a) => eq(a.agentId, agentId),
-      columns: { ownerUserId: true, owner: true },
+      columns: { ownerUserId: true, owner: true, name: true, avatar: true },
     });
-    if ((agent?.ownerUserId || agent?.owner) !== ownerId) throw new ForbiddenException();
+    if (!agent || (agent.ownerUserId || agent.owner) !== ownerId) throw new ForbiddenException();
+    return agent;
   }
 
   async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject' | 'estimate', meeting?: unknown, approvedUsd?: unknown) {
@@ -142,7 +189,8 @@ export class ConnectorReviewService {
     if ((action === 'estimate' || approvedUsd !== undefined) && (!row.mcp_tool_id || !reservedHiggsfield(stored.name))) {
       throw new BadRequestException('This action does not accept a price.');
     }
-    if (meeting !== undefined && (!row.mcp_tool_id || !reservedMeetingName(stored.name))) {
+    const calendar = !row.mcp_tool_id && stored.name === 'google_calendar_create_event';
+    if (meeting !== undefined && !calendar && (!row.mcp_tool_id || !reservedMeetingName(stored.name))) {
       throw new BadRequestException('This review does not accept a meeting link.');
     }
     if (row.mcp_tool_id) {
@@ -167,7 +215,11 @@ export class ConnectorReviewService {
       }
       if (reservedMeetingName(name)) {
         const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, name, args);
-        if (select) return { id, ...preview, args, expiresAt: row.expires_at };
+        if (select) {
+          const preferences = preview.meeting?.provider === 'recall' ? await this.savedPreferences(ownerId, agentId) : undefined;
+          return { id, ...preview, args, expiresAt: row.expires_at,
+            ...(preferences && { meeting: { ...preview.meeting, preferences } }) };
+        }
         if (!preview.meeting && meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
         const result = await this.mcp.invokeTool({
           serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId, meeting,
@@ -202,15 +254,40 @@ export class ConnectorReviewService {
         !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {
       throw new ForbiddenException('The connected account or its permissions changed.');
     }
+    const plan = calendar && tool.apiSpec.oauthProviderKey === 'google_workspace' && (select || meeting !== undefined)
+      ? await this.calendarInvite(ownerId, assignment.agentId, args.startDateTime) : undefined;
     if (select) {
       return {
+        ...(plan && { meeting: plan.meeting, calendarInvite: { actionId: plan.actionId, joinAt: plan.joinAt } }),
         id, title: tool.displayName || name, account: connection.providerUserEmail || connection.providerUserName,
         args, expiresAt: row.expires_at,
       };
     }
+    let invite: Record<string, unknown> | undefined;
+    if (meeting !== undefined) {
+      if (!plan || !meeting || typeof meeting !== 'object') throw new BadRequestException('Review the meeting again.');
+      const { actionId, ...details } = meeting as Record<string, unknown>;
+      if (actionId !== plan.actionId || details.joinAt !== plan.joinAt || details.botName !== plan.meeting.botName) {
+        throw new BadRequestException('The invitation or meeting time changed.');
+      }
+      validateInvitation(plan.meeting, details);
+      invite = details;
+    }
     const result = await this.invocation.invokeDynamicTool(tool.apiSpec, args, {
       sessionInitiator: ownerId, expectedConnectionId: row.connection_id, approved: true, privateReview: true,
     });
+    if (invite && plan) {
+      // The event is committed. Never retry either operation if admission is uncertain.
+      try {
+        const receipt = await this.mcp.invokeTool({
+          serverId: plan.serverId, actionId: plan.actionId, toolName: 'agc_recall_join', args: {},
+          mode: 'request', ownerId, meeting: invite,
+        });
+        return { status: 'completed', calendarInvite: 'scheduled', result: receipt };
+      } catch {
+        return { status: 'completed', calendarInvite: 'unconfirmed' };
+      }
+    }
     return { status: 'completed', result: needsReview(tool.apiSpec) ? undefined : result };
   }
 }

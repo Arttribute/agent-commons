@@ -39,6 +39,8 @@ import { TrajectoryView } from "@/components/provenance/trajectory-view";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { InlineApprovals } from "@/components/desktop/approval-widgets";
 
+import { chatSettings } from "@/lib/tools/chat-settings";
+const InlineSettings = dynamic(() => import("./chat/inline-settings").then(m => m.InlineSettings), { ssr: false });
 const AgentSetupChat = dynamic(() => import("@/components/agents/setup/agent-setup-chat").then((m) => m.AgentSetupChat));
 
 interface Message {
@@ -301,6 +303,13 @@ export default function SessionInterfaceImproved({
   // Get the last message content for tracking streaming updates
   const lastMessageContent = messages[messages.length - 1]?.content;
   const isStreaming = messages[messages.length - 1]?.isStreaming;
+  const offeredSettings = useMemo(() => {
+    if (isLoadingSession || isStreaming || setupStep || mode === "private-local" || !userId || !agent ||
+      !sessionId || session?.sessionId !== sessionId || session.agentId !== agentId || agent.agentId !== agentId ||
+      ((agent as CommonAgent & { ownerUserId?: string }).ownerUserId || agent.owner) !== userId ||
+      (session.initiator && session.initiator !== userId)) return;
+    return chatSettings(messages);
+  }, [agent, agentId, messages, userId, sessionId, session, isLoadingSession, isStreaming, setupStep, mode]);
 
   // Smooth scroll to bottom using bottom marker
   const scrollToBottom = useCallback((smooth = true) => {
@@ -826,6 +835,12 @@ export default function SessionInterfaceImproved({
                     ) : turns;
                   })()}
                   {conversationAddon}
+                  {offeredSettings && agent && (
+                    <InlineSettings key={`${agentId}:${sessionId}:${offeredSettings.turn}`}
+                      area={offeredSettings.area} goal={offeredSettings.goal} agent={agent} sessionId={sessionId}
+                      allowComputer={allowComputer} onComputerChange={fetchAgentComputer}
+                      onToolsChange={onToolsChange} onAgentUpdated={onAgentUpdated} />
+                  )}
                   {/* Bottom marker for auto-scroll */}
                   <div ref={bottomRef} />
                 </>

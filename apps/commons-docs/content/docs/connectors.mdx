@@ -216,15 +216,17 @@ does not guarantee admission. Never retry a join blindly.
 | `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `provider`, `apiKey` and only for Recall, `region`. |
 | `POST /v1/mcp/servers/:serverId/connect` | Register fixed actions without reading history. Validate credentials with an approved recent list. |
 | `GET /v1/mcp/servers/:serverId/tools` | Use the returned `mcpToolId` as `actionId`. |
+| `GET /v1/connected-apps/meeting-preferences/:agentId` | Current owner’s `meeting` preview and saved `preferences` or `null`. |
+| `POST /v1/connected-apps/meeting-preferences/:agentId` | Replace the defaults with `MeetingPreferences` or clear them with `{ reset: true }`. |
 | `POST /v1/connected-apps/meeting-reviews` | `{ agentId, actionId, args }` returns a `connectorReviewId`. |
 | `GET /v1/connected-apps/reviews/:id` | Preview the exact action. Join previews include `meeting.provider` and `meeting.botName`. |
-| `POST /v1/connected-apps/reviews/:id` | For a join only, send `{ action: "approve", meeting: { url, consent: true } }`. For other actions, send just `action`. |
+| `POST /v1/connected-apps/reviews/:id` | For a join, send `{ action: "approve", meeting: { url, consent: true } }`. For other actions, send just `action` unless including an event invitation. |
 
 Provider IDs are `fireflies`, `otter`, `granola`, `tldv` and `recall`.
 Recall regions are `us-east-1`, `us-west-2`, `eu-central-1` and `ap-northeast-1`.
 Each action name starts with `agc_`, the provider ID and an underscore.
 Use `recent` with empty arguments, `transcript` with `{ meetingId, offset? }`,
-`join` with empty arguments for Recall or Fireflies and `leave` with
+`join` with empty arguments for Recall or Fireflies and `leave` or `cancel` with
 `{ meetingId }` for Recall. The meeting ID for Recall is the bot ID.
 
 Only `request` and `never` are supported. Reviews expire after ten minutes
@@ -232,6 +234,41 @@ and can be consumed once. Keep meeting titles, links, bot IDs, transcripts
 and provider errors out of logs and model prompts. The private result includes
 at most ten meetings or 8,000 transcript characters. For another excerpt,
 prepare a new review with the returned `nextOffset`.
+
+### Save preferences and schedule a meeting
+
+Use an authenticated owner session. The API rejects extra fields such as
+links, keys, duration overrides and consent in preferences. Present each
+choice to the owner before saving. `getPreferences` and `resetPreferences`
+use the same agent ID.
+
+```ts
+const settings = await owner.meetings.getPreferences(agentId);
+await owner.meetings.savePreferences(agentId, {
+  mode: "listen", role: "questions", voice: "marin",
+  showAvatar: true, background: "#1b1a19", inviteOnCreate: true,
+});
+```
+
+Display `meeting.freeLimitMinutes` when present. A value of `15` means
+the owner should [upgrade](https://www.agentcommons.io/settings/billing)
+for longer calls before approving. The service checks the plan again at
+approval and sets provider limits. The Recall backup timer includes time
+in the lobby. Paid users still have provider limits and a one-hour live
+voice recording cap. The provider controls final departure.
+
+For Recall, pass `joinAt` as a UTC ISO timestamp over ten minutes in the
+future in `approveInvite`. Omit it to join now. Use `result.botId` with
+`agc_recall_cancel` for a scheduled invitation or `agc_recall_leave` after
+the call starts. Cancellation needs its own review and leaves Calendar unchanged.
+
+Where Calendar creation is available, a qualifying event preview includes
+`calendarInvite` and `meeting`. Offer an opt-out. If the owner approves both,
+use `owner.meetings.approveEventWithInvite` with the private invitation plus
+the exact `actionId` and `joinAt` from `preview.calendarInvite` and the
+preview bot name. The link goes only to Recall. A response with
+`calendarInvite: "unconfirmed"` means the event exists. Check Recall and
+avoid replaying the event. External calendar changes are not synchronized.
 
 ### Configure a Recall invitation
 

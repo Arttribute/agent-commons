@@ -1,3 +1,5 @@
+import { MeetingDurationService } from './meeting-duration.service';
+import { BillingModule } from '~/billing/billing.module';
 import { OAuthModule } from '~/oauth/oauth.module';
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '~/modules/database/database.module';
@@ -9,9 +11,10 @@ import { McpToolController } from './mcp-tool.controller';
 import { McpOwnerGuard } from './mcp-owner.guard';
 
 @Module({
-  imports: [DatabaseModule, OAuthModule],
+  imports: [DatabaseModule, OAuthModule, BillingModule],
   controllers: [McpServerController, McpToolController],
   providers: [
+    MeetingDurationService,
     McpOwnerGuard,
     McpServerService,
     McpConnectionService,

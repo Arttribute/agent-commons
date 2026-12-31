@@ -23,6 +23,7 @@ export type SetupQuestionProps = {
   recommendations?: string[];
   suggestions?: RoutineDraft[];
   technical?: boolean;
+  standalone?: boolean;
 };
 
 const questions = {

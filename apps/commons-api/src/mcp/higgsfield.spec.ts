@@ -99,7 +99,7 @@ describe('Higgsfield owner review', () => {
       mcpTool: { findFirst: async () => tool },
       mcpServer: { findFirst: async () => server, findMany: async () => [server] },
     } };
-    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any);
+    const discovery = new McpToolDiscoveryService(db as any, store as any, {} as any, {} as any, {} as any, { limit: async () => 15 } as any);
     jest.spyOn(discovery as any, 'incrementUsage').mockResolvedValue(undefined);
     await expect(discovery.setApproval('t', 'automatic')).rejects.toThrow();
     let stored = '';

@@ -1,5 +1,6 @@
 import { higgsfieldTask, higgsfieldTools, reservedHiggsfield, runHiggsfield, estimateHiggsfield } from './higgsfield';
 import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
+import { MeetingDurationService } from './meeting-duration.service';
 import { runMeeting } from './meeting-client';
 import { network, networks, type Network } from '~/oauth/social-profile';
 import { SocialAccountService } from '~/oauth/social-account.service';
@@ -40,6 +41,7 @@ export class McpToolDiscoveryService {
     private readonly connectionService: McpConnectionService,
     private readonly managed: ManagedMcpService,
     private readonly socials: SocialAccountService,
+    private readonly duration: MeetingDurationService,
   ) {}
 
   private async hubspotAccount(server: InferSelectModel<typeof schema.mcpServer>) {
@@ -302,6 +304,10 @@ export class McpToolDiscoveryService {
     return this.getTool(id);
   }
 
+  async meetingLimit(ownerId: string) {
+    return this.duration.limit(ownerId);
+  }
+
   async meetingPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>) {
     const server = await this.serverService.record(serverId);
     const config = await this.serverService.meetingAccount(server);
@@ -309,11 +315,11 @@ export class McpToolDiscoveryService {
       throw new BadRequestException('Check the agent and meeting connection.');
     }
     const action = meetingAction(config.provider, name, args);
-    const titles = { chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
+    const titles = { cancel: 'Cancel scheduled invite', chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
     return {
       title: titles[action], account: meetingProviders[config.provider],
       ...(action === 'chat' && { meetingChat: true }),
-      ...(action === 'join' && { meeting: { provider: config.provider,
+      ...(action === 'join' && { meeting: { provider: config.provider, freeLimitMinutes: await this.meetingLimit(ownerId),
         ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar }),
         botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
     };
@@ -367,7 +373,19 @@ export class McpToolDiscoveryService {
           throw new BadRequestException('Check your action approvals.');
         }
         if ('provider' in config) {
-          result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting);
+          const key = meetingAction(config.provider, action.toolName, params.args);
+          const limited = key === 'join' && !!(await this.meetingLimit(config.linkedBy));
+          const started = Date.now();
+          result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting, !limited);
+          if (config.provider === 'recall') {
+            if (limited && 'botId' in result && typeof result.botId === 'string') {
+              const start = 'joinAt' in result && typeof result.joinAt === 'string' ? Date.parse(result.joinAt) : started;
+              await this.duration.track(server.serverId, result.botId, start, config);
+            }
+            if (key === 'cancel' || key === 'leave') {
+              await this.duration.forget(server.serverId, params.args.meetingId);
+            }
+          }
         } else {
           if (!params.generation) throw new BadRequestException('Review this generation first.');
           const task = higgsfieldTask(action.toolName, params.args);
