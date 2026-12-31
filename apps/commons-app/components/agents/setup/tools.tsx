@@ -7,8 +7,7 @@ import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
-import { DirectMeetingControls, directApp } from "@/components/mcp/direct-meetings";
-import { GoogleMeetControls } from "@/components/mcp/google-meet";
+import { directApp } from "@/components/mcp/direct-meetings";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { LocalConnectedApps } from "@/components/tools/local-connected-apps";
 import { connectOAuth } from "@/lib/connect-oauth";
@@ -214,16 +213,17 @@ function CloudTools({
                         {item.id === "meeting:recall" ? <MeetingSettings agentId={agentId} template={item} /> :
                           item.mcpTemplate ? <AgentMcpSection agentId={agentId} template={item} /> :
                           item.authProviderKey === "hubspot_mcp" && connected(item) ? <AgentMcpSection agentId={agentId} template={item} /> :
-                          unavailable && directApp(item) ? <DirectMeetingControls item={item} /> :
                           unavailable ? (
                           <p className="text-xs text-muted-foreground">
                             {item.setupVia
                               ? <a className="underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=${encodeURIComponent(item.setupVia)}`}>{item.statusLabel} in the agent’s Tools</a>
-                              : "This connection is currently unavailable. There are no permissions to grant yet."}
+                              : item.statusLabel}
                           </p>
                         ) : (
                           <>
-                            {connected(item) && (directApp(item) ? <DirectMeetingControls item={item} /> : item.id === "google:meet" ? <GoogleMeetControls item={item} /> :
+                            {(connected(item) || (item.category === "google_workspace" && tools.length > 0)) && (directApp(item) || item.id === "google:meet" ?
+                              <a href={`/studio/agents/${encodeURIComponent(agentId)}?section=meetings`}
+                                className="text-xs font-medium underline underline-offset-2">Open Meetings</a> :
                               tools.length ? (
                                 <fieldset disabled={Boolean(busy)} className="min-w-0">
                                   <legend className="mb-1 text-xs text-muted-foreground">
@@ -246,7 +246,7 @@ function CloudTools({
                                   Account connected. No actions are available for this agent yet.
                                 </p>
                               ))}
-                            {item.authProviderKey && (!connected(item) || missing) && (
+                            {item.authProviderKey && (item.category === "google_workspace" || !connected(item) || missing) && (
                               <ScopePermissions
                                 key={item.id}
                                 item={item}

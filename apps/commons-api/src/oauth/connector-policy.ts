@@ -40,8 +40,10 @@ const alternatives: Record<string, string[]> = {
   'calendar.events': ['calendar'],
 };
 
-export function hasToolScopes(granted: string[] = [], required?: string[]) {
+// A product-level block wins over a broader legacy or overlapping Google grant.
+export function hasToolScopes(granted: string[] = [], required?: string[], disabled: string[] = []) {
   return !!required?.length && required.every((scope) => {
+    if (disabled.includes(scope)) return false;
     if (granted.includes(scope)) return true;
     if (!scope.startsWith(google)) return false;
     const key = scope.slice(google.length);

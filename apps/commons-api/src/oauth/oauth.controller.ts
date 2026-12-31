@@ -13,9 +13,10 @@ import {
   Res,
   HttpException,
   HttpStatus,
+  Header,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { pendingWorkspaceScopes } from './connector-policy';
+import { pendingWorkspaceScopes, requiresPrivateReview, hasToolScopes } from './connector-policy';
 import { OAuthProviderService } from './oauth-provider.service';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
@@ -51,6 +52,26 @@ export class OAuthController {
     private readonly flowService: OAuthFlowService,
   ) {}
 
+  private permissionOwner(req: Request) {
+    const ownerId = resolveCallerId(req);
+    if (!ownerId || (req as any).principal?.principalType === 'agent') {
+      throw new HttpException('Sign in as the account owner.', HttpStatus.FORBIDDEN);
+    }
+    return ownerId;
+  }
+
+  @Get('workspace-permissions')
+  @Header('Cache-Control', 'private, no-store')
+  async workspacePermissions(@Req() req: Request) {
+    return { choices: await this.connectionService.workspacePermissions(this.permissionOwner(req)) };
+  }
+
+  @Put('workspace-permissions')
+  @Header('Cache-Control', 'private, no-store')
+  async setWorkspacePermission(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    return this.connectionService.saveWorkspacePermission(this.permissionOwner(req), body);
+  }
+
   private async requireOwnedConnection(req: Request, connectionId: string) {
     const callerId = resolveCallerId(req);
     if (!callerId) {
@@ -76,8 +97,14 @@ export class OAuthController {
       this.providerService.getProviderById(conn.providerId),
       this.connectionService.hasRefreshToken(conn.connectionId),
     ]);
+    const workspace = requiresPrivateReview(provider.providerKey);
+    const choices = workspace ? await this.connectionService.workspacePermissions(conn.ownerId) : {};
+    // Raw provider scopes remain accurate. Map broad legacy consent to individual actions separately.
+    const covered = workspace ? Object.values(provider.scopes as Record<string, string[]>).flat().filter(scope =>
+      scope.startsWith('https://www.googleapis.com/auth/') && hasToolScopes(conn.scopes ?? [], [scope])) : [];
     return {
       connectionId: conn.connectionId,
+      ...(workspace && { coveredScopes: covered, disabledScopes: Object.keys(choices).filter(key => choices[key] === false) }),
       ownerId: conn.ownerId,
       ownerType: conn.ownerType as 'user' | 'agent',
       providerKey: provider.providerKey,

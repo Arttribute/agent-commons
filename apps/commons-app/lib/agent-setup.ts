@@ -152,6 +152,9 @@ export function canUseAction(item: ToolCatalogItem, tool: Tool) {
   if (item.category !== "google_workspace") {
     return Boolean(tool.apiSpec?.oauthScopes?.length && tool.apiSpec.oauthScopes.every((scope) => granted.has(scope)));
   }
+  const currentScope = Object.hasOwn(actionScopes, tool.name) ? actionScopes[tool.name][0] : undefined;
+  if (item.disabledScopes?.some(scope => tool.apiSpec?.oauthScopes?.includes(scope) ||
+      (currentScope && scope === "https://www.googleapis.com/auth/" + currentScope))) return false;
   if (item.id === "google:gmail" && granted.has("https://mail.google.com/")) return true;
   const alternatives = Object.hasOwn(actionScopes, tool.name) ? actionScopes[tool.name] : undefined;
   if (alternatives) return alternatives.some((scope) => granted.has(`https://www.googleapis.com/auth/${scope}`));

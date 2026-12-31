@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { requiresPrivateReview } from './connector-policy';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { eq, and, or, sql as drizzleSql } from 'drizzle-orm';
 import { DatabaseService } from '../modules/database';
 import { EncryptionService } from '../modules/encryption';
@@ -188,7 +189,35 @@ export class OAuthConnectionService {
       return null;
     }
 
-    return this.sanitizeConnection(connection);
+    const sanitized = this.sanitizeConnection(connection);
+    if (!requiresPrivateReview(providerKey)) return sanitized;
+    const choices = await this.workspacePermissions(ownerId);
+    return { ...sanitized, disabledScopes: Object.keys(choices).filter(key => choices[key] === false) };
+  }
+
+  async workspacePermissions(ownerId: string): Promise<Record<string, boolean>> {
+    const rows = await this.db.execute<{ scope: string; enabled: boolean }>(drizzleSql`
+      select scope, enabled from workspace_permission where owner_id = ${ownerId}`);
+    return Object.fromEntries(rows.map(row => [row.scope, row.enabled]));
+  }
+
+  async saveWorkspacePermission(ownerId: string, input: unknown) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2) {
+      throw new BadRequestException('Choose one Workspace permission.');
+    }
+    const { scope, enabled } = input as Record<string, unknown>;
+    const provider = await this.providerService.getProvider('google_workspace');
+    const groups = provider.scopes as Record<string, string[]>;
+    if (!ownerId || !provider.isPlatform || typeof scope !== 'string' || typeof enabled !== 'boolean' ||
+        !scope.startsWith('https://www.googleapis.com/auth/') ||
+        !Object.values(groups).some(group => group.includes(scope))) {
+      throw new BadRequestException('Unknown Workspace permission.');
+    }
+    // One row per scope avoids lost updates when different products are open.
+    await this.db.execute(drizzleSql`
+      insert into workspace_permission (owner_id, scope, enabled) values (${ownerId}, ${scope}, ${enabled})
+      on conflict (owner_id, scope) do update set enabled = excluded.enabled, updated_at = now()`);
+    return { scope, enabled };
   }
 
   /**

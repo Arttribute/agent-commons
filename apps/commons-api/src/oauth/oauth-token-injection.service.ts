@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
 
-import { assertProviderDestination, assertWorkspaceActionAvailable, hasToolScopes } from './connector-policy';
+import { requiresPrivateReview, assertProviderDestination, assertWorkspaceActionAvailable, hasToolScopes } from './connector-policy';
 
 @Injectable()
 export class OAuthTokenInjectionService {
@@ -46,10 +46,18 @@ export class OAuthTokenInjectionService {
     assertWorkspaceActionAvailable(providerKey, toolConfig.oauthScopes);
     const connection = await this.resolveOAuthConnection({ providerKey, sessionInitiator });
     if (!connection || (expectedConnectionId && expectedConnectionId !== connection.connectionId) ||
-        !hasToolScopes(connection.scopes, toolConfig.oauthScopes)) {
+        !hasToolScopes(connection.scopes, toolConfig.oauthScopes, connection.disabledScopes)) {
       throw new UnauthorizedException('Connect the correct account and grant the required permissions.');
     }
     const accessToken = await this.getFreshAccessToken(connection.connectionId);
+    // Refresh or a concurrent change can remove an authorization while we wait.
+    if (requiresPrivateReview(providerKey)) {
+      const current = await this.resolveOAuthConnection({ providerKey, sessionInitiator });
+      if (current?.connectionId !== connection.connectionId ||
+          !hasToolScopes(current.scopes, toolConfig.oauthScopes, current.disabledScopes)) {
+        throw new UnauthorizedException('Check your Google permissions.');
+      }
+    }
     await this.connectionService.incrementUsage(connection.connectionId);
     return {
       ...httpRequest,

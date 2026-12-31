@@ -63,7 +63,7 @@ export class ConnectorReviewService {
     if (!isPlatformConnector(tool) || !spec?.oauthProviderKey) throw new ForbiddenException();
     assertWorkspaceActionAvailable(spec.oauthProviderKey, spec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
-    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) {
+    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes, connection.disabledScopes)) {
       throw new ForbiddenException('Connect the account and grant this permission first.');
     }
     const { confirmed, _commonsConfirmed, _commonsConnectionId, ...inputs } = args;
@@ -296,7 +296,7 @@ export class ConnectorReviewService {
     assertWorkspaceActionAvailable(tool.apiSpec.oauthProviderKey, tool.apiSpec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || connection.connectionId !== row.connection_id ||
-        !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {
+        !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes, connection.disabledScopes)) {
       throw new ForbiddenException('The connected account or its permissions changed.');
     }
     const plan = calendar && tool.apiSpec.oauthProviderKey === 'google_workspace' && (select || meeting !== undefined)

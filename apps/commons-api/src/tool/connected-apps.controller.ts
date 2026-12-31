@@ -131,7 +131,7 @@ export class ConnectedAppsController {
         const remote = connection?.status === 'active' && discover === '1' ? await this.mcp.list(ownerId, 'hubspot_mcp', connection.connectionId).catch(() => { error = 'Unable to discover HubSpot actions. Check the account connection.'; return []; }) : [];
         return { id: 'oauth:hubspot_mcp', providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes: [], error, tools: remote.slice(0, 90).map((tool) => ({ name: `hubspot_mcp__${tool.name}`, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true, schema: { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } } })) };
       }
-      return { id: `oauth:${provider.providerKey}`, providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes, tools: connection?.status === 'active' ? appTools.filter((tool) => hasToolScopes(connection.scopes, tool.apiSpec?.oauthScopes)).map((tool) => ({ schema: tool.schema, readOnly: !needsReview(tool.apiSpec!), name: tool.name })) : [] };
+      return { id: `oauth:${provider.providerKey}`, providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes, tools: connection?.status === 'active' ? appTools.filter((tool) => hasToolScopes(connection.scopes, tool.apiSpec?.oauthScopes, connection.disabledScopes)).map((tool) => ({ schema: tool.schema, readOnly: !needsReview(tool.apiSpec!), name: tool.name })) : [] };
     }));
     return { apps };
   }
@@ -153,7 +153,7 @@ export class ConnectedAppsController {
       throw new ForbiddenException('Use a private agent chat and approve this Google action once.');
     }
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
-    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) throw new UnauthorizedException('Connect this app and approve the required permissions first.');
+    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes, connection.disabledScopes)) throw new UnauthorizedException('Connect this app and approve the required permissions first.');
     if (expectedConnectionId && connection.connectionId !== expectedConnectionId) throw new UnauthorizedException('The connected account changed. Select the app again.');
     const approved = _commonsConfirmed === true && !!expectedConnectionId;
     return this.invocation.invokeDynamicTool(spec, inputArgs, {

@@ -191,7 +191,8 @@ function OAuthConnectContent() {
         {workspace ? <>
           You confirm each use. Google results open privately. Only share content in chat if you want it sent to the model and saved in history.{" "}
           <a href="/privacy#google-workspace" target="_blank" rel="noreferrer" className="underline">Google data and privacy</a>
-        </> : "Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history."}
+        </> : meetingAccount ? "Meeting details are private to you." :
+          "Connected data may reach your model and chat history."}
       </p>
       <div className="flex gap-2">
         <button onClick={() => router.push(returnUrl)} disabled={connecting} className={authSecondaryButtonClass}>

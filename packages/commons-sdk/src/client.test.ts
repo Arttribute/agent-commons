@@ -918,6 +918,19 @@ describe("platform parity surfaces", () => {
     );
   });
 
+  it("reads and updates owner choices without changing a provider grant", async () => {
+    const fetch = makeFetch({});
+    const oauth = makeClient(fetch).oauth;
+    const scope = "https://www.googleapis.com/auth/gmail.send";
+    await oauth.workspacePermissions();
+    await oauth.setWorkspacePermission(scope, false);
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ["http://api.test/v1/oauth/workspace-permissions", "GET"],
+      ["http://api.test/v1/oauth/workspace-permissions", "PUT"],
+    ]);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ scope, enabled: false });
+  });
+
   it("supports OAuth connection get and update", async () => {
     const getFetch = makeFetch({ connection: { connectionId: "conn-1" } });
     await makeClient(getFetch).oauth.getConnection("conn-1");

@@ -43,6 +43,21 @@ test("available scopes cover implemented actions without asking for full Drive o
     mcpTemplate.connectionType === "streamable-http" && mcpTemplate.url.startsWith("https://")));
 });
 
+test("unlinked Workspace products can start identity-only and local blocks override legacy scopes", () => {
+  const pendingScopes = [google + "gmail.send", google + "gmail.readonly"];
+  const base = { providers: [{ providerKey: "google_workspace", isActive: true, pendingScopes }],
+    connections: [], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] };
+  const gmail = buildToolCatalog(base).find(item => item.id === "google:gmail");
+  assert.equal(gmail.actionLabel, "Connect Google");
+  assert.equal(new URL(gmail.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), "openid email");
+  const account = { ...connection("gmail.modify"), disabledScopes: [google + "gmail.readonly"], coveredScopes: pendingScopes };
+  const updated = buildToolCatalog({ ...base, providers: [{ ...base.providers[0], pendingScopes: [] }], connections: [account] })
+    .find(item => item.id === "google:gmail");
+  assert.equal(canUseAction(updated, { name: "google_gmail_send_message" }), true);
+  assert.equal(canUseAction(updated, { name: "google_gmail_get_message" }), false);
+  assert.equal(canUseAction(updated, { name: "google_gmail_search_messages" }), false);
+});
+
 test("pending scopes stay out of connect links and pause actions even on older grants", () => {
   const pendingScopes = ["gmail.send", "gmail.readonly", "drive.metadata.readonly", "spreadsheets.readonly",
     "meetings.space.created", "meetings.space.readonly", "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
@@ -52,14 +67,14 @@ test("pending scopes stay out of connect links and pause actions even on older g
   });
   const gmail = items.find((i) => i.id === "google:gmail");
   assert.equal(gmail.status, "connected");
-  assert.equal(gmail.statusLabel, "Awaiting Google verification");
+  assert.equal(gmail.statusLabel, "Google linked");
   assert.equal(canUseAction(gmail, { name: "google_gmail_send_message" }), false);
   assert.equal(canUseAction(gmail, { name: "google_gmail_get_message" }), false);
   assert.equal(canUseAction({ ...gmail, grantedScopes: ["https://mail.google.com/"] },
     { name: "google_gmail_get_message" }), false);
   const drive = items.find((i) => i.id === "google:drive");
-  assert.equal(drive.connectUrl, undefined);
-  assert.equal(drive.statusLabel, "Awaiting Google verification");
+  assert.equal(new URL(drive.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), "openid email");
+  assert.equal(drive.statusLabel, "Google linked");
   const meet = items.find((i) => i.id === "google:meet");
   assert.equal(new URL(meet.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), google + "meetings.space.settings");
   assert.deepEqual(meet.pendingScopes, [google + "meetings.space.created", google + "meetings.space.readonly"]);

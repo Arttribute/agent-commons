@@ -77,6 +77,8 @@ export interface ToolCatalogItem {
   pendingScopes?: string[];
   /** Scopes actually granted on the live OAuth connection, when one exists */
   grantedScopes?: string[];
+  disabledScopes?: string[];
+  coveredScopes?: string[];
   oauthConnectionId?: string;
   connectUrl?: string;
   mcpTemplate?: McpServerTemplate;
@@ -446,6 +448,7 @@ export function buildToolCatalog(params: {
   const googleItems = googleWorkspaceSeed.map((item) => {
     const accountStatus = oauthStatus(providers, connections, GOOGLE_PROVIDER_ALIASES);
     const grants = grantedScopesFor(connections, GOOGLE_PROVIDER_ALIASES);
+    const account = oauthConnectionFor(connections, GOOGLE_PROVIDER_ALIASES);
     const legacyScopes: Record<string, string[]> = {
       "google:drive": ["drive.readonly", "drive"],
       "google:calendar": ["calendar.events", "calendar.events.readonly", "calendar.readonly", "calendar"],
@@ -458,9 +461,9 @@ export function buildToolCatalog(params: {
     const pendingScopes = item.scopes.filter((scope) => googleProvider?.pendingScopes?.includes(scope));
     const available = item.scopes.filter((scope) => !googleProvider?.pendingScopes?.includes(scope));
     const waiting = pendingScopes.length > 0 && !available.length;
-    const connectUrl = !available.length ? undefined : `/oauth/connect?provider=${encodeURIComponent(
+    const connectUrl = accountStatus === "needs_configuration" ? undefined : `/oauth/connect?provider=${encodeURIComponent(
       googleProviderKey,
-    )}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(
+    )}&scopes=${encodeURIComponent(available.length ? available.join(" ") : "openid email")}&label=${encodeURIComponent(
       item.displayName,
     )}&returnUrl=${encodeURIComponent("/studio/tools")}`;
 
@@ -480,8 +483,8 @@ export function buildToolCatalog(params: {
       categoryLabel: "Google Workspace",
       connectionMode: "oauth" as const,
       status,
-      statusLabel: waiting ? "Awaiting Google verification" : statusLabel(status),
-      actionLabel: waiting ? "View permissions" : actionLabel(status, "oauth"),
+      statusLabel: waiting ? account ? "Google linked" : "Google review" : statusLabel(status),
+      actionLabel: waiting ? account ? "Manage access" : "Connect Google" : actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
       pendingScopes,
@@ -491,6 +494,8 @@ export function buildToolCatalog(params: {
       authProviderKey: googleProviderKey,
       oauthScopes: [...item.scopes],
       grantedScopes: grants,
+      coveredScopes: account?.coveredScopes,
+      disabledScopes: account?.disabledScopes,
       oauthConnectionId: oauthConnectionFor(
         connections,
         GOOGLE_PROVIDER_ALIASES,

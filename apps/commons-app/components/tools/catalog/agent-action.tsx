@@ -5,8 +5,9 @@ import * as Alert from "@radix-ui/react-alert-dialog";
 import { Button } from "@/components/ui/button";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Ban, Check, ChevronDown, CircleCheck, Hand, Loader2 } from "lucide-react";
+import { MeetingHint } from "@/components/mcp/meeting-controls";
 import { Switch } from "@/components/ui/switch";
-import { awaitingVerification, canUseAction, effectiveActionMode, isWriteAction } from "@/lib/agent-setup";
+import { canUseAction, effectiveActionMode, isWriteAction } from "@/lib/agent-setup";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import type { Tool } from "@/types/tool";
 
@@ -34,7 +35,7 @@ export function ApprovalKey({ privateOnly }: { privateOnly?: boolean }) {
           );
         })}
       </div>
-      {privateOnly && <p>Google actions require approval each time. Only you can open the result in private chat.</p>}
+      {privateOnly && <p>Requires account access and approval each time.</p>}
     </div>
   );
 }
@@ -74,8 +75,10 @@ export function ApprovalChoice({ label, description, mode, busy, disabled, block
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3">
       <div className="min-w-0">
-        <p title={label} className="text-sm font-medium first-letter:uppercase [overflow-wrap:anywhere]">{displayName}</p>
-        {description && <p className="mt-0.5 text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
+        <div className="flex items-center gap-1">
+          <span className="min-w-0 text-sm font-medium first-letter:uppercase [overflow-wrap:anywhere]">{displayName}</span>
+          {description && <MeetingHint label={"About " + displayName}>{description}</MeetingHint>}
+        </div>
       </div>
       <Menu.Root>
         <Menu.Trigger
@@ -218,8 +221,7 @@ export function AgentAction({ item, tool, assignment, busy, disabled, onChange }
       privateOnly={privateOnly}
       busy={busy}
       disabled={disabled}
-      blocked={!canUseAction(item, tool)}
-      blockedReason={awaitingVerification(item, tool) ? "Waiting for Google verification." : undefined}
+      blocked={!privateOnly && !canUseAction(item, tool)}
       sensitive={write}
       onChange={onChange}
     />

@@ -44,6 +44,24 @@ access token or verification code into chat.
 The provider decides what your account can access. Your agent settings decide which
 of those actions an individual agent may use. They cannot grant missing provider permissions.
 
+### Google Workspace access
+
+In **Tools**, open Gmail, Calendar, Meet, Drive or Sheets. Switches under
+**Account access** save immediately, even before sign-in. **Connect Google**
+links your account. If all selected actions are in review, Google only needs
+your ID and email. **Grant access** requests selected available permissions.
+Check the account and scopes on the Google consent screen.
+
+Turning a switch off blocks that action across your agents, even when an
+older Google grant covers it. Other tools stay connected. This local choice
+does not revoke Google's grant. **Disconnect** removes the shared Workspace
+connection. You can also [manage Google access](https://myaccount.google.com/connections).
+
+You can save **Never** or **Request** for each agent. Actions in review remain
+paused until Google approves the permission. Check **Grant access** again
+after approval. Saving a choice does not give the agent access to any data.
+[How Agent Commons handles Google data](https://www.agentcommons.io/privacy#google-workspace)
+
 ## Action approvals
 
 | Setting | Icon | What happens |
@@ -179,7 +197,8 @@ You can use a meeting link in **Join or schedule** even when direct account
 access is pending. Only put that link in the private invitation field. Get
 everyone’s permission before inviting an AI participant or recording.
 
-Where **Connect** is available, choose only the actions you need. Zoom direct
+Use **Tools** to connect your account and choose permissions. Return to
+**Meetings → Zoom & Teams** to schedule or look up a meeting. Zoom direct
 access starts with internal testing. Teams needs an enabled organization
 connection and a work or school account. Your administrator may need to approve
 permissions. You can also ask Commons Copilot to open the Zoom or Teams setup.
