@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildToolCatalog } from "./catalog.ts";
+import { buildToolCatalog, setupItem } from "./catalog.ts";
 import { canUseAction } from "../agent-setup.ts";
 
 const google = "https://www.googleapis.com/auth/";
@@ -126,4 +126,32 @@ test("channel presets are private, do not contain webhook secrets, and have no b
     assert.equal(entry.connectUrl, undefined);
     assert.equal(entry.oauthScopes, undefined);
   }
+});
+
+test("old links offer the working HubSpot and Slack routes without faking permissions", () => {
+  const available = (...names) => buildToolCatalog({
+    providers: names.map(providerKey => ({ providerKey, isActive: true })),
+    connections: [], mcpServers: [], agents: [], workflows: [], staticTools: [], userTools: [],
+  });
+  const limited = available("hubspot_mcp");
+  assert.equal(setupItem(limited, "oauth:slack").id, "channel:slack");
+  assert.equal(setupItem(limited, "oauth:hubspot").id, "oauth:hubspot-mcp");
+  for (const id of ["oauth:instagram", "oauth:canva", "oauth:x", "oauth:slack", "oauth:hubspot"]) {
+    const disabled = limited.find(i => i.id === id);
+    assert.equal(disabled.status, "needs_configuration");
+    assert.notEqual(disabled.statusLabel, "Needs setup");
+    assert.equal(disabled.connectUrl, undefined);
+    assert.equal(disabled.verified, false);
+  }
+  const native = available("slack", "hubspot", "hubspot_mcp");
+  assert.equal(setupItem(native, "oauth:slack").id, "oauth:slack");
+  assert.equal(setupItem(native, "oauth:hubspot").id, "oauth:hubspot");
+  assert.equal(setupItem(available(), "oauth:hubspot").status, "needs_configuration");
+});
+
+test("Higgsfield uses only the dedicated private API connection", () => {
+  const entry = catalog().find(i => i.id === "media:higgsfield");
+  assert.equal(entry.mcpTemplate.connectionType, "higgsfield-api");
+  assert.equal(entry.connectUrl, undefined);
+  assert.equal(entry.status, "available");
 });

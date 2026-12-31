@@ -74,6 +74,39 @@ paste back into chat can reach the model.
 | HubSpot | If the separate CRM connector is enabled, choose only the listed CRM permissions you need. | The CRM connection and HubSpot MCP use separate grants. |
 | Canva | When available, connect the account with your designs. Add creation access only for new designs. | Searching your designs and creating a blank design are separate actions. |
 
+When workspace OAuth is off, the Slack setup link opens **Slack channel**.
+That option posts and replies in one channel. It cannot list channels.
+If the separate HubSpot CRM app is unavailable, choose [HubSpot MCP](/docs/guides/hubspot).
+Its actions follow the permissions you grant in HubSpot. Neither option grants
+permissions when you open the form. For Canva, design creation also gives
+Canva design content read access. Leave creation off for metadata search.
+
+## Higgsfield
+
+1. Open a private agent in Studio, choose **Tools → Higgsfield** and use a
+   dedicated key ID and secret from [Higgsfield Console](https://console.higgsfield.ai).
+   The [API uses a separate balance](https://docs.higgsfield.ai/docs/concepts/billing-and-retention).
+   Enter both values in the masked fields. Saving the keys makes no provider call.
+2. Choose **Generate image** for one Muse Image 2.0 image at 1K or **Generate
+   video** for a four-second Muse Video 2.0 clip at 720p. Enter a prompt and
+   choose landscape, portrait or square. Keep private data out of prompts.
+3. Select **Review request**. Check the model and full prompt. **Check price**
+   sends that prompt to Higgsfield for a USD estimate. You can decline after
+   checking the price. A paid submission requires approving the displayed amount.
+   Agent Commons checks it again before submitting. A changed estimate stops the request.
+4. Open the private result and keep the request ID. Choose **Check generation**,
+   enter the ID and approve the status check. If queued, wait and check again.
+   Download the finished asset promptly. The request asks Higgsfield for
+   [one hour of file retention](https://docs.higgsfield.ai/docs/enterprise/data-retention).
+   Anyone with a valid output link may be able to open it.
+5. If submission times out, check the Higgsfield Console before starting a new
+   request. A second generation can incur a second charge. Remove the connection
+   and revoke its key in Higgsfield when finished.
+
+Use **Request** or **Never** for each action. Keys, estimates and private
+results stay out of chat. A prompt typed in chat can go to the chat model.
+See the [API and SDK guide](/docs/connectors#higgsfield).
+
 ## Meetings and transcripts
 
 In **Studio**, open an agent you own, choose **Tools**, then search for a

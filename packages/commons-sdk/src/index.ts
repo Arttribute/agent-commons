@@ -120,6 +120,7 @@ export type {
   ApprovalMode,
   ConnectorApp,
   ConnectorPreview,
+  HiggsfieldInput,
   MeetingConnection,
   PendingReview,
   SocialProvider,

@@ -47,6 +47,12 @@ describe('Copilot connector setup cards', () => {
     await expect(prepareConnectorSetup(db as any, 'owner', 'slack_channel')).resolves.toMatchObject({
       setupAvailable: true, connectorSetup: { catalogId: 'channel:slack' },
     });
+    await expect(prepareConnectorSetup(db as any, 'owner', 'slack')).resolves.toMatchObject({
+      setupAvailable: true, connectorSetup: { catalogId: 'channel:slack' },
+    });
+    await expect(prepareConnectorSetup(db as any, 'owner', 'higgsfield')).resolves.toMatchObject({
+      setupAvailable: true, connectorSetup: { catalogId: 'media:higgsfield' },
+    });
     await expect(prepareConnectorSetup(db as any, 'owner', 'instagram')).resolves.toMatchObject({ setupAvailable: false });
     expect(db.query.oauthConnection.findFirst).not.toHaveBeenCalled();
   });

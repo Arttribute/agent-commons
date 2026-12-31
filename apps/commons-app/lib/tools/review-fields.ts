@@ -1,4 +1,5 @@
 const labels = new Map(Object.entries({
+  prompt: "Prompt", requestId: "Request ID", aspectRatio: "Aspect ratio",
   meetingId: "Meeting ID", offset: "Start at character",
   q: "Query", query: "Query", pageSize: "Page size", maxResults: "Max results",
   to: "To", cc: "Cc", bcc: "Bcc", subject: "Subject", body: "Body",

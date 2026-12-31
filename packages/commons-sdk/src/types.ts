@@ -1206,7 +1206,10 @@ export type MeetingConnection =
   | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
   | { provider: "recall"; apiKey: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
 
+export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9:16" } | { requestId: string };
+
 export interface ConnectorPreview {
+  generation?: { model: string };
   meeting?: { provider: "fireflies" | "recall"; botName: string };
   id: string;
   title: string;
@@ -1261,7 +1264,7 @@ export interface McpToolDefinition {
   updatedAt: string;
 }
 
-export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp" | "meeting-api";
+export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp" | "meeting-api" | "higgsfield-api";
 
 export interface McpServer {
   serverId: string;

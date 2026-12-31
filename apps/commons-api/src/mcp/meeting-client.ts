@@ -1,39 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { safeFetch } from '~/utils/safe-fetch';
+import { providerJson as request } from './provider-json';
 import { meetingAction, meetingInvite, type MeetingConnection } from './meeting-tools';
 
-const maxBytes = 8_000_000;
 const text = (v: unknown) => typeof v === 'string' ? v : '';
-
-// Never return raw provider objects, meeting URLs, errors or signed downloads.
-// Some transcripts are large. Bound decoded bytes, including chunked responses.
-async function request(url: string, headers: Record<string, string>, body?: object) {
-  const response = await safeFetch(url, {
-    method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { ...headers, Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok || Number(response.headers.get('content-length')) > maxBytes) {
-    await response.body?.cancel();
-    throw new Error('Provider unavailable');
-  }
-  if (!response.body || response.status === 204) return {};
-  const reader = response.body.getReader();
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) throw new Error('Response too large');
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
-}
 
 function recent(items: any[]) {
   const meetings = items.slice(0, 10).map(item => ({

@@ -20,6 +20,17 @@ export class ConnectedAppsController {
     return id;
   }
 
+  @Post('higgsfield-reviews')
+  higgsfieldReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args: Record<string, unknown>) {
+    return this.reviews.proposeHiggsfield(this.caller(req), agentId, actionId, args);
+  }
+
+  @Post('reviews/:id/estimate')
+  estimate(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reviews.review(this.caller(req), id, 'estimate');
+  }
+
   @Post('meeting-reviews')
   meetingReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
     @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {
@@ -32,9 +43,10 @@ export class ConnectedAppsController {
   }
 
   @Post('reviews/:id')
-  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown) {
+  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown, @Body('approvedUsd') approvedUsd?: unknown) {
     if (action !== 'approve' && action !== 'reject') throw new BadRequestException('Choose approve or reject.');
     const caller = this.caller(req);
+    if (approvedUsd !== undefined) return this.reviews.review(caller, id, action, meeting, approvedUsd);
     return meeting === undefined ? this.reviews.review(caller, id, action) : this.reviews.review(caller, id, action, meeting);
   }
 

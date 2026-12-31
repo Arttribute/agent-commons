@@ -26,8 +26,8 @@ export class CreateMcpServerDto {
   @IsOptional()
   description?: string;
 
-  @IsEnum(['stdio', 'sse', 'http', 'streamable-http', 'channel-webhook', 'hubspot-mcp', 'meeting-api'])
-  connectionType!: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api';
+  @IsEnum(['stdio', 'sse', 'http', 'streamable-http', 'channel-webhook', 'hubspot-mcp', 'meeting-api', 'higgsfield-api'])
+  connectionType!: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api' | 'higgsfield-api';
 
   @IsObject()
   connectionConfig!: {
@@ -42,6 +42,8 @@ export class CreateMcpServerDto {
     region?: string;
     connectionId?: string;
     apiKey?: string;
+    keyId?: string;
+    keySecret?: string;
   };
 
   @IsBoolean()
@@ -103,7 +105,7 @@ export interface McpServerResponseDto {
   serverId: string;
   name: string;
   description: string | null;
-  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api';
+  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api' | 'higgsfield-api';
   presetId?: string;
   connectionConfig: {
     command?: string;
@@ -203,7 +205,7 @@ export interface McpMarketplaceTemplateDto {
   logoUrl?: string;
   category: string;
   tags: string[];
-  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api';
+  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api' | 'higgsfield-api';
   configTemplate: {
     command?: string;
     args?: string[];

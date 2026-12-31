@@ -50,7 +50,7 @@ export type WorkflowPaletteKind =
 export interface McpServerTemplate {
   meetingProvider?: "recall" | "fireflies" | "otter" | "granola" | "tldv";
   credential?: "linear" | "discord" | "slack";
-  connectionType: "streamable-http" | "channel-webhook" | "meeting-api";
+  connectionType: "streamable-http" | "channel-webhook" | "meeting-api" | "higgsfield-api";
   url: string;
 }
 
@@ -64,6 +64,8 @@ export interface ToolCatalogItem {
   connectionMode: ToolConnectionMode;
   status: ToolCatalogStatus;
   statusLabel: string;
+  /** Existing deep links can open a working alternative without claiming an OAuth grant. */
+  setupVia?: "channel:slack" | "oauth:hubspot-mcp";
   actionLabel: string;
   icon: string;
   tags: string[];
@@ -308,6 +310,15 @@ const meetingTemplates = [
 ] as const;
 
 const mcpSeed = [
+  {
+    id: "media:higgsfield",
+    displayName: "Higgsfield",
+    description: "Create an image or short video from a prompt. Check the price and approve each generation using your Higgsfield API balance.",
+    docs: "https://docs.higgsfield.ai/docs/quickstart",
+    tags: ["media", "video", "image", "higgsfield", "muse"],
+    icon: "Image",
+    template: { connectionType: "higgsfield-api", url: "https://console.higgsfield.ai" },
+  },
   ...meetingTemplates.map(([provider, displayName, description, docs]) => ({
     id: `meeting:${provider}`,
     displayName, description, docs,
@@ -465,6 +476,14 @@ export function buildToolCatalog(params: {
   const oauthItems = oauthAppSeed.map((item) => {
     const social = ["oauth:x", "oauth:instagram"].includes(item.id);
     const status = oauthStatus(providers, social ? [] : connections, [...item.providerKeys]);
+    const unavailable = status === "needs_configuration";
+    const setupVia = !unavailable ? undefined : item.id === "oauth:slack" ? "channel:slack" as const :
+      item.id === "oauth:hubspot" && findProvider(providers, ["hubspot_mcp"])?.isActive ? "oauth:hubspot-mcp" as const : undefined;
+    const reason = setupVia === "channel:slack" ? "Use Slack channel" :
+      setupVia ? "Use HubSpot MCP" :
+      item.id === "oauth:instagram" ? "Instagram publishing unavailable" :
+      item.id === "oauth:x" ? "X publishing off" :
+      item.id === "oauth:canva" ? "Canva access pending" : "Provider unavailable";
     const providerKey =
       findProvider(providers, [...item.providerKeys])?.providerKey ??
       item.providerKeys[0];
@@ -491,8 +510,9 @@ export function buildToolCatalog(params: {
         ["oauth:x", "oauth:instagram"].includes(item.id) ? "Social accounts" : "OAuth Applications",
       connectionMode: "oauth" as const,
       status,
-      statusLabel: statusLabel(status),
-      actionLabel: actionLabel(status, "oauth"),
+      setupVia,
+      statusLabel: unavailable ? reason : statusLabel(status),
+      actionLabel: unavailable ? (setupVia ? reason : "View requirements") : actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
       verified: status === "connected" || status === "available",
@@ -504,7 +524,7 @@ export function buildToolCatalog(params: {
       grantedScopes: social ? [] : grantedScopesFor(connections, [...item.providerKeys]),
       oauthConnectionId: social ? undefined : oauthConnectionFor(connections, [...item.providerKeys])
         ?.connectionId,
-      connectUrl: social ? undefined : connectUrl,
+      connectUrl: social || unavailable ? undefined : connectUrl,
       tools: social ? [] : itemTools,
     };
   });
@@ -520,7 +540,7 @@ export function buildToolCatalog(params: {
       displayName: item.displayName,
       description: item.description,
       category: "mcp_api" as const,
-      categoryLabel: item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
+      categoryLabel: item.template.connectionType === "higgsfield-api" ? "Media" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
       connectionMode: "mcp" as const,
       status,
       statusLabel: statusLabel(status),
@@ -528,7 +548,7 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       verified: true,
-      sourceLabel: item.template.connectionType === "meeting-api" ? "Meeting API" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
+      sourceLabel: item.template.connectionType === "higgsfield-api" ? "Higgsfield API" : item.template.connectionType === "meeting-api" ? "Meeting API" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
       documentationUrl: item.docs,
       mcpTemplate: item.template,
     };
@@ -648,4 +668,13 @@ export function buildToolCatalog(params: {
     ...agentItems,
     ...workflowItems,
   ];
+}
+
+// Resolve only the two built-in alternatives, and never silently keep or grant permissions.
+export function setupItem(items: ToolCatalogItem[], id: string) {
+  const original = items.find(item => item.id === id);
+  if (original?.status !== "needs_configuration" || !original.setupVia) return original;
+  if (!((id === "oauth:slack" && original.setupVia === "channel:slack") ||
+        (id === "oauth:hubspot" && original.setupVia === "oauth:hubspot-mcp"))) return original;
+  return items.find(item => item.id === original.setupVia && ["available", "connected"].includes(item.status)) ?? original;
 }

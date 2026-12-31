@@ -23,7 +23,7 @@ export function reviewIds(results: unknown[]) {
   return Array.from(ids).slice(0, 10);
 }
 
-type Preview = { meeting?: { provider: "recall" | "fireflies"; botName: string }; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
+type Preview = { generation?: { model: string }; meeting?: { provider: "recall" | "fireflies"; botName: string }; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
 type Decision = "approve" | "reject";
 type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
@@ -86,6 +86,9 @@ function PendingReview({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<Receipt>();
   const [result, setResult] = useState<ReturnType<typeof privateResult>>();
   const [busy, setBusy] = useState<Decision>();
+  const [price, setPrice] = useState("");
+  const [pricing, setPricing] = useState(false);
+  const [priceError, setPriceError] = useState(false);
   const joinLink = useRef<HTMLInputElement>(null);
   const [platform, setPlatform] = useState("");
   const [consent, setConsent] = useState(false);
@@ -119,8 +122,26 @@ function PendingReview({ id }: { id: string }) {
     return () => clearTimeout(timer);
   }, [preview, busy]);
 
+  async function estimate() {
+    if (pricing || !preview?.generation || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
+    setPricing(true);
+    setPriceError(false);
+    try {
+      const response = await fetch(path + "/estimate", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!response.ok) throw new Error();
+      const { usd } = await response.json();
+      if (typeof usd !== "string" || !/^(?:0|[1-9]\d{0,5})(?:\.\d{1,12})?$/.test(usd)) throw new Error();
+      setPrice(usd);
+    } catch { setPriceError(true); }
+    finally { setPricing(false); }
+  }
+
   async function decide(action: Decision) {
     if (!preview || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
+    const generating = action === "approve" && preview.generation;
+    if (pricing || (generating && !price)) return;
     const joining = action === "approve" && preview.meeting;
     if (joining && (!consent || !platform || !joinLink.current?.value.trim())) return;
     const meeting = joining ? { url: joinLink.current?.value.trim(), consent } : undefined;
@@ -130,7 +151,7 @@ function PendingReview({ id }: { id: string }) {
     const { title } = preview;
     try {
       const response = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, meeting }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, meeting, approvedUsd: generating ? price : undefined }),
       });
       if (response.status === 404) {
         setReceipt({ title, state: "expired", message: "Review expired or already handled." });
@@ -140,12 +161,12 @@ function PendingReview({ id }: { id: string }) {
       const outcome = await response.json();
       if (action === "approve" && outcome.status === "completed") {
         if (outcome.result != null) setResult(privateResult(title, outcome.result));
-        setReceipt({ title, state: "approved", message: joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
+        setReceipt({ title, state: "approved", message: generating ? "Submitted. Save the request ID in your private result to check progress." : joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
       } else if (action === "reject" && outcome.status === "rejected") {
         setReceipt({ title, state: "declined", message: "Action declined." });
       } else throw new Error();
     } catch {
-      setReceipt({ title, state: "error", message: "Could not confirm the result. Check the app before trying again." });
+      setReceipt({ title, state: "error", message: generating ? "Couldn’t confirm generation. Check the Higgsfield Console before submitting again." : "Could not confirm the result. Check the app before trying again." });
     } finally {
       setPreview(undefined);
       setBusy(undefined);
@@ -200,6 +221,12 @@ function PendingReview({ id }: { id: string }) {
           </label>
         </div>
       )}
+      {preview.generation && (
+        <div className="mt-3 space-y-1.5 text-xs leading-5">
+          <p className="font-medium">{preview.generation.model}</p>
+          <p className="text-muted-foreground">Checking the price sends this prompt to Higgsfield. Generation uses your API balance. Download your result within one hour.</p>
+        </div>
+      )}
       {fields.length > 0 && (
         <dl className="mt-3 space-y-1.5">
           {fields.map(({ key, label, value }) => (
@@ -210,17 +237,26 @@ function PendingReview({ id }: { id: string }) {
           ))}
         </dl>
       )}
+      {preview.generation && (
+        <div className="mt-3 text-xs" aria-live="polite">
+          {price ? <span>Estimated charge <strong>USD {price}</strong>. A different estimate cancels the request.</span> :
+            <Button type="button" size="sm" variant="outline" disabled={pricing || !!busy} onClick={() => void estimate()}>
+              {pricing ? "Checking…" : "Check price"}
+            </Button>}
+          {priceError && <p role="alert" className="mt-1 text-destructive">Price unavailable. Check the key and API balance. No generation submitted.</p>}
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-t border-border pt-2.5">
         <time dateTime={preview.expiresAt} title={expiry.toLocaleString()} className="mr-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock3 aria-hidden className="size-3.5" />
           Expires {expiry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
         </time>
         <div className="flex flex-wrap justify-end gap-1.5">
-          <Button type="button" disabled={!!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
+          <Button type="button" disabled={pricing || !!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy || (!!preview.meeting && (!platform || !consent))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
-            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.meeting ? "Invite once" : "Approve once"}
+          <Button type="button" disabled={!!busy || pricing || (!!preview.generation && !price) || (!!preview.meeting && (!platform || !consent))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : preview.meeting ? "Invite once" : "Approve once"}
           </Button>
         </div>
       </div>

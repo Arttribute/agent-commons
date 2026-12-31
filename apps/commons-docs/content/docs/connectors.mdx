@@ -140,6 +140,47 @@ Channel tools use `{ text }` or `{ text, threadId }`. The actions for a Slack
 webhook labeled `updates` are `slack_post_to_updates` and
 `slack_reply_in_updates`. Discord uses the `discord_` prefix.
 
+## Higgsfield
+
+Use an authenticated owner client. Keep secrets and output URLs out of logs,
+prompts and browser storage. Use a dedicated key pair per agent. See
+[Higgsfield setup](/docs/guides/connections#higgsfield) for account and billing details.
+
+```ts
+const server = await owner.higgsfield.add(agentId, { keyId, keySecret })
+await owner.mcp.connect(server.serverId)
+const { tools } = await owner.mcp.listTools(server.serverId)
+const image = tools.find(t => t.toolName === "agc_higgsfield_image")
+if (!image || image.approvalMode !== "request") throw new Error("Check agent permissions")
+const { connectorReviewId } = await owner.higgsfield.prepare(agentId, image.mcpToolId, {
+  prompt: "A blue paper boat floating on a still pond", aspectRatio: "16:9",
+})
+const preview = await owner.reviews.preview(connectorReviewId)
+// Show the exact model and inputs privately. Wait for the owner's decision.
+```
+
+Only after permission to send the prompt for pricing, call
+`owner.higgsfield.estimate(connectorReviewId)`. Display the returned `usd`
+string and request a separate payment decision. Call
+`owner.higgsfield.generate(connectorReviewId, usd)` only on explicit approval.
+For a decline use `owner.reviews.decide(connectorReviewId, "reject")`.
+
+| Authenticated request | Body or result |
+| --- | --- |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name: "Higgsfield"`, `connectionType: "higgsfield-api"`, `isPublic: false`, `connectionConfig: { keyId, keySecret }`. Use the connect and list tools routes above. |
+| `POST /v1/connected-apps/higgsfield-reviews` | `{ agentId, actionId, args }`, with `actionId` from `mcpToolId`. Returns `connectorReviewId`. |
+| `GET /v1/connected-apps/reviews/:id` | Inspect `args`, `generation.model` for paid actions, and the ten-minute expiry. |
+| `POST /v1/connected-apps/reviews/:id/estimate` | Send `{}` to request the current price. No generation is submitted. |
+| `POST /v1/connected-apps/reviews/:id` | `{ action: "approve", approvedUsd: usd }` for generation. Rechecks price and submits once. The private result contains `requestId` and `estimatedUsd`. |
+
+`agc_higgsfield_image` and `agc_higgsfield_video` take a text `prompt` of
+up to 2,000 characters and `aspectRatio` of `16:9`, `9:16` or `1:1`.
+The server uses the review ID as the provider idempotency key. Never retry a
+payment or prepare another automatically. For `agc_higgsfield_status`, use
+a new review with `{ requestId }`. Show the preview, then call
+`owner.reviews.decide(id, "approve")` on approval without a price.
+A completed job returns `outputUrl` privately. Only Request and Never are allowed.
+
 ## Meeting actions
 
 Use the signed-in owner client from above. These connections use the private
