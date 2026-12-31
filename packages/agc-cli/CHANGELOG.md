@@ -1,5 +1,12 @@
 # @agent-commons/cli
 
+## 0.9.10
+
+### Patch Changes
+
+- Updated dependencies [0ba22dd]
+  - @agent-commons/sdk@0.32.0
+
 ## 0.9.9
 
 ### Patch Changes

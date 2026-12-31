@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.32.0
+
+### Minor Changes
+
+- 0ba22dd: Approve one presentation frame for a Recall meeting and pass optional, owner-approved presentation notes to a live voice invitation.
+
 ## 0.31.0
 
 ### Minor Changes
