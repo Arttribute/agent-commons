@@ -7,6 +7,7 @@ import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
+import { DirectMeetingControls, directApp } from "@/components/mcp/direct-meetings";
 import { GoogleMeetControls } from "@/components/mcp/google-meet";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { LocalConnectedApps } from "@/components/tools/local-connected-apps";
@@ -213,6 +214,7 @@ function CloudTools({
                         {item.id === "meeting:recall" ? <MeetingSettings agentId={agentId} template={item} /> :
                           item.mcpTemplate ? <AgentMcpSection agentId={agentId} template={item} /> :
                           item.authProviderKey === "hubspot_mcp" && connected(item) ? <AgentMcpSection agentId={agentId} template={item} /> :
+                          unavailable && directApp(item) ? <DirectMeetingControls item={item} /> :
                           unavailable ? (
                           <p className="text-xs text-muted-foreground">
                             {item.setupVia
@@ -221,7 +223,7 @@ function CloudTools({
                           </p>
                         ) : (
                           <>
-                            {connected(item) && (item.id === "google:meet" ? <GoogleMeetControls item={item} /> :
+                            {connected(item) && (directApp(item) ? <DirectMeetingControls item={item} /> : item.id === "google:meet" ? <GoogleMeetControls item={item} /> :
                               tools.length ? (
                                 <fieldset disabled={Boolean(busy)} className="min-w-0">
                                   <legend className="mb-1 text-xs text-muted-foreground">

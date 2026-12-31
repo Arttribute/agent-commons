@@ -29,6 +29,15 @@ const GOOGLE_SCOPES: Record<string, string> = {
 
 /** Plain-language text for an OAuth scope, with a readable fallback. */
 export function describeOAuthScope(scope: string) {
+  if (scope === "user:read:user") return "Identify your Zoom account";
+  if (scope === "meeting:write:meeting") return "Schedule Zoom meetings as host";
+  if (scope === "meeting:read:meeting") return "Read your Zoom meeting details";
+  if (scope === "cloud_recording:read:meeting_transcript") return "Read available Zoom meeting transcripts";
+  if (scope === "User.Read") return "Identify your Microsoft account";
+  if (scope === "offline_access") return "Refresh access while you are away";
+  if (scope === "Calendars.ReadWrite") return "Read and edit your Microsoft calendars";
+  if (scope === "OnlineMeetings.Read") return "Read details of your Teams meetings";
+  if (scope === "OnlineMeetingTranscript.Read.All") return "Read Teams transcripts you can access";
   if (scope === "channels:read") return "View public Slack channel names and IDs";
   if (scope === "chat:write") return "Post messages as the Slack bot in channels it has joined";
   if (scope === "profile:read") return "Read your Canva profile";

@@ -76,3 +76,11 @@ test("suggests room controls for smart notes and a live connection for attendanc
   assert.equal(rankApps(items, [], "Configure smart notes")[0].item.id, "google:meet");
   assert.equal(rankApps(items, [], "Join my Zoom meetings")[0].item.id, "meeting:recall");
 });
+
+test("distinguish a direct Zoom meeting from a request to attend a call", () => {
+  const items = [{ id: "oauth:zoom", displayName: "Zoom" }, { id: "oauth:teams", displayName: "Microsoft Teams" },
+    { id: "meeting:recall", displayName: "Recall.ai" }];
+  assert.equal(rankApps(items, [], "Schedule a Zoom meeting")[0].item.id, "oauth:zoom");
+  assert.equal(rankApps(items, [], "Read a Microsoft Teams transcript")[0].item.id, "oauth:teams");
+  assert.equal(rankApps(items, [], "Join my Zoom meeting")[0].item.id, "meeting:recall");
+});

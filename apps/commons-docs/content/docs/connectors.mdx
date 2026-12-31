@@ -219,6 +219,56 @@ Do not request pending scopes. Creation and history stay gated while
 is pending. Check Meet before retrying an uncertain change. Agent credentials
 cannot access these controls.
 
+## Direct Zoom and Microsoft Teams controls
+
+Use `POST /v1/connected-apps/zoom` or `POST /v1/connected-apps/teams` with
+an authenticated owner, never an agent credential. Check provider availability
+before offering [account setup](/docs/guides/connections#zoom-and-microsoft-teams).
+Zoom is limited to internal testing while publisher access is pending.
+Teams depends on a registered Microsoft Entra client and delegated consent.
+These routes call Zoom REST and Microsoft Graph directly. They do not send a
+participant into a call. Use [live meeting actions](#meeting-actions) separately.
+
+Every JSON body needs `connectionId` from the owner’s matching OAuth connection,
+`confirmed: true` after a deliberate choice, and `action`. The SDK uses
+`owner.meetings.zoom(input)` and `owner.meetings.teams(input)`. Only send
+the fields for the selected action. Keep request and response data out of
+URLs, logs, agent context and persistent chat history.
+
+| Provider and action | Additional fields | Result | Delegated permission |
+| --- | --- | --- | --- |
+| Zoom `create` | `title`, `startsAt`, `minutes` | Meeting ID and private join URL | `meeting:write:meeting` |
+| Zoom `details` | `meetingId` as 9–11 digits | Hosted meeting details and join URL | `meeting:read:meeting` |
+| Zoom `transcript` | `meetingId` | Latest available WebVTT `text` for the selected ID | `cloud_recording:read:meeting_transcript` |
+| Teams `create` | `title`, `startsAt`, `minutes` | Calendar `eventId` and private `joinUrl` | `Calendars.ReadWrite` |
+| Teams `details` | `joinUrl` | Online `meetingId` and details | `OnlineMeetings.Read` |
+| Teams `transcripts` | `meetingId` | `transcripts` with `transcriptId` and creation times | `OnlineMeetingTranscript.Read.All` |
+| Teams `transcript` | `meetingId`, `transcriptId` | WebVTT `text` | `OnlineMeetingTranscript.Read.All` |
+
+```typescript
+// The owner chooses to schedule an empty meeting. start is a future Date.
+const scheduled = await owner.meetings.zoom({
+  action: "create", connectionId: zoomConnectionId, confirmed: true,
+  title: "Project review", startsAt: start.toISOString(), minutes: 30,
+});
+
+// A separate owner action looks up one existing Teams event.
+const call = await owner.meetings.teams({
+  action: "details", connectionId: teamsConnectionId, confirmed: true,
+  joinUrl: privateTeamsLink,
+});
+```
+
+Use UTC ISO timestamps ending in `Z`, a title of 1–160 characters and a
+duration of 1–1,440 minutes. No attendees are added. Treat join links like
+passwords. Never automatically retry creation after a timeout. Check the
+provider calendar first. A missing grant or unavailable file can return 403.
+Transcripts must already exist and fit within 2 MB. Teams lists the first
+provider page. [Graph transcripts](https://learn.microsoft.com/en-us/graph/api/onlinemeeting-list-transcripts?view=graph-rest-1.0)
+require eligible calendar-backed meetings. The online meeting ID is distinct
+from the calendar event ID. [Zoom REST](https://developers.zoom.us/docs/api/meetings/)
+uses the latest instance for recurring numeric IDs.
+
 ## Meeting actions
 
 Use the signed-in owner client from above. These connections use the private

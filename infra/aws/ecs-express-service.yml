@@ -72,6 +72,16 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Inject Canva OAuth app credentials after both keys exist in the runtime secret.
+  ZoomOAuthEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Inject Zoom OAuth app credentials after both keys exist in the runtime secret.
+  TeamsOAuthEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Inject Teams OAuth app credentials after both keys exist in the runtime secret.
   InstagramOAuthEnabled:
     Type: String
     Default: "false"
@@ -225,6 +235,8 @@ Conditions:
   IsGitHubOAuthEnabled: !Equals [!Ref GitHubOAuthEnabled, "true"]
   IsSlackOAuthEnabled: !Equals [!Ref SlackOAuthEnabled, "true"]
   IsCanvaOAuthEnabled: !Equals [!Ref CanvaOAuthEnabled, "true"]
+  IsZoomOAuthEnabled: !Equals [!Ref ZoomOAuthEnabled, "true"]
+  IsTeamsOAuthEnabled: !Equals [!Ref TeamsOAuthEnabled, "true"]
   IsInstagramOAuthEnabled: !Equals [!Ref InstagramOAuthEnabled, "true"]
   IsXOAuthEnabled: !Equals [!Ref XOAuthEnabled, "true"]
   IsAnthropicModelsEnabled: !Equals [!Ref AnthropicModelsEnabled, "true"]
@@ -618,6 +630,26 @@ Resources:
             - IsCanvaOAuthEnabled
             - Name: CANVA_OAUTH_CLIENT_SECRET
               ValueFrom: !Sub "${RuntimeSecretArn}:CANVA_OAUTH_CLIENT_SECRET::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsZoomOAuthEnabled
+            - Name: ZOOM_OAUTH_CLIENT_ID
+              ValueFrom: !Sub "${RuntimeSecretArn}:ZOOM_OAUTH_CLIENT_ID::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsZoomOAuthEnabled
+            - Name: ZOOM_OAUTH_CLIENT_SECRET
+              ValueFrom: !Sub "${RuntimeSecretArn}:ZOOM_OAUTH_CLIENT_SECRET::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsTeamsOAuthEnabled
+            - Name: TEAMS_OAUTH_CLIENT_ID
+              ValueFrom: !Sub "${RuntimeSecretArn}:TEAMS_OAUTH_CLIENT_ID::"
+            - !Ref AWS::NoValue
+          - !If
+            - IsTeamsOAuthEnabled
+            - Name: TEAMS_OAUTH_CLIENT_SECRET
+              ValueFrom: !Sub "${RuntimeSecretArn}:TEAMS_OAUTH_CLIENT_SECRET::"
             - !Ref AWS::NoValue
           - !If
             - IsInstagramOAuthEnabled

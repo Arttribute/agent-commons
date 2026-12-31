@@ -242,6 +242,20 @@ const googleWorkspaceSeed = [
 
 const oauthAppSeed = [
   {
+    id: "oauth:zoom", displayName: "Zoom", icon: "Video", providerKeys: ["zoom"],
+    description: "Schedule your own meetings, view details or open a transcript privately.",
+    scopes: ["meeting:write:meeting", "meeting:read:meeting", "cloud_recording:read:meeting_transcript"],
+    docs: "https://docs.agentcommons.io/docs/guides/connections#zoom-and-microsoft-teams",
+    tags: ["zoom", "meetings", "transcript", "scheduling", "oauth"],
+  },
+  {
+    id: "oauth:teams", displayName: "Microsoft Teams", icon: "Video", providerKeys: ["teams"],
+    description: "Schedule a Teams calendar event or open a transcript with your work or school account.",
+    scopes: ["Calendars.ReadWrite", "OnlineMeetings.Read", "OnlineMeetingTranscript.Read.All"],
+    docs: "https://docs.agentcommons.io/docs/guides/connections#zoom-and-microsoft-teams",
+    tags: ["microsoft", "teams", "meetings", "transcript", "scheduling", "oauth"],
+  },
+  {
     id: "oauth:instagram",
     displayName: "Instagram",
     description: "Publish a labeled photo post from this agent’s Professional account after reviewing the caption and public JPEG URL.",
@@ -496,6 +510,8 @@ export function buildToolCatalog(params: {
       setupVia ? "Use HubSpot MCP" :
       item.id === "oauth:instagram" ? "Instagram publishing unavailable" :
       item.id === "oauth:x" ? "X publishing off" :
+      item.id === "oauth:zoom" ? "Zoom access pending" :
+      item.id === "oauth:teams" ? "Microsoft setup pending" :
       item.id === "oauth:canva" ? "Canva access pending" : "Provider unavailable";
     const providerKey =
       findProvider(providers, [...item.providerKeys])?.providerKey ??
@@ -537,7 +553,7 @@ export function buildToolCatalog(params: {
       grantedScopes: social ? [] : grantedScopesFor(connections, [...item.providerKeys]),
       oauthConnectionId: social ? undefined : oauthConnectionFor(connections, [...item.providerKeys])
         ?.connectionId,
-      connectUrl: social || unavailable ? undefined : connectUrl,
+      connectUrl: social || unavailable || ["oauth:zoom", "oauth:teams"].includes(item.id) ? undefined : connectUrl,
       tools: social ? [] : itemTools,
     };
   });

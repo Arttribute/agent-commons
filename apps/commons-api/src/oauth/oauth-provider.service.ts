@@ -139,6 +139,32 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     isPlatform: true,
   },
   {
+    providerKey: 'zoom', displayName: 'Zoom',
+    description: 'Schedule a Zoom meeting and read a selected transcript privately.',
+    authUrl: 'https://zoom.us/oauth/authorize', tokenUrl: 'https://zoom.us/oauth/token',
+    revokeUrl: 'https://zoom.us/oauth/revoke',
+    userInfoUrl: 'https://api.zoom.us/v2/users/me',
+    clientIdEnv: 'ZOOM_OAUTH_CLIENT_ID', clientSecretEnv: 'ZOOM_OAUTH_CLIENT_SECRET',
+    scopes: {
+      default: ['user:read:user'], schedule: ['meeting:write:meeting'],
+      read: ['meeting:read:meeting'], transcript: ['cloud_recording:read:meeting_transcript'],
+    },
+    authorizationParams: {}, tokenParams: {}, isPlatform: true,
+  },
+  {
+    providerKey: 'teams', displayName: 'Microsoft Teams',
+    description: 'Schedule a Teams calendar meeting and open a selected transcript privately.',
+    authUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',
+    tokenUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',
+    userInfoUrl: 'https://graph.microsoft.com/v1.0/me?$select=id,displayName',
+    clientIdEnv: 'TEAMS_OAUTH_CLIENT_ID', clientSecretEnv: 'TEAMS_OAUTH_CLIENT_SECRET',
+    scopes: {
+      default: ['User.Read', 'offline_access'], schedule: ['Calendars.ReadWrite'],
+      read: ['OnlineMeetings.Read'], transcript: ['OnlineMeetingTranscript.Read.All'],
+    },
+    authorizationParams: { prompt: 'select_account' }, tokenParams: {}, isPlatform: true,
+  },
+  {
     providerKey: 'instagram', displayName: 'Instagram',
     description: 'Publish a reviewed photo to a dedicated Instagram Professional profile.',
     authUrl: 'https://www.instagram.com/oauth/authorize', tokenUrl: 'https://api.instagram.com/oauth/access_token',

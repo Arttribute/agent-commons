@@ -141,8 +141,9 @@ function OAuthConnectContent() {
   }
 
   const Mark = accountBrand(provider.providerKey)?.icon;
-  const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
-  const workspace = identityScopes.length > 0;
+  const workspace = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey);
+  const meetingAccount = ["zoom", "teams"].includes(provider.providerKey);
+  const identityScopes = workspace ? ["openid", "email"] : meetingAccount ? provider.defaultScopes : [];
   const permissions = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes;
   const pending = permissions.some((scope) => provider.pendingScopes?.includes(scope));
   const scopes = [...identityScopes, ...permissions]
@@ -154,6 +155,7 @@ function OAuthConnectContent() {
       {Mark && <Mark size={40} className="mb-4 dark:!invert-0" />}
       <AuthTitle description={workspace
         ? "Google tools share one account. Disconnect them together in Studio → Tools."
+        : meetingAccount ? "These permissions are for your private meeting controls. You can disconnect in Studio → Tools."
         : "Choose which actions each agent can use. Disconnect at any time in Studio → Tools."}>
         Connect {toolLabel || provider.displayName}
       </AuthTitle>

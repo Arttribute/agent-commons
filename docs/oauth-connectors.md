@@ -16,6 +16,8 @@ token only into the provider request.
 | GitHub           | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/github`           | Uses a GitHub OAuth App. Its normal access token has no refresh token and is tested directly against `/user`. Native tools cover profiles, repositories, issues, and pull requests. |
 | Slack            | `SLACK_OAUTH_CLIENT_ID`, `SLACK_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/slack`            | Configure bot scopes and the redirect URL in the Slack app. Token rotation is supported.                      |
 | Canva            | `CANVA_OAUTH_CLIENT_ID`, `CANVA_OAUTH_CLIENT_SECRET`   | `/api/oauth/callback/canva`            | Enable Authorization Code with PKCE.                                                                          |
+| Zoom | `ZOOM_OAUTH_CLIENT_ID`, `ZOOM_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/zoom` | User-managed Zoom General App. Separate development and release grants. |
+| Microsoft Teams | `TEAMS_OAUTH_CLIENT_ID`, `TEAMS_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/teams` | Entra web app, organizational accounts, delegated Graph permissions. |
 | Instagram        | `INSTAGRAM_OAUTH_CLIENT_ID`, `INSTAGRAM_OAUTH_CLIENT_SECRET` | `/api/oauth/callback/instagram` | Use Instagram Login with a Professional account and reviewed content publishing access. |
 | X                | `X_OAUTH_CLIENT_ID`, `X_OAUTH_CLIENT_SECRET`           | `/api/oauth/callback/x`                | Enable OAuth 2.0 Authorization Code with PKCE and offline access.                                             |
 
@@ -272,3 +274,28 @@ provider accounts and review decisions stay out of tool output. The web app
 resolves setup controls from the signed-in catalog. Adding a connector means
 updating the API’s `copilot-connectors.ts`, the web `connector-setup.ts`
 allowlist, provider instructions and both test sets.
+
+## Direct meeting clients
+
+Use exact HTTPS callback URLs for staging and production. Store each client in
+the matching environment’s AWS runtime secret. Enable only that environment’s
+`ZOOM_OAUTH_ENABLED` or `TEAMS_OAUTH_ENABLED` CodeBuild variable after both
+fields exist. Keep production disabled until the corresponding registration
+and distribution approvals are in place. Never distribute a Zoom development
+client to outside accounts.
+
+- In Zoom Marketplace select user-managed, strict redirect validation and
+  strict subdomain checks. Require `user:read:user` and make
+  `meeting:read:meeting`, `meeting:write:meeting` and
+  `cloud_recording:read:meeting_transcript` optional. Keep recording, SDK
+  features and webhooks off. Test with the developer account first.
+- Register a Microsoft Entra Web redirect with organizational accounts.
+  Request `User.Read` and `offline_access` with PKCE. Add only delegated
+  `Calendars.ReadWrite`, `OnlineMeetings.Read` and
+  `OnlineMeetingTranscript.Read.All`. Check tenant approval and test calendar
+  meeting support with a work or school organizer before enabling production.
+  Disconnect locally and remove the consent in Microsoft when decommissioning.
+- Use a private future event with no attendees to check creation and lookup.
+  Do not enable recording for validation. Use only consented synthetic material
+  for transcript tests. Verify that absent scopes, a different connection and
+  an agent caller all fail closed.

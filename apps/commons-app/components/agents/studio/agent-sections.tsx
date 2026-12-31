@@ -57,6 +57,7 @@ import {
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { DirectMeetingControls, directApp } from "@/components/mcp/direct-meetings";
 import { GoogleMeetControls } from "@/components/mcp/google-meet";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
@@ -1108,6 +1109,8 @@ export function ToolsView({
                 <SocialAccount key={agentId + selectedItem.id} agentId={agentId} provider={selectedItem.authProviderKey!} />
               ) : selectedItem.connectionMode === "oauth" && (
                 <div className="rounded-xl border border-border bg-background p-4">
+                  {directApp(selectedItem) &&
+                    <div className="mb-4 border-b pb-4"><DirectMeetingControls item={selectedItem} /></div>}
                   {selectedItem.id === "google:meet" && selectedItem.status === "connected" &&
                     <div className="mb-4 border-b pb-4"><GoogleMeetControls key={selectedItem.oauthConnectionId} item={selectedItem} /></div>}
                   <ScopePermissions

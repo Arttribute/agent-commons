@@ -47,6 +47,10 @@ import {
   HiggsfieldInput,
   MeetingConnection,
   MeetingSource,
+  ZoomMeetingRequest,
+  ZoomMeetingResult,
+  TeamsMeetingRequest,
+  TeamsMeetingResult,
   GoogleMeetRequest,
   GoogleMeetResult,
   MeetingInvite,
@@ -1433,6 +1437,12 @@ export class CommonsClient {
   /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
   get meetings() {
     return {
+      /** Ask the owner for each operation. Keep links and transcript text private. */
+      zoom: <T extends ZoomMeetingRequest>(input: T): Promise<ZoomMeetingResult<T>> =>
+        this.request("POST", "/v1/connected-apps/zoom", input),
+      /** Calendar-backed Teams meetings on a connected work or school account. */
+      teams: <T extends TeamsMeetingRequest>(input: T): Promise<TeamsMeetingResult<T>> =>
+        this.request("POST", "/v1/connected-apps/teams", input),
       /** Direct Google Meet owner controls. Ask before each operation. Keep results private. */
       google: <T extends GoogleMeetRequest>(input: T): Promise<GoogleMeetResult<T>> =>
         this.request("POST", "/v1/connected-apps/google-meet", input),

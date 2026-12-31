@@ -105,7 +105,9 @@ export function setupDraft(text: string, streaming: boolean, legacy?: PurposeDra
 }
 
 const aliases: Record<string, RegExp> = {
-  "meeting:recall": /\b(?:recall|meetings?|google meet|zoom|teams|notetaker|transcribe)\b/i,
+  "oauth:zoom": /\bzoom\b/i,
+  "oauth:teams": /\b(?:microsoft teams|teams (?:meeting|transcript|calendar|call))\b/i,
+  "meeting:recall": /\b(?:recall|meetings?|google meet|notetaker|transcribe|join (?:a |my )?(?:zoom|teams))\b/i,
   "google:gmail": /\b(?:gmail|inbox|e-?mails?|mailbox)\b/i,
   "google:meet": /\b(?:meet settings|meet room|smart notes|automatic transcripts?|auto-transcribe)\b/i,
   "google:calendar": /\b(?:calendar|meetings?|appointments?|availability)\b/i,
@@ -126,6 +128,8 @@ export function rankApps(items: ToolCatalogItem[], recommended: string[], goal: 
     const exact = recommended.findIndex((app) => names.includes(norm(app)));
     if (exact >= 0) return exact;
     if (recommended.length) return Infinity;
+    if (item.id === "meeting:recall" && /\b(join|attend|present|participate|listen in)\b/i.test(goal) &&
+        /\b(meetings?|meet|zoom|teams|call)\b/i.test(goal)) return 90;
     const index = name ? goal.toLowerCase().indexOf(name) : -1;
     if (index >= 0) return 100 + index;
     const related = aliases[item.id]?.exec(goal);

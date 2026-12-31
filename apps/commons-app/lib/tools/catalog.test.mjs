@@ -159,3 +159,19 @@ test("Higgsfield uses only the dedicated private API connection", () => {
   assert.equal(entry.connectUrl, undefined);
   assert.equal(entry.status, "available");
 });
+
+test("direct meeting setup never requests every grant by default or mistakes a disabled account for an available one", () => {
+  for (const key of ["zoom", "teams"]) {
+    const id = "oauth:" + key;
+    const disabled = catalog().find(i => i.id === id);
+    assert.equal(disabled.status, "needs_configuration");
+    assert.match(disabled.statusLabel, /pending/);
+    const item = buildToolCatalog({
+      providers: [{ providerKey: key, isActive: true }], connections: [], staticTools: [], userTools: [],
+      mcpServers: [], agents: [], workflows: [],
+    }).find(i => i.id === id);
+    assert.equal(item.status, "available");
+    assert.equal(item.oauthScopes.length, 3);
+    assert.equal(item.connectUrl, undefined);
+  }
+});
