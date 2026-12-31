@@ -1,5 +1,12 @@
 # @agent-commons/cli
 
+## 0.9.11
+
+### Patch Changes
+
+- Updated dependencies [fde3107]
+  - @agent-commons/sdk@0.33.0
+
 ## 0.9.10
 
 ### Patch Changes
