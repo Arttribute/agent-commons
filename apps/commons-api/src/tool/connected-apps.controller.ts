@@ -20,15 +20,22 @@ export class ConnectedAppsController {
     return id;
   }
 
+  @Post('meeting-reviews')
+  meetingReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {
+    return this.reviews.proposeMeeting(this.caller(req), agentId, actionId, args ?? {});
+  }
+
   @Get('reviews/:id')
   preview(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
     return this.reviews.review(this.caller(req), id, 'preview');
   }
 
   @Post('reviews/:id')
-  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string) {
+  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown) {
     if (action !== 'approve' && action !== 'reject') throw new BadRequestException('Choose approve or reject.');
-    return this.reviews.review(this.caller(req), id, action);
+    const caller = this.caller(req);
+    return meeting === undefined ? this.reviews.review(caller, id, action) : this.reviews.review(caller, id, action, meeting);
   }
 
   @Get()

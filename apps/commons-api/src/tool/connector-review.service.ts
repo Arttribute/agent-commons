@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { EncryptionService } from '~/modules/encryption';
 import { networks, socialDraft, type Network } from '~/oauth/social-profile';
+import { meetingInvite, reservedMeetingName } from '~/mcp/meeting-tools';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
 import { agentApproval, assertWorkspaceActionAvailable, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
@@ -69,7 +70,21 @@ export class ConnectorReviewService {
     return this.pending(row.review_id);
   }
 
+  async proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
+    await this.checkAgentOwner(agentId, ownerId);
+    const actions = await this.mcp.getToolsByOwner({ ownerId: agentId, ownerType: 'agent' });
+    const tool = actions.find(t => t.mcpToolId === actionId);
+    if (!tool || tool.approvalMode !== 'request' || !reservedMeetingName(tool.toolName)) {
+      throw new ForbiddenException('Choose an available meeting action set to Request.');
+    }
+    return this.proposeMcp(ownerId, agentId, tool, args);
+  }
+
   async proposeMcp(ownerId: string, agentId: string, tool: McpToolResponseDto, args: Record<string, unknown>) {
+    if (reservedMeetingName(tool.toolName)) {
+      if (tool.approvalMode !== 'request') throw new ForbiddenException();
+      await this.mcp.meetingPreview(tool.serverId, agentId, ownerId, tool.toolName, args);
+    }
     const social = (Object.keys(networks) as Network[]).find(p => networks[p].action === tool.toolName);
     if (social) {
       if (!await this.mcp.isSocialAction(tool.serverId, agentId, social)) throw new ForbiddenException();
@@ -100,7 +115,7 @@ export class ConnectorReviewService {
     if ((agent?.ownerUserId || agent?.owner) !== ownerId) throw new ForbiddenException();
   }
 
-  async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject') {
+  async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject', meeting?: unknown) {
     const select = action === 'preview';
     const query = select ? sql`select * from connector_review` : sql`delete from connector_review`;
     const [row] = await this.db.execute<StoredReview>(sql`${query}
@@ -111,6 +126,9 @@ export class ConnectorReviewService {
 
     const { encryptedValue, iv, tag } = row.payload;
     const stored = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+    if (meeting !== undefined && (!row.mcp_tool_id || !reservedMeetingName(stored.name))) {
+      throw new BadRequestException('This review does not accept a meeting link.');
+    }
     if (row.mcp_tool_id) {
       const { agentId, serverId, name, args, schema } = stored;
       await this.checkAgentOwner(agentId, ownerId);
@@ -120,6 +138,16 @@ export class ConnectorReviewService {
           current.toolName !== name || ('description' in stored && (current.description ?? null) !== stored.description) ||
           JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
         throw new ForbiddenException('This MCP action or its permissions have changed.');
+      }
+      if (reservedMeetingName(name)) {
+        const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, name, args);
+        if (select) return { id, ...preview, args, expiresAt: row.expires_at };
+        if (preview.meeting) meetingInvite(meeting);
+        else if (meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
+        const result = await this.mcp.invokeTool({
+          serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId, meeting,
+        });
+        return { status: 'completed', result };
       }
       if (select) {
         const origin = await this.mcp.reviewDestination(serverId, agentId);

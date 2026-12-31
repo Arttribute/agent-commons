@@ -21,6 +21,16 @@ export function privateResultSummary(title: string, data: unknown): string | und
   if (!data || typeof data !== "object" || Array.isArray(data)) return;
   const result = data as Row;
   switch (title.toLowerCase()) {
+    case "recent meetings":
+      return rows(result.meetings).map(item =>
+        [text(item.title), text(item.date), text(item.status), text(item.id)].filter(Boolean).join("\n")
+      ).join("\n\n") || "No meetings found for this connection.";
+    case "join and transcribe":
+    case "leave meeting":
+      return [text(result.message), text(result.botId)].filter(Boolean).join("\n");
+    case "read transcript":
+      return [text(result.transcript) || text(result.message),
+        typeof result.nextOffset === "number" ? `Continue at character ${result.nextOffset}.` : ""].filter(Boolean).join("\n\n");
     case "gmail: search messages": {
       const count = rows(result.messages).length;
       if (!count && result.resultSizeEstimate !== 0) return;

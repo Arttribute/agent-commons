@@ -140,6 +140,58 @@ Channel tools use `{ text }` or `{ text, threadId }`. The actions for a Slack
 webhook labeled `updates` are `slack_post_to_updates` and
 `slack_reply_in_updates`. Discord uses the `discord_` prefix.
 
+## Meeting actions
+
+Use the signed-in owner client from above. These connections use the private
+agent MCP routes and fixed provider APIs. Pass credentials only in the body.
+[Choose a meeting provider](/docs/guides/connections#meetings-and-transcripts)
+and check its plan and retention settings first.
+
+```typescript
+const server = await owner.meetings.add(agentId, {
+  provider: "recall",
+  region: "us-east-1", // match the workspace that issued this key
+  apiKey: process.env.RECALL_API_KEY!,
+});
+await owner.mcp.connect(server.serverId);
+const { tools } = await owner.mcp.listTools(server.serverId);
+const join = tools.find(t => t.toolName === "agc_recall_join");
+if (!join) throw new Error("Join is unavailable");
+const pending = await owner.meetings.prepare(agentId, join.mcpToolId);
+const preview = await owner.reviews.preview(pending.connectorReviewId);
+// Show preview.account, preview.meeting, preview.args and expiry to the owner.
+```
+
+The proposal contains no meeting link. Collect the direct link privately
+from the owner only after showing the preview and obtaining per-meeting
+permission. The owner must have notified participants and obtained any
+required consent. Inside that decision handler, use
+`owner.meetings.approveInvite(reviewId, { url: joinUrl, consent: true })`.
+Reject with `owner.reviews.decide(reviewId, "reject")`. An invitation receipt
+does not guarantee admission. Never retry a join blindly.
+
+| HTTP route | Body or result |
+| --- | --- |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `provider`, `apiKey` and only for Recall, `region`. |
+| `POST /v1/mcp/servers/:serverId/connect` | Register fixed actions without reading history. Validate credentials with an approved recent list. |
+| `GET /v1/mcp/servers/:serverId/tools` | Use the returned `mcpToolId` as `actionId`. |
+| `POST /v1/connected-apps/meeting-reviews` | `{ agentId, actionId, args }` returns a `connectorReviewId`. |
+| `GET /v1/connected-apps/reviews/:id` | Preview the exact action. Join previews include `meeting.provider` and `meeting.botName`. |
+| `POST /v1/connected-apps/reviews/:id` | For a join only, send `{ action: "approve", meeting: { url, consent: true } }`. For other actions, send just `action`. |
+
+Provider IDs are `fireflies`, `otter`, `granola`, `tldv` and `recall`.
+Recall regions are `us-east-1`, `us-west-2`, `eu-central-1` and `ap-northeast-1`.
+Each action name starts with `agc_`, the provider ID and an underscore.
+Use `recent` with empty arguments, `transcript` with `{ meetingId, offset? }`,
+`join` with empty arguments for Recall or Fireflies and `leave` with
+`{ meetingId }` for Recall. The meeting ID for Recall is the bot ID.
+
+Only `request` and `never` are supported. Reviews expire after ten minutes
+and can be consumed once. Keep meeting titles, links, bot IDs, transcripts
+and provider errors out of logs and model prompts. The private result includes
+at most ten meetings or 8,000 transcript characters. For another excerpt,
+prepare a new review with the returned `nextOffset`.
+
 ## Social accounts
 
 Use `x` or `instagram` for `:provider`. Each profile belongs to one agent.

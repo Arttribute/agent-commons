@@ -1,3 +1,5 @@
+import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
+import { runMeeting } from './meeting-client';
 import { network, networks, type Network } from '~/oauth/social-profile';
 import { SocialAccountService } from '~/oauth/social-account.service';
 import { ManagedMcpService } from '~/oauth/managed-mcp.service';
@@ -56,6 +58,10 @@ export class McpToolDiscoveryService {
   }
 
   private async discover(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.connectionType === 'meeting-api') {
+      const { provider } = await this.serverService.meetingAccount(server);
+      return { tools: meetingTools(provider) };
+    }
     // Managed OAuth credentials must never enter the shared client pool.
     if (server.connectionType === 'hubspot-mcp') {
       const { ownerId, connectionId } = await this.hubspotAccount(server);
@@ -85,6 +91,9 @@ export class McpToolDiscoveryService {
       const toolsList = await this.discover(server);
       if (toolsList.tools.some(tool => Object.values(networks).some(n => n.action === tool.name))) {
         throw new BadRequestException('Reserved social action name.');
+      }
+      if (server.connectionType !== 'meeting-api' && toolsList.tools.some(t => reservedMeetingName(t.name))) {
+        throw new BadRequestException('Reserved meeting action name.');
       }
       if (server.connectionType !== 'channel-webhook' && toolsList.tools.some((tool) =>
         /^(discord|slack)_(post_to|reply_in)_/.test(tool.name))) {
@@ -273,7 +282,11 @@ export class McpToolDiscoveryService {
   async setApproval(id: string, mode: unknown) {
     const approvalMode = parseApprovalMode(mode);
     const existing = await this.getTool(id);
-    if ((await this.serverService.record(existing.serverId)).connectionType.startsWith('social-')) {
+    const { connectionType } = await this.serverService.record(existing.serverId);
+    if (connectionType === 'meeting-api' && approvalMode === 'automatic') {
+      throw new BadRequestException('Choose Request or Never for meeting actions.');
+    }
+    if (connectionType.startsWith('social-')) {
       throw new BadRequestException('Change posting permissions in the agent’s social settings.');
     }
     await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
@@ -281,7 +294,23 @@ export class McpToolDiscoveryService {
     return this.getTool(id);
   }
 
+  async meetingPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>) {
+    const server = await this.serverService.record(serverId);
+    const config = await this.serverService.meetingAccount(server);
+    if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== ownerId) {
+      throw new BadRequestException('Check the agent and meeting connection.');
+    }
+    const action = meetingAction(config.provider, name, args);
+    const titles = { join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
+    return {
+      title: titles[action], account: meetingProviders[config.provider],
+      ...(action === 'join' && { meeting: { provider: config.provider,
+        botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
+    };
+  }
+
   async invokeTool(params: {
+    meeting?: unknown;
     serverId: string;
     toolName: string;
     args: Record<string, any>;
@@ -305,7 +334,19 @@ export class McpToolDiscoveryService {
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       let result;
-      if (server.connectionType.startsWith('social-')) {
+      if (server.connectionType === 'meeting-api') {
+        const config = await this.serverService.meetingAccount(server);
+        const action = await this.db.query.mcpTool.findFirst({
+          where: t => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
+        });
+        if (params.ownerId !== config.linkedBy || params.mode !== 'request' ||
+            !action?.isActive || action.approvalMode !== 'request' || action.toolName !== params.toolName) {
+          throw new BadRequestException('Check your meeting approvals.');
+        }
+        result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting);
+      } else if (reservedMeetingName(params.toolName) || params.meeting !== undefined) {
+        throw new BadRequestException('A private meeting connection is required.');
+      } else if (server.connectionType.startsWith('social-')) {
         result = await this.socials.publish(server, params);
       } else if (server.connectionType === 'hubspot-mcp') {
         const { ownerId, connectionId } = await this.hubspotAccount(server);
@@ -381,7 +422,7 @@ export class McpToolDiscoveryService {
     promptsDiscovered: number;
   }> {
     const toolSync = await this.syncTools(serverId);
-    if ((await this.serverService.record(serverId)).connectionType === 'hubspot-mcp') {
+    if (['hubspot-mcp', 'meeting-api'].includes((await this.serverService.record(serverId)).connectionType)) {
       return { ...toolSync, resourcesDiscovered: 0, promptsDiscovered: 0 };
     }
 

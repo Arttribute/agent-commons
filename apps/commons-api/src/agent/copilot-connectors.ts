@@ -6,6 +6,11 @@ import { pendingWorkspaceScopes } from '~/oauth/connector-policy';
 // Only catalog identifiers can cross the chat boundary. The client resolves the
 // actual destination and credential form from its own authenticated catalog.
 const connectors = {
+  otter: ['meeting:otter', ''],
+  fireflies: ['meeting:fireflies', ''],
+  granola: ['meeting:granola', ''],
+  tldv: ['meeting:tldv', ''],
+  recall: ['meeting:recall', ''],
   gmail: ['google:gmail', 'google_workspace'],
   drive: ['google:drive', 'google_workspace'],
   calendar: ['google:calendar', 'google_workspace'],

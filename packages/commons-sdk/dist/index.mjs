@@ -872,6 +872,24 @@ var CommonsClient = class _CommonsClient {
       list: (options) => this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : ""))
     };
   }
+  /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
+  get meetings() {
+    return {
+      /** Save a key for one agent. Connect the returned server before requesting a review. */
+      add: (agentId, connection) => this.mcp.createServer({
+        ownerId: agentId,
+        ownerType: "agent",
+        isPublic: false,
+        name: connection.provider,
+        connectionType: "meeting-api",
+        connectionConfig: connection
+      }),
+      /** Request review without running the action. Use the action ID from mcp.listTools. */
+      prepare: (agentId, actionId, args = {}) => this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
+      approveInvite: (id2, meeting) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting })
+    };
+  }
   /** Render the preview privately. Only submit the owner's explicit decision. */
   get reviews() {
     const path = (id2) => `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`;
