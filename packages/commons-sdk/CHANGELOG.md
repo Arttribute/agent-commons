@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.38.0
+
+### Minor Changes
+
+- bdf0fd7: Open account setup in Studio, request private reviews of connected actions, and approve the selected agent’s meeting without collecting a bot ID.
+
 ## 0.37.0
 
 ### Minor Changes
