@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { OAuthConnectionService } from './oauth-connection.service';
 import { OAuthFlowService } from './oauth-flow.service';
 
-import { assertProviderDestination, hasToolScopes } from './connector-policy';
+import { assertProviderDestination, assertWorkspaceActionAvailable, hasToolScopes } from './connector-policy';
 
 @Injectable()
 export class OAuthTokenInjectionService {
@@ -43,6 +43,7 @@ export class OAuthTokenInjectionService {
     const providerKey = toolConfig.oauthProviderKey;
     if (!providerKey) throw new UnauthorizedException('Missing connector provider.');
     assertProviderDestination(providerKey, httpRequest.url);
+    assertWorkspaceActionAvailable(providerKey, toolConfig.oauthScopes);
     const connection = await this.resolveOAuthConnection({ providerKey, sessionInitiator });
     if (!connection || (expectedConnectionId && expectedConnectionId !== connection.connectionId) ||
         !hasToolScopes(connection.scopes, toolConfig.oauthScopes)) {

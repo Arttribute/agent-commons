@@ -77,7 +77,37 @@ describe('Connector boundaries', () => {
     }
   });
 
-  it('holds new unverified Workspace grants on the public site without changing sign-in or existing access', async () => {
+  it('holds pending Workspace calls before token refresh, including for previously granted accounts', async () => {
+    const old = process.env.APP_ORIGIN;
+    const pending = ['gmail.send', 'gmail.readonly', 'drive.metadata.readonly', 'spreadsheets.readonly',
+      'calendar.events.owned', 'calendar.events.owned.readonly'].map(scope => google + scope);
+    const list = google + 'calendar.calendarlist.readonly';
+    const connection = { connectionId: 'test', status: 'active', scopes: [...pending, list] };
+    const connections = { getConnectionByOwner: jest.fn().mockResolvedValue(connection), incrementUsage: jest.fn() };
+    const flow = { getFreshAccessToken: jest.fn().mockResolvedValue('synthetic') };
+    const service = new OAuthTokenInjectionService(connections as any, flow as any);
+    const inject = (oauthScopes: string[]) => service.injectOAuthToken({
+      toolConfig: { authType: 'oauth2', oauthProviderKey: 'google_workspace', oauthScopes },
+      sessionInitiator: 'alice', expectedConnectionId: 'test',
+      httpRequest: { url: 'https://www.googleapis.com/calendar/v3/users/me/calendarList', method: 'GET', headers: {} },
+    });
+    try {
+      process.env.APP_ORIGIN = 'https://www.agentcommons.io';
+      for (const scopes of [[], ...pending.map(scope => [scope]), [list, pending[0]]]) {
+        await expect(inject(scopes)).rejects.toThrow(/waiting for Google verification/);
+      }
+      expect(flow.getFreshAccessToken).not.toHaveBeenCalled();
+      expect(connections.incrementUsage).not.toHaveBeenCalled();
+      await expect(inject([list])).resolves.toHaveProperty('headers.Authorization');
+      process.env.APP_ORIGIN = 'https://staging.agentcommons.io';
+      await expect(inject([pending[0]])).resolves.toHaveProperty('headers.Authorization');
+    } finally {
+      if (old === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = old;
+    }
+  });
+
+  it('holds new unverified Workspace grants on the public site without changing sign-in or revoking grants', async () => {
     const scopes = ['openid', 'email', google + 'calendar.calendarlist.readonly', google + 'drive.metadata.readonly', google + 'gmail.send'];
     const origin = 'https://www.agentcommons.io';
     expect(pendingWorkspaceScopes('google_workspace', scopes, origin)).toEqual(scopes.slice(3));

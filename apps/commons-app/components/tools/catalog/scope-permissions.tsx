@@ -144,7 +144,7 @@ export function ScopePermissions({
   const granted = useMemo(() => new Set(item.grantedScopes ?? []), [item]);
   const pending = new Set(item.pendingScopes);
   const available = [...selected].filter((scope) => !pending.has(scope));
-  const waiting = requested.some((scope) => pending.has(scope) && !granted.has(scope));
+  const waiting = requested.some((scope) => pending.has(scope));
   const connected = item.status === "connected";
   const providerUnavailable = item.status === "needs_configuration";
   const connectionLabel = [
@@ -242,7 +242,7 @@ export function ScopePermissions({
         </p>
       )}
       {waiting && (
-        <p className="pb-2 text-xs text-muted-foreground">Some new permissions are waiting for Google verification. Existing grants still work.</p>
+        <p className="pb-2 text-xs text-muted-foreground">Actions marked “Awaiting verification” are paused, even if you already granted access.</p>
       )}
       {remotePermissions && <p className="text-xs text-muted-foreground">Choose your HubSpot account and permissions on its approval screen. Available tools follow those permissions.</p>}
       <div className="divide-y divide-border/70 rounded-xl border border-border">
@@ -254,7 +254,7 @@ export function ScopePermissions({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium">{label}</p>
-                  {!isGranted && pending.has(scope) ? (
+                  {pending.has(scope) ? (
                     <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Awaiting verification</span>
                   ) : connected && (
                     <span

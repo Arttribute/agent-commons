@@ -60,15 +60,13 @@ export async function prepareConnectorSetup(db: DatabaseService, ownerId: string
   const connection = account && await db.query.oauthConnection.findFirst({
     where: c => and(eq(c.providerId, provider.providerId), eq(c.ownerId, account),
       eq(c.ownerType, agentProfile ? 'agent' : 'user'), eq(c.status, 'active')),
-    columns: { scopes: true },
+    columns: { status: true },
   });
   const groups = (provider.scopes ?? {}) as Record<string, string[]>;
   return {
     ...setup, setupAvailable: true, accountLinked: account ? !!connection : undefined,
-    // Older grants can still work while new permissions await review.
     ...(key === 'google_workspace' && {
-      pendingPermissions: pendingWorkspaceScopes(key, Object.values(groups).flat())
-        .filter(scope => !connection || !connection.scopes?.includes(scope)),
+      pendingPermissions: pendingWorkspaceScopes(key, Object.values(groups).flat()),
     }),
   };
 }

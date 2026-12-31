@@ -16,7 +16,23 @@ describe('Copilot connector setup cards', () => {
     expect(setup).toMatchObject({ connectorSetup: { catalogId: 'oauth:github', agentId: id },
       setupAvailable: true, accountLinked: true, studioUrl: `/studio/agents/${id}?section=tools&app=oauth%3Agithub` });
     expect(JSON.stringify(setup)).not.toMatch(/private|token|authorizationUrl|connectionId/);
-    expect(db.query.oauthConnection.findFirst).toHaveBeenCalledWith(expect.objectContaining({ columns: { scopes: true } }));
+    expect(db.query.oauthConnection.findFirst).toHaveBeenCalledWith(expect.objectContaining({ columns: { status: true } }));
+  });
+  it('reports pending Google actions even on an account that previously granted them', async () => {
+    const db = fixture();
+    const old = process.env.APP_ORIGIN;
+    const scope = 'https://www.googleapis.com/auth/gmail.readonly';
+    db.query.oauthProvider.findFirst.mockResolvedValue({ isActive: true, providerId: 'id', scopes: { gmail: [scope] } });
+    db.query.oauthConnection.findFirst.mockResolvedValue({ status: 'active', scopes: [scope] });
+    try {
+      process.env.APP_ORIGIN = 'https://www.agentcommons.io';
+      await expect(prepareConnectorSetup(db as any, 'owner', 'gmail')).resolves.toMatchObject({
+        pendingPermissions: [scope], accountLinked: true,
+      });
+    } finally {
+      if (old === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = old;
+    }
   });
   it('rejects arbitrary destinations and stale agent owners before reading any grants', async () => {
     const db = fixture();

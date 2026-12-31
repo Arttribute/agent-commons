@@ -135,9 +135,18 @@ const actionScopes: Record<string, string[]> = {
   google_calendar_list_events: ["calendar.events.owned.readonly", "calendar.events.owned", "calendar.events.readonly", "calendar.readonly", "calendar.events", "calendar"],
 };
 
+export function awaitingVerification(item: ToolCatalogItem, tool: Tool) {
+  if (item.category !== "google_workspace" || !item.pendingScopes?.length) return false;
+  // The first entry is the current scope. The rest only cover older grants.
+  const primary = Object.hasOwn(actionScopes, tool.name) ? actionScopes[tool.name][0] : undefined;
+  const required = new Set(tool.apiSpec?.oauthScopes);
+  if (primary) required.add(`https://www.googleapis.com/auth/${primary}`);
+  return item.pendingScopes.some((scope) => required.has(scope));
+}
+
 export function canUseAction(item: ToolCatalogItem, tool: Tool) {
   if (item.connectionMode !== "oauth") return true;
-  if (item.status !== "connected") return false;
+  if (item.status !== "connected" || awaitingVerification(item, tool)) return false;
   if (item.authProviderKey === "hubspot_mcp") return true;
   const granted = new Set(item.grantedScopes);
   if (item.category !== "google_workspace") {
