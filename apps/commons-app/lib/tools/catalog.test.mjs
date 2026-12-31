@@ -104,6 +104,21 @@ test("Slack and Canva only offer the scopes used by the account and implemented 
   assert.deepEqual(items.find((i) => i.id === "oauth:canva").oauthScopes, ["profile:read", "design:meta:read", "design:content:write"]);
 });
 
+test("meeting setup stays distinct from remote MCP and a display name cannot spoof access", () => {
+  const inputs = { providers: [], connections: [], staticTools: [], userTools: [], agents: [], workflows: [] };
+  for (const provider of ["fireflies", "otter", "tldv", "granola", "recall"]) {
+    const id = "meeting:" + provider;
+    const server = { name: provider, status: "connected", toolsCount: 2 };
+    const item = buildToolCatalog({ ...inputs, mcpServers: [server] }).find(i => i.id === id);
+    assert.equal(item.status, "available");
+    assert.equal(item.mcpTemplate.connectionType, "meeting-api");
+    assert.equal(item.mcpTemplate.meetingProvider, provider);
+    assert.equal(item.mcpTemplate.apiKey, undefined);
+    const linked = buildToolCatalog({ ...inputs, mcpServers: [{ ...server, presetId: id }] });
+    assert.equal(linked.find(i => i.id === id).status, "connected");
+  }
+});
+
 test("channel presets are private, do not contain webhook secrets, and have no broad workspace scopes", () => {
   for (const [service, url] of [["slack", "https://hooks.slack.com"], ["discord", "https://discord.com"]]) {
     const entry = catalog().find((item) => item.id === `channel:${service}`);

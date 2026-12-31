@@ -23,7 +23,7 @@ export function reviewIds(results: unknown[]) {
   return Array.from(ids).slice(0, 10);
 }
 
-type Preview = { id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
+type Preview = { meeting?: { provider: "recall" | "fireflies"; botName: string }; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
 type Decision = "approve" | "reject";
 type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
@@ -86,6 +86,9 @@ function PendingReview({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<Receipt>();
   const [result, setResult] = useState<ReturnType<typeof privateResult>>();
   const [busy, setBusy] = useState<Decision>();
+  const joinLink = useRef<HTMLInputElement>(null);
+  const [platform, setPlatform] = useState("");
+  const [consent, setConsent] = useState(false);
   const submitted = useRef(false);
   const path = `/api/connected-apps/reviews/${id}`;
 
@@ -118,12 +121,16 @@ function PendingReview({ id }: { id: string }) {
 
   async function decide(action: Decision) {
     if (!preview || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
+    const joining = action === "approve" && preview.meeting;
+    if (joining && (!consent || !platform || !joinLink.current?.value.trim())) return;
+    const meeting = joining ? { url: joinLink.current?.value.trim(), consent } : undefined;
+    if (joinLink.current) joinLink.current.value = "";
     submitted.current = true;
     setBusy(action);
     const { title } = preview;
     try {
       const response = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, meeting }),
       });
       if (response.status === 404) {
         setReceipt({ title, state: "expired", message: "Review expired or already handled." });
@@ -133,7 +140,7 @@ function PendingReview({ id }: { id: string }) {
       const outcome = await response.json();
       if (action === "approve" && outcome.status === "completed") {
         if (outcome.result != null) setResult(privateResult(title, outcome.result));
-        setReceipt({ title, state: "approved", message: "Action completed." });
+        setReceipt({ title, state: "approved", message: joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
       } else if (action === "reject" && outcome.status === "rejected") {
         setReceipt({ title, state: "declined", message: "Action declined." });
       } else throw new Error();
@@ -162,6 +169,37 @@ function PendingReview({ id }: { id: string }) {
           {preview.account && <p className="text-xs leading-4 text-muted-foreground"><bdi>{preview.account}</bdi></p>}
         </div>
       </div>
+      {preview.meeting && (
+        <div className="mt-3 space-y-2.5">
+          <p className="text-xs text-muted-foreground">
+            {preview.meeting.provider === "recall"
+              ? <>Recall.ai will receive the meeting link and process audio as <bdi>{preview.meeting.botName}</bdi>. Transcript retention is set to 24 hours. Video is off.</>
+              : <>Fireflies will receive the link and send its notetaker. Recording, sharing and retention follow your Fireflies settings.</>}
+            {" "}Provider charges may apply. The host can refuse or remove the notetaker.
+          </p>
+          <label className="block text-sm font-medium">
+            Private join link
+            <input ref={joinLink} type="password" autoComplete="off" spellCheck={false} maxLength={3000}
+              placeholder="Google Meet, Zoom or Teams" disabled={!!busy}
+              className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-normal"
+              onChange={e => {
+                setConsent(false);
+                const url = e.target.value.trim();
+                const service = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[/?]|$)/i.test(url)
+                  ? "Google Meet" : /^https:\/\/(?:[a-z0-9-]+\.)?zoom\.(?:us|com)\/j\/\d{9,11}(?:[/?]|$)/i.test(url)
+                  ? "Zoom" : /^https:\/\/teams\.(?:microsoft|live)\.com\/(?:meet\/\d+|l\/meetup-join\/19)/i.test(url)
+                  ? "Microsoft Teams" : "";
+                setPlatform(service);
+              }} />
+          </label>
+          <p className="text-xs text-muted-foreground">{platform ? `${platform} link detected.` : "Use a direct join link, without invitation text."} The link stays out of chat.</p>
+          <label className="flex items-start gap-2 text-xs leading-5">
+            <input type="checkbox" className="mt-1" checked={consent} disabled={!!busy || !platform}
+              onChange={e => setConsent(e.target.checked)} />
+            I’m authorized to invite this notetaker. I’ve informed participants about recording and transcription and obtained the required consent.
+          </label>
+        </div>
+      )}
       {fields.length > 0 && (
         <dl className="mt-3 space-y-1.5">
           {fields.map(({ key, label, value }) => (
@@ -181,8 +219,8 @@ function PendingReview({ id }: { id: string }) {
           <Button type="button" disabled={!!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
-            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}Approve once
+          <Button type="button" disabled={!!busy || (!!preview.meeting && (!platform || !consent))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.meeting ? "Invite once" : "Approve once"}
           </Button>
         </div>
       </div>

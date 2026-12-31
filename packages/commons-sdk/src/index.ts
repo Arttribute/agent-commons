@@ -120,6 +120,7 @@ export type {
   ApprovalMode,
   ConnectorApp,
   ConnectorPreview,
+  MeetingConnection,
   PendingReview,
   SocialProvider,
   SocialProfile,

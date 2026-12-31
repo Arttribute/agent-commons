@@ -1202,7 +1202,12 @@ export interface ConnectorApp {
   tools: { name: string; readOnly: boolean; schema: unknown }[];
 }
 
+export type MeetingConnection =
+  | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
+  | { provider: "recall"; apiKey: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
+
 export interface ConnectorPreview {
+  meeting?: { provider: "fireflies" | "recall"; botName: string };
   id: string;
   title: string;
   account?: string;
@@ -1256,7 +1261,7 @@ export interface McpToolDefinition {
   updatedAt: string;
 }
 
-export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp";
+export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp" | "meeting-api";
 
 export interface McpServer {
   serverId: string;

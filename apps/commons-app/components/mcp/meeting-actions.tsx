@@ -1,0 +1,96 @@
+"use client";
+
+import { useState } from "react";
+import { FileText, History, Loader2, LogOut, Video } from "lucide-react";
+import { ConnectorReview } from "@/components/sessions/chat/connector-review";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { McpTool } from "@/types/mcp";
+
+const choices = [
+  { key: "join", label: "Join and transcribe", Icon: Video },
+  { key: "recent", label: "Recent meetings", Icon: History },
+  { key: "transcript", label: "Read transcript", Icon: FileText },
+  { key: "leave", label: "Leave meeting", Icon: LogOut },
+];
+
+export function meetingLabel(name: string) {
+  return choices.find(choice => name.endsWith("_" + choice.key))?.label ?? name;
+}
+
+export function MeetingActions({ agentId, tools }: { agentId: string; tools: McpTool[] }) {
+  const [selected, setSelected] = useState<McpTool>();
+  const [review, setReview] = useState("");
+  const [meetingId, setMeetingId] = useState("");
+  const [offset, setOffset] = useState("");
+  const [busy, setBusy] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  async function propose(tool: McpTool, args: Record<string, unknown>) {
+    if (busy) return;
+    setBusy(tool.mcpToolId);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/connected-apps/meeting-reviews", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId, actionId: tool.mcpToolId, args }),
+      });
+      if (!res.ok) throw new Error();
+      const { connectorReviewId } = await res.json();
+      if (typeof connectorReviewId !== "string" || !/^[a-f0-9-]{36}$/i.test(connectorReviewId)) throw new Error();
+      setReview(connectorReviewId);
+      setSelected(undefined);
+      setMeetingId("");
+      setOffset("");
+    } catch { setFailed(true); }
+    finally { setBusy(""); }
+  }
+
+  return (
+    <div className="space-y-2 py-2">
+      <div className="flex flex-wrap gap-1.5">
+        {choices.map(({ key, label, Icon }) => {
+          const tool = tools.find(t => t.toolName.endsWith("_" + key));
+          if (!tool) return null;
+          return (
+            <Button key={key} type="button" size="sm" variant={key === "join" ? "default" : "outline"}
+              disabled={!!busy || tool.approvalMode !== "request"} className="gap-1.5 rounded-lg text-xs"
+              onClick={() => {
+                setFailed(false);
+                if (key === "join" || key === "recent") void propose(tool, {});
+                else setSelected(tool);
+              }}>
+              {busy === tool.mcpToolId ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Icon aria-hidden className="size-3.5" />}
+              {label}
+            </Button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted-foreground">Review each action before it runs. Results open privately and stay out of the agent’s chat history.</p>
+      {review && <ConnectorReview key={review} id={review} />}
+      {selected && (
+        <div className="space-y-2 rounded-xl border bg-background p-3">
+          <label className="block text-xs font-medium">
+            {selected.toolName.startsWith("agc_recall_") ? "Bot ID" : "Meeting ID"}
+            <Input className="mt-1" value={meetingId} autoComplete="off" spellCheck={false} maxLength={160}
+              onChange={e => setMeetingId(e.target.value.trim())} placeholder="Copy the ID from Recent meetings" />
+          </label>
+          {selected.toolName.endsWith("_transcript") && (
+            <label className="block text-xs text-muted-foreground">Start at character (optional)
+              <Input type="number" min={0} max={8000000} value={offset} placeholder="0" onChange={e => setOffset(e.target.value)} />
+            </label>
+          )}
+          <div className="flex gap-2">
+            <Button type="button" size="sm" disabled={!!busy || !/^[a-z0-9_-]{1,160}$/i.test(meetingId) ||
+              (!!offset && !/^\d{1,7}$/.test(offset))}
+              onClick={() => void propose(selected, { meetingId, ...(offset && selected.toolName.endsWith("_transcript") && { offset: Number(offset) }) })}>
+              Review {meetingLabel(selected.toolName).toLowerCase()}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(undefined)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {failed && <p role="alert" className="text-xs text-destructive">Couldn’t prepare the review. Check your connection and action permissions.</p>}
+    </div>
+  );
+}

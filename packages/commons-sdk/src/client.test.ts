@@ -1144,6 +1144,20 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("keeps meeting links out of proposals and credentials out of URLs", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.add("agent", { provider: "recall", region: "us-east-1", apiKey: "example-secret" });
+    await client.meetings.prepare("agent", "join-id");
+    await client.meetings.approveInvite("review", { url: "https://meet.google.com/abc-defg-hij", consent: true });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(fetch.mock.calls.every(([url]) => !url.includes("secret") && !url.includes("meet.google"))).toBe(true);
+    expect(bodies[0]).toMatchObject({ connectionType: "meeting-api", isPublic: false,
+      connectionConfig: { provider: "recall", apiKey: "example-secret", region: "us-east-1" } });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "join-id", args: {} });
+    expect(bodies[2]).toEqual({ action: "approve", meeting: { url: "https://meet.google.com/abc-defg-hij", consent: true } });
+  });
+
   it("keeps private channel and preset credentials out of paths and scopes updates to one action", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

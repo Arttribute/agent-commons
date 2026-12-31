@@ -44,6 +44,7 @@ import {
   ApprovalMode,
   ConnectorApp,
   ConnectorPreview,
+  MeetingConnection,
   PendingReview,
   SocialProvider,
   SocialProfile,
@@ -1399,6 +1400,24 @@ export class CommonsClient {
     return {
       list: (options?: { discover?: boolean }): Promise<{ apps: ConnectorApp[] }> =>
         this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : "")),
+    };
+  }
+
+  /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
+  get meetings() {
+    return {
+      /** Save a key for one agent. Connect the returned server before requesting a review. */
+      add: (agentId: string, connection: MeetingConnection): Promise<McpServer> =>
+        this.mcp.createServer({
+          ownerId: agentId, ownerType: "agent", isPublic: false,
+          name: connection.provider, connectionType: "meeting-api", connectionConfig: connection,
+        }),
+      /** Request review without running the action. Use the action ID from mcp.listTools. */
+      prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number } = {}): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
+      approveInvite: (id: string, meeting: { url: string; consent: true }): Promise<{ status: "completed"; result: { message: string; botId?: string } }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),
     };
   }
 

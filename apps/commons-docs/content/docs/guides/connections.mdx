@@ -1,6 +1,6 @@
 ---
 title: Connect apps and set approvals
-description: Set up Google, GitHub, Slack, Discord, Linear, HubSpot, Canva and social profiles in Studio. Choose what each agent can do and review requests in chat.
+description: Set up Google, GitHub, Slack, Discord, meeting tools and social profiles in Studio. Choose what each agent can do and review requests in chat.
 ---
 
 Open **Studio**, choose your agent, then open **Tools**. For a first test, select
@@ -58,8 +58,8 @@ to forward data or change permissions. Reviews expire after ten minutes. Each
 decision uses up that request. If an operation times out, check the destination
 before trying again.
 
-Keep messages, edits and sensitive reads on **Request**. Google Workspace actions
-and public posts require review whenever enabled. The menu shows why Automatic
+Keep messages, edits and sensitive reads on **Request**. Google Workspace actions,
+meeting actions and public posts require review whenever enabled. The menu shows why Automatic
 is unavailable. Google results appear privately to the reviewer. Anything you
 paste back into chat can reach the model.
 
@@ -73,6 +73,54 @@ paste back into chat can reach the model.
 | [HubSpot MCP](/docs/guides/hubspot) | Select your portal, authorize HubSpot and choose **Add HubSpot to this agent**. | Discovery reads available tool definitions. Check every action before use. Your HubSpot permissions limit the results. |
 | HubSpot | If the separate CRM connector is enabled, choose only the listed CRM permissions you need. | The CRM connection and HubSpot MCP use separate grants. |
 | Canva | When available, connect the account with your designs. Add creation access only for new designs. | Searching your designs and creating a blank design are separate actions. |
+
+## Meetings and transcripts
+
+In **Studio**, open an agent you own, choose **Tools**, then search for a
+provider. You can also ask Commons Copilot to set up that provider for the
+agent. Add a dedicated provider API key in the private setup field. Never
+paste an API key, passcode or meeting link into a prompt.
+
+| Service | What you can do | Setup |
+| --- | --- | --- |
+| [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite an AI notetaker named for the agent, check status, leave and read a transcript. | Use a Recall workspace key and select the matching region. Choose a workspace isolated from other projects. |
+| [Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live) | Invite the Fireflies notetaker to a live call and read transcripts. | Use a Fireflies API key with access to the actions you need. Check recording, sharing and retention settings before inviting. |
+| [Otter](https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API) | List your conversations and read a transcript. | Use an Enterprise workspace with API access. |
+| [Granola](https://docs.granola.ai/introduction) | List notes and read the transcript attached to a note. | In **Connect → Personal API keys**, choose personal notes. Business and Enterprise access depends on workspace settings. |
+| [tl;dv](https://doc.tldv.io/) | Find meetings you participated in and read transcripts. | Create a key in [Personal settings](https://tldv.io/app/settings/personal-settings/api-keys). |
+
+Saving the key encrypts it for this agent. It does not test the key or read
+history. Choose **Recent meetings**, review the provider, then approve once.
+Check the plan, key, region and workspace permissions if access fails.
+A provider may charge for bots or transcription.
+
+### Invite a notetaker
+
+1. Tell the host and participants about recording, transcription and which provider will receive the meeting. Obtain the required permission before continuing. Respect organization rules and remove the notetaker if someone objects.
+2. Open **Recall.ai** or **Fireflies** in the agent’s Tools. Select **Join and transcribe** for a meeting happening now. You can also ask the agent in private chat to prepare an invitation without giving it the link.
+3. Paste a direct Google Meet, Zoom or Microsoft Teams link into the private review. Use a standard Meet code, a Zoom `/j/` link, or a Teams `/meet/` or `/l/meetup-join/` link. Check the displayed platform and provider, confirm permission, then choose **Invite once**. The provider receives the link, including any embedded join code.
+4. Confirm the host admits the notetaker. A successful invitation only confirms a request. A waiting room, sign-in policy, recording controls or a provider limit may prevent admission. Check the call before retrying. This action does not schedule recurring joins.
+5. For Recall, open **Recent meetings** for status. Use **Leave meeting** with the bot ID to request an exit. A host can remove either notetaker from the call. Disconnecting a key does not stop a bot already in a meeting.
+
+Recall requests a visible AI transcription name, an in-call notice where chat
+is available, no mixed video, and [24-hour recording retention](https://docs.recall.ai/docs/storage-and-playback)
+after processing. The host still needs to notify participants. Fireflies uses
+its own notetaker and workspace settings. Both can take time to finish processing.
+
+### Read a transcript privately
+
+Open **Recent meetings** and approve once. Choose **View private result**,
+copy the meeting ID or Recall bot ID, then choose **Read transcript** and
+approve the specific read. For long transcripts, use the next character offset
+shown at the end. Choose **Dismiss result** when done.
+
+Choose **Never** to disable an action or **Request** to review it each time.
+Automatic access is disabled. The built-in connector returns results privately
+to the owner. Text you copy into chat can reach the model and remain in history.
+Remove a saved connection in Tools and revoke the key with the provider.
+Manage recordings and transcripts already stored by the provider there.
+
+Developers can use the [meeting API and SDK](/docs/connectors#meeting-actions).
 
 ## Slack and Discord channels
 

@@ -1,3 +1,4 @@
+import { meetingConfig, meetingProviders, type MeetingConnection } from './meeting-tools';
 import { channelDestination } from './channel-webhook';
 import { EncryptionService } from '~/modules/encryption';
 import {
@@ -32,6 +33,7 @@ export class McpServerService {
   private preset(config: Record<string, any>, connectionType: string): string | undefined {
     try {
       const settings = this.transportConfig(config);
+      if (connectionType === 'meeting-api') return `meeting:${settings.provider}`;
       if (connectionType === 'hubspot-mcp') return 'oauth:hubspot-mcp';
       if (connectionType === 'channel-webhook') return `channel:${channelDestination(settings).provider}`;
       const { url } = settings;
@@ -52,6 +54,20 @@ export class McpServerService {
     return JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
   }
 
+  // A transfer must not give the new owner access to previously linked meeting accounts.
+  async meetingAccount(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.ownerType !== 'agent' || server.isPublic || server.connectionType !== 'meeting-api' ||
+        !server.connectionConfig.sealed) throw new BadRequestException('Check the private meeting connection.');
+    const current = await this.db.query.agent.findFirst({
+      where: a => eq(a.agentId, server.ownerId), columns: { ownerUserId: true, owner: true },
+    });
+    const config = this.transportConfig(server.connectionConfig) as MeetingConnection;
+    if (!config.linkedBy || (current?.ownerUserId || current?.owner) !== config.linkedBy) {
+      throw new BadRequestException('Reconnect meetings for this agent.');
+    }
+    return config;
+  }
+
   async record(serverId: string) {
     const server = await this.db.query.mcpServer.findFirst({ where: (s) => eq(s.serverId, serverId) });
     if (!server) throw new NotFoundException('MCP server not found.');
@@ -65,9 +81,23 @@ export class McpServerService {
     ownerId: string;
     ownerType: 'user' | 'agent';
     dto: CreateMcpServerDto;
+    callerId?: string;
   }): Promise<McpServerResponseDto> {
     try {
-      if (params.dto.connectionType === 'hubspot-mcp') {
+      if (params.dto.connectionType === 'meeting-api') {
+        if (params.ownerType !== 'agent' || params.dto.isPublic || !params.callerId) {
+          throw new BadRequestException('Connect meetings privately to an agent you own.');
+        }
+        const agent = await this.db.query.agent.findFirst({
+          where: a => eq(a.agentId, params.ownerId), columns: { ownerUserId: true, owner: true, name: true },
+        });
+        if (!agent || (agent.ownerUserId || agent.owner) !== params.callerId) {
+          throw new BadRequestException('Only the current agent owner can connect meetings.');
+        }
+        const config = meetingConfig(params.dto.connectionConfig ?? {}, params.callerId, agent.name);
+        params.dto = { name: meetingProviders[config.provider], connectionType: 'meeting-api',
+          connectionConfig: config, isPublic: false };
+      } else if (params.dto.connectionType === 'hubspot-mcp') {
         const connectionId = params.dto.connectionConfig?.connectionId;
         if (params.ownerType !== 'agent' || params.dto.isPublic || typeof connectionId !== 'string' ||
             !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(connectionId)) {
@@ -180,7 +210,7 @@ export class McpServerService {
   ): Promise<McpServerResponseDto> {
     try {
       const server = await this.record(serverId);
-      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
+      if (['channel-webhook', 'hubspot-mcp', 'meeting-api'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
         throw new BadRequestException('Remove this connection and add a new one to change the destination.');
       }
       if (dto.connectionConfig) {

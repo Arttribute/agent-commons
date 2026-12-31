@@ -48,8 +48,9 @@ export type WorkflowPaletteKind =
   | "human_approval";
 
 export interface McpServerTemplate {
+  meetingProvider?: "recall" | "fireflies" | "otter" | "granola" | "tldv";
   credential?: "linear" | "discord" | "slack";
-  connectionType: "streamable-http" | "channel-webhook";
+  connectionType: "streamable-http" | "channel-webhook" | "meeting-api";
   url: string;
 }
 
@@ -298,7 +299,22 @@ const oauthAppSeed = [
   },
 ] as const;
 
+const meetingTemplates = [
+  ["recall", "Recall.ai", "Invite a notetaker with your agent’s name to Google Meet, Zoom or Teams. Check status, leave or read the transcript.", "https://docs.recall.ai/docs/bot-overview"],
+  ["fireflies", "Fireflies", "Invite the Fireflies notetaker to Meet, Zoom or Teams, find recent meetings and read transcripts.", "https://docs.fireflies.ai/getting-started/introduction"],
+  ["otter", "Otter", "Find recent conversations and read transcripts with an Otter Enterprise API key.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
+  ["granola", "Granola", "Find meeting notes and read transcripts with a personal Business or Enterprise API key.", "https://docs.granola.ai/introduction"],
+  ["tldv", "tl;dv", "Find recent meetings you participated in and read individual transcripts.", "https://doc.tldv.io/"],
+] as const;
+
 const mcpSeed = [
+  ...meetingTemplates.map(([provider, displayName, description, docs]) => ({
+    id: `meeting:${provider}`,
+    displayName, description, docs,
+    tags: ["meeting", "transcript", "notes", provider, ...(["fireflies", "recall"].includes(provider) ? ["google meet", "zoom", "microsoft teams", "recording"] : [])],
+    icon: "Mic",
+    template: { connectionType: "meeting-api" as const, url: docs, meetingProvider: provider },
+  })),
   {
     id: "channel:discord",
     displayName: "Discord",
@@ -504,7 +520,7 @@ export function buildToolCatalog(params: {
       displayName: item.displayName,
       description: item.description,
       category: "mcp_api" as const,
-      categoryLabel: item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
+      categoryLabel: item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
       connectionMode: "mcp" as const,
       status,
       statusLabel: statusLabel(status),
@@ -512,7 +528,7 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       verified: true,
-      sourceLabel: item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
+      sourceLabel: item.template.connectionType === "meeting-api" ? "Meeting API" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
       documentationUrl: item.docs,
       mcpTemplate: item.template,
     };

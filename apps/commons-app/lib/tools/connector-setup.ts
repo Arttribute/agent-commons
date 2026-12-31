@@ -7,6 +7,8 @@ export const setupNames = {
   "oauth:hubspot-mcp": "HubSpot MCP", "oauth:hubspot": "HubSpot",
   "oauth:canva": "Canva", "oauth:x": "X", "oauth:instagram": "Instagram",
   "channel:discord": "Discord", "channel:slack": "Slack channel",
+  "meeting:otter": "Otter", "meeting:tldv": "tl;dv", "meeting:granola": "Granola",
+  "meeting:fireflies": "Fireflies", "meeting:recall": "Recall.ai",
   "mcp:linear": "Linear", "mcp:deepwiki": "DeepWiki",
   "mcp:cloudflare-docs": "Cloudflare Docs", "mcp:aws-knowledge": "AWS Knowledge",
   "mcp:microsoft-learn": "Microsoft Learn",
