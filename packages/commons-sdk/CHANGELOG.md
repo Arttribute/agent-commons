@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.28.0
+
+### Minor Changes
+
+- a7e6b62: Add private meeting connections for Fireflies, Recall.ai, Granola, Otter and tl;dv. Prepare a single owner review and submit the meeting link only when approving an invitation.
+
 ## 0.27.0
 
 ### Minor Changes
