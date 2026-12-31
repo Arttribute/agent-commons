@@ -184,6 +184,62 @@ ask in chat, “Present my spreadsheet in this meeting.” Choose one source.
 - **Agent browser** uses the latest captured viewport of this agent’s computer. Check its contents and freshness. To present a newer view, select it again.
 - **Image** accepts a PNG, JPEG or WebP under 12 MB. You can also use the presentation icon on a supported artifact in chat or in the computer browser.
 
+### Have your agent present without you
+
+In **Join and transcribe**, select **Present without me**. If the option
+is unavailable, sync Recall and set **Present a snapshot** and **Stop sharing**
+to **Request**. The invitation covers only the frames you choose for this call.
+
+1. Preview a slide, sheet, image or browser snapshot. Choose **Add this frame**. Repeat for each page in the order you want. Review the numbered thumbnails.
+2. Choose **After admission** to start with recording and advance every 15, 30 or 60 seconds. Sharing ends after the last frame. No live cues are processed in this mode.
+3. For spoken directions, choose **On cue** instead. Add the [workspace verification secret](https://docs.recall.ai/docs/authenticating-requests-from-recallai) from the API keys page in your Recall region. Keep it out of chat. By default, only a participant identified as a host by Recall can direct the slides. If the platform cannot confirm the host, commands are ignored. Choose **Anyone in the meeting** only when the whole group can direct the presentation.
+4. To have the agent speak, select **Live voice** and add short numbered talking points. Disclose recording, AI speech, screen sharing and transcript processing to the participants. Get permission and review any charges.
+5. Approve the frames and invitation together. You can now close Agent Commons. The meeting host must admit the bot and allow screen sharing.
+
+Select **Answer direct follow-ups** under **Live voice** to let the agent
+continue a short exchange after a named question. It is instructed to
+yield when interrupted and wait for its name again once the topic changes.
+This is a voice preference. Slide changes still require a named command
+or the timer.
+
+For an agent named Olive, say “Olive, present”, “Olive, next slide”,
+“Olive, previous slide”, “Olive, show slide two” or “Olive, stop sharing”.
+Use English and pause between commands. Speech recognition can miss cues.
+Ask “Olive, explain slide two” for a voice response using the approved notes.
+The meeting agent cannot open additional files on request.
+
+In cue mode, Agent Commons checks signed, final transcript events without
+saving the words. It stores encrypted snapshots and the verification secret
+for playback only. Schedule up to 30 days ahead. Controls expire 15 minutes
+after the requested start on free accounts and one hour after it on extended
+plans. **Stop sharing** in Agent Commons revokes the remaining queue.
+A spoken stop allows another authorized cue during that meeting.
+
+### Present from the agent’s cloud computer
+
+For a changing deck, enable the agent’s CommonOS computer, agent use and
+file access. This requires computer access on your plan. Use a dedicated,
+non-sensitive folder for each audience. In chat or a scheduled task, try
+“Prepare two public slides from the sample workbook on your own computer.
+Publish them to the meeting folder design-review. Leave out speaker notes.”
+
+In **Present without me**, choose **Use a live folder on this agent’s computer**.
+Enter `design-review` and select two slides. Verify the public content and
+who can update it. An update by anyone with write access can appear in
+the meeting without another review. Prefer fixed frames when every change
+needs a human check. To allow one billable wake, enable auto-wake in the
+computer settings first, then approve the wake in this invitation. A cold
+start can delay the first slide. Normal compute charges and idle settings
+continue to apply.
+
+The bot reads each numbered public slide from the assigned computer when
+it is due. It cannot control your laptop. The room has no direct terminal,
+browser or file access. Ask for the slide by number again to refresh it.
+A missing or invalid slide can interrupt playback. See the
+[cloud slide format](/docs/connectors#live-slides-from-the-agent-computer).
+
+### Present with manual controls
+
 **Present from your browser.** Choose **Open presentation tab**, then share
 only the tab called **Agent Commons · Presentation** using your meeting
 app’s share controls. Your controls, files and notes stay in the original

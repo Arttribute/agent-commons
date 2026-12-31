@@ -1,5 +1,6 @@
 import { higgsfieldTask, higgsfieldTools, reservedHiggsfield, runHiggsfield, estimateHiggsfield } from './higgsfield';
 import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
+import { MeetingPlaybackService } from './meeting-playback.service';
 import { MeetingDurationService } from './meeting-duration.service';
 import { runMeeting } from './meeting-client';
 import { network, networks, type Network } from '~/oauth/social-profile';
@@ -42,6 +43,7 @@ export class McpToolDiscoveryService {
     private readonly managed: ManagedMcpService,
     private readonly socials: SocialAccountService,
     private readonly duration: MeetingDurationService,
+    private readonly playback: MeetingPlaybackService,
   ) {}
 
   private async hubspotAccount(server: InferSelectModel<typeof schema.mcpServer>) {
@@ -301,6 +303,10 @@ export class McpToolDiscoveryService {
     }
     await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
       .where(eq(schema.mcpTool.mcpToolId, id));
+    if (connectionType === 'meeting-api' && approvalMode === 'never' &&
+        ['agc_recall_present', 'agc_recall_stop'].includes(existing.toolName)) {
+      await this.playback.revoke(existing.serverId);
+    }
     return this.getTool(id);
   }
 
@@ -321,7 +327,7 @@ export class McpToolDiscoveryService {
       ...(action === 'present' && { meetingShare: { agentId } }),
       ...(action === 'chat' && { meetingChat: true }),
       ...(action === 'join' && { meeting: { provider: config.provider, freeLimitMinutes: await this.meetingLimit(ownerId),
-        ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar }),
+        ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar, playback: await this.playback.allowed(serverId), cloud: await this.playback.cloud(config) }),
         botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
     };
   }
@@ -376,12 +382,28 @@ export class McpToolDiscoveryService {
         if ('provider' in config) {
           const key = meetingAction(config.provider, action.toolName, params.args);
           const limited = key === 'join' && !!(await this.meetingLimit(config.linkedBy));
+          const plan = (params.meeting as { presentation?: unknown } | undefined)?.presentation;
+          const prepared = key === 'join' && plan !== undefined
+            ? await this.playback.prepare(server.serverId, config, plan) : undefined;
+          if (config.provider === 'recall' && ['stop','cancel','leave','present'].includes(key)) {
+            if (key === 'present' && !(params.meeting as any)?.shareConsent) throw new BadRequestException('Review sharing first.');
+            // A manual takeover, cancellation or stop revokes future playback.
+            await this.playback.forget(server.serverId, params.args.meetingId);
+          }
           const started = Date.now();
           result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting, !limited);
           if (config.provider === 'recall') {
-            if (limited && 'botId' in result && typeof result.botId === 'string') {
+            if ((limited || prepared) && 'botId' in result && typeof result.botId === 'string') {
               const start = 'joinAt' in result && typeof result.joinAt === 'string' ? Date.parse(result.joinAt) : started;
-              await this.duration.track(server.serverId, result.botId, start, config);
+              if (limited) await this.duration.track(server.serverId, result.botId, start, config);
+              if (prepared) {
+                try { await prepared(result.botId, start, limited); }
+                catch {
+                  await runMeeting(config, server.serverId, start > Date.now() ? 'agc_recall_cancel' : 'agc_recall_leave',
+                    { meetingId: result.botId });
+                  throw new Error('Could not save the presentation.');
+                }
+              }
             }
             if (key === 'cancel' || key === 'leave') {
               await this.duration.forget(server.serverId, params.args.meetingId);

@@ -1494,6 +1494,8 @@ export class ComputerService {
       `Temporary resource access: ${JSON.stringify(resourceUpgradePolicy((config.metadata as any)?.resourceUpgradePolicy))}. Use requestComputerResources when a task needs larger CPU/RAM or a GPU. A pending owner approval activates nothing. Automatic access only follows the saved policy. Verify actual hardware/CUDA after the computer becomes ready. Use releaseComputerResources when finished.`,
       `Profiles included in the owner's current plan: ${allowedProfiles.join(', ') || 'none'}. Request only an included profile. A resource approval does not upgrade the subscription or override its limits.`,
       'Never encode source files in shell heredocs or long commands. writeComputerFiles is the reliable structured file-writing path.',
+      'For an owner-requested live meeting deck, use only this assigned CommonOS computer. Render the approved public content into 16:9 JPEGs. Do not use the owner’s desktop or private browser tabs.',
+      'Publish only explicitly approved material to meetings/<deck>/slide-<n>.json in the workspace. Use { "audience": "meeting", "deck": "<deck>", "slide": 1, "jpeg": "<standard base64 with no data prefix>" }. Use slide numbers 1 to 12 and lowercase deck names with numbers and hyphens. Use Python to save the final file atomically. Max 1920 x 1080 and 1,700,000 base64 characters. Never publish private speaker notes, credentials or invitation links.',
       'Always keep commands scoped to the task, avoid secrets exfiltration, and summarize created files/screenshots/results for the user.',
       'Assigned computer:',
       line,

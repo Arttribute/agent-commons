@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, Clock3, Hand, Loader2, LockKeyhole, X } from "lucide-react";
 import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
+import { MeetingPlayback, playbackApproval, type Playback } from "@/components/mcp/meeting-playback";
 import { MeetingPresenter } from "@/components/mcp/meeting-presenter";
 import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
 import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
@@ -93,6 +94,7 @@ function PendingReview({ id }: { id: string }) {
   const [pricing, setPricing] = useState(false);
   const [priceError, setPriceError] = useState(false);
   const joinLink = useRef<PrivateHandle>(null);
+  const [playback, setPlayback] = useState<Playback>();
   const [jpeg, setJpeg] = useState("");
   const [shareConsent, setShareConsent] = useState(false);
   const [briefing, setBriefing] = useState("");
@@ -108,7 +110,11 @@ function PendingReview({ id }: { id: string }) {
   const start = new Date(preview?.calendarInvite?.joinAt || localTime);
   const validTime = !scheduled || start.getTime() > Date.now() + 600_000;
   const live = preview?.meeting?.presence && presence.mode === "voice";
+  const withinWindow = !scheduled || start.getTime() <= Date.now() + 30 * 86400_000;
+  const approvedPlan = playback && playbackApproval(playback);
+  const incomplete = !!playback && (!approvedPlan || !withinWindow || !preview?.meeting?.playback);
   function resetConsent() {
+    setPlayback(current => current ? { ...current, shareConsent: false } : undefined);
     setConsent(false);
     setLiveConsent(false);
   }
@@ -137,6 +143,9 @@ function PendingReview({ id }: { id: string }) {
     if (!preview || busy) return;
     const timer = setTimeout(() => {
       if (submitted.current) return;
+      setPlayback(undefined);
+      setJpeg("");
+      setBriefing("");
       setReceipt({ title: preview.title, state: "expired", message: "Review expired." });
       setPreview(undefined);
     }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
@@ -164,15 +173,17 @@ function PendingReview({ id }: { id: string }) {
     const generating = action === "approve" && preview.generation;
     if (pricing || (generating && !price)) return;
     const joining = action === "approve" && inviting;
-    if (joining && (!validTime || !consent || !platform || !joinLink.current?.value.trim() || (live && !liveConsent))) return;
+    if (joining && (incomplete || !validTime || !consent || !platform || !joinLink.current?.value.trim() || (live && !liveConsent))) return;
     const presenting = action === "approve" && preview.meetingShare;
     if (presenting && (!jpeg || !shareConsent)) return;
     const meeting = presenting ? { jpeg, shareConsent } : joining ? { url: joinLink.current?.value.trim(), consent,
       ...(scheduled && { joinAt: start.toISOString() }), ...preview.calendarInvite,
+      ...(approvedPlan && { presentation: approvedPlan }),
       ...(live && briefing.trim() && { briefing: briefing.trim() }),
       ...presenceApproval(joining, presence, liveConsent) } : undefined;
     joinLink.current?.clear();
     setJpeg("");
+    setPlayback(undefined);
     setBriefing("");
     submitted.current = true;
     setBusy(action);
@@ -239,7 +250,7 @@ function PendingReview({ id }: { id: string }) {
       {preview.calendarInvite && preview.meeting && (
         <label className="mt-3 flex items-center gap-2 font-medium">
           <input type="checkbox" checked={include} disabled={!!busy}
-            onChange={e => { setInclude(e.target.checked); setPlatform(""); resetConsent(); }} />
+            onChange={e => { setInclude(e.target.checked); setPlatform(""); setPlayback(undefined); resetConsent(); }} />
           Include <bdi>{preview.meeting.botName.replace(/^AI transcription - /, "")}</bdi> in this event
         </label>
       )}
@@ -272,6 +283,11 @@ function PendingReview({ id }: { id: string }) {
             <MeetingPresence meeting={preview.meeting} value={presence} disabled={!!busy}
               onChange={next => { resetConsent(); setPresence(next); }} />
           )}
+          {preview.meeting.provider === "recall" && preview.meeting.playback && (
+            <MeetingPlayback meeting={preview.meeting} value={playback} disabled={!!busy} validTime={withinWindow}
+              setValue={draft => { setConsent(false); setLiveConsent(false); setPlayback(draft); }} />
+          )}
+          {preview.meeting.playback === false && <p className="text-xs text-muted-foreground">To let the agent present on its own, sync Recall and set Present a snapshot and Stop sharing to Request.</p>}
           <p className="text-xs text-muted-foreground">
             {preview.meeting.provider === "recall"
               ? <>Recall receives the link and audio for <bdi>{preview.meeting.botName}</bdi>. It keeps recordings for 24 hours without mixed video.</>
@@ -298,7 +314,7 @@ function PendingReview({ id }: { id: string }) {
             <label className="block text-xs font-medium">Presentation notes for this call (optional)
               <input type="text" disabled={!!busy} value={briefing} autoComplete="off" maxLength={900}
                 className="mt-1 block h-10 w-full rounded-lg border bg-background px-3 font-normal"
-                placeholder="One line of public facts, without links or email"
+                placeholder={playback ? "Slide 1 — the design. Slide 2 — the results." : "One line of public facts, without links or email"}
                 onChange={e => { setBriefing(e.target.value); resetConsent(); }} />
               <span className="mt-1 block font-normal text-muted-foreground">Recall and OpenAI receive these notes. Ask the agent by name to explain them. It cannot see the screen.</span>
             </label>
@@ -354,7 +370,7 @@ function PendingReview({ id }: { id: string }) {
           <Button type="button" disabled={pricing || !!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy || pricing || (!!preview.meetingShare && (!jpeg || !shareConsent)) || (!!preview.generation && !price) || (!!inviting && (!validTime || !platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+          <Button type="button" disabled={!!busy || pricing || (!!preview.meetingShare && (!jpeg || !shareConsent)) || (!!preview.generation && !price) || (!!inviting && (incomplete || !validTime || !platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
             {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : inviting ? (preview.calendarInvite ? "Create & invite" : later ? "Schedule once" : "Invite once") : preview.meetingShare ? "Share once" : preview.meetingChat ? "Send once" : "Approve once"}
           </Button>
         </div>

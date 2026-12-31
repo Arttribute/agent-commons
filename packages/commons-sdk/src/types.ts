@@ -1216,21 +1216,31 @@ export type MeetingPreferences = {
   accent?: string;
   mode: "listen" | "chat" | "voice";
   voice: "marin" | "cedar";
+  followUps?: boolean;
   role: "questions" | "recap" | "facilitator";
 };
 
+/** Explicit, per-invitation playback. Each frame is a raw base64 JPEG. */
+export type MeetingPresentation = { shareConsent: true } & (
+  | { frames: string[]; computer?: never }
+  | { frames?: never; computer: { deck: string; count: number; allowUpdates: true; wakeOnce?: true } }
+) & (
+  | { control: "auto"; seconds: 15 | 30 | 60 }
+  | { control: "host" | "room"; verificationSecret: string }
+);
+
 export type MeetingInvite = { url: string; consent: true; joinAt?: string } & (
-  | { mode?: "listen"; botName?: never; avatar?: never; background?: never; accent?: never }
-  | (MeetingCamera & { mode: "listen" | "chat"; botName: string })
-  | (MeetingCamera & { mode: "voice"; botName: string; voice: "marin" | "cedar";
-      role: "questions" | "recap" | "facilitator"; liveConsent: true; briefing?: string })
+  | { mode?: "listen"; presentation?: never; botName?: never; avatar?: never; background?: never; accent?: never }
+  | (MeetingCamera & { mode: "listen" | "chat"; presentation?: MeetingPresentation; botName: string })
+  | (MeetingCamera & { mode: "voice"; presentation?: MeetingPresentation; botName: string; voice: "marin" | "cedar";
+      role: "questions" | "recap" | "facilitator"; liveConsent: true; followUps?: boolean; briefing?: string })
 );
 
 export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9:16" } | { requestId: string };
 
 export interface ConnectorPreview {
   generation?: { model: string };
-  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; avatar?: string;
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
   meetingChat?: boolean;

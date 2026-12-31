@@ -316,6 +316,70 @@ audience. Never auto-retry a send.
 
 ### Meeting presentations
 
+For playback after the owner leaves the app, check `preview.meeting.playback`
+on a Recall invitation review. When true, display each image in order and
+offer a separate opt-in. The owner can approve a `MeetingPresentation` inside
+`meeting.presentation` on an invitation decision, including a scheduled one.
+
+```ts
+const { meeting } = preview;
+if (!meeting?.playback) throw new Error("Sync Recall and enable presentation reviews");
+await owner.meetings.approveInvite(preview.id, {
+  url: joinUrl, consent: true, botName: meeting.botName, mode: "listen",
+  presentation: { control: "auto", seconds: 30, frames: reviewedJpegs, shareConsent: true },
+});
+```
+
+Use one to twelve standard base64 JPEGs, no data prefix, totaling at most
+3,000,000 characters. Each image must meet the single-frame limits below.
+Use `control: "auto"` with `seconds` of 15, 30 or 60 for timed playback after
+recording starts. For spoken cues replace `seconds` with the workspace
+`verificationSecret` and set `control` to `"host"` or explicitly to `"room"`.
+Only that invitation authorizes these images. A new review is needed to
+add material. Playback is limited to the first 15 minutes on free accounts
+or 60 minutes on extended plans. Schedule up to 30 days in advance.
+
+Recall sends [final transcripts](https://docs.recall.ai/docs/bot-real-time-transcription)
+to `POST /v1/meeting-events/recall` only for spoken cues. The endpoint
+verifies the raw body with the [workspace signature](https://docs.recall.ai/docs/authenticating-requests-from-recallai).
+The empty acknowledgement also covers ignored requests. Keep the secret
+out of model arguments, logs, client storage and reusable preferences.
+Read [meeting controls](/docs/guides/connections#have-your-agent-present-without-you)
+for cue examples and recording disclosures.
+
+#### Live slides from the agent computer
+
+When `preview.meeting.cloud` is available, the owner can explicitly authorize
+updates from one published folder on the agent’s assigned CommonOS computer.
+Supply `computer` in place of `frames`. Check `ready` before inviting.
+Only offer `wakeOnce: true` when `autoWake` is enabled and the owner
+approves normal compute billing. Readiness is checked again during playback.
+
+```ts
+const presentation: import("@agent-commons/sdk").MeetingPresentation = {
+  shareConsent: true, control: "auto", seconds: 30,
+  computer: { deck: "design-review", count: 2, allowUpdates: true },
+};
+```
+
+A task on that computer publishes `meetings/design-review/slide-1.json`
+through `slide-2.json` relative to its workspace. A deck name starts with
+a lowercase letter or digit and uses up to 40 lowercase letters, digits
+or hyphens. Use one to twelve sequential pages. Write a temporary file
+and rename it atomically after rendering. Use the same JPEG limits as
+manual sharing. A file has exactly these four fields.
+
+```ts
+const page = { audience: "meeting", deck: "design-review", slide: 1, jpeg };
+```
+
+Anyone able to write to the folder can change what appears on the next
+read. Use only public material approved for this audience. Voice cues
+cannot supply paths or commands. `followUps: true` on a Live voice
+invitation allows immediate spoken follow-ups. It grants no file access.
+
+#### Manual sharing
+
 Refresh an existing Recall server’s actions. List its tools and locate
 `agc_recall_present` and `agc_recall_stop`. Both use `{ meetingId: botId }`
 and require separate owner reviews. The server checks bot ownership and
