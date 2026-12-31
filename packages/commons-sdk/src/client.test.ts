@@ -1160,6 +1160,24 @@ describe("Connector permissions and social accounts", () => {
     expect(bodies[3]).toEqual({ action: "approve", approvedUsd: "0.03" });
   });
 
+  it("separates individual asset permissions from the live invitation", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const allow = { agentId: "my agent", label: "Forecast", duration: "day", firstPage: 2, lastPage: 6 } as const;
+    await client.meetings.assetPermissions("my item");
+    await client.meetings.allowAsset("my item", allow);
+    await client.meetings.library("my agent");
+    await client.meetings.revokeAsset("my item", "grant");
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", mode: "listen", consent: true,
+      botName: "AI transcription - Olive", presentation: { library: true, control: "host", shareConsent: true } } as const;
+    await client.meetings.approveInvite("review", meeting);
+    expect(fetch.mock.calls[0][0]).toContain("/meeting-assets/my%20item");
+    expect(fetch.mock.calls[2][0]).toContain("/meeting-library/my%20agent");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...allow, action: "allow" });
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ action: "revoke", grantId: "grant" });
+    expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({ action: "approve", meeting });
+  });
+
   it("scopes preferences to the owner’s agent and sends future times only at approval", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

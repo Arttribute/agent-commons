@@ -6,6 +6,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { EncryptionService } from '~/modules/encryption';
 import { safeFetch } from '~/utils/safe-fetch';
+import { assetPermissions, meetingAssets } from './meeting-library';
+import { libraryCue } from './meeting-library-cues';
 import { meetingCue, presentationPlan } from './meeting-cues';
 import { MeetingPlaybackService } from './meeting-playback.service';
 import { runMeeting } from './meeting-client';
@@ -15,6 +17,8 @@ jest.mock('~/utils/safe-fetch', () => ({ safeFetch: jest.fn() }));
 const http = safeFetch as jest.Mock;
 const id = randomUUID();
 const server = randomUUID();
+const agentId = randomUUID();
+const itemId = randomUUID();
 const config = { agentId: 'agent', ...meetingConfig({ provider: 'recall', apiKey: 'synthetic', region: 'us-east-1' }, 'owner', 'Olive') };
 const secret = 'whsec_' + randomBytes(32).toString('base64');
 const utterance = (text: string, time = 1, host = true) => ({
@@ -29,6 +33,8 @@ describe('One-meeting playback', () => {
   jest.setTimeout(30_000);
   let pg: PGlite;
   let playback: MeetingPlaybackService;
+  let database: any;
+  const files = { meetingSource: jest.fn() };
   let another: MeetingPlaybackService;
   const frames: string[] = [];
   const key = process.env.TOOL_KEY_ENCRYPTION_MASTER;
@@ -54,15 +60,24 @@ describe('One-meeting playback', () => {
       frames.push((await sharp({ create: { width: 160, height: 90, channels: 3, background } }).jpeg().toBuffer()).toString('base64'));
     }
     pg = new PGlite();
-    await pg.exec(`create table mcp_server(server_id uuid primary key);
+    await pg.exec(`create table agent(agent_id text primary key,owner_user_id text,owner text);
+      insert into agent values ('${agentId}','owner',null);
+      create table library_item(item_id uuid primary key,owner_user_id text,kind text,sha256 text,
+        size_bytes integer,status text,deleted_at timestamptz,name text);
+      create table library_blob(item_id uuid,storage_provider text,role text,mime_type text);
+      insert into library_blob values ('${itemId}','s3','presentation_slide_image','image/png');
+      insert into library_item values ('${itemId}','owner','presentation','v1',120,'ready',null,'Demo.pptx');
+      create table mcp_server(server_id uuid primary key);
       insert into mcp_server values ('${server}');
       create table mcp_tool(server_id uuid,tool_name text,is_active boolean,approval_mode text);
       insert into mcp_tool values ('${server}','agc_recall_present',true,'request'),('${server}','agc_recall_stop',true,'request');`);
     await pg.exec(readFileSync(join(process.cwd(), 'migrations/versioned/064_meeting_presentation.sql'), 'utf8'));
+    await pg.exec(readFileSync(join(process.cwd(), 'migrations/versioned/065_meeting_asset.sql'), 'utf8'));
     const sql = drizzle(pg);
     const db = { execute: async (query: any) => (await sql.execute(query)).rows };
+    database = db;
     const servers = { record: async () => ({ status: 'connected' }), meetingAccount: async () => config };
-    const replica = () => new MeetingPlaybackService(db as any, new EncryptionService(), servers as any, computers as any);
+    const replica = () => new MeetingPlaybackService(db as any, new EncryptionService(), servers as any, computers as any, files);
     playback = replica();
     another = replica();
   });
@@ -73,6 +88,9 @@ describe('One-meeting playback', () => {
   });
   beforeEach(async () => {
     await pg.exec("delete from meeting_presentation;update mcp_tool set approval_mode='request'");
+    await pg.exec("delete from meeting_asset; update library_item set sha256='v1',deleted_at=null;update agent set owner_user_id='owner'");
+    config.agentId = 'agent';
+    files.meetingSource.mockReset().mockResolvedValue({ kind: 'image', bytes: Buffer.from(frames[0], 'base64'), count: 3 });
     status = 'in_call_recording';
     http.mockReset().mockImplementation(async () => Response.json({
       id, metadata: { agent_commons: server }, status_changes: [{ code: status }],
@@ -86,12 +104,77 @@ describe('One-meeting playback', () => {
       'webhook-signature': options.unsigned ? 'v1,invalid' : 'v1,' + sig }, raw, body);
     // Serialize with the detached worker by waiting for the claimed update.
     for (let i = 0; i < 150; i++) {
-      const row = (await pg.query('select 1 from meeting_presentation where run_at is not null')).rows;
+      const row = (await pg.query('select 1 from meeting_presentation where run_at <= now() or lease_until is not null')).rows;
       if (!row.length) return;
       await new Promise(r => setTimeout(r, 10));
     }
     throw Error('Playback did not settle');
   };
+  const allow = { action: 'allow', agentId, label: 'Q1 Forecast', duration: 'day', firstPage: 2, lastPage: 3 };
+  const library = { library: true, control: 'host', shareConsent: true };
+  it('scopes presentation independently to the owner, agent, version, range and expiry', async () => {
+    for (const input of [{ agentId: randomUUID() }, { firstPage: 4 }, { lastPage: 101 }, { duration: 'month' },
+      { label: 'https://private' }, { permission: 'read' }]) {
+      await expect(assetPermissions(database, 'owner', itemId, { ...allow, ...input })).rejects.toThrow();
+    }
+    await expect(assetPermissions(database, 'another', itemId, allow)).rejects.toThrow();
+    const result = await assetPermissions(database, 'owner', itemId, allow);
+    expect(result.assets).toHaveLength(1);
+    expect(result.assets[0]).not.toHaveProperty('version');
+    expect(await meetingAssets(database, 'owner', randomUUID())).toHaveLength(0);
+    expect(await meetingAssets(database, 'other', agentId)).toHaveLength(0);
+    await pg.exec("update library_item set sha256='v2'");
+    expect(await meetingAssets(database, 'owner', agentId)).toHaveLength(0);
+    await pg.exec("update library_item set sha256='v1';update agent set owner_user_id='new'");
+    expect(await meetingAssets(database, 'owner', agentId)).toHaveLength(0);
+    await pg.exec("update agent set owner_user_id='owner';update meeting_asset set expires_at=now()");
+    expect(await meetingAssets(database, 'owner', agentId)).toHaveLength(0);
+  });
+  it('selects an authorized file at request time and stops when revoked, even with no new speech', async () => {
+    config.agentId = agentId;
+    for (const options of [{}, { verificationSecret: secret, frames }, { control: 'room', verificationSecret: secret }]) {
+      await expect(playback.prepare(server, config, { ...library, ...options })).rejects.toThrow();
+    }
+    await (await playback.prepare(server, { ...config, verificationSecret: secret }, library))(id, Date.now(), true);
+    await event(spoken('Olive, show the forecast'));
+    expect(files.meetingSource).not.toHaveBeenCalled();
+    const { assets } = await assetPermissions(database, 'owner', itemId, allow);
+    const ambiguous = [...assets, { ...assets[0], label: 'Q2 Forecast' }];
+    expect(libraryCue(config.botName, utterance('Olive, show the forecast'), ambiguous, null, -1)).toBeUndefined();
+    for (const text of ['Olive, do not show the forecast','Olive, show page one of the forecast',
+      'Olive, show the forecast and our payroll','show the forecast','Olive, show the private report']) {
+      expect(libraryCue(config.botName, utterance(text), assets, null, -1)).toBeUndefined();
+    }
+    await event(spoken('Olive, show the forecast', 4, false));
+    await event(spoken('Olive, show the forecast', 5), { unsigned: true });
+    expect(files.meetingSource).not.toHaveBeenCalled();
+    await event(spoken('Olive, can you walk us through the Q one forecast deck?', 6));
+    expect(files.meetingSource).toHaveBeenCalledWith(itemId, 'owner', 'v1', 2);
+    expect(calls('POST')).toHaveLength(1);
+    expect(JSON.stringify(calls('POST'))).not.toContain(itemId);
+    expect((await pg.query('select walk,shown from meeting_presentation')).rows[0]).toEqual({ walk: true, shown: 1 });
+    await event(spoken('Olive, next slide', 7));
+    expect(files.meetingSource).toHaveBeenLastCalledWith(itemId, 'owner', 'v1', 3);
+    await event(spoken('Olive, next slide', 8));
+    expect(calls('POST')).toHaveLength(2);
+    await assetPermissions(database, 'owner', itemId, { action: 'revoke', grantId: assets[0].grantId });
+    await playback.sweep();
+    expect(calls('DELETE')).toHaveLength(1);
+    await event(spoken('Olive, show the deck', 9));
+    expect(files.meetingSource).toHaveBeenCalledTimes(2);
+  });
+  it('drops an in-flight frame after revocation', async () => {
+    config.agentId = agentId;
+    await assetPermissions(database, 'owner', itemId, allow);
+    await (await playback.prepare(server, config, { ...library, verificationSecret: secret }))(id, Date.now(), true);
+    files.meetingSource.mockImplementationOnce(async () => {
+      await pg.exec('delete from meeting_asset');
+      return { kind: 'image', bytes: Buffer.from(frames[0], 'base64'), count: 3 };
+    });
+    await event(spoken('Olive, show the deck', 9));
+    expect(files.meetingSource).toHaveBeenCalledTimes(1);
+    expect(calls('POST')).toHaveLength(0);
+  });
   it('requires one bounded, explicit approval, without arbitrary files, commands or secrets in the bot payload', async () => {
     for (const invalid of [{ shareConsent: false }, { url: 'private' }, { frames: [] }, { frames: Array(13).fill(frames[0]) },
       { verificationSecret: 'test' }, { seconds: 10 }, { control: 'hostile' }]) {
@@ -136,6 +219,9 @@ describe('One-meeting playback', () => {
     status = 'in_waiting_room';
     await playback.sweep();
     expect(calls('POST')).toHaveLength(0);
+    await pg.exec("delete from meeting_asset; update library_item set sha256='v1',deleted_at=null;update agent set owner_user_id='owner'");
+    config.agentId = 'agent';
+    files.meetingSource.mockReset().mockResolvedValue({ kind: 'image', bytes: Buffer.from(frames[0], 'base64'), count: 3 });
     status = 'in_call_recording';
     for (let i = 0; i < 3; i++) {
       await pg.exec('update meeting_presentation set run_at=now()');

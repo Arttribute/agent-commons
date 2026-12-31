@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Presentation, ScreenShareOff, CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
+import { MeetingHint } from "./meeting-controls";
+import { MoreHorizontal, Presentation, ScreenShareOff, CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
 import { ConnectorReview } from "@/components/sessions/chat/connector-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ export function meetingLabel(name: string) {
 }
 
 export function MeetingActions({ agentId, tools }: { agentId: string; tools: McpTool[] }) {
+  const [expand, toggle] = useState(false);
   const [selected, setSelected] = useState<McpTool>();
   const [review, setReview] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -58,7 +60,7 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
       <div className="flex flex-wrap gap-1.5">
         {choices.map(({ key, label, Icon }) => {
           const tool = tools.find(t => t.toolName.endsWith("_" + key));
-          if (!tool) return null;
+          if (!tool || (tools.length > 3 && !expand && key !== "join" && key !== "recent")) return null;
           return (
             <Button key={key} type="button" size="sm" variant={key === "join" ? "default" : "outline"}
               disabled={!!busy || tool.approvalMode !== "request"} className="gap-1.5 rounded-lg text-xs"
@@ -75,8 +77,9 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
             </Button>
           );
         })}
+        {tools.length > 3 && <Button type="button" variant="ghost" size="sm" aria-expanded={expand} aria-label="More meeting actions" onClick={() => toggle(!expand)}><MoreHorizontal className="size-4" /></Button>}
+        {expand && <MeetingHint label="About meeting actions">Review each action before it runs. Results stay out of the agent’s chat history.</MeetingHint>}
       </div>
-      <p className="text-xs text-muted-foreground">Review each action before it runs. Results open privately and stay out of the agent’s chat history.</p>
       {review && <ConnectorReview key={review} id={review} />}
       {selected && (
         <div className="space-y-2 rounded-xl border bg-background p-3">

@@ -1,3 +1,4 @@
+import { FilesModule } from '~/files/files.module';
 import { ComputerModule } from '~/computer/computer.module';
 import { MeetingPlaybackService } from './meeting-playback.service';
 import { MeetingEventsController } from './meeting-events.controller';
@@ -14,7 +15,7 @@ import { McpToolController } from './mcp-tool.controller';
 import { McpOwnerGuard } from './mcp-owner.guard';
 
 @Module({
-  imports: [DatabaseModule, OAuthModule, BillingModule, ComputerModule],
+  imports: [DatabaseModule, OAuthModule, BillingModule, ComputerModule, FilesModule],
   controllers: [McpServerController, McpToolController, MeetingEventsController],
   providers: [
     MeetingDurationService,

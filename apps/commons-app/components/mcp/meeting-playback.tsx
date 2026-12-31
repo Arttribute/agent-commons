@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AudioLines, Play, Plus, Presentation, X } from "lucide-react";
+import { MeetingSwitch, MeetingHint } from "./meeting-controls";
 import { PrivateInput } from "@/components/ui/private-input";
 import { Button } from "@/components/ui/button";
 import { MeetingPresenter } from "./meeting-presenter";
@@ -9,6 +10,8 @@ import type { MeetingPreview } from "./meeting-presence";
 
 export type Playback = {
   frames: string[];
+  library?: true;
+  savedSecret?: boolean;
   computer?: { deck: string; count: number; wakeOnce: boolean };
   control: "auto" | "host" | "room";
   seconds: 15 | 30 | 60;
@@ -16,7 +19,18 @@ export type Playback = {
   shareConsent: boolean;
 };
 
+export function libraryPlayback(meeting: MeetingPreview): Playback {
+  return { frames: [], control: "host", seconds: 30, shareConsent: false, library: true,
+    savedSecret: !!meeting.verifiedCues, verificationSecret: "" };
+}
+
 export function playbackApproval(draft: Playback) {
+  if (draft.library) {
+    if (!draft.shareConsent || draft.control !== "host" || (!draft.savedSecret &&
+        !/^whsec_[a-zA-Z0-9+/]{22,120}={0,2}$/.test(draft.verificationSecret))) return;
+    return { library: true, control: "host", shareConsent: true,
+      ...(!draft.savedSecret && { verificationSecret: draft.verificationSecret }) };
+  }
   if (!draft.shareConsent || (!draft.computer && !draft.frames.length)) return;
   const { control, seconds, frames, verificationSecret } = draft;
   const folder = draft.computer;
@@ -44,16 +58,40 @@ export function MeetingPlayback({ meeting, value, setValue, disabled, validTime 
   const automatic = control === "auto";
   const count = computer?.count ?? frames.length;
   const ready = !computer || meeting.cloud?.ready || (meeting.cloud?.autoWake && computer.wakeOnce);
-  return <div className="border-y py-2 text-xs">
+  return <div className="border-y py-1 text-xs">
+    {meeting.library && (!value || value.library) && <MeetingSwitch title="Present from Library"
+      disabled={disabled} checked={!!value?.library} onChange={on => setValue(on ? libraryPlayback(meeting) : undefined)}
+      hint={<>Use files allowed for this agent in Library → Manage access. Try “{name}, show the forecast” or “{name}, walk us through the sales deck.” If the host or file is unclear, nothing is shown.</>} />}
+    {value?.library ? <div className="space-y-3 pb-3">
+      {!value.savedSecret && <label className="block font-medium">Recall verification secret
+        <PrivateInput className="mt-1" placeholder="whsec_…" value={verificationSecret} maxLength={128}
+          disabled={disabled} onPrivateChange={input => change({ verificationSecret: input.trim() })} />
+      </label>}
+      <div className="flex items-center justify-between gap-2">
+        <a href="/library" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage files</a>
+        <span className="inline-flex items-center text-muted-foreground">Host only · Up to {meeting.freeLimitMinutes ?? 60} min
+          <MeetingHint label="About the host">Any host identified by Recall can request allowed files, including new grants during the call. Speech can be misheard. Stop sharing in Studio to disable this session.</MeetingHint>
+        </span>
+      </div>
+      <label className="flex items-start gap-2 leading-5">
+        <input type="checkbox" className="mt-1" checked={value.shareConsent}
+          disabled={disabled || !validTime || !playbackApproval({ ...value, shareConsent: true })}
+          onChange={e => change({ shareConsent: e.target.checked })} />
+        I allow live transcript checks and showing permitted files to everyone on the host’s request.
+      </label>
+      {!validTime && <p role="alert">Choose a start within the next 30 days.</p>}
+    </div> : <>
     <button type="button" aria-expanded={!!value} disabled={disabled}
       onClick={() => { setFrame(""); setValue(value ? undefined : empty); }}
       className="flex min-h-9 w-full items-center gap-2 text-left font-medium">
-      <Presentation className="size-4" aria-hidden />Present without me
+      <Presentation className="size-4" aria-hidden />{meeting.library ? "Custom presentation" : "Present without me"}
       {value ? <span className="ml-auto font-normal text-muted-foreground">Remove</span> :
         <Plus className="ml-auto size-4" aria-hidden />}
     </button>
     {value && <div className="space-y-3 pb-2 pt-1">
-      <p className="text-muted-foreground">Close Agent Commons after inviting. The agent can present up to 12 frames on its own if the host allows sharing.</p>
+      <div className="flex items-center">Present without me
+        <MeetingHint label="About custom presentations">Review up to 12 frames or use a live folder on the agent’s computer. The agent can present after you close Studio if the host allows it.</MeetingHint>
+      </div>
       <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Start presentation">
         {([["auto", "After admission", Play], ["host", "On cue", AudioLines]] as const).map(([key, label, Icon]) =>
           <button type="button" key={key} disabled={disabled} aria-pressed={automatic === (key === "auto")}
@@ -68,7 +106,7 @@ export function MeetingPlayback({ meeting, value, setValue, disabled, validTime 
           onChange={e => change({ seconds: Number(e.target.value) as Playback["seconds"] })}>
           {[15, 30, 60].map(n => <option value={n} key={n}>{n} seconds</option>)}
         </select>
-        <span className="w-full text-muted-foreground">Starts when recording begins and stops after the last frame.</span>
+
       </label> : <>
         <label className="block">Who can direct the presentation?
           <select value={control} disabled={disabled} className="mt-1 h-9 w-full rounded-md border bg-background px-2"
@@ -82,7 +120,7 @@ export function MeetingPlayback({ meeting, value, setValue, disabled, validTime 
           <PrivateInput className="mt-1" placeholder="whsec_…" value={verificationSecret} maxLength={128}
             disabled={disabled} onPrivateChange={input => change({ verificationSecret: input.trim() })} />
         </label>
-        <p className="text-muted-foreground">Find this in Recall → API keys. Agent Commons checks signed live transcripts for English commands without saving the transcript. Speech can be misheard. {control === "host" && "If Recall cannot confirm the host, commands are ignored."}</p>
+        <div className="inline-flex items-center">Signed cues<MeetingHint label="About signed cues">Find your secret in Recall → API keys. English cues are checked without storing transcripts. Speech can be misheard. Host-only requests need a verified host.</MeetingHint></div>
       </>}
       {meeting.cloud && <label className="flex items-start gap-2">
         <input type="checkbox" checked={!!computer} disabled={disabled} className="mt-1"
@@ -128,15 +166,16 @@ export function MeetingPlayback({ meeting, value, setValue, disabled, validTime 
           </button>
         </li>)}
       </ol>}
-      {!meeting.cloud && <p className="text-muted-foreground">For live updates, enable the agent’s cloud computer with file access and agent use.</p>}
+
       </>}
       {!validTime && <p role="alert">Choose a start within the next 30 days.</p>}
-      <p className="text-muted-foreground">Frames and any verification secret are encrypted until playback ends or expires, up to {meeting.freeLimitMinutes ?? 60} minutes after the requested start. Stop sharing in Agent Commons cancels playback.</p>
+      <div className="flex items-center text-muted-foreground">Encrypted · Up to {meeting.freeLimitMinutes ?? 60} min<MeetingHint label="About playback">Stop sharing in Studio cancels playback. For live updates, enable your agent’s cloud computer with file access.</MeetingHint></div>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" disabled={disabled || !validTime || !ready || !playbackApproval({ ...value, shareConsent: true })}
           checked={value.shareConsent} onChange={e => change({ shareConsent: e.target.checked })} />
         I approve showing {count || "these"} {computer ? "live slides and any updates" : count === 1 ? "frame" : "frames"} to everyone {automatic ? "automatically after admission" : control === "room" ? "when anyone asks" : "on the host’s cue"} in this meeting. {!automatic && "Participants have agreed to live transcript processing."}
       </label>
     </div>}
+    </>}
   </div>;
 }

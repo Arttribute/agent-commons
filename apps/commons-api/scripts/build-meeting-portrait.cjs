@@ -47,6 +47,12 @@ i{flex:none;width:.5em;height:.5em;border-radius:50%}span{opacity:.8}
 bdi:empty,bdi:empty+i{display:none}
 </style><body><canvas></canvas><footer><bdi></bdi><i></i><span>Agent Commons AI</span></footer><script>${js}</script></body></html>`;
   require('node:fs').writeFileSync(resolve(root, 'dist/meeting-camera.json'), JSON.stringify({ html, policy }));
+  buildSync({
+    absWorkingDir: root, entryPoints: ['scripts/meeting-document.mjs'],
+    platform: 'browser', bundle: true, format: 'iife', minify: true,
+    alias: { fflate: require.resolve('fflate') },
+    outfile: resolve(root, 'dist/meeting-document.js'),
+  });
   return outfile;
 }
 

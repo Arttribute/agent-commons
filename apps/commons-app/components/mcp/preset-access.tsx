@@ -12,6 +12,8 @@ export function PresetAccess({ template, disabled, children }: {
   children: (ready: boolean, takeConfig: () => CreateMcpServerRequest["connectionConfig"] | undefined) => ReactNode;
 }) {
   const id = useId();
+  const verification = useRef<PrivateHandle>(null);
+  const [secretError, setSecretError] = useState(false);
   const field = useRef<PrivateHandle>(null);
   const [entered, setEntered] = useState(false);
   const [label, setLabel] = useState("");
@@ -27,7 +29,7 @@ export function PresetAccess({ template, disabled, children }: {
     ? /^https:\/\/discord\.com\/api\/webhooks\/\d{16,22}\/[a-zA-Z0-9_-]{32,180}$/
     : /^https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{6,24}\/B[A-Z0-9]{6,24}\/[a-zA-Z0-9_-]{16,120}$/;
   const linear = template.credential === "linear" && template.url === "https://mcp.linear.app/mcp";
-  const ready = !disabled && (higgsfield ? hasId && entered : provider ? entered && (provider !== "recall" || !!region) : channel ? entered && /^[\w-]{1,36}$/.test(label) : linear ? entered : !template.credential);
+  const ready = !disabled && !secretError && (higgsfield ? hasId && entered : provider ? entered && (provider !== "recall" || !!region) : channel ? entered && /^[\w-]{1,36}$/.test(label) : linear ? entered : !template.credential);
 
   function takeConfig() {
     if (!ready) return;
@@ -54,7 +56,11 @@ export function PresetAccess({ template, disabled, children }: {
     if (!apiKey || /\s/.test(apiKey)) return;
     if (field.current) field.current.clear();
     setEntered(false);
-    if (provider) return { provider, apiKey, ...(provider === "recall" && { region }) };
+    if (provider) {
+      const verificationSecret = verification.current?.value.trim();
+      verification.current?.clear();
+      return { provider, apiKey, ...(provider === "recall" && { region, ...(verificationSecret && { verificationSecret }) }) };
+    }
     return { url: template.url, apiKey };
   }
 
@@ -93,17 +99,24 @@ export function PresetAccess({ template, disabled, children }: {
           <PrivateInput id={id} ref={field}
             placeholder="Paste a dedicated key for this agent" disabled={disabled} maxLength={2048}
             onPrivateChange={value => setEntered(/^[\x21-\x7e]{8,2048}$/.test(value.trim()))} />
+          {provider === "recall" && <details>
+            <summary className="cursor-pointer py-1 text-xs font-medium">Spoken presentation controls</summary>
+            <label className="block text-xs">Verification secret (optional)
+              <PrivateInput ref={verification} placeholder="whsec_…" disabled={disabled} maxLength={128} className="mt-1"
+                onPrivateChange={v => setSecretError(!!v.trim() && !/^whsec_[a-zA-Z0-9+/]{22,120}={0,2}$/.test(v.trim()))} />
+            </label>
+            <p className="mt-1 text-xs text-muted-foreground">Saved encrypted for this agent. Find it in Recall → API keys.</p>
+            {secretError && <p className="text-xs text-destructive" role="alert">Check the workspace verification secret.</p>}
+          </details>}
           <p className="text-xs leading-4 text-muted-foreground">
             <a href={template.url} target="_blank" rel="noreferrer" className="underline">Provider setup</a>
-            {" · "}Use the narrowest access available. Your key is encrypted. Saving it does not read meetings or test access.
+            {" · "}Encrypted for this agent
             {provider === "granola" && " Select Personal notes in Connect → Personal API keys."}
             {provider === "otter" && " Ask your Enterprise admin for API access."}
             {provider === "tldv" && " Open Personal settings → API keys."}
             {provider === "fireflies" && " Find the key in Fireflies → Integrations → API."}
           </p>
-          {(provider === "recall" || provider === "fireflies") && (
-            <p className="text-xs text-muted-foreground">Each invitation requires your approval and participant permission. Provider charges may apply.</p>
-          )}
+
         </div>
       )}
       {channel && (

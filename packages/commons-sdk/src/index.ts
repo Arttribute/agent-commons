@@ -125,6 +125,8 @@ export type {
   MeetingInvite,
   MeetingPresentation,
   MeetingPreferences,
+  MeetingAsset,
+  MeetingPermissions,
   PendingReview,
   SocialProvider,
   SocialProfile,

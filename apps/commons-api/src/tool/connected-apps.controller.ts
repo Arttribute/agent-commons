@@ -31,6 +31,21 @@ export class ConnectedAppsController {
     return this.reviews.review(this.caller(req), id, 'estimate');
   }
 
+  @Get('meeting-assets/:itemId')
+  assetAccess(@Req() req: Request, @Param('itemId', ParseUUIDPipe) itemId: string) {
+    return this.reviews.meetingAssetAccess(this.caller(req), itemId);
+  }
+
+  @Post('meeting-assets/:itemId')
+  changeAssetAccess(@Req() req: Request, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() body: unknown) {
+    return this.reviews.meetingAssetAccess(this.caller(req), itemId, body);
+  }
+
+  @Get('meeting-library/:agentId')
+  meetingLibrary(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.meetingLibrary(this.caller(req), agentId);
+  }
+
   @Get('meeting-preferences/:agentId')
   meetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string) {
     return this.reviews.meetingSettings(this.caller(req), agentId);

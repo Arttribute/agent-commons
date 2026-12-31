@@ -7,6 +7,7 @@ import { networks, socialDraft, type Network } from '~/oauth/social-profile';
 import { meetingName, reservedMeetingName } from '~/mcp/meeting-tools';
 import { calendarStart, meetingPreferences } from '~/mcp/meeting-preferences';
 import { validateInvitation } from '~/mcp/meeting-presence';
+import { assetPermissions, meetingAssets } from '~/mcp/meeting-library';
 import { meetingAvatar } from '~/mcp/meeting-camera';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
@@ -80,10 +81,19 @@ export class ConnectorReviewService {
     return row ? meetingPreferences(row.settings) : undefined;
   }
 
+  meetingAssetAccess(ownerId: string, itemId: string, input?: unknown) {
+    return assetPermissions(this.db, ownerId, itemId, input);
+  }
+
+  async meetingLibrary(ownerId: string, agentId: string) {
+    await this.checkAgentOwner(agentId, ownerId);
+    return { assets: (await meetingAssets(this.db, ownerId, agentId)).map(({ version, ...asset }) => asset) };
+  }
+
   async meetingSettings(ownerId: string, agentId: string) {
     const agent = await this.checkAgentOwner(agentId, ownerId);
     return {
-      meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, motion: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
+      meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, motion: true, library: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
       preferences: (await this.savedPreferences(ownerId, agentId)) ?? null,
     };
   }
