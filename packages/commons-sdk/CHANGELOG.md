@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.39.0
+
+### Minor Changes
+
+- 6b4fd7e: Save Google Workspace permission choices before sign-in and block individual actions without disconnecting the whole account.
+
 ## 0.38.0
 
 ### Minor Changes
