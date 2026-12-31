@@ -300,6 +300,8 @@ export function ScopePermissions({
         <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
             ? `${item.statusLabel}. No account permission is required until this connection opens.`
+            : item.id === "google:meet"
+              ? "Room controls are private to you. Connecting Google Meet won’t invite an agent or start capturing a call."
             : item.category === "google_workspace"
               ? "Review each action in a private chat. Results open only for you. Anything you type or paste into chat may be sent to your model and saved in history."
               : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}

@@ -67,3 +67,12 @@ test("an old completed chat stays closed, and pending review survives a reload",
   saved.push({ step: "review", answer: "Keep my settings.", after: 6 });
   assert.equal(nextSetupStep(readReplies(JSON.stringify(saved))), undefined);
 });
+
+test("suggests room controls for smart notes and a live connection for attendance", () => {
+  const items = [
+    { id: "meeting:recall", displayName: "Recall.ai" },
+    { id: "google:meet", displayName: "Google Meet" },
+  ];
+  assert.equal(rankApps(items, [], "Configure smart notes")[0].item.id, "google:meet");
+  assert.equal(rankApps(items, [], "Join my Zoom meetings")[0].item.id, "meeting:recall");
+});

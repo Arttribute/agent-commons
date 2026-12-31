@@ -271,7 +271,7 @@ function McpQuickConnectDialog({
         <p className="text-xs text-muted-foreground">New actions ask before each use. Change approvals or disconnect in the agent’s Tools settings.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {item.mcpTemplate && (
-          <PresetAccess agentId={agentId} key={item.id + agentId} template={item.mcpTemplate} disabled={!agentId || loading}>
+          <PresetAccess checkExisting agentId={agentId} key={item.id + agentId} template={item.mcpTemplate} disabled={!agentId || loading}>
             {(ready, takeConfig) => (
               <DialogFooter>
                 <Button type="button" variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>
