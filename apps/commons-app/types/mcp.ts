@@ -98,6 +98,7 @@ export interface CreateMcpServerRequest {
     keySecret?: string;
     channelLabel?: string;
     provider?: string;
+    sourceServerId?: string;
     region?: string;
     connectionId?: string;
   };

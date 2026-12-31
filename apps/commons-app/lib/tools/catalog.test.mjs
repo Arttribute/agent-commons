@@ -35,6 +35,7 @@ test("available scopes cover implemented actions without asking for full Drive o
   const items = catalog();
   const scopes = items.filter((item) => item.category === "google_workspace").flatMap((item) => item.oauthScopes);
   assert.deepEqual(scopes.sort(), ["gmail.send", "gmail.readonly", "spreadsheets.readonly",
+    "meetings.space.settings", "meetings.space.created", "meetings.space.readonly",
     "drive.metadata.readonly", "calendar.events.owned.readonly", "calendar.calendarlist.readonly", "calendar.events.owned"]
     .map((key) => google + key).sort());
   assert.deepEqual(items.find((item) => item.id === "oauth:github").oauthScopes, ["read:user", "repo"]);
@@ -44,7 +45,7 @@ test("available scopes cover implemented actions without asking for full Drive o
 
 test("pending scopes stay out of connect links and pause actions even on older grants", () => {
   const pendingScopes = ["gmail.send", "gmail.readonly", "drive.metadata.readonly", "spreadsheets.readonly",
-    "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
+    "meetings.space.created", "meetings.space.readonly", "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
   const items = buildToolCatalog({
     providers: [{ providerKey: "google_workspace", isActive: true, pendingScopes }],
     connections: [connection("gmail.send")], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [],
@@ -59,6 +60,9 @@ test("pending scopes stay out of connect links and pause actions even on older g
   const drive = items.find((i) => i.id === "google:drive");
   assert.equal(drive.connectUrl, undefined);
   assert.equal(drive.statusLabel, "Awaiting Google verification");
+  const meet = items.find((i) => i.id === "google:meet");
+  assert.equal(new URL(meet.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), google + "meetings.space.settings");
+  assert.deepEqual(meet.pendingScopes, [google + "meetings.space.created", google + "meetings.space.readonly"]);
   const cal = items.find((i) => i.id === "google:calendar");
   const existing = { ...cal, status: "connected", grantedScopes: [google + "calendar"] };
   assert.equal(canUseAction(existing, { name: "google_calendar_list_calendars" }), true);

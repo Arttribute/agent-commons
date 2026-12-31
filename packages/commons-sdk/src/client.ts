@@ -46,6 +46,9 @@ import {
   ConnectorPreview,
   HiggsfieldInput,
   MeetingConnection,
+  MeetingSource,
+  GoogleMeetRequest,
+  GoogleMeetResult,
   MeetingInvite,
   MeetingPreferences,
   MeetingAsset,
@@ -1430,6 +1433,12 @@ export class CommonsClient {
   /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
   get meetings() {
     return {
+      /** Direct Google Meet owner controls. Ask before each operation. Keep results private. */
+      google: <T extends GoogleMeetRequest>(input: T): Promise<GoogleMeetResult<T>> =>
+        this.request("POST", "/v1/connected-apps/google-meet", input),
+      /** Resolve a single eligible meeting connection and prepare a private invitation. */
+      prepareInvite: (agentId: string): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/meeting-invitations", { agentId }),
       /** Only the owner can allow a particular file for presentations. This is separate from read access. */
       assetPermissions: (itemId: string): Promise<MeetingPermissions> =>
         this.request("GET", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`),
@@ -1441,7 +1450,7 @@ export class CommonsClient {
       library: (agentId: string): Promise<{ assets: MeetingAsset[] }> =>
         this.request("GET", `/v1/connected-apps/meeting-library/${encodeURIComponent(agentId)}`),
       /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
-      getPreferences: (agentId: string): Promise<{ meeting: NonNullable<ConnectorPreview["meeting"]>; preferences: MeetingPreferences | null }> =>
+      getPreferences: (agentId: string): Promise<{ meeting: NonNullable<ConnectorPreview["meeting"]>; preferences: MeetingPreferences | null; connections: MeetingSource[] }> =>
         this.request("GET", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`),
       savePreferences: (agentId: string, preferences: MeetingPreferences): Promise<{ preferences: MeetingPreferences }> =>
         this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, preferences),
@@ -1452,7 +1461,7 @@ export class CommonsClient {
         { status: "completed"; calendarInvite: "scheduled"; result: { message: string; botId: string; joinAt: string } } |
         { status: "completed"; calendarInvite: "unconfirmed" }> =>
         this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),
-      /** Save a key for one agent. Connect the returned server before requesting a review. */
+      /** Reuse a private connection or save a key for one agent. Connect the returned server before requesting a review. */
       add: (agentId: string, connection: MeetingConnection): Promise<McpServer> =>
         this.mcp.createServer({
           ownerId: agentId, ownerType: "agent", isPublic: false,

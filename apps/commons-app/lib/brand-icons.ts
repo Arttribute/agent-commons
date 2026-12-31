@@ -44,6 +44,7 @@ const hubspot = mark("hubspot.svg");
 const connectors: Record<string, BrandIcon> = {
   "google:gmail": mark("google-gmail.svg"),
   "google:drive": mark("google-drive.svg"),
+  "google:meet": mark("google-meet.png"),
   "google:calendar": mark("google-calendar.svg"),
   "google:sheets": mark("google-sheets.svg"),
   "oauth:github": mark("github-icon.svg", "dark:invert"),
@@ -79,6 +80,7 @@ export function accountBrand(provider: string) {
 const BRAND_MATCHERS: Array<{ pattern: RegExp; brand: BrandIcon }> = [
   { pattern: /gmail/, brand: connectors["google:gmail"] },
   { pattern: /google[\s_-]?drive/, brand: connectors["google:drive"] },
+  { pattern: /google[\s_-]?meet\b/, brand: connectors["google:meet"] },
   { pattern: /google[\s_-]?calendar/, brand: connectors["google:calendar"] },
   { pattern: /google[\s_-]?sheets?|spreadsheet/, brand: connectors["google:sheets"] },
   { pattern: /deepwiki/, brand: connectors["mcp:deepwiki"] },

@@ -95,6 +95,7 @@ export class ConnectorReviewService {
     return {
       meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, motion: true, library: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
       preferences: (await this.savedPreferences(ownerId, agentId)) ?? null,
+      connections: await this.mcp.meetingConnections(ownerId, agentId),
     };
   }
 
@@ -125,6 +126,14 @@ export class ConnectorReviewService {
     const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, 'agc_recall_join', {});
     if (preview.meeting?.provider !== 'recall') return;
     return { serverId, actionId, joinAt, meeting: { ...preview.meeting, preferences } };
+  }
+
+  async proposeInvitation(ownerId: string, agentId: string) {
+    await this.checkAgentOwner(agentId, ownerId);
+    const tools = await this.mcp.getToolsByOwner({ ownerType: 'agent', ownerId: agentId });
+    const joins = tools.filter(t => t.toolName === 'agc_recall_join' && t.approvalMode === 'request');
+    if (joins.length !== 1) throw new ForbiddenException('Choose one meeting connection with Join set to Request.');
+    return this.proposeMcp(ownerId, agentId, joins[0], {});
   }
 
   proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {

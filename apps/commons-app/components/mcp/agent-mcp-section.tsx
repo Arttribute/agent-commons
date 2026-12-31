@@ -54,7 +54,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
       toast(media
         ? { title: "Keys saved", description: "Check a price to verify access to Higgsfield." }
         : meeting
-        ? { title: "Meeting key saved", description: "Try Recent meetings to verify access." }
+        ? { title: "Meeting account connected", description: "Each action starts on Request." }
         : channel
         ? { title: "Channel saved", description: "No message sent. Post and reply each require approval." }
         : { title: "MCP server connected", description: `${result.toolsDiscovered} actions available.` });
@@ -107,7 +107,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
         <div className={cn("space-y-2", !compact && "p-2")}>
           {!channel && !media && !meeting && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
           {!meeting && <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>}
-          <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
+          <PresetAccess agentId={agentId} key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
             {(ready, takeConfig) => (
               <Button type="button" size="sm" disabled={!ready} onClick={() => {
                 const connectionConfig = takeConfig();

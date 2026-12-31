@@ -202,6 +202,19 @@ const googleWorkspaceSeed = [
     docs: "https://developers.google.com/workspace/drive/api/guides/api-specific-auth",
   },
   {
+    id: "google:meet",
+    displayName: "Google Meet",
+    description: "Manage automatic transcripts and smart notes in Studio → agent → Meetings.",
+    icon: "Video",
+    tags: ["meet", "meetings", "notes", "transcription", "oauth"],
+    scopes: [
+      "https://www.googleapis.com/auth/meetings.space.settings",
+      "https://www.googleapis.com/auth/meetings.space.created",
+      "https://www.googleapis.com/auth/meetings.space.readonly",
+    ],
+    docs: "https://developers.google.com/workspace/meet/api/guides/overview",
+  },
+  {
     id: "google:calendar",
     displayName: "Google Calendar",
     description: "List calendars, read events, and create events on your primary calendar.",
@@ -302,7 +315,7 @@ const oauthAppSeed = [
 ] as const;
 
 const meetingTemplates = [
-  ["recall", "Recall.ai", "Bring your agent’s avatar to Google Meet, Zoom or Teams. Take notes, review chat messages or enable live voice.", "https://docs.recall.ai/docs/bot-overview"],
+  ["recall", "Recall.ai", "Sign in once to bring your agent to Google Meet, Zoom or Teams. Recall charges for usage.", "https://docs.recall.ai/docs/bot-overview"],
   ["fireflies", "Fireflies", "Invite the Fireflies notetaker to Meet, Zoom or Teams, find recent meetings and read transcripts.", "https://docs.fireflies.ai/getting-started/introduction"],
   ["otter", "Otter", "Find recent conversations and read transcripts with an Otter Enterprise API key.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
   ["granola", "Granola", "Find meeting notes and read transcripts with a personal Business or Enterprise API key.", "https://docs.granola.ai/introduction"],

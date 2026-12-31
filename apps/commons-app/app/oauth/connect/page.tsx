@@ -29,7 +29,7 @@ function OAuthConnectContent() {
   // Never let a link label impersonate another service on a consent screen.
   const requestedLabel = searchParams.get("label");
   const toolLabel = providerKey && ["google_workspace", "google", "google_oauth"].includes(providerKey) &&
-    requestedLabel && ["Gmail", "Google Drive", "Google Calendar", "Google Sheets"].includes(requestedLabel)
+    requestedLabel && ["Gmail", "Google Drive", "Google Calendar", "Google Meet", "Google Sheets"].includes(requestedLabel)
     ? requestedLabel : undefined;
 
   const fetchProvider = useCallback(

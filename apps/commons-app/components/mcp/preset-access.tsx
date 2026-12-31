@@ -1,16 +1,106 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
+import { MeetingHint } from "./meeting-controls";
+import { Button } from "@/components/ui/button";
+import { ArrowUpRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { McpServerTemplate } from "@/lib/tools/catalog";
 import type { CreateMcpServerRequest } from "@/types/mcp";
 
-export function PresetAccess({ template, disabled, children }: {
+type Props = {
+  agentId: string;
   template: McpServerTemplate;
   disabled?: boolean;
   children: (ready: boolean, takeConfig: () => CreateMcpServerRequest["connectionConfig"] | undefined) => ReactNode;
-}) {
+};
+
+export function PresetAccess(props: Props) {
+  if (props.template.meetingProvider === "recall") return props.agentId ? <RecallAccess key={props.agentId} {...props} /> : null;
+  return <ManualAccess {...props} />;
+}
+
+type Source = { sourceServerId: string; agentName: string; region: string; spokenControls: boolean };
+
+function RecallAccess(props: Props) {
+  const { agentId, disabled, children } = props;
+  const [sources, setSources] = useState<Source[]>();
+  const [selected, setSelected] = useState("");
+  const [region, setRegion] = useState("us-west-2");
+  const [step, setStep] = useState<"ready" | "opening" | "error">("ready");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    void fetch("/api/connected-apps/meeting-preferences/" + encodeURIComponent(agentId), {
+      cache: "no-store", signal: abort.signal,
+    }).then(r => r.ok ? r.json() : null).then(data => {
+      if (abort.signal.aborted) return;
+      if (data?.meeting?.agentId !== agentId) throw Error();
+      setSources(data.connections ?? []);
+      setSelected(data.connections?.[0]?.sourceServerId ?? "");
+    }).catch(() => { if (!abort.signal.aborted) setStep("error"); });
+    return () => abort.abort();
+  }, [agentId, retry]);
+
+  async function authorize() {
+    setStep("opening");
+    try {
+      const result = await fetch("/api/meetings/recall", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId, region, createKey: true }),
+      });
+      if (!result.ok) throw Error();
+      const { authorizationUrl } = await result.json();
+      if (new URL(authorizationUrl).origin !== "https://" + region + ".recall.ai") throw Error();
+      window.location.assign(authorizationUrl);
+    } catch { setStep("error"); }
+  }
+
+  const busy = disabled || step === "opening";
+  const style = "h-9 w-full min-w-0 max-w-full truncate rounded-lg border bg-background px-2 text-sm";
+  if (!sources) return step === "error" ?
+    <Button type="button" variant="ghost" size="sm" onClick={() => { setStep("ready"); setRetry(n => n + 1); }}>Retry loading accounts</Button> :
+    <span role="status" className="text-xs text-muted-foreground">Checking your accounts…</span>;
+  const source = sources.find(s => s.sourceServerId === selected);
+  return <div className="min-w-0 space-y-2 text-xs">
+    {sources.length > 0 && <select className={style} aria-label="Recall account" disabled={busy}
+      value={selected} onChange={e => setSelected(e.target.value)}>
+      {sources.map(s => <option key={s.sourceServerId} value={s.sourceServerId}>Use {s.agentName}’s connection · {s.region}</option>)}
+      <option value="">Connect another workspace</option>
+    </select>}
+    {source ? <>
+      <div className="flex items-center gap-1 text-muted-foreground">
+        Same Recall billing, separate approvals.
+        <MeetingHint label="About reusing a connection">Disconnecting the original agent stops new requests for both. Calls and permissions stay separate.
+          {source.spokenControls ? " Spoken controls are available." : " Spoken controls need a verification secret."}</MeetingHint>
+      </div>
+      {children(!busy, () => ({ provider: "recall", sourceServerId: source.sourceServerId }))}
+    </> : <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={busy} onClick={() => void authorize()}>
+          {step === "opening" ? "Opening Recall…" : "Continue with Recall"}<ArrowUpRight aria-hidden className="size-4" />
+        </Button>
+        <select className="h-9 rounded-lg bg-transparent px-1 text-muted-foreground" aria-label="Workspace region" disabled={busy}
+          value={region} onChange={e => setRegion(e.target.value)}>
+          <option value="us-west-2">US West</option><option value="us-east-1">US East</option>
+          <option value="eu-central-1">Europe</option><option value="ap-northeast-1">Japan</option>
+        </select>
+      </div>
+      <div className="flex items-center gap-1 text-muted-foreground">
+        Creates a private key. Recall bills your workspace.
+        <MeetingHint label="About Recall sign-in">Choose your workspace region. After approval, we create an API key and read your webhook verification secret for spoken controls. Both are encrypted. Revoke the key in Recall.</MeetingHint>
+      </div>
+      {step === "error" && <p role="alert">Couldn’t start sign-in. Check this agent’s connections on the Agent Commons website.</p>}
+      <details>
+        <summary className="cursor-pointer py-1 text-muted-foreground">Use an existing API key</summary>
+        <div className="space-y-2 pt-1"><ManualAccess {...props} disabled={busy} /></div>
+      </details>
+    </>}
+  </div>;
+}
+
+function ManualAccess({ template, disabled, children }: Props) {
   const id = useId();
   const verification = useRef<PrivateHandle>(null);
   const [secretError, setSecretError] = useState(false);

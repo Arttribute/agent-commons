@@ -14,6 +14,7 @@ const connectors = {
   recall: ['meeting:recall', ''],
   gmail: ['google:gmail', 'google_workspace'],
   drive: ['google:drive', 'google_workspace'],
+  meet: ['google:meet', 'google_workspace'],
   calendar: ['google:calendar', 'google_workspace'],
   sheets: ['google:sheets', 'google_workspace'],
   github: ['oauth:github', 'github'],

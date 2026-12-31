@@ -42,6 +42,8 @@ export class CreateMcpServerDto {
     region?: string;
     connectionId?: string;
     apiKey?: string;
+    sourceServerId?: string;
+    verificationSecret?: string;
     keyId?: string;
     keySecret?: string;
   };

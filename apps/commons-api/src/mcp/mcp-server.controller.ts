@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   Query,
+  Header,
   HttpCode,
   HttpStatus,
   BadRequestException,
@@ -50,6 +51,20 @@ export class McpServerController {
       callerId: resolveCallerId(req) ?? undefined,
       dto,
     });
+  }
+
+  @Post('recall-setup')
+  @Header('Cache-Control', 'private, no-store')
+  async setupRecall(@Req() req: McpRequest, @Body() body: Record<string, unknown>) {
+    const caller = resolveCallerId(req);
+    const target = req.mcpOwner;
+    if (!caller || target?.ownerType !== 'agent') throw new BadRequestException();
+    const result = await this.serverService.setupRecall(caller, target.ownerId, body);
+    if ('serverId' in result) {
+      await this.connect(result.serverId);
+      return { connected: true };
+    }
+    return result;
   }
 
   /**
