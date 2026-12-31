@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.35.0
+
+### Minor Changes
+
+- 069d0cf: Manage individual Library presentation grants and let a verified meeting host request permitted assets during a call.
+
 ## 0.34.0
 
 ### Minor Changes
