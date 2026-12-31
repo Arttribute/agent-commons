@@ -27,6 +27,9 @@ RUN pnpm install --filter commons-api... --frozen-lockfile
 COPY apps/commons-api apps/commons-api
 COPY apps/commons-app/lib/agent-look.ts apps/commons-app/lib/agent-look.ts
 COPY apps/commons-app/lib/commons-motion apps/commons-app/lib/commons-motion
+COPY apps/commons-app/lib/meeting-frame.ts apps/commons-app/lib/meeting-frame.ts
+COPY apps/commons-app/lib/tools/presentation-pages.ts apps/commons-app/lib/tools/presentation-pages.ts
+COPY apps/commons-app/lib/tools/powerpoint.ts apps/commons-app/lib/tools/powerpoint.ts
 COPY packages/commons-agent-core packages/commons-agent-core
 
 RUN pnpm --filter commons-api build \

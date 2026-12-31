@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, Clock3, Hand, Loader2, LockKeyhole, X } from "lucide-react";
 import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
-import { MeetingPlayback, playbackApproval, type Playback } from "@/components/mcp/meeting-playback";
+import { MeetingHint } from "@/components/mcp/meeting-controls";
+import { MeetingPlayback, libraryPlayback, playbackApproval, type Playback } from "@/components/mcp/meeting-playback";
 import { MeetingPresenter } from "@/components/mcp/meeting-presenter";
 import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, usesMotion, type MeetingPreview } from "@/components/mcp/meeting-presence";
 import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
@@ -132,6 +133,9 @@ function PendingReview({ id }: { id: string }) {
           typeof data.title !== "string" || !data.title || (data.account != null && typeof data.account !== "string") ||
           !data.args || typeof data.args !== "object" || Array.isArray(data.args)) throw new Error();
       if (data.meeting?.preferences) setPresence(data.meeting.preferences);
+      if (data.meeting?.library && data.meeting.playback && data.meeting.preferences?.library) {
+        setPlayback(libraryPlayback(data.meeting));
+      }
       setPreview(data);
     }).catch(() => {
       if (!controller.signal.aborted) setReceipt({ state: "error", message: "Could not load the review. Reload chat to try again." });
@@ -288,12 +292,12 @@ function PendingReview({ id }: { id: string }) {
               setValue={draft => { setConsent(false); setLiveConsent(false); setPlayback(draft); }} />
           )}
           {preview.meeting.playback === false && <p className="text-xs text-muted-foreground">To let the agent present on its own, sync Recall and set Present a snapshot and Stop sharing to Request.</p>}
-          <p className="text-xs text-muted-foreground">
-            {preview.meeting.provider === "recall"
-              ? <>Recall receives the link and audio for <bdi>{preview.meeting.botName}</bdi>. It keeps recordings for 24 hours without mixed video.</>
-              : <>Fireflies will receive the link and send its notetaker. Recording, sharing and retention follow your Fireflies settings.</>}
-            {" "}Provider charges may apply. The host can refuse or remove the notetaker.
-          </p>
+          <div className="flex items-center text-xs text-muted-foreground">
+            {preview.meeting.provider === "recall" ? "Recall · 24-hour retention" : "Fireflies"} · Provider fees may apply
+            <MeetingHint label="About meeting privacy">{preview.meeting.provider === "recall"
+              ? "Recall receives the link and audio. Mixed video recording is off. The host can refuse or remove the bot."
+              : "Fireflies receives your link. Recording, sharing and retention follow your Fireflies settings."}</MeetingHint>
+          </div>
           <label className="block text-sm font-medium">
             Private join link
             <PrivateInput ref={joinLink} maxLength={3000}
@@ -309,7 +313,7 @@ function PendingReview({ id }: { id: string }) {
                 setPlatform(service);
               }} />
           </label>
-          <p className="text-xs text-muted-foreground">{platform ? `${platform} link detected.` : "Use a direct join link, without invitation text."} The link stays out of chat.</p>
+          {platform && <p className="text-xs text-muted-foreground">{platform} · Link stays out of chat</p>}
           {live && (
             <label className="block text-xs font-medium">Presentation notes for this call (optional)
               <input type="text" disabled={!!busy} value={briefing} autoComplete="off" maxLength={900}

@@ -48,6 +48,8 @@ import {
   MeetingConnection,
   MeetingInvite,
   MeetingPreferences,
+  MeetingAsset,
+  MeetingPermissions,
   PendingReview,
   SocialProvider,
   SocialProfile,
@@ -1428,6 +1430,16 @@ export class CommonsClient {
   /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
   get meetings() {
     return {
+      /** Only the owner can allow a particular file for presentations. This is separate from read access. */
+      assetPermissions: (itemId: string): Promise<MeetingPermissions> =>
+        this.request("GET", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`),
+      allowAsset: (itemId: string, access: { agentId: string; label: string; duration: "hour" | "day" | "always";
+        firstPage?: number; lastPage?: number }): Promise<MeetingPermissions> =>
+        this.request("POST", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`, { ...access, action: "allow" }),
+      revokeAsset: (itemId: string, grantId: string): Promise<MeetingPermissions> =>
+        this.request("POST", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`, { action: "revoke", grantId }),
+      library: (agentId: string): Promise<{ assets: MeetingAsset[] }> =>
+        this.request("GET", `/v1/connected-apps/meeting-library/${encodeURIComponent(agentId)}`),
       /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
       getPreferences: (agentId: string): Promise<{ meeting: NonNullable<ConnectorPreview["meeting"]>; preferences: MeetingPreferences | null }> =>
         this.request("GET", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`),

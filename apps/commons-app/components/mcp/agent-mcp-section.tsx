@@ -17,17 +17,19 @@ import { cn } from "@/lib/utils";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 
 interface Props {
+  compact?: boolean;
   template?: ToolCatalogItem;
   agentId: string;
 }
 
-export function AgentMcpSection({ agentId, template }: Props) {
+export function AgentMcpSection({ agentId, template, compact }: Props) {
   const { servers, loading, createServer, deleteServer, connectServer, disconnectServer, syncTools, loadServers } =
     useMcpServers({ ownerId: agentId, ownerType: "agent" });
   const { toast } = useToast();
   const [syncing, setSyncing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
+  const [setup, setSetup] = useState(false);
   const media = template?.mcpTemplate?.connectionType === "higgsfield-api";
   const meeting = template?.mcpTemplate?.connectionType === "meeting-api";
   const channel = template?.mcpTemplate?.connectionType === "channel-webhook";
@@ -93,8 +95,10 @@ export function AgentMcpSection({ agentId, template }: Props) {
       {template?.mcpTemplate && !loading && (channel || !servers.some((server) => server.presetId === template.id)) && (
         <div className="space-y-2 p-2">
           {!channel && !media && !meeting && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
-          <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>
-          <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
+          {!meeting && <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>}
+          {compact && !setup ? <Button type="button" variant="ghost" size="sm" className="w-full justify-start" onClick={() => setSetup(true)}>
+            <Plus className="size-4" />Connect {template.displayName}
+          </Button> : <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
             {(ready, takeConfig) => (
               <Button type="button" size="sm" disabled={!ready} onClick={() => {
                 const connectionConfig = takeConfig();
@@ -109,7 +113,7 @@ export function AgentMcpSection({ agentId, template }: Props) {
                 {channel ? "Connect channel" : `Connect ${template.displayName} to this agent`}
               </Button>
             )}
-          </PresetAccess>
+          </PresetAccess>}
         </div>
       )}
       {!hubspot && !media && !meeting && <div className="flex items-center justify-between mb-2 px-1">

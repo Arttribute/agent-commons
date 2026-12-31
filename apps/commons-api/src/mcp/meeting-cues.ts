@@ -1,9 +1,13 @@
+import { workspaceSecret } from './meeting-tools';
 import { cloudDeck, type CloudDeck } from './meeting-computer';
 import { BadRequestException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 
-export type PresentationPlan = { shareConsent: true } & (
+export type PresentationPlan = {
+  shareConsent: true; library: true; control: 'host'; verificationSecret?: string;
+  frames?: never; computer?: never; seconds?: never;
+} | { shareConsent: true; library?: never } & (
   | { frames: string[]; computer?: never }
   | { frames?: never; computer: CloudDeck }
 ) & (
@@ -31,8 +35,13 @@ export function validSignature(headers: IncomingHttpHeaders, raw: Buffer, secret
 export function presentationPlan(input: unknown): PresentationPlan {
   const invalid = () => new BadRequestException('Review the frames, meeting controls and permission again.');
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid();
-  const { frames, computer, shareConsent, control, seconds, verificationSecret, ...extra } = input as Record<string, unknown>;
+  const { frames, computer, library, shareConsent, control, seconds, verificationSecret, ...extra } = input as Record<string, unknown>;
   if (shareConsent !== true || Object.keys(extra).length || (computer !== undefined && frames !== undefined)) throw invalid();
+  if (library !== undefined) {
+    if (library !== true || control !== 'host' || frames !== undefined || computer !== undefined || seconds !== undefined ||
+        (verificationSecret !== undefined && !workspaceSecret(verificationSecret))) throw invalid();
+    return { library, control, shareConsent, ...(workspaceSecret(verificationSecret) && { verificationSecret }) };
+  }
   const cloud = computer === undefined ? undefined : cloudDeck(computer);
   if (!cloud && (!Array.isArray(frames) ||
       frames.length < 1 || frames.length > 12 ||
@@ -49,13 +58,13 @@ export function presentationPlan(input: unknown): PresentationPlan {
   throw invalid();
 }
 
-function normalize(value: string) {
+export function normalize(value: string) {
   return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 // Match only a complete, addressed command from one finalized utterance.
 // No generative model, partial results, speculative advances or text storage.
-export function meetingCue(botName: string, control: string, utterance: any, shown: number, count: number) {
+export function addressedCue(botName: string, control: string, utterance: any) {
   if (control !== 'room' && (control !== 'host' || utterance?.participant?.is_host !== true)) return;
   if (!Number.isSafeInteger(utterance?.participant?.id) || !Array.isArray(utterance.words) ||
       !utterance.words.length || utterance.words.length > 32 ||
@@ -66,6 +75,13 @@ export function meetingCue(botName: string, control: string, utterance: any, sho
   const text = normalize(utterance.words.map((w: any) => w.text).join(' ')).replace(/^hey /, '');
   if (!name || !text.startsWith(name + ' ')) return;
   const cue = text.slice(name.length + 1).replace(/^please | please$/g, '');
+  return { cue, time: time as number };
+}
+
+export function meetingCue(botName: string, control: string, utterance: any, shown: number, count: number) {
+  const addressed = addressedCue(botName, control, utterance);
+  if (!addressed) return;
+  const { cue, time } = addressed;
   const page = /^(?:show |present |go to )?(?:slide|page) (\d{1,2}|[a-z]+)$/.exec(cue)?.[1];
   let target: number;
   if (/^stop (?:sharing|presenting)$/.test(cue)) target = -1;

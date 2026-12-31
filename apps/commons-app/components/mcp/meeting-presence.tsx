@@ -3,6 +3,7 @@
 import { useId, useMemo } from "react";
 import { AudioLines, Headphones, MessageSquare, Moon, Sun, Video, VideoOff } from "lucide-react";
 
+import { MeetingHint, MeetingSwitch } from "./meeting-controls";
 import { CharacterCanvas } from "@/components/agents/character";
 import { defaultLook, readLook } from "@/lib/agent-look";
 
@@ -17,6 +18,8 @@ export type MeetingPreview = {
   presence?: boolean;
   motion?: boolean;
   playback?: boolean;
+  library?: boolean;
+  verifiedCues?: boolean;
   cloud?: { ready: boolean; autoWake: boolean };
   avatar?: string;
   preferences?: Presence & { inviteOnCreate: boolean };
@@ -26,6 +29,7 @@ export type Presence = {
   mode: "listen" | "chat" | "voice";
   followUps?: boolean;
   showAvatar: boolean;
+  library?: boolean;
   motion?: boolean;
   background: string;
   accent?: string;
@@ -86,15 +90,10 @@ function MeetingCamera({ meeting, value, onChange }: {
           <span className="shrink-0 opacity-80">Agent Commons AI</span>
         </div>
       </div>
-      {meeting.motion && !photo && <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-0.5" checked={moving}
-          onChange={e => onChange({ ...value, motion: e.target.checked })} />
-        <span>Animate avatar
-          <span className="mt-0.5 block text-muted-foreground">
-            Gentle movement without lip sync. Uses a four-core Recall bot at extra cost{meeting.freeLimitMinutes === 15 ? "." : " for up to an hour."}
-          </span>
-        </span>
-      </label>}
+      {meeting.motion && !photo && <MeetingSwitch title="Animate avatar" checked={moving}
+        onChange={motion => onChange({ ...value, motion })}
+        hint="Gentle movement without lip sync. Uses a four-core bot. Uploaded photos stay still." />}
+      {moving && <p className="text-xs text-muted-foreground">Extra Recall charges{meeting.freeLimitMinutes === 15 ? "" : " · Up to 1 hour"}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Camera background">
           {[{ label: "Dark", color: dark, Icon: Moon }, { label: "Light", color: light, Icon: Sun }].map(({ label, color, Icon }) => (
@@ -122,10 +121,12 @@ function MeetingCamera({ meeting, value, onChange }: {
 export function MeetingLimit({ meeting }: { meeting: MeetingPreview }) {
   if (meeting.freeLimitMinutes !== 15) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-xs">
-      <span>Free · Up to 15 minutes per meeting{meeting.provider === "recall" ? ", including the lobby" : ""}.</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span className="inline-flex items-center">Free · 15 min per meeting
+        <MeetingHint label="About the time limit">{meeting.provider === "recall" ? "Time starts at the requested join time, including the lobby. " : ""}Provider fees and limits still apply.</MeetingHint>
+      </span>
       <a className="inline-flex min-h-7 items-center font-medium underline underline-offset-2" href="/settings/billing"
-        target="_blank" rel="noopener noreferrer">Upgrade for longer meetings</a>
+        target="_blank" rel="noopener noreferrer">Upgrade</a>
     </div>
   );
 }
@@ -141,45 +142,35 @@ export function MeetingPresence({ meeting, value, onChange, disabled, defaults }
   const name = meeting.botName.replace(/^AI transcription - /, "");
   const visible = value.showAvatar && meeting.avatar;
   return (
-    <fieldset className="min-w-0 space-y-3 text-xs" disabled={disabled}>
-      <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border p-2.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+    <fieldset className="min-w-0 space-y-2 text-xs" disabled={disabled}>
+      <div className="flex items-center gap-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
           {visible ? <Video aria-hidden className="size-4" /> : <VideoOff aria-hidden className="size-4" />}
         </span>
-        <div className="min-w-[4.5rem] flex-1">
-          <div className="text-sm font-medium"><bdi>{name}</bdi></div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium"><bdi>{name}</bdi></div>
           <div className="text-xs text-muted-foreground">{usesMotion(meeting, value) ? "Animated avatar" : visible ? "Still avatar" : "Camera off"}</div>
         </div>
-        {meeting.avatar && (
-          <button type="button" role="switch" aria-label="Show avatar in meeting" aria-checked={value.showAvatar}
-            onClick={() => onChange({ ...value, showAvatar: !value.showAvatar, motion: undefined })}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium">
-            Avatar
-            <span className={`flex h-5 w-9 items-center rounded-full p-0.5 ${value.showAvatar ? "bg-foreground" : "bg-muted-foreground/40"}`}>
-              <span className={`size-4 rounded-full bg-background shadow-sm transition-transform motion-reduce:transition-none ${value.showAvatar ? "translate-x-4" : ""}`} />
-            </span>
-          </button>
-        )}
+        {meeting.avatar && <MeetingSwitch title="Avatar" label="Show avatar in meeting" checked={value.showAvatar}
+          onChange={showAvatar => onChange({ ...value, showAvatar, motion: undefined })} />}
       </div>
       {visible && <MeetingCamera meeting={meeting} value={value} onChange={onChange} />}
       <fieldset className="min-w-0">
-        <legend className="mb-1.5 text-sm font-medium">{defaults ? "Participation" : "In this meeting"}</legend>
+        <legend className="sr-only">{defaults ? "Participation" : "In this meeting"}</legend>
+        <div className="mb-1 flex items-center text-sm font-medium">Participation
+          <MeetingHint label="About participation">Listen takes notes. Chat adds messages you approve. Live voice answers aloud when addressed by name and may mishear a cue.</MeetingHint>
+        </div>
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
           {options.map(({ id, title, Icon }) => (
             <label key={id} className="relative flex cursor-pointer">
               <input type="radio" name={group} className="peer sr-only" value={id} checked={value.mode === id}
                 onChange={() => onChange({ ...value, mode: id })} />
-              <span className="flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-center font-medium text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+              <span className="flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-center font-medium text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
                 <Icon aria-hidden className="size-4" />{title}
               </span>
             </label>
           ))}
         </div>
-        <p aria-live="polite" className="mt-2 leading-4 text-muted-foreground">
-          {value.mode === "listen" ? "Take notes quietly. Only the transcription notice goes to meeting chat." :
-            value.mode === "chat" ? "Take notes and send messages to everyone after you approve each one. The mic stays off." :
-            <>Take notes and reply aloud when addressed by name. The AI may mishear a cue. Chat needs your approval.</>}
-        </p>
       </fieldset>
       {value.mode === "voice" && (
         <>
@@ -198,17 +189,14 @@ export function MeetingPresence({ meeting, value, onChange, disabled, defaults }
               </select>
             </label>
           </div>
-          <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-1" checked={!!value.followUps}
-              onChange={e => onChange({ ...value, followUps: e.target.checked })} />
-            <span>Answer direct follow-ups
-              <span className="mt-0.5 block text-muted-foreground">After a named question, continue the exchange until someone else speaks or the topic changes.</span>
-            </span>
-          </label>
-          <p className="rounded-lg bg-muted px-3 py-2 leading-4">
-            <a href="https://docs.recall.ai/docs/meeting-agents-openai" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">Set up OpenAI in Recall</a>{" "}
-            first. Recall bills for a four-core bot. OpenAI bills for Realtime. {!meeting.freeLimitMinutes && "Recording stops after an hour."} No private memory or tools are shared.
-          </p>
+          <MeetingSwitch title="Answer direct follow-ups" checked={!!value.followUps}
+            onChange={followUps => onChange({ ...value, followUps })}
+            hint="After a named question, keep answering until the topic changes or another speaker takes over." />
+          <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
+            <a href="https://docs.recall.ai/docs/meeting-agents-openai" target="_blank" rel="noreferrer" className="underline underline-offset-2">Set up OpenAI in Recall</a>
+            <span>· Extra charges</span>
+            <MeetingHint label="About voice costs">Recall bills for a four-core bot and OpenAI for Realtime. Recording lasts up to an hour or your shorter free allowance. No private agent memory is sent.</MeetingHint>
+          </div>
         </>
       )}
     </fieldset>

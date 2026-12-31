@@ -1173,6 +1173,38 @@ export class FilesService {
     };
   }
 
+  // Only called after a matching owner, agent and asset grant have been
+  // resolved. No signed URL, private notes, HTML preview or text index.
+  async meetingSource(itemId: string, ownerId: string, version: string, page: number) {
+    const file = await this.getFileOrThrow(itemId);
+    if (file.ownerUserId !== ownerId || !['ready','partial'].includes(file.status) ||
+        file.sha256 !== version || file.sizeBytes > 12_000_000 || !Number.isInteger(page) || page < 1 || page > 100) return;
+    const blobs = await this.getBlobs(itemId);
+    const load = async (blob: typeof blobs[number], original = false) => {
+      if (blob.storageBucket === 'ipfs' || blob.sizeBytes > 12_000_000) return;
+      const bytes = await this.downloadBlobBuffer(blob);
+      if (!bytes.length || bytes.length !== blob.sizeBytes ||
+          (original && crypto.createHash('sha256').update(bytes).digest('hex') !== version)) return;
+      return bytes;
+    };
+    const images = blobs.filter(b => file.kind === 'presentation' ? b.role === 'presentation_slide_image'
+      : file.kind === 'pdf' && b.role === 'pdf_page_image');
+    if (images.length) {
+      const image = images.find(b => b.pageNumber === page);
+      if (!image) return;
+      const bytes = await load(image);
+      if (bytes) return { kind: 'image' as const, bytes, count: images.length };
+      return;
+    }
+    const kind = file.kind === 'image' && page === 1 ? 'image' as const :
+      file.kind === 'presentation' && /[.]pptx$/i.test(file.name) ? 'pptx' as const :
+      file.kind === 'spreadsheet' && /[.]xlsx$/i.test(file.name) ? 'xlsx' as const : undefined;
+    const original = blobs.find(b => b.role === 'original');
+    if (!original || !kind) return;
+    const bytes = await load(original, true);
+    if (bytes) return { kind, bytes, count: 1 };
+  }
+
   async getFileMetadata(
     fileId: string,
     context: {

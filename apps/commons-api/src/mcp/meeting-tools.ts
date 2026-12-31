@@ -13,24 +13,29 @@ export type MeetingConnection = {
   provider: MeetingProvider;
   apiKey: string;
   region?: string;
+  verificationSecret?: string;
   linkedBy: string;
   botName: string;
   avatar?: string;
   agentId?: string;
 };
 
+export const workspaceSecret = (value: unknown): value is string =>
+  typeof value === 'string' && /^whsec_[a-zA-Z0-9+/]{22,120}={0,2}$/.test(value);
+
 const regions = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'];
 
 export function meetingConfig(config: Record<string, unknown>, ownerId: string, agentName?: string | null): MeetingConnection {
-  const { provider, apiKey, region } = config;
+  const { provider, apiKey, region, verificationSecret } = config;
   if (!ownerId || typeof provider !== 'string' || !Object.hasOwn(meetingProviders, provider) ||
       typeof apiKey !== 'string' || !/^[\x21-\x7e]{8,2048}$/.test(apiKey) ||
-      Object.keys(config).some(k => !['provider', 'apiKey', 'region'].includes(k)) ||
+      Object.keys(config).some(k => !['provider', 'apiKey', 'region', 'verificationSecret'].includes(k)) ||
+      (verificationSecret !== undefined && (provider !== 'recall' || !workspaceSecret(verificationSecret))) ||
       (provider === 'recall' ? typeof region !== 'string' || !regions.includes(region) : region !== undefined)) {
     throw new BadRequestException('Check the meeting provider, API key and region.');
   }
   return { provider: provider as MeetingProvider, apiKey, region: region as string | undefined,
-    linkedBy: ownerId, botName: meetingName(agentName) };
+    ...(workspaceSecret(verificationSecret) && { verificationSecret }), linkedBy: ownerId, botName: meetingName(agentName) };
 }
 
 export function meetingName(agentName?: string | null) {
@@ -41,7 +46,7 @@ export function meetingName(agentName?: string | null) {
 const actions = {
   recent: 'List recent meetings. Only the owner can open the list of titles, dates and IDs.',
   transcript: 'Read one transcript privately by meeting ID. Ask for the ID, never a link or passcode.',
-  join: 'Ask the owner to invite a visible AI notetaker to Google Meet, Zoom or Microsoft Teams now or at a future time chosen in review. The owner enters the link and can queue specific slides during approval. Timed shows and signed spoken cues work after leaving the app. Never ask for links or passwords in chat. Do not retry.',
+  join: 'Ask the owner to invite a visible AI notetaker to Google Meet, Zoom or Microsoft Teams now or at a future time chosen in review. The owner enters the link and can allow the confirmed host to request files authorized in Library or queue specific slides during approval. Timed shows and signed spoken cues work after leaving the app. Never ask for links or passwords in chat. Do not retry.',
   chat: 'Propose one short plain-text message to everyone in a live Recall meeting. Requires the bot ID, a Chat or Live voice invite and owner approval. Never include a meeting link, private notes or credentials. Do not retry.',
   present: 'Ask the owner to approve a single visible slide, sheet or agent browser snapshot for everyone in this active Recall meeting. Use only a bot ID. Never include files, links, screenshots or approval in arguments.',
   stop: 'Ask to stop sharing the presentation in this Recall meeting by bot ID.',

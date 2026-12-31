@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { MeetingHint, MeetingSwitch } from "./meeting-controls";
+import { CalendarClock, Check, ChevronDown, LibraryBig, Loader2, Presentation, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import { MeetingPresenter } from "./meeting-presenter";
@@ -17,6 +18,7 @@ export function MeetingSettings(props: { agentId: string; template?: ToolCatalog
 function Settings({ agentId, template }: { agentId: string; template?: ToolCatalogItem }) {
   const path = `/api/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`;
   const [meeting, setMeeting] = useState<MeetingPreview>();
+  const [assets, setAssets] = useState<{ grantId: string; label: string; firstPage: number; lastPage: number }[]>();
   const [connection, setConnection] = useState(template);
   const [value, setValue] = useState(defaults);
   const [state, setState] = useState<"loading" | "ready" | "changed" | "saving" | "saved" | "error">("loading");
@@ -40,6 +42,19 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
     }).catch(() => { if (!controller.signal.aborted) setState("error"); });
     return () => controller.abort();
   }, [agentId, path, template, retry]);
+
+  useEffect(() => {
+    if (!meeting?.library || !value.library) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      void fetch("/api/connected-apps/meeting-library/" + encodeURIComponent(agentId), { cache: "no-store", signal: controller.signal })
+        .then(r => r.ok ? r.json() : null).then(data => { if (!controller.signal.aborted) setAssets(data?.assets); })
+        .catch(() => { if (!controller.signal.aborted) setAssets(undefined); });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { controller.abort(); window.removeEventListener("focus", refresh); };
+  }, [agentId, meeting?.library, value.library]);
 
   function change(next: typeof defaults) {
     setValue(next);
@@ -66,23 +81,37 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
   if (state === "loading") return <p role="status" className="py-2 text-xs text-muted-foreground">Loading preferences…</p>;
   if (!meeting) return <button type="button" className="text-sm underline" onClick={() => setRetry(n => n + 1)}>Couldn’t load preferences. Try again</button>;
   return (
-    <div className="not-prose mx-auto w-full min-w-0 max-w-xl space-y-4 py-2 text-sm text-foreground">
-      <details className="group rounded-xl border px-3 py-2.5">
-        <summary className="cursor-pointer text-sm font-medium">Present a file or browser view</summary>
-        <div className="mt-3"><MeetingPresenter agentId={agentId} /></div>
-      </details>
+    <div className="not-prose mx-auto w-full min-w-0 max-w-xl space-y-3 py-2 text-sm text-foreground">
       <MeetingLimit meeting={meeting} />
       <MeetingPresence meeting={meeting} value={value} disabled={saving} defaults
         onChange={next => change({ ...next, inviteOnCreate: value.inviteOnCreate })} />
-      <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" className="mt-1" checked={value.inviteOnCreate} disabled={saving}
-          onChange={e => change({ ...value, inviteOnCreate: e.target.checked })} />
-        <span className="font-medium">Include this agent when I create an event
-          <span className="mt-1 block text-xs font-normal leading-4 text-muted-foreground">
-            When Google Calendar creation is available here, we’ll prepare an invitation for events over 10 minutes away. You confirm the link and consent each time.
-          </span>
-        </span>
-      </label>
+      <div className="divide-y border-y">
+        <div className="flex items-center gap-3 py-1">
+          <CalendarClock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex-1">
+            <MeetingSwitch title="Invite when I create events" checked={value.inviteOnCreate} disabled={saving}
+              hint="When Calendar creation is available, prepare a separate invitation for new events created here over 10 minutes ahead. You review each call."
+              onChange={inviteOnCreate => change({ ...value, inviteOnCreate })} />
+          </div>
+        </div>
+        {meeting.library && <div className="flex items-start gap-3 py-1">
+          <LibraryBig aria-hidden className="mt-3 size-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <MeetingSwitch title="Present from Library" checked={!!value.library} disabled={saving}
+              hint="The confirmed host can request allowed files by name. Set permissions on each file under Library → Manage access. No slide queue needed."
+              onChange={library => change({ ...value, library })} />
+            {value.library && <div className="space-y-1 pb-2 text-xs text-muted-foreground">
+              {assets?.slice(0, 4).map(asset => <div key={asset.grantId} className="flex items-center justify-between gap-2">
+                <span className="truncate">{asset.label}</span>
+                {(asset.firstPage > 1 || asset.lastPage < 100) && <span className="shrink-0">{asset.firstPage}–{asset.lastPage}</span>}
+              </div>)}
+              <a href="/library" target="_blank" rel="noreferrer" className="inline-block py-1 font-medium text-foreground underline underline-offset-2">
+                {assets?.length ? `Manage access (${assets.length})` : "Allow files in Library"}
+              </a>
+            </div>}
+          </div>
+        </div>}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={state !== "changed" && state !== "error"} onClick={() => void save()}>
           {saving && <Loader2 aria-hidden className="animate-spin" />}Save preferences
@@ -91,12 +120,20 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
         {state === "saved" && <span role="status" className="inline-flex items-center gap-1 text-xs"><Check aria-hidden className="size-4" />Saved</span>}
         {state === "error" && <span role="alert" className="text-xs text-destructive">Couldn’t save. Try again.</span>}
       </div>
-      <div className="space-y-2 border-t pt-4">
-        <h3 className="font-medium">Join now or schedule</h3>
-        <p className="text-xs leading-4 text-muted-foreground">Use Recall.ai with Google Meet, Zoom or Teams. Under Join and transcribe, choose Present without me to schedule slides or let the agent use its own computer during the meeting.</p>
-        {connection ? <AgentMcpSection agentId={agentId} template={connection} /> :
+      <div className="space-y-2 border-t pt-3">
+        <h3 className="flex items-center gap-2 font-medium"><Video className="size-4" aria-hidden />Join or schedule
+          <MeetingHint label="About meeting invitations">Connect Recall.ai for Google Meet, Zoom and Teams. Approve each invitation after obtaining participant consent.</MeetingHint>
+        </h3>
+        {connection ? <AgentMcpSection agentId={agentId} template={connection} compact /> :
           <a className="text-xs underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=meeting%3Arecall`}>Connect Recall.ai in Tools</a>}
       </div>
+      <details className="group border-t pt-2">
+        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm">
+          <Presentation className="size-4" aria-hidden />Present a file or browser view
+          <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="mt-2"><MeetingPresenter agentId={agentId} /></div>
+      </details>
     </div>
   );
 }

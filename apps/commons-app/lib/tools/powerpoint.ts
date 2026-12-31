@@ -102,9 +102,13 @@ function writeText(ctx: CanvasRenderingContext2D, shape: Element, w: number, h: 
 // Use the text preview for unsupported shapes instead of exposing obscured
 // or cropped source images. Pages are rasterized lazily and kept private.
 export async function powerpointPages(itemId: string, signal: AbortSignal): Promise<PresentationPage[]> {
-  const files = await slideParts(await fetch("/api/library-file/" + encodeURIComponent(itemId), {
+  return powerpointPreview(await fetch("/api/library-file/" + encodeURIComponent(itemId), {
     cache: "no-store", redirect: "error", signal, credentials: "same-origin",
   }));
+}
+
+export async function powerpointPreview(response: Response): Promise<PresentationPage[]> {
+  const files = await slideParts(response);
   const root = xml(files, "ppt/presentation.xml");
   const rel = relations(xml(files, "ppt/_rels/presentation.xml.rels"));
   const size = first(root, "sldSz");

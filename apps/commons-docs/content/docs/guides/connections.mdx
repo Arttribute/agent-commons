@@ -139,7 +139,7 @@ Try “Change your avatar”, “Connect Slack”, “Set up a recurring task”
 recent requests to suggest a single panel. Opening it makes no changes.
 Keep keys, links and passcodes in the private fields.
 
-**Include this agent when I create an event** prepares an invitation during
+**Invite when I create events** prepares an invitation during
 Google Calendar event review where event creation is available. It requires
 one connected Recall account with **Join and transcribe** on **Request**,
 an explicit time zone and more than 10 minutes’ notice. Uncheck the agent
@@ -184,9 +184,29 @@ ask in chat, “Present my spreadsheet in this meeting.” Choose one source.
 - **Agent browser** uses the latest captured viewport of this agent’s computer. Check its contents and freshness. To present a newer view, select it again.
 - **Image** accepts a PNG, JPEG or WebP under 12 MB. You can also use the presentation icon on a supported artifact in chat or in the computer browser.
 
-### Have your agent present without you
+### Ask the agent to present from your Library
 
-In **Join and transcribe**, select **Present without me**. If the option
+1. Open [Library](https://www.agentcommons.io/library). On a file you own, choose **Manage access → Present in meetings**. Choose an agent, a short spoken name, a duration and optionally a page range, then **Allow presenting**. Reading a file and presenting it are separate permissions.
+2. In the agent’s **Meetings**, enable **Present from Library** and save. In the Recall connection, **Spoken presentation controls** can save the workspace verification secret encrypted for this agent. You can also enter it privately on a single invitation.
+3. In **Join and transcribe**, confirm the host can direct the agent, all participants have agreed to live transcript processing and the files are safe for everyone in the room. You can close Studio after inviting. Any host identified by Recall can direct this presentation. Host identity can be unavailable or change during the call.
+4. Say “Olive, show the forecast” to hold a page, “Olive, show slide two of the roadmap” to jump to one, or “Olive, walk us through the design deck” for a tour that advances every 30 seconds and stops after the last permitted page. Address Olive to pause, resume, move forward, go back or stop sharing. Use the agent’s own name. Only a single clear English request for an allowed name or file type can select a file. Give similar files distinct names.
+5. Use **Manage access** to revoke a grant. New grants apply even during a call. The service rechecks access before sharing and requests a stop when the displayed grant expires or is revoked. It cannot recall what people have seen. **Stop sharing** in Studio disables presentation for that invitation.
+
+The cloud service loads the selected asset on demand. There is no queue to
+prepare. It sends the meeting a rendered image, keeping file links and speaker
+notes private. Live voice uses the call and your approved briefing. It cannot
+read the slides. Check the layout before granting access to sensitive material.
+
+Supported sources are private cloud files up to 12 MB with at most 100
+presentation pages. Use PNG, JPEG, WebP, rendered PDF pages, rendered slides,
+simple PowerPoint files or Excel workbooks. Complex PowerPoint layouts may
+be unavailable. Excel shows up to five visible columns and eight data rows per
+page, with headings. Presentation page numbers refer to the visible pages in
+order. Replacing the original requires a new grant.
+
+### Choose a fixed presentation or live folder
+
+In **Join and transcribe**, select **Custom presentation**. If the option
 is unavailable, sync Recall and set **Present a snapshot** and **Stop sharing**
 to **Request**. The invitation covers only the frames you choose for this call.
 
@@ -223,7 +243,7 @@ non-sensitive folder for each audience. In chat or a scheduled task, try
 “Prepare two public slides from the sample workbook on your own computer.
 Publish them to the meeting folder design-review. Leave out speaker notes.”
 
-In **Present without me**, choose **Use a live folder on this agent’s computer**.
+In **Custom presentation**, choose **Use a live folder on this agent’s computer**.
 Enter `design-review` and select two slides. Verify the public content and
 who can update it. An update by anyone with write access can appear in
 the meeting without another review. Prefer fixed frames when every change

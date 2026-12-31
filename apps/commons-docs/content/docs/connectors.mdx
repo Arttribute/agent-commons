@@ -216,6 +216,9 @@ does not guarantee admission. Never retry a join blindly.
 | `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `provider`, `apiKey` and only for Recall, `region`. |
 | `POST /v1/mcp/servers/:serverId/connect` | Register fixed actions without reading history. Validate credentials with an approved recent list. |
 | `GET /v1/mcp/servers/:serverId/tools` | Use the returned `mcpToolId` as `actionId`. |
+| `GET /v1/connected-apps/meeting-assets/:itemId` | Owner-only list of presentation grants on this file and whether its source is supported. |
+| `POST /v1/connected-apps/meeting-assets/:itemId` | Allow a file version for one owned agent or revoke a specific grant. General read access is unchanged. |
+| `GET /v1/connected-apps/meeting-library/:agentId` | List current grants for the owner’s agent. No file contents or URLs. |
 | `GET /v1/connected-apps/meeting-preferences/:agentId` | Current owner’s `meeting` preview and saved `preferences` or `null`. |
 | `POST /v1/connected-apps/meeting-preferences/:agentId` | Replace the defaults with `MeetingPreferences` or clear them with `{ reset: true }`. |
 | `POST /v1/connected-apps/meeting-reviews` | `{ agentId, actionId, args }` returns a `connectorReviewId`. |
@@ -351,7 +354,45 @@ out of model arguments, logs, client storage and reusable preferences.
 Read [meeting controls](/docs/guides/connections#have-your-agent-present-without-you)
 for cue examples and recording disclosures.
 
-#### Live slides from the agent computer
+#### On-demand Library presentations
+
+Use the owner client in a private settings or approval flow. Never pass these
+methods to an agent as tools. The owner must approve the specific version and
+audience. The active host can use any current grant including additions during
+the meeting.
+
+```typescript
+const access = await owner.meetings.assetPermissions(itemId)
+if (!access.supported) throw new Error("Use a supported cloud file")
+const allowed = await owner.meetings.allowAsset(itemId, {
+  agentId, label: "Forecast", duration: "day", firstPage: 2, lastPage: 4,
+})
+const { assets } = await owner.meetings.library(agentId)
+```
+
+The POST body for granting adds `action: "allow"`. Use `hour`, `day` or
+`always` for the duration. Pages are inclusive and default to 1 through 100.
+Remove a grant with `owner.meetings.revokeAsset(itemId, grantId)` or POST
+`{ action: "revoke", grantId }`. Grant IDs change when permissions change.
+
+Save `library: true` with meeting preferences to preselect this mode.
+A Recall connection can include `verificationSecret` in its private configuration.
+The preview reports `verifiedCues` and never returns the credential. Only when
+`meeting.library` and `meeting.playback` are available and the owner explicitly
+approves, include the following field on the invitation.
+
+```typescript
+const presentation = {
+  library: true, control: "host", shareConsent: true,
+  ...(!meeting.verifiedCues && { verificationSecret }),
+} as const
+```
+
+Do not include frames, a computer, timing or room-wide control. Only signed
+final utterances from a confirmed host can choose an approved asset.
+[Voice examples and limits](/docs/guides/connections#ask-the-agent-to-present-from-your-library)
+
+### Live slides from the agent computer
 
 When `preview.meeting.cloud` is available, the owner can explicitly authorize
 updates from one published folder on the agent’s assigned CommonOS computer.

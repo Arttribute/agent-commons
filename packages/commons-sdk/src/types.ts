@@ -1204,14 +1204,22 @@ export interface ConnectorApp {
 
 export type MeetingConnection =
   | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
-  | { provider: "recall"; apiKey: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
+  | { provider: "recall"; apiKey: string; verificationSecret?: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
 
 type MeetingCamera = { avatar?: never; background?: never; accent?: never; motion?: never }
   | { avatar: string; background?: string; accent?: string; motion?: true };
 
+export type MeetingAsset = {
+  grantId: string; agentId: string; itemId: string; kind: string; label: string;
+  firstPage: number; lastPage: number; expiresAt: string | null;
+};
+
+export type MeetingPermissions = { supported: boolean; assets: MeetingAsset[] };
+
 export type MeetingPreferences = {
   inviteOnCreate: boolean;
   showAvatar: boolean;
+  library?: boolean;
   motion?: boolean;
   background: string;
   accent?: string;
@@ -1222,7 +1230,10 @@ export type MeetingPreferences = {
 };
 
 /** Explicit, per-invitation playback. Each frame is a raw base64 JPEG. */
-export type MeetingPresentation = { shareConsent: true } & (
+export type MeetingPresentation = {
+  shareConsent: true; library: true; control: "host"; verificationSecret?: string;
+  frames?: never; computer?: never; seconds?: never;
+} | { shareConsent: true; library?: never } & (
   | { frames: string[]; computer?: never }
   | { frames?: never; computer: { deck: string; count: number; allowUpdates: true; wakeOnce?: true } }
 ) & (
@@ -1241,7 +1252,7 @@ export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9
 
 export interface ConnectorPreview {
   generation?: { model: string };
-  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; library?: boolean; verifiedCues?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
   meetingChat?: boolean;
