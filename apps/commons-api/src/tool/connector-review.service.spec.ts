@@ -38,6 +38,27 @@ describe('Agent action reviews', () => {
       { expectedConnectionId: 'c', sessionInitiator: 'alice', approved: true, privateReview: true });
   });
 
+  it('blocks pending Workspace actions before queuing and rechecks an outstanding review', async () => {
+    const { service, execute, pending, invoke, tool, connection } = setup();
+    const old = process.env.APP_ORIGIN;
+    const scope = 'https://www.googleapis.com/auth/';
+    Object.assign(tool.apiSpec, {
+      oauthProviderKey: 'google_workspace', method: 'GET', oauthScopes: [scope + 'drive.metadata.readonly'],
+    });
+    connection.scopes = [scope + 'drive'];
+    try {
+      process.env.APP_ORIGIN = 'https://www.agentcommons.io';
+      await expect(service.propose('alice', 'assignment', tool as any, {})).rejects.toThrow(/Google verification/);
+      expect(execute).not.toHaveBeenCalled();
+      execute.mockResolvedValue(pending);
+      await expect(service.review('alice', 'one', 'approve')).rejects.toThrow(/Google verification/);
+      expect(invoke).not.toHaveBeenCalled();
+    } finally {
+      if (old === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = old;
+    }
+  });
+
   it('returns a Workspace read only to the owner who consumes the review', async () => {
     const { service, execute, pending, invoke, tool, connection, assignment } = setup();
     Object.assign(tool.apiSpec, { oauthProviderKey: 'google_workspace', method: 'GET', oauthScopes: ['mail.read'] });

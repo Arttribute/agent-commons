@@ -18,11 +18,11 @@ const GITHUB_URL = "https://github.com/Arttribute/agent-commons";
  */
 export default function Home() {
   return (
-    <div className="h-screen overflow-hidden bg-page">
-      <div className="flex h-screen">
+    <div className="h-dvh overflow-hidden bg-page">
+      <div className="flex h-dvh">
         <LandingSidebar />
 
-        <main className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center justify-between gap-4 px-5 pt-5 sm:px-6">
             <Link
               href="/"
@@ -80,7 +80,7 @@ export default function Home() {
             </nav>
           </header>
 
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-5 py-4 sm:px-8 sm:py-6">
+          <div className="flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] overflow-y-auto px-5 py-4 sm:px-8 sm:py-6">
             <h1 className="shrink-0 text-center text-[1.5rem] font-medium leading-[1.1] tracking-[-0.04em] text-stone-950 dark:text-white sm:text-[1.8rem]">
               One space for your{" "}
               <span className="inline-block rounded-md border border-teal-300/70 dark:border-transparent bg-teal-200 dark:bg-transparent px-[0.18em] leading-[1.15] text-stone-950 dark:text-white">
@@ -93,12 +93,20 @@ export default function Home() {
               <FeatureCarousel />
             </div>
 
-            {/* The composer closes the page: the last thing a visitor sees is
-                the box they would type into once they are inside. */}
             <div className="mt-6 w-full max-w-[46rem] shrink-0 sm:mt-7">
               <HeroComposer />
             </div>
           </div>
+
+          <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 px-4 pb-3 text-xs text-muted-foreground sm:pb-4">
+            <span className="text-sm font-semibold tracking-tight text-foreground">agentcommons</span>
+            <Link href="/privacy" className="rounded-sm py-2 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="rounded-sm py-2 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              Terms
+            </Link>
+          </footer>
         </main>
       </div>
     </div>

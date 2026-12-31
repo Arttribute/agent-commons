@@ -403,7 +403,7 @@ export function buildToolCatalog(params: {
       ? "available" as const : accountStatus;
     const pendingScopes = item.scopes.filter((scope) => googleProvider?.pendingScopes?.includes(scope));
     const available = item.scopes.filter((scope) => !googleProvider?.pendingScopes?.includes(scope));
-    const waiting = status === "available" && !available.length;
+    const waiting = pendingScopes.length > 0 && !available.length;
     const connectUrl = !available.length ? undefined : `/oauth/connect?provider=${encodeURIComponent(
       googleProviderKey,
     )}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(
