@@ -47,7 +47,7 @@ export async function GET(request: NextRequest, ctx: Context) {
   if (!sites.includes(origin) || !known(provider)) return failed();
   const profile = providerProfiles[provider];
   const path = origin + "/api/connections/" + provider;
-  if (operation === "client" && provider !== "otter") {
+  if (operation === "client" && provider !== "otter" && provider !== "tldv") {
     return NextResponse.json({
       client_id: path + "/client", client_name: origin === sites[0] ? "Agent Commons" : "Agent Commons Staging",
       client_uri: origin, policy_uri: "https://www.agentcommons.io/privacy",

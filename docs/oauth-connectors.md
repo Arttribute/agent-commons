@@ -303,12 +303,16 @@ client to outside accounts.
 ## Per-agent sign-in for hosted services
 
 The public website serves OAuth client metadata at
-`/api/connections/{provider}/client` for `linear`, `granola`, `fireflies`,
-`tldv` and `higgsfield`. Otter uses separate registered public clients.
+`/api/connections/{provider}/client` for `linear`, `granola`, `fireflies`
+and `higgsfield`. Otter and tl;dv use separate registered public clients.
 The callback is `/api/connections/{provider}/callback` on the same site
 (`staging.agentcommons.io` or `www.agentcommons.io`). Keep these paths
 and issuer settings aligned across the API, web app and provider.
-A change of site requires an update to the registered Otter redirects.
+A change of site requires an update to the registered Otter and tl;dv redirects.
+Use the registration endpoints from each issuer’s OAuth metadata. Register
+a separate public client per site, with `token_endpoint_auth_method: none`,
+the exact callback, authorization code and refresh grants. Only public IDs
+belong in `registered-clients.ts`. Keep any registration tokens out of source control.
 
 Open the agent’s Tools page and choose Connect. The authenticated owner
 starts OAuth with `POST /api/connections/{provider}/start`. Validate

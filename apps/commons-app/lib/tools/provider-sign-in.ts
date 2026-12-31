@@ -27,6 +27,6 @@ export function validHandoff(key: ProviderName, site: string, url: string) {
       q.get("redirect_uri") === path + "/callback" && q.get("scope") === profile.scope &&
       q.get("response_type") === "code" && q.get("code_challenge_method") === "S256" &&
       /^[\w-]{43}$/.test(q.get("state") ?? "") && /^[\w-]{43}$/.test(q.get("code_challenge") ?? "") &&
-      (key === "otter" ? /^[\w.-]{6,155}$/.test(q.get("client_id") ?? "") : q.get("client_id") === path + "/client");
+      ((key === "otter" || key === "tldv") ? /^[\w.-]{6,155}$/.test(q.get("client_id") ?? "") : q.get("client_id") === path + "/client");
   } catch { return false; }
 }
