@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.30.0
+
+### Minor Changes
+
+- c5e5030: Configure the agent’s avatar, chat permissions and optional live voice for each Recall.ai invitation. Request a separate owner review before sending a message to the meeting.
+
 ## 0.29.0
 
 ### Minor Changes
