@@ -3,7 +3,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { EncryptionService } from '~/modules/encryption';
 import { safeFetch } from '~/utils/safe-fetch';
 import { providerBytes } from './provider-json';
-import { otterClients } from './otter-clients';
+import { otterClients, tldvClients } from './registered-clients';
+
+export const connectorAgent = 'Agent Commons OAuth Client/1.0 (+https://www.agentcommons.io)';
 
 const realm = 'https://keycloak.tldv.io/realms/mcp.tldv.io/protocol/openid-connect';
 const clerk = 'https://higgsfield.ai/_clerk/oauth';
@@ -35,8 +37,9 @@ function client(provider: SignedProvider) {
   const site = process.env.APP_ORIGIN?.replace(/\/$/, '');
   if (site !== 'https://www.agentcommons.io' && site !== 'https://staging.agentcommons.io') throw reject();
   const path = site + '/api/connections/' + provider;
-  return { callback: path + '/callback', id: provider === 'otter'
-    ? otterClients[site.startsWith('https://www.') ? 'www' : 'staging'] : path + '/client' };
+  const registered = provider === 'otter' ? otterClients : provider === 'tldv' ? tldvClients : undefined;
+  const siteKey = site.startsWith('https://www.') ? 'www' : 'staging';
+  return { callback: path + '/callback', id: registered?.[siteKey] ?? path + '/client' };
 }
 
 export function startSignIn(encryption: EncryptionService, owner: string, agent: string, provider: SignedProvider) {
@@ -71,7 +74,7 @@ export async function exchangeGrant(provider: SignedProvider, linkedBy: string, 
   try {
     const res = await safeFetch(target.token, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      headers: { 'User-Agent': connectorAgent, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({ ...form, client_id: client(provider).id, resource: target.resource }).toString(),
     });
     const payload = JSON.parse((await providerBytes(res, 65_536)).toString('utf8'));
@@ -96,7 +99,7 @@ export async function revokeGrant(grant: PrivateGrant) {
   try {
     const res = await safeFetch(target.revoke, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { 'User-Agent': connectorAgent, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token: grant.refresh || grant.access, client_id: client(grant.provider).id,
         token_type_hint: grant.refresh ? 'refresh_token' : 'access_token' }).toString(),
     });

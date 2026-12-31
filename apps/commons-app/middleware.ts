@@ -86,7 +86,7 @@ export default function middleware(request: NextRequest, event: NextFetchEvent) 
     if (request.nextUrl.pathname === '/') return NextResponse.redirect(new URL('/new', request.nextUrl.origin));
     return NextResponse.next();
   }
-  if (request.method === "GET" && /^\/api\/connections\/(linear|higgsfield|granola|fireflies|tldv)\/client$/.test(request.nextUrl.pathname)) return NextResponse.next();
+  if (request.method === "GET" && /^\/api\/connections\/(linear|higgsfield|granola|fireflies)\/client$/.test(request.nextUrl.pathname)) return NextResponse.next();
   if (request.nextUrl.pathname === "/api/desktop-search/search") return NextResponse.next();
   // Auth.js and the native sign-in handoff must remain reachable while signed
   // out. Guarding these routes redirects /login back to its own start route.

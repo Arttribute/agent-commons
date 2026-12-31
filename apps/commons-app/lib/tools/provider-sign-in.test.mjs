@@ -8,7 +8,7 @@ test("sign-in requires the right issuer, audience, permission and PKCE", () => {
     const url = new URL(profile.authorize);
     const base = site + "/api/connections/" + key;
     url.search = new URLSearchParams({
-      client_id: key === "otter" ? "test-client" : base + "/client",
+      client_id: (key === "otter" || key === "tldv") ? "test-client" : base + "/client",
       redirect_uri: base + "/callback", scope: profile.scope, response_type: "code",
       state: "s".repeat(43), code_challenge: "c".repeat(43), code_challenge_method: "S256",
     }).toString();

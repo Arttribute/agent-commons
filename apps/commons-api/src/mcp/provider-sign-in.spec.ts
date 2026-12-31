@@ -34,7 +34,11 @@ describe('agent-scoped provider sign-in', () => {
     expect(q.get('code_challenge_method')).toBe('S256');
     expect(q.get('resource')).toBe(signedProviders[provider].resource);
     expect(q.get('scope')).not.toContain('write');
-    expect(q.get('client_id')).toBeTruthy();
+    if (provider === 'otter' || provider === 'tldv') {
+      expect(q.get('client_id')).toMatch(/^[\w.-]{6,155}$/);
+    } else {
+      expect(q.get('client_id')).toBe(q.get('redirect_uri')?.replace(/callback$/, 'client'));
+    }
     expect(q.has('code_verifier')).toBe(false);
     const body = { state: q.get('state'), ticket, code: 'dummy' };
     const check = (owner = 'owner', agent = 'agent', key = provider, patch = {}) =>
@@ -47,6 +51,8 @@ describe('agent-scoped provider sign-in', () => {
     expect(() => check(undefined, undefined, undefined, { ticket: ticket.slice(0, -8) })).toThrow();
     process.env.APP_ORIGIN = 'https://www.agentcommons.io';
     expect(() => check()).toThrow();
+    const prod = new URL(startSignIn(crypto, 'owner', 'agent', provider).authorizationUrl);
+    expect(prod.searchParams.get('client_id')).not.toEqual(q.get('client_id'));
     process.env.APP_ORIGIN = site;
     jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 610_000);
     expect(() => check()).toThrow();

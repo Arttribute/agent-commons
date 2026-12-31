@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { isDeepStrictEqual } from 'node:util';
 import { safeFetch } from '~/utils/safe-fetch';
-import { signedProviders, type PrivateGrant, type SignedProvider } from './provider-sign-in';
+import { connectorAgent, signedProviders, type PrivateGrant, type SignedProvider } from './provider-sign-in';
 
 const unavailable = () => new BadRequestException('Check the connected account and action permissions.');
 export const signedAction = (s: string) => /^ac_private_/i.test(s);
@@ -29,6 +29,7 @@ async function withClient<T>(grant: PrivateGrant, run: (client: Client) => Promi
       fetch: async (input, init) => {
         if (String(input) !== url || !['GET', 'POST', 'DELETE'].includes(init?.method ?? 'GET')) throw unavailable();
         const headers = new Headers(init?.headers);
+        headers.set('User-Agent', connectorAgent);
         headers.set('Authorization', 'Bearer ' + grant.access);
         const response = await safeFetch(url, {
           ...init, headers, redirect: 'error', signal: init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline,
