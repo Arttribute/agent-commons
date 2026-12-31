@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.37.0
+
+### Minor Changes
+
+- f80950c: Add typed Zoom and Microsoft Teams owner controls for scheduling, meeting details and private transcript retrieval on enabled accounts.
+
 ## 0.36.0
 
 ### Minor Changes
