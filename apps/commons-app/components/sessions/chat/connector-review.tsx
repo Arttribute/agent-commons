@@ -6,6 +6,7 @@ import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
 import { MeetingPresenter } from "@/components/mcp/meeting-presenter";
 import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
+import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
 import { Button } from "@/components/ui/button";
 
 export function reviewIds(results: unknown[]) {
@@ -91,7 +92,7 @@ function PendingReview({ id }: { id: string }) {
   const [price, setPrice] = useState("");
   const [pricing, setPricing] = useState(false);
   const [priceError, setPriceError] = useState(false);
-  const joinLink = useRef<HTMLInputElement>(null);
+  const joinLink = useRef<PrivateHandle>(null);
   const [jpeg, setJpeg] = useState("");
   const [shareConsent, setShareConsent] = useState(false);
   const [briefing, setBriefing] = useState("");
@@ -170,7 +171,7 @@ function PendingReview({ id }: { id: string }) {
       ...(scheduled && { joinAt: start.toISOString() }), ...preview.calendarInvite,
       ...(live && briefing.trim() && { briefing: briefing.trim() }),
       ...presenceApproval(joining, presence, liveConsent) } : undefined;
-    if (joinLink.current) joinLink.current.value = "";
+    joinLink.current?.clear();
     setJpeg("");
     setBriefing("");
     submitted.current = true;
@@ -279,12 +280,12 @@ function PendingReview({ id }: { id: string }) {
           </p>
           <label className="block text-sm font-medium">
             Private join link
-            <input ref={joinLink} type="password" autoComplete="off" spellCheck={false} maxLength={3000}
+            <PrivateInput ref={joinLink} maxLength={3000}
               placeholder="Google Meet, Zoom or Teams" disabled={!!busy}
               className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-normal"
-              onChange={e => {
+              onPrivateChange={value => {
                 resetConsent();
-                const url = e.target.value.trim();
+                const url = value.trim();
                 const service = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[/?]|$)/i.test(url)
                   ? "Google Meet" : /^https:\/\/(?:[a-z0-9-]+\.)?zoom\.(?:us|com)\/j\/\d{9,11}(?:[/?]|$)/i.test(url)
                   ? "Zoom" : /^https:\/\/teams\.(?:microsoft|live)\.com\/(?:meet\/\d+|l\/meetup-join\/19)/i.test(url)

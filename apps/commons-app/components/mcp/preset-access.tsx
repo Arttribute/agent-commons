@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ReactNode } from "react";
+import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
 import { Input } from "@/components/ui/input";
 import type { McpServerTemplate } from "@/lib/tools/catalog";
 import type { CreateMcpServerRequest } from "@/types/mcp";
@@ -11,11 +12,11 @@ export function PresetAccess({ template, disabled, children }: {
   children: (ready: boolean, takeConfig: () => CreateMcpServerRequest["connectionConfig"] | undefined) => ReactNode;
 }) {
   const id = useId();
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<PrivateHandle>(null);
   const [entered, setEntered] = useState(false);
   const [label, setLabel] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const keyIdField = useRef<HTMLInputElement>(null);
+  const keyIdField = useRef<PrivateHandle>(null);
   const [hasId, setHasId] = useState(false);
   const higgsfield = template.connectionType === "higgsfield-api";
   const [region, setRegion] = useState("");
@@ -34,8 +35,8 @@ export function PresetAccess({ template, disabled, children }: {
       const keyId = keyIdField.current?.value.trim();
       const keySecret = field.current?.value.trim();
       if (!keyId || !keySecret) return;
-      if (keyIdField.current) keyIdField.current.value = "";
-      if (field.current) field.current.value = "";
+      if (keyIdField.current) keyIdField.current.clear();
+      if (field.current) field.current.clear();
       setHasId(false);
       setEntered(false);
       return { keyId, keySecret };
@@ -43,7 +44,7 @@ export function PresetAccess({ template, disabled, children }: {
     if (channel) {
       const url = field.current?.value.trim();
       if (!url || !urls.test(url)) return;
-      if (field.current) field.current.value = "";
+      if (field.current) field.current.clear();
       setEntered(false);
       setLabel("");
       return { url, channelLabel: label };
@@ -51,7 +52,7 @@ export function PresetAccess({ template, disabled, children }: {
     if (!linear && !provider) return { url: template.url };
     const apiKey = field.current?.value.trim();
     if (!apiKey || /\s/.test(apiKey)) return;
-    if (field.current) field.current.value = "";
+    if (field.current) field.current.clear();
     setEntered(false);
     if (provider) return { provider, apiKey, ...(provider === "recall" && { region }) };
     return { url: template.url, apiKey };
@@ -66,12 +67,12 @@ export function PresetAccess({ template, disabled, children }: {
             {" "}API charges use a separate balance. Keep both values out of chat.
           </p>
           <label className="block text-sm font-medium">API key ID
-            <Input ref={keyIdField} disabled={disabled} type="password" autoComplete="off" spellCheck={false} maxLength={512}
-              className="mt-1" onChange={e => setHasId(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(e.target.value.trim()))} />
+            <PrivateInput ref={keyIdField} disabled={disabled} maxLength={512}
+              className="mt-1" onPrivateChange={value => setHasId(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(value.trim()))} />
           </label>
           <label className="block text-sm font-medium">API key secret
-            <Input ref={field} disabled={disabled} type="password" autoComplete="off" spellCheck={false} maxLength={512}
-              className="mt-1" onChange={e => setEntered(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(e.target.value.trim()))} />
+            <PrivateInput ref={field} disabled={disabled} maxLength={512}
+              className="mt-1" onPrivateChange={value => setEntered(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(value.trim()))} />
           </label>
           <p className="text-xs text-muted-foreground">Encrypted for this agent. Saving makes no request to Higgsfield.</p>
         </div>
@@ -89,9 +90,9 @@ export function PresetAccess({ template, disabled, children }: {
             </label>
           )}
           <label htmlFor={id} className="block text-sm font-medium">Provider API key</label>
-          <Input id={id} ref={field} type="password" autoComplete="off" spellCheck={false}
+          <PrivateInput id={id} ref={field}
             placeholder="Paste a dedicated key for this agent" disabled={disabled} maxLength={2048}
-            onChange={e => setEntered(/^[\x21-\x7e]{8,2048}$/.test(e.target.value.trim()))} />
+            onPrivateChange={value => setEntered(/^[\x21-\x7e]{8,2048}$/.test(value.trim()))} />
           <p className="text-xs leading-4 text-muted-foreground">
             <a href={template.url} target="_blank" rel="noreferrer" className="underline">Provider setup</a>
             {" · "}Use the narrowest access available. Your key is encrypted. Saving it does not read meetings or test access.
@@ -112,10 +113,10 @@ export function PresetAccess({ template, disabled, children }: {
             onChange={(e) => setLabel(e.target.value.replace(/^#/, ""))} maxLength={36} />
           {label && !/^[\w-]{1,36}$/.test(label) && <p role="alert" className="text-xs text-destructive">Use letters, numbers, underscores or hyphens.</p>}
           <label htmlFor={id} className="block font-medium">{discord ? "Discord" : "Slack"} webhook URL</label>
-          <Input id={id} ref={field} type="password" autoComplete="off" spellCheck={false} disabled={disabled}
+          <PrivateInput id={id} ref={field} disabled={disabled}
             placeholder="Paste the incoming webhook URL" aria-invalid={invalid} aria-describedby={id + "-hint"}
-            onChange={(e) => {
-              const value = e.target.value.trim();
+            onPrivateChange={input => {
+              const value = input.trim();
               setInvalid(!!value && !urls.test(value));
               setEntered(urls.test(value));
             }} />
@@ -135,9 +136,9 @@ export function PresetAccess({ template, disabled, children }: {
       {linear && (
         <div className="space-y-1.5">
           <label htmlFor={id} className="text-sm font-medium">Linear API key</label>
-          <Input id={id} ref={field} type="password" autoComplete="off" disabled={disabled}
-            aria-describedby={id + "-hint"} placeholder="Paste the key for this agent" spellCheck={false}
-            onChange={(e) => setEntered(/^\S+$/.test(e.target.value.trim()))} />
+          <PrivateInput id={id} ref={field} disabled={disabled}
+            aria-describedby={id + "-hint"} placeholder="Paste the key for this agent"
+            onPrivateChange={value => setEntered(/^\S+$/.test(value.trim()))} />
           <p id={id + "-hint"} className="text-xs leading-4 text-muted-foreground">
             <a href="https://linear.app/settings/api" target="_blank" rel="noreferrer" className="underline">Create a key in Linear</a>.
             {" "}Start with read access to one team. Agent Commons encrypts the key and sends it only to Linear.
