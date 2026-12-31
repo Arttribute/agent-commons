@@ -11,12 +11,24 @@ import { presentationPages, type PresentationPage } from "@/lib/tools/presentati
 type Props = {
   agentId?: string;
   initial?: PresentationPage[];
+  powerpointId?: string;
   onFrame?: (jpeg: string) => void;
   disabled?: boolean;
 };
 
-export function PresentationButton({ pages }: { pages: PresentationPage[] }) {
-  if (!pages.length) return null;
+async function positionedSlides(itemId: string | undefined, fallback: PresentationPage[], signal: AbortSignal) {
+  if (!itemId || fallback.some(p => p.image)) return fallback;
+  try {
+    const { powerpointPages } = await import("@/lib/tools/powerpoint");
+    return await powerpointPages(itemId, signal);
+  } catch {
+    signal.throwIfAborted();
+    return fallback;
+  }
+}
+
+export function PresentationButton({ pages, powerpointId }: { pages: PresentationPage[]; powerpointId?: string }) {
+  if (!pages.length && !powerpointId) return null;
   return <Dialog>
     <DialogTrigger asChild>
       <button type="button" aria-label="Present in a meeting" title="Present in a meeting"
@@ -29,12 +41,12 @@ export function PresentationButton({ pages }: { pages: PresentationPage[] }) {
         <DialogTitle>Present in a meeting</DialogTitle>
         <DialogDescription>Review one frame at a time. Keep this panel open while presenting.</DialogDescription>
       </DialogHeader>
-      <MeetingPresenter initial={pages} />
+      <MeetingPresenter initial={pages} powerpointId={powerpointId} />
     </DialogContent>
   </Dialog>;
 }
 
-export function MeetingPresenter({ agentId, initial, onFrame, disabled }: Props) {
+export function MeetingPresenter({ agentId, initial, powerpointId, onFrame, disabled }: Props) {
   const [library, setLibrary] = useState(false);
   const [pages, setPages] = useState<PresentationPage[]>([]);
   const [index, setIndex] = useState(0);
@@ -105,7 +117,7 @@ export function MeetingPresenter({ agentId, initial, onFrame, disabled }: Props)
 
   const first = useRef(initial);
   useEffect(() => {
-    if (first.current?.length) void preview(async () => first.current!);
+    if (first.current?.length || powerpointId) void preview(signal => positionedSlides(powerpointId, first.current ?? [], signal));
   }, []);
 
   function fromLibrary([file]: LibraryPickerItem[]) {
@@ -116,7 +128,9 @@ export function MeetingPresenter({ agentId, initial, onFrame, disabled }: Props)
       const res = await fetch(`/api/library/${encodeURIComponent(file.itemId)}/preview`, { cache: "no-store", signal });
       if (!res.ok) throw new Error();
       const body = await res.json();
-      return presentationPages(body.data ?? body);
+      const pages = presentationPages(body.data ?? body);
+      const id = file.kind === "presentation" && /\.pptx$/i.test(file.name) && file.sizeBytes <= 12_000_000 ? file.itemId : undefined;
+      return positionedSlides(id, pages, signal);
     });
   }
 
@@ -185,6 +199,9 @@ export function MeetingPresenter({ agentId, initial, onFrame, disabled }: Props)
         <p className="text-muted-foreground">Choose a slide, sheet or image, or take a snapshot of the agent’s last browser view. Only the frame you approve will be visible.</p>
       )}
       {frame && <img src={frame} alt="Private presentation preview" className="aspect-video w-full rounded-xl bg-neutral-900 object-contain" />}
+      {frame && page?.text && !page.image && <p className="text-muted-foreground">
+        {page.draw ? "PowerPoint preview. Check alignment before sharing." : "Text preview. Layout and pictures may differ from the original."}
+      </p>}
       {page && pages.length > 1 && (
         <div className="flex items-center justify-between gap-2">
           <Button type="button" aria-label="Previous preview" size="icon" variant="outline" disabled={disabled || busy || index === 0}

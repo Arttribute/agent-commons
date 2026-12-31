@@ -56,6 +56,7 @@ function parseCsv(csv: string) {
 }
 
 export type PresentationPage = {
+  draw?: (context: CanvasRenderingContext2D, signal: AbortSignal) => Promise<void>;
   title: string;
   text?: string;
   rows?: string[][];
