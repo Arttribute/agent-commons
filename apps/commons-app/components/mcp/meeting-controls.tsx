@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Portal } from "@radix-ui/react-tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button, type ButtonProps } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { HelpCircle } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -54,4 +58,48 @@ export function MeetingSwitch({ title, checked, onChange, disabled, hint, label 
       </span>
     </button>
   </div>;
+}
+
+// A chat panel can be narrower than the viewport. Collapse the text in both
+// cases. The accessible name stays on the actual button or radio input.
+export function MeetingLabel({ children }: { children: string }) {
+  return <span data-meeting-label className="hidden whitespace-nowrap sm:inline [@container(max-width:25rem)]:!hidden">{children}</span>;
+}
+
+export function MeetingTip({ label, children }: { label: string; children: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  const [touch, setTouch] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const iconOnly = () => !trigger.current?.querySelector<HTMLElement>("[data-meeting-label]")?.offsetWidth;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return <TooltipProvider delayDuration={300}>
+    <Tooltip open={open || !!touch} onOpenChange={next => setOpen(next && iconOnly())}>
+      <TooltipTrigger ref={trigger} asChild onPointerDown={event => {
+        if (event.pointerType !== "touch" || !iconOnly()) return;
+        // Radix handles hover and focus. Show the same name on touch without
+        // delaying the control or requiring a second tap.
+        clearTimeout(timer.current);
+        setTouch(label);
+        timer.current = setTimeout(() => setTouch(""), 1400);
+      }} onPointerCancel={() => setTouch("")}>
+        {children}
+      </TooltipTrigger>
+      <Portal>
+        <TooltipContent sideOffset={5} collisionPadding={8} className="pointer-events-none z-[120] px-2 py-1 text-xs"
+          onPointerDownOutside={() => setTouch("")} onEscapeKeyDown={() => setTouch("")}>
+          {touch || label}
+        </TooltipContent>
+      </Portal>
+    </Tooltip>
+  </TooltipProvider>;
+}
+
+export function MeetingButton({ label, children, className, ...props }: ButtonProps & { label: string }) {
+  return <MeetingTip label={label}>
+    <Button type="button" size="sm" variant="outline" aria-label={label} {...props}
+      className={cn("h-9 min-w-9 gap-1.5 rounded-lg px-2 text-xs sm:h-8 sm:px-2.5", className)}>
+      {children}<MeetingLabel>{label}</MeetingLabel>
+    </Button>
+  </MeetingTip>;
 }

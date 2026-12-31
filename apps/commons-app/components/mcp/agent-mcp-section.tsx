@@ -1,28 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMcpToolsForServer } from "@/hooks/use-mcp-tools";
 import { ApprovalChoice, ApprovalKey, type ApprovalMode } from "@/components/tools/catalog/agent-action";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { HiggsfieldActions, mediaLabel } from "./higgsfield-actions";
+import { MeetingButton } from "./meeting-controls";
 import { MeetingActions, meetingLabel } from "./meeting-actions";
 import { PresetAccess } from "./preset-access";
 import { CreateMcpServerDialog } from "./create-mcp-server-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Plus, Server, Plug, PlugZap, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, Plus, X, Server, Plug, PlugZap, RefreshCw, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 
 interface Props {
-  compact?: boolean;
+  heading?: ReactNode;
   template?: ToolCatalogItem;
   agentId: string;
 }
 
-export function AgentMcpSection({ agentId, template, compact }: Props) {
+export function AgentMcpSection({ agentId, template, heading }: Props) {
   const { servers, loading, createServer, deleteServer, connectServer, disconnectServer, syncTools, loadServers } =
     useMcpServers({ ownerId: agentId, ownerType: "agent" });
   const { toast } = useToast();
@@ -76,8 +77,18 @@ export function AgentMcpSection({ agentId, template, compact }: Props) {
     if (result) toast({ description: `${result.toolsDiscovered} tools synced` });
   };
 
+  const compact = !!heading && meeting;
+  const canSetUp = compact && !visibleServers.length && !loading;
   return (
-    <div className="rounded-lg border border-border p-2">
+    <div className={compact ? "space-y-2" : "rounded-lg border border-border p-2"}>
+      {compact && <div className="flex min-h-9 items-center justify-between gap-2 [container-type:inline-size]">
+        {heading}
+        {loading && <Loader2 aria-label="Loading connection" className="size-4 animate-spin" />}
+        {canSetUp && <MeetingButton label={setup ? "Cancel" : `Connect ${template.displayName}`}
+          variant={setup ? "ghost" : "outline"} aria-expanded={setup} onClick={() => setSetup(open => !open)}>
+          {setup ? <X aria-hidden /> : <Plug aria-hidden />}
+        </MeetingButton>}
+      </div>}
       {hubspot && !loading && !visibleServers.length && (
         <div className="space-y-2 p-2">
           <p className="text-xs text-muted-foreground">
@@ -92,13 +103,11 @@ export function AgentMcpSection({ agentId, template, compact }: Props) {
           }}>Add HubSpot to this agent</Button>
         </div>
       )}
-      {template?.mcpTemplate && !loading && (channel || !servers.some((server) => server.presetId === template.id)) && (
-        <div className="space-y-2 p-2">
+      {template?.mcpTemplate && !loading && (!compact || setup) && (channel || !servers.some((server) => server.presetId === template.id)) && (
+        <div className={cn("space-y-2", !compact && "p-2")}>
           {!channel && !media && !meeting && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
           {!meeting && <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>}
-          {compact && !setup ? <Button type="button" variant="ghost" size="sm" className="w-full justify-start" onClick={() => setSetup(true)}>
-            <Plus className="size-4" />Connect {template.displayName}
-          </Button> : <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
+          <PresetAccess key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
             {(ready, takeConfig) => (
               <Button type="button" size="sm" disabled={!ready} onClick={() => {
                 const connectionConfig = takeConfig();
@@ -110,10 +119,10 @@ export function AgentMcpSection({ agentId, template, compact }: Props) {
                   isPublic: false,
                 }).catch((error) => toast({ title: error.message, variant: "destructive" }));
               }}>
-                {channel ? "Connect channel" : `Connect ${template.displayName} to this agent`}
+                {channel ? "Connect channel" : compact ? `Connect ${template.displayName}` : `Connect ${template.displayName} to this agent`}
               </Button>
             )}
-          </PresetAccess>}
+          </PresetAccess>
         </div>
       )}
       {!hubspot && !media && !meeting && <div className="flex items-center justify-between mb-2 px-1">
@@ -135,7 +144,7 @@ export function AgentMcpSection({ agentId, template, compact }: Props) {
         </div>
       </div>}
 
-      {loading ? (
+      {loading ? (!compact &&
         <div className="flex items-center justify-center py-3">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>

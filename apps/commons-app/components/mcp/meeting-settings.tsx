@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MeetingHint, MeetingSwitch } from "./meeting-controls";
-import { CalendarClock, Check, ChevronDown, LibraryBig, Loader2, Presentation, Video } from "lucide-react";
+import { MeetingHint, MeetingSwitch, MeetingTip, MeetingLabel } from "./meeting-controls";
+import { CalendarClock, Check, ChevronDown, LibraryBig, Loader2, Plug, Presentation, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import { MeetingPresenter } from "./meeting-presenter";
@@ -77,6 +77,9 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
     } catch { setState("error"); }
   }
 
+  const invitationHeading = <h3 className="flex items-center gap-2 font-medium"><Video className="size-4" aria-hidden />Join or schedule
+    <MeetingHint label="About meeting invitations">Connect Recall.ai for Google Meet, Zoom and Teams. Approve each invitation after obtaining participant consent.</MeetingHint>
+  </h3>;
   const saving = state === "saving";
   if (state === "loading") return <p role="status" className="py-2 text-xs text-muted-foreground">Loading preferences…</p>;
   if (!meeting) return <button type="button" className="text-sm underline" onClick={() => setRetry(n => n + 1)}>Couldn’t load preferences. Try again</button>;
@@ -120,12 +123,17 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
         {state === "saved" && <span role="status" className="inline-flex items-center gap-1 text-xs"><Check aria-hidden className="size-4" />Saved</span>}
         {state === "error" && <span role="alert" className="text-xs text-destructive">Couldn’t save. Try again.</span>}
       </div>
-      <div className="space-y-2 border-t pt-3">
-        <h3 className="flex items-center gap-2 font-medium"><Video className="size-4" aria-hidden />Join or schedule
-          <MeetingHint label="About meeting invitations">Connect Recall.ai for Google Meet, Zoom and Teams. Approve each invitation after obtaining participant consent.</MeetingHint>
-        </h3>
-        {connection ? <AgentMcpSection agentId={agentId} template={connection} compact /> :
-          <a className="text-xs underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=meeting%3Arecall`}>Connect Recall.ai in Tools</a>}
+      <div className="border-t pt-2">
+        {connection ? <AgentMcpSection agentId={agentId} template={connection} heading={invitationHeading} /> :
+          <div className="flex items-center justify-between gap-2 [container-type:inline-size]">
+            {invitationHeading}
+            <MeetingTip label="Connect Recall.ai in Tools">
+              <a aria-label="Connect Recall.ai in Tools" className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs hover:bg-muted"
+                href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=meeting%3Arecall`}>
+                <Plug aria-hidden className="size-4" /><MeetingLabel>Connect Recall.ai</MeetingLabel>
+              </a>
+            </MeetingTip>
+          </div>}
       </div>
       <details className="group border-t pt-2">
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm">
