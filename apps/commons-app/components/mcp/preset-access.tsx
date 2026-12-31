@@ -11,6 +11,7 @@ import type { CreateMcpServerRequest } from "@/types/mcp";
 
 type Props = {
   agentId: string;
+  checkExisting?: boolean;
   template: McpServerTemplate;
   disabled?: boolean;
   children: (ready: boolean, takeConfig: () => CreateMcpServerRequest["connectionConfig"] | undefined) => ReactNode;
@@ -24,7 +25,8 @@ export function PresetAccess(props: Props) {
 type Source = { sourceServerId: string; agentName: string; region: string; spokenControls: boolean };
 
 function RecallAccess(props: Props) {
-  const { agentId, disabled, children } = props;
+  const { agentId, disabled, children, checkExisting } = props;
+  const [existing, setExisting] = useState(false);
   const [sources, setSources] = useState<Source[]>();
   const [selected, setSelected] = useState("");
   const [region, setRegion] = useState("us-west-2");
@@ -32,16 +34,20 @@ function RecallAccess(props: Props) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
-    void fetch("/api/connected-apps/meeting-preferences/" + encodeURIComponent(agentId), {
-      cache: "no-store", signal: abort.signal,
-    }).then(r => r.ok ? r.json() : null).then(data => {
+    const get = (path: string) => fetch(path, { cache: "no-store", signal: abort.signal }).then(r => r.ok ? r.json() : null);
+    const id = encodeURIComponent(agentId);
+    void Promise.all([
+      get("/api/connected-apps/meeting-preferences/" + id),
+      checkExisting ? get("/api/mcp/servers?ownerType=agent&ownerId=" + id) : { servers: [] },
+    ]).then(([data, list]) => {
       if (abort.signal.aborted) return;
-      if (data?.meeting?.agentId !== agentId) throw Error();
+      if (data?.meeting?.agentId !== agentId || !Array.isArray(list?.servers)) throw Error();
+      setExisting(list.servers.some((server: { presetId?: string }) => server.presetId === "meeting:recall"));
       setSources(data.connections ?? []);
       setSelected(data.connections?.[0]?.sourceServerId ?? "");
     }).catch(() => { if (!abort.signal.aborted) setStep("error"); });
     return () => abort.abort();
-  }, [agentId, retry]);
+  }, [agentId, retry, checkExisting]);
 
   async function authorize() {
     setStep("opening");
@@ -62,6 +68,12 @@ function RecallAccess(props: Props) {
   if (!sources) return step === "error" ?
     <Button type="button" variant="ghost" size="sm" onClick={() => { setStep("ready"); setRetry(n => n + 1); }}>Retry loading accounts</Button> :
     <span role="status" className="text-xs text-muted-foreground">Checking your accounts…</span>;
+  if (existing) return <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+    This agent already has a Recall connection.
+    <Button size="sm" variant="outline" asChild>
+      <a href={`/studio/agents/${encodeURIComponent(agentId)}?section=meetings`}>Open Meetings</a>
+    </Button>
+  </div>;
   const source = sources.find(s => s.sourceServerId === selected);
   return <div className="min-w-0 space-y-2 text-xs">
     {sources.length > 0 && <select className={style} aria-label="Recall account" disabled={busy}

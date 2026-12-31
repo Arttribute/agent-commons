@@ -7,6 +7,7 @@ import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/landing/brand-logo";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
+import { GoogleMeetControls } from "@/components/mcp/google-meet";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { LocalConnectedApps } from "@/components/tools/local-connected-apps";
 import { connectOAuth } from "@/lib/connect-oauth";
@@ -220,8 +221,8 @@ function CloudTools({
                           </p>
                         ) : (
                           <>
-                            {connected(item) &&
-                              (tools.length ? (
+                            {connected(item) && (item.id === "google:meet" ? <GoogleMeetControls item={item} /> :
+                              tools.length ? (
                                 <fieldset disabled={Boolean(busy)} className="min-w-0">
                                   <legend className="mb-1 text-xs text-muted-foreground">
                                     Actions for this agent
