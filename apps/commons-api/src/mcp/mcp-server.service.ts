@@ -1,5 +1,6 @@
 import { higgsfieldConfig, type HiggsfieldAccount } from './higgsfield';
-import { meetingConfig, meetingProviders, type MeetingConnection } from './meeting-tools';
+import { meetingAvatar } from './meeting-presence';
+import { meetingConfig, meetingName, meetingProviders, type MeetingConnection } from './meeting-tools';
 import { channelDestination } from './channel-webhook';
 import { EncryptionService } from '~/modules/encryption';
 import {
@@ -69,11 +70,14 @@ export class McpServerService {
     if (server.ownerType !== 'agent' || server.isPublic || server.connectionType !== kind ||
         !server.connectionConfig.sealed) throw new BadRequestException('Check the private connection.');
     const current = await this.db.query.agent.findFirst({
-      where: a => eq(a.agentId, server.ownerId), columns: { ownerUserId: true, owner: true },
+      where: a => eq(a.agentId, server.ownerId), columns: { ownerUserId: true, owner: true, avatar: true, name: true },
     });
     const config = this.transportConfig(server.connectionConfig) as T;
     if (!config.linkedBy || (current?.ownerUserId || current?.owner) !== config.linkedBy) {
       throw new BadRequestException('Reconnect this account to the agent.');
+    }
+    if (kind === 'meeting-api' && 'provider' in config && config.provider === 'recall') {
+      return { ...config, botName: meetingName(current?.name), avatar: meetingAvatar(current?.avatar) };
     }
     return config;
   }

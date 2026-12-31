@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
 import { EncryptionService } from '~/modules/encryption';
 import { networks, socialDraft, type Network } from '~/oauth/social-profile';
-import { meetingInvite, reservedMeetingName } from '~/mcp/meeting-tools';
+import { reservedMeetingName } from '~/mcp/meeting-tools';
 import { McpToolDiscoveryService } from '~/mcp/mcp-tool-discovery.service';
 import type { McpToolResponseDto } from '~/mcp/dto/mcp.dto';
 import { agentApproval, assertWorkspaceActionAvailable, hasToolScopes, isPlatformConnector, needsReview } from '~/oauth/connector-policy';
@@ -168,8 +168,7 @@ export class ConnectorReviewService {
       if (reservedMeetingName(name)) {
         const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, name, args);
         if (select) return { id, ...preview, args, expiresAt: row.expires_at };
-        if (preview.meeting) meetingInvite(meeting);
-        else if (meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
+        if (!preview.meeting && meeting !== undefined) throw new BadRequestException('This action does not accept a meeting link.');
         const result = await this.mcp.invokeTool({
           serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId, meeting,
         });

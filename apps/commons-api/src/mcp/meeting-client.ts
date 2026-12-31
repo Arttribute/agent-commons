@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { recallInvitation } from './meeting-presence';
 import { providerJson as request } from './provider-json';
 import { meetingAction, meetingInvite, type MeetingConnection } from './meeting-tools';
 
@@ -9,6 +10,7 @@ function recent(items: any[]) {
     id: text(item.id).slice(0, 160),
     title: text(item.title ?? item.name ?? item.bot_name).slice(0, 180),
     date: text(item.dateString ?? item.happenedAt ?? item.created_at ?? item.join_at).slice(0, 40),
+    ...(['listen', 'chat', 'voice'].includes(item.metadata?.ac_mode) && { mode: item.metadata.ac_mode }),
     ...(item.status_changes && { status: text(item.status_changes.at(-1)?.code).slice(0, 60) }),
   }));
   return { meetings };
@@ -25,15 +27,15 @@ function transcript(data: unknown, offset: number) {
   return { transcript: full.slice(offset, end), ...(end < full.length && { nextOffset: end }) };
 }
 
-async function recall(config: MeetingConnection, serverId: string, action: string, id: string, offset: number, invite?: unknown) {
+async function recall(config: MeetingConnection, serverId: string, action: string, id: string, offset: number, message: string, invite?: unknown) {
   const base = `https://${config.region}.recall.ai/api/v1/bot/`;
   const auth = { Authorization: 'Token ' + config.apiKey };
   const belongs = (bot: any) => bot.metadata?.agent_commons === serverId;
   if (action === 'join') {
+    const { mode, settings } = await recallInvitation(config, invite);
     const created = await request(base, auth, {
-      bot_name: config.botName, meeting_url: meetingInvite(invite),
-      metadata: { agent_commons: serverId },
-      chat: { on_bot_join: { send_to: 'everyone', message: 'An Agent Commons AI notetaker is transcribing this meeting. Ask the host to remove it at any time.' } },
+      ...settings,
+      metadata: { agent_commons: serverId, ac_mode: mode },
       recording_config: {
         video_mixed_mp4: null, participant_events: null, meeting_metadata: null,
         transcript: { provider: { recallai_streaming: { language_code: 'auto', mode: 'prioritize_accuracy' } } },
@@ -49,6 +51,12 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
   }
   const bot = await request(base + id + '/', auth);
   if (bot.id !== id || !belongs(bot)) throw new Error('Unknown bot');
+  if (action === 'chat') {
+    if (!['chat', 'voice'].includes(bot.metadata.ac_mode) ||
+        bot.status_changes?.at(-1)?.code !== 'in_call_recording') throw new Error('Meeting chat unavailable');
+    await request(base + id + '/send_chat_message/', auth, { to: 'everyone', message });
+    return { message: 'Chat request accepted. Check the meeting for delivery.' };
+  }
   if (action === 'leave') {
     await request(base + id + '/leave_call/', auth, {});
     return { message: 'Leave requested. Confirm the notetaker has left in the meeting.' };
@@ -101,7 +109,7 @@ export async function runMeeting(config: MeetingConnection, serverId: string, na
           { 'x-api-key': config.apiKey, 'User-Agent': 'AgentCommons-tldv-integration/1.0' });
         return list ? recent(data.results) : transcript(data.data, offset);
       }
-      case 'recall': return await recall(config, serverId, action, id, offset, invite);
+      case 'recall': return await recall(config, serverId, action, id, offset, text(args.text), invite);
     }
   } catch {
     throw new BadRequestException('Check the provider, plan and meeting access before trying again.');

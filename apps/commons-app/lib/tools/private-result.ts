@@ -28,9 +28,10 @@ export function privateResultSummary(title: string, data: unknown): string | und
       return [text(result.status), text(result.outputUrl)].filter(Boolean).join("\n\n") || undefined;
     case "recent meetings":
       return rows(result.meetings).map(item =>
-        [text(item.title), text(item.date), text(item.status), text(item.id)].filter(Boolean).join("\n")
+        [text(item.title), text(item.date), text(item.status), text(item.mode), text(item.id)].filter(Boolean).join("\n")
       ).join("\n\n") || "No meetings found for this connection.";
     case "join and transcribe":
+    case "message everyone":
     case "leave meeting":
       return [text(result.message), text(result.botId)].filter(Boolean).join("\n");
     case "read transcript":

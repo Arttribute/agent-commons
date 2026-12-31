@@ -302,7 +302,7 @@ const oauthAppSeed = [
 ] as const;
 
 const meetingTemplates = [
-  ["recall", "Recall.ai", "Invite a notetaker with your agent’s name to Google Meet, Zoom or Teams. Check status, leave or read the transcript.", "https://docs.recall.ai/docs/bot-overview"],
+  ["recall", "Recall.ai", "Bring your agent’s avatar to Google Meet, Zoom or Teams. Take notes, review chat messages or enable live voice.", "https://docs.recall.ai/docs/bot-overview"],
   ["fireflies", "Fireflies", "Invite the Fireflies notetaker to Meet, Zoom or Teams, find recent meetings and read transcripts.", "https://docs.fireflies.ai/getting-started/introduction"],
   ["otter", "Otter", "Find recent conversations and read transcripts with an Otter Enterprise API key.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
   ["granola", "Granola", "Find meeting notes and read transcripts with a personal Business or Enterprise API key.", "https://docs.granola.ai/introduction"],

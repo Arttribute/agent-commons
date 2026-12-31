@@ -7,11 +7,16 @@ export async function providerJson(url: string, headers: Record<string, string>,
     headers: { ...headers, Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
   });
+  const bytes = await providerBytes(response, maxBytes);
+  return bytes.length ? JSON.parse(bytes.toString('utf8')) : {};
+}
+
+export async function providerBytes(response: Response, maxBytes: number) {
   if (!response.ok || Number(response.headers.get('content-length')) > maxBytes) {
     await response.body?.cancel();
     throw new Error('Provider unavailable');
   }
-  if (!response.body || response.status === 204) return {};
+  if (!response.body || response.status === 204) return Buffer.alloc(0);
   const reader = response.body.getReader();
   let size = 0;
   const chunks: Uint8Array[] = [];
@@ -26,5 +31,5 @@ export async function providerJson(url: string, headers: Record<string, string>,
   } finally {
     await reader.cancel();
   }
-  return size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+  return Buffer.concat(chunks, size);
 }

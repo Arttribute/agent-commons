@@ -46,6 +46,7 @@ import {
   ConnectorPreview,
   HiggsfieldInput,
   MeetingConnection,
+  MeetingInvite,
   PendingReview,
   SocialProvider,
   SocialProfile,
@@ -1433,10 +1434,10 @@ export class CommonsClient {
           name: connection.provider, connectionType: "meeting-api", connectionConfig: connection,
         }),
       /** Request review without running the action. Use the action ID from mcp.listTools. */
-      prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number } = {}): Promise<PendingReview> =>
+      prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number; text?: string } = {}): Promise<PendingReview> =>
         this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
       /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
-      approveInvite: (id: string, meeting: { url: string; consent: true }): Promise<{ status: "completed"; result: { message: string; botId?: string } }> =>
+      approveInvite: (id: string, meeting: MeetingInvite): Promise<{ status: "completed"; result: { message: string; botId?: string } }> =>
         this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),
     };
   }

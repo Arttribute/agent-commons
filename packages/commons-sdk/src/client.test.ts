@@ -1174,6 +1174,18 @@ describe("Connector permissions and social accounts", () => {
     expect(bodies[2]).toEqual({ action: "approve", meeting: { url: "https://meet.google.com/abc-defg-hij", consent: true } });
   });
 
+  it("sends live voice settings only on an invitation decision and chat only as a proposal", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, botName: "AI transcription - Demo",
+      avatar: "/agent-face/sweet.png", mode: "voice", voice: "marin", role: "questions", liveConsent: true } as const;
+    await client.meetings.approveInvite("review", meeting);
+    await client.meetings.prepare("agent", "chat", { meetingId: "b", text: "Next steps?" });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toEqual({ action: "approve", meeting });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "chat", args: { meetingId: "b", text: "Next steps?" } });
+  });
+
   it("keeps private channel and preset credentials out of paths and scopes updates to one action", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);
