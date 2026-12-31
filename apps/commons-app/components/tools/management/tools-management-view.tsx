@@ -21,6 +21,7 @@ import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { SocialAccount } from "@/components/tools/catalog/social-account";
+import { DirectMeetingControls, directApp } from "@/components/mcp/direct-meetings";
 import { GoogleMeetControls } from "@/components/mcp/google-meet";
 import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
@@ -369,6 +370,9 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
   }
   const account = <ScopePermissions item={item} returnUrl={initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
+  if (directApp(item)) {
+    return <div className="space-y-4"><DirectMeetingControls item={item} />{account}</div>;
+  }
   if (item.id === "google:meet" && item.status === "connected") {
     return <div className="space-y-4"><GoogleMeetControls item={item} />{account}</div>;
   }

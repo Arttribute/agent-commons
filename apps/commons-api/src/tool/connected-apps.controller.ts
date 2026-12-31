@@ -1,3 +1,4 @@
+import { directMeeting } from './direct-meetings';
 import { googleMeet } from './google-meet';
 import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 import { ConnectorReviewService } from './connector-review.service';
@@ -66,6 +67,18 @@ export class ConnectedAppsController {
     return this.reviews.saveMeetingSettings(this.caller(req), agentId, body);
   }
 
+  @Post('zoom')
+  @Header('Cache-Control', 'private, no-store')
+  zoom(@Req() req: Request, @Body() body: unknown) {
+    return directMeeting(this.tokens, this.caller(req), 'zoom', body);
+  }
+
+  @Post('teams')
+  @Header('Cache-Control', 'private, no-store')
+  teams(@Req() req: Request, @Body() body: unknown) {
+    return directMeeting(this.tokens, this.caller(req), 'teams', body);
+  }
+
   @Post('google-meet')
   @Header('Cache-Control', 'private, no-store')
   meet(@Req() req: Request, @Body() body: unknown) {
@@ -100,7 +113,7 @@ export class ConnectedAppsController {
   async catalog(@Req() req: Request, @Query('discover') discover?: string) {
     const ownerId = this.caller(req);
     const [tools, providers] = await Promise.all([this.tools.getAllTools({ ownerType: 'platform', visibility: 'platform' }), this.providers.listProviders()]);
-    const apps = await Promise.all(providers.filter((p) => !requiresPrivateReview(p.providerKey)).map(async (provider) => {
+    const apps = await Promise.all(providers.filter((p) => !requiresPrivateReview(p.providerKey) && !['zoom', 'teams'].includes(p.providerKey)).map(async (provider) => {
       const connection = await this.connections.getConnectionByOwner(ownerId, provider.providerKey, 'user');
       const appTools = tools.filter((tool) => tool.apiSpec?.authType === 'oauth2' && tool.apiSpec.oauthProviderKey === provider.providerKey);
       const scopes = [...new Set([...((provider.scopes as any)?.default ?? []), ...appTools.flatMap((tool) => tool.apiSpec?.oauthScopes ?? [])])];

@@ -11,6 +11,12 @@ import { useToast } from "@/hooks/use-toast";
 
 /** Friendly names for well-known OAuth scopes; falls back to the scope's tail */
 const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
+  "meeting:write:meeting": { label: "Schedule meetings", hint: "Create a Zoom meeting as host" },
+  "meeting:read:meeting": { label: "View details", hint: "Look up a meeting you host by its ID" },
+  "cloud_recording:read:meeting_transcript": { label: "Read transcripts", hint: "Open an available Zoom transcript" },
+  "Calendars.ReadWrite": { label: "Schedule meetings", hint: "Microsoft grants calendar read and write access. Here you can create a Teams event." },
+  "OnlineMeetings.Read": { label: "View details", hint: "Find a meeting by its Teams link" },
+  "OnlineMeetingTranscript.Read.All": { label: "Read transcripts", hint: "Read available transcripts for meetings you can access. Admin approval may be needed." },
   "channels:read": { label: "List public channels", hint: "Find public channel names and IDs without reading messages" },
   "chat:write": { label: "Post messages", hint: "Send a message as the Slack bot in a channel it has joined" },
   "profile:read": { label: "Read profile", hint: "Identify the Canva account you connect" },
@@ -245,6 +251,12 @@ export function ScopePermissions({
         <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
       </div>
 
+      {(item.id === "oauth:zoom" || item.id === "oauth:teams") && !providerUnavailable && (
+        <p className="pb-2 text-xs text-muted-foreground">
+          {item.id === "oauth:zoom" ? "Zoom shares your profile to identify the host." :
+            "Microsoft shares your profile and allows access to refresh while you’re away."}
+        </p>
+      )}
       {item.category === "google_workspace" && (
         <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Meet, Drive and Sheets share one connection. Disconnecting removes all Google access here.{" "}
           <a className="underline underline-offset-2" href="/privacy#google-workspace" target="_blank" rel="noopener noreferrer">How we handle Google data</a>
@@ -300,6 +312,8 @@ export function ScopePermissions({
         <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
             ? `${item.statusLabel}. No account permission is required until this connection opens.`
+            : item.id === "oauth:zoom" || item.id === "oauth:teams"
+              ? "Only you can use these controls. The agent won’t join or record a call."
             : item.id === "google:meet"
               ? "Room controls are private to you. Connecting Google Meet won’t invite an agent or start capturing a call."
             : item.category === "google_workspace"

@@ -15,6 +15,8 @@ const connectors = {
   gmail: ['google:gmail', 'google_workspace'],
   drive: ['google:drive', 'google_workspace'],
   meet: ['google:meet', 'google_workspace'],
+  zoom: ['oauth:zoom', 'zoom'],
+  teams: ['oauth:teams', 'teams'],
   calendar: ['google:calendar', 'google_workspace'],
   sheets: ['google:sheets', 'google_workspace'],
   github: ['oauth:github', 'github'],

@@ -1205,6 +1205,19 @@ describe("Connector permissions and social accounts", () => {
     expect(bodies[1]).toEqual({ action: "approve", meeting: { jpeg: "/9j/synthetic", shareConsent: true } });
   });
 
+  it("sends direct meeting identifiers and join links only in owner request bodies", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const owner = { connectionId: "selected", confirmed: true } as const;
+    const zoom = { ...owner, action: "transcript", meetingId: "1122334455" } as const;
+    const teams = { ...owner, action: "details", joinUrl: "https://teams.microsoft.com/meet/1122334455?p=private" } as const;
+    await client.meetings.zoom(zoom);
+    await client.meetings.teams(teams);
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname.split("/").pop())).toEqual(["zoom", "teams"]);
+    expect(fetch.mock.calls.every(([url, init]) => init.method === "POST" && !/112233|private|selected/.test(url))).toBe(true);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([zoom, teams]);
+  });
+
   it("prepares invitations and scopes Google controls to explicit private requests", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);
