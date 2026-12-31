@@ -1,3 +1,4 @@
+import { reservedHiggsfield } from '~/mcp/higgsfield';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database';
@@ -70,17 +71,29 @@ export class ConnectorReviewService {
     return this.pending(row.review_id);
   }
 
-  async proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
+  proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
+    return this.proposePrivate(ownerId, agentId, actionId, args, reservedMeetingName);
+  }
+
+  proposeHiggsfield(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
+    return this.proposePrivate(ownerId, agentId, actionId, args, reservedHiggsfield);
+  }
+
+  private async proposePrivate(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>, allowed: (name: string) => boolean) {
     await this.checkAgentOwner(agentId, ownerId);
     const actions = await this.mcp.getToolsByOwner({ ownerId: agentId, ownerType: 'agent' });
     const tool = actions.find(t => t.mcpToolId === actionId);
-    if (!tool || tool.approvalMode !== 'request' || !reservedMeetingName(tool.toolName)) {
-      throw new ForbiddenException('Choose an available meeting action set to Request.');
+    if (!tool || tool.approvalMode !== 'request' || !allowed(tool.toolName)) {
+      throw new ForbiddenException('Choose an available action set to Request.');
     }
     return this.proposeMcp(ownerId, agentId, tool, args);
   }
 
   async proposeMcp(ownerId: string, agentId: string, tool: McpToolResponseDto, args: Record<string, unknown>) {
+    if (reservedHiggsfield(tool.toolName)) {
+      if (tool.approvalMode !== 'request') throw new ForbiddenException();
+      await this.mcp.higgsfieldPreview(tool.serverId, agentId, ownerId, tool.toolName, args);
+    }
     if (reservedMeetingName(tool.toolName)) {
       if (tool.approvalMode !== 'request') throw new ForbiddenException();
       await this.mcp.meetingPreview(tool.serverId, agentId, ownerId, tool.toolName, args);
@@ -115,8 +128,8 @@ export class ConnectorReviewService {
     if ((agent?.ownerUserId || agent?.owner) !== ownerId) throw new ForbiddenException();
   }
 
-  async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject', meeting?: unknown) {
-    const select = action === 'preview';
+  async review(ownerId: string, id: string, action: 'preview' | 'approve' | 'reject' | 'estimate', meeting?: unknown, approvedUsd?: unknown) {
+    const select = action === 'preview' || action === 'estimate';
     const query = select ? sql`select * from connector_review` : sql`delete from connector_review`;
     const [row] = await this.db.execute<StoredReview>(sql`${query}
       where owner_id = ${ownerId} and review_id = ${id} and expires_at > now()
@@ -126,6 +139,9 @@ export class ConnectorReviewService {
 
     const { encryptedValue, iv, tag } = row.payload;
     const stored = JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
+    if ((action === 'estimate' || approvedUsd !== undefined) && (!row.mcp_tool_id || !reservedHiggsfield(stored.name))) {
+      throw new BadRequestException('This action does not accept a price.');
+    }
     if (meeting !== undefined && (!row.mcp_tool_id || !reservedMeetingName(stored.name))) {
       throw new BadRequestException('This review does not accept a meeting link.');
     }
@@ -138,6 +154,16 @@ export class ConnectorReviewService {
           current.toolName !== name || ('description' in stored && (current.description ?? null) !== stored.description) ||
           JSON.stringify(current.inputSchema) !== JSON.stringify(schema)) {
         throw new ForbiddenException('This MCP action or its permissions have changed.');
+      }
+      if (reservedHiggsfield(name)) {
+        const preview = await this.mcp.higgsfieldPreview(serverId, agentId, ownerId, name, args, action === 'estimate');
+        if (action === 'estimate') return preview;
+        if (select) return { id, ...preview, args, expiresAt: row.expires_at };
+        const result = await this.mcp.invokeTool({
+          serverId, toolName: name, args, actionId: row.mcp_tool_id, mode: 'request', ownerId,
+          generation: { reviewId: id, approvedUsd },
+        });
+        return { status: 'completed', result };
       }
       if (reservedMeetingName(name)) {
         const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, name, args);

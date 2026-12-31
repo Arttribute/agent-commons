@@ -15,6 +15,9 @@ export function PresetAccess({ template, disabled, children }: {
   const [entered, setEntered] = useState(false);
   const [label, setLabel] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const keyIdField = useRef<HTMLInputElement>(null);
+  const [hasId, setHasId] = useState(false);
+  const higgsfield = template.connectionType === "higgsfield-api";
   const [region, setRegion] = useState("");
   const provider = template.connectionType === "meeting-api" ? template.meetingProvider : undefined;
   const channel = template.connectionType === "channel-webhook";
@@ -23,10 +26,20 @@ export function PresetAccess({ template, disabled, children }: {
     ? /^https:\/\/discord\.com\/api\/webhooks\/\d{16,22}\/[a-zA-Z0-9_-]{32,180}$/
     : /^https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{6,24}\/B[A-Z0-9]{6,24}\/[a-zA-Z0-9_-]{16,120}$/;
   const linear = template.credential === "linear" && template.url === "https://mcp.linear.app/mcp";
-  const ready = !disabled && (provider ? entered && (provider !== "recall" || !!region) : channel ? entered && /^[\w-]{1,36}$/.test(label) : linear ? entered : !template.credential);
+  const ready = !disabled && (higgsfield ? hasId && entered : provider ? entered && (provider !== "recall" || !!region) : channel ? entered && /^[\w-]{1,36}$/.test(label) : linear ? entered : !template.credential);
 
   function takeConfig() {
     if (!ready) return;
+    if (higgsfield) {
+      const keyId = keyIdField.current?.value.trim();
+      const keySecret = field.current?.value.trim();
+      if (!keyId || !keySecret) return;
+      if (keyIdField.current) keyIdField.current.value = "";
+      if (field.current) field.current.value = "";
+      setHasId(false);
+      setEntered(false);
+      return { keyId, keySecret };
+    }
     if (channel) {
       const url = field.current?.value.trim();
       if (!url || !urls.test(url)) return;
@@ -46,6 +59,23 @@ export function PresetAccess({ template, disabled, children }: {
 
   return (
     <>
+      {higgsfield && (
+        <div className="space-y-2">
+          <p className="text-xs leading-5 text-muted-foreground">
+            Create a dedicated key in the <a className="underline" href="https://console.higgsfield.ai" target="_blank" rel="noreferrer">Higgsfield Console</a>.
+            {" "}API charges use a separate balance. Keep both values out of chat.
+          </p>
+          <label className="block text-sm font-medium">API key ID
+            <Input ref={keyIdField} disabled={disabled} type="password" autoComplete="off" spellCheck={false} maxLength={512}
+              className="mt-1" onChange={e => setHasId(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(e.target.value.trim()))} />
+          </label>
+          <label className="block text-sm font-medium">API key secret
+            <Input ref={field} disabled={disabled} type="password" autoComplete="off" spellCheck={false} maxLength={512}
+              className="mt-1" onChange={e => setEntered(/^[\x21-\x39\x3b-\x7e]{8,512}$/.test(e.target.value.trim()))} />
+          </label>
+          <p className="text-xs text-muted-foreground">Encrypted for this agent. Saving makes no request to Higgsfield.</p>
+        </div>
+      )}
       {provider && (
         <div className="space-y-2">
           {provider === "recall" && (

@@ -1,3 +1,4 @@
+import { higgsfieldTask, higgsfieldTools, reservedHiggsfield, runHiggsfield, estimateHiggsfield } from './higgsfield';
 import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
 import { runMeeting } from './meeting-client';
 import { network, networks, type Network } from '~/oauth/social-profile';
@@ -58,6 +59,10 @@ export class McpToolDiscoveryService {
   }
 
   private async discover(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.connectionType === 'higgsfield-api') {
+      await this.serverService.higgsfieldAccount(server);
+      return { tools: higgsfieldTools() };
+    }
     if (server.connectionType === 'meeting-api') {
       const { provider } = await this.serverService.meetingAccount(server);
       return { tools: meetingTools(provider) };
@@ -91,6 +96,9 @@ export class McpToolDiscoveryService {
       const toolsList = await this.discover(server);
       if (toolsList.tools.some(tool => Object.values(networks).some(n => n.action === tool.name))) {
         throw new BadRequestException('Reserved social action name.');
+      }
+      if (server.connectionType !== 'higgsfield-api' && toolsList.tools.some(t => reservedHiggsfield(t.name))) {
+        throw new BadRequestException('Reserved Higgsfield action name.');
       }
       if (server.connectionType !== 'meeting-api' && toolsList.tools.some(t => reservedMeetingName(t.name))) {
         throw new BadRequestException('Reserved meeting action name.');
@@ -283,8 +291,8 @@ export class McpToolDiscoveryService {
     const approvalMode = parseApprovalMode(mode);
     const existing = await this.getTool(id);
     const { connectionType } = await this.serverService.record(existing.serverId);
-    if (connectionType === 'meeting-api' && approvalMode === 'automatic') {
-      throw new BadRequestException('Choose Request or Never for meeting actions.');
+    if (['meeting-api', 'higgsfield-api'].includes(connectionType) && approvalMode === 'automatic') {
+      throw new BadRequestException('Choose Request or Never for this action.');
     }
     if (connectionType.startsWith('social-')) {
       throw new BadRequestException('Change posting permissions in the agent’s social settings.');
@@ -309,7 +317,19 @@ export class McpToolDiscoveryService {
     };
   }
 
+  async higgsfieldPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>, estimate = false) {
+    const server = await this.serverService.record(serverId);
+    const config = await this.serverService.higgsfieldAccount(server);
+    if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== ownerId) {
+      throw new BadRequestException('Check the agent and Higgsfield connection.');
+    }
+    const task = higgsfieldTask(name, args);
+    if (estimate) return estimateHiggsfield(config, task);
+    return { title: task.title, account: 'Higgsfield', ...(task.model && { generation: { model: task.model } }) };
+  }
+
   async invokeTool(params: {
+    generation?: { reviewId: string; approvedUsd?: unknown };
     meeting?: unknown;
     serverId: string;
     toolName: string;
@@ -334,18 +354,25 @@ export class McpToolDiscoveryService {
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       let result;
-      if (server.connectionType === 'meeting-api') {
-        const config = await this.serverService.meetingAccount(server);
+      if (server.connectionType === 'meeting-api' || server.connectionType === 'higgsfield-api') {
+        const config = server.connectionType === 'meeting-api'
+          ? await this.serverService.meetingAccount(server) : await this.serverService.higgsfieldAccount(server);
         const action = await this.db.query.mcpTool.findFirst({
           where: t => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
         });
         if (params.ownerId !== config.linkedBy || params.mode !== 'request' ||
             !action?.isActive || action.approvalMode !== 'request' || action.toolName !== params.toolName) {
-          throw new BadRequestException('Check your meeting approvals.');
+          throw new BadRequestException('Check your action approvals.');
         }
-        result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting);
-      } else if (reservedMeetingName(params.toolName) || params.meeting !== undefined) {
-        throw new BadRequestException('A private meeting connection is required.');
+        if ('provider' in config) {
+          result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting);
+        } else {
+          if (!params.generation) throw new BadRequestException('Review this generation first.');
+          const task = higgsfieldTask(action.toolName, params.args);
+          result = await runHiggsfield(config, task, params.generation.reviewId, params.generation.approvedUsd);
+        }
+      } else if (reservedHiggsfield(params.toolName) || params.generation || reservedMeetingName(params.toolName) || params.meeting !== undefined) {
+        throw new BadRequestException('A private provider connection is required.');
       } else if (server.connectionType.startsWith('social-')) {
         result = await this.socials.publish(server, params);
       } else if (server.connectionType === 'hubspot-mcp') {
@@ -422,7 +449,7 @@ export class McpToolDiscoveryService {
     promptsDiscovered: number;
   }> {
     const toolSync = await this.syncTools(serverId);
-    if (['hubspot-mcp', 'meeting-api'].includes((await this.serverService.record(serverId)).connectionType)) {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes((await this.serverService.record(serverId)).connectionType)) {
       return { ...toolSync, resourcesDiscovered: 0, promptsDiscovered: 0 };
     }
 

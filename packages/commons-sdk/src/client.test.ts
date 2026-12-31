@@ -1144,6 +1144,22 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("separates private Higgsfield input, pricing and payment approval", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.higgsfield.add("agent", { keyId: "demo-key", keySecret: "example-secret" });
+    await client.higgsfield.prepare("agent", "image", { prompt: "Example prompt", aspectRatio: "1:1" });
+    await client.higgsfield.estimate("review");
+    await client.higgsfield.generate("review", "0.03");
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(fetch.mock.calls.every(([url]) => !url.includes("secret") && !url.includes("Example"))).toBe(true);
+    expect(bodies[0]).toMatchObject({ connectionType: "higgsfield-api", isPublic: false });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "image", args: { prompt: "Example prompt", aspectRatio: "1:1" } });
+    expect(fetch.mock.calls[2][0]).toContain("/reviews/review/estimate");
+    expect(bodies[2]).toEqual({});
+    expect(bodies[3]).toEqual({ action: "approve", approvedUsd: "0.03" });
+  });
+
   it("keeps meeting links out of proposals and credentials out of URLs", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

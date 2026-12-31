@@ -195,7 +195,7 @@ function CloudTools({
                         {uses
                           ? "Enabled"
                           : unavailable
-                          ? "Unavailable"
+                          ? item.statusLabel
                           : connected(item)
                           ? tools.length
                             ? "Choose actions"
@@ -208,7 +208,9 @@ function CloudTools({
                       <div className="space-y-3 px-3.5 pb-4">
                         {unavailable ? (
                           <p className="text-xs text-muted-foreground">
-                            This provider hasn’t been configured for this workspace yet.
+                            {item.setupVia
+                              ? <a className="underline" href={`/studio/agents/${encodeURIComponent(agentId)}?section=tools&app=${encodeURIComponent(item.setupVia)}`}>{item.statusLabel} in the agent’s Tools</a>
+                              : "This connection is currently unavailable. There are no permissions to grant yet."}
                           </p>
                         ) : (
                           <>

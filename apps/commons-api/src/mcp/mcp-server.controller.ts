@@ -125,7 +125,7 @@ export class McpServerController {
     const serverDto = await this.serverService.getServer(serverId);
     const server = await this.serverService.record(serverId);
 
-    if (['hubspot-mcp', 'meeting-api'].includes(server.connectionType)) {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)) {
       const result = await this.toolDiscovery.syncTools(serverId);
       if (!result.success || result.toolsDiscovered === 0) {
         throw new BadRequestException('Check the connection and try again.');
@@ -163,7 +163,7 @@ export class McpServerController {
     @Param('serverId') serverId: string,
   ): Promise<McpStatusResponseDto> {
     const server = await this.serverService.getServer(serverId);
-    const connected = ['hubspot-mcp', 'meeting-api'].includes(server.connectionType)
+    const connected = ['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)
       ? server.status === 'connected'
       : this.connectionService.isConnected(serverId);
 

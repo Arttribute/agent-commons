@@ -872,6 +872,25 @@ var CommonsClient = class _CommonsClient {
       list: (options) => this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : ""))
     };
   }
+  /** Dedicated Higgsfield API credentials. Generation requires a fresh owner-approved estimate. */
+  get higgsfield() {
+    const review = (id2) => `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`;
+    return {
+      add: (agentId, credentials) => this.mcp.createServer({
+        ownerId: agentId,
+        ownerType: "agent",
+        isPublic: false,
+        name: "Higgsfield",
+        connectionType: "higgsfield-api",
+        connectionConfig: credentials
+      }),
+      prepare: (agentId, actionId, args) => this.request("POST", "/v1/connected-apps/higgsfield-reviews", { agentId, actionId, args }),
+      /** Sends the prompt to Higgsfield. Ask the owner before checking price. */
+      estimate: (id2) => this.request("POST", review(id2) + "/estimate", {}),
+      /** Paid. Use only the exact estimate explicitly accepted by the owner. Never retry. */
+      generate: (id2, approvedUsd) => this.request("POST", review(id2), { action: "approve", approvedUsd })
+    };
+  }
   /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
   get meetings() {
     return {

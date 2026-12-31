@@ -15,7 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import type { Tool } from "@/types/tool";
-import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { setupItem, type ToolCatalogItem } from "@/lib/tools/catalog";
 import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
@@ -237,7 +237,9 @@ function McpQuickConnectDialog({
       const sync = await fetch(`${endpoint}/sync`, { method: "POST" });
       const result = await sync.json();
       if (!sync.ok || !result.success || !result.toolsDiscovered) throw new Error("No tools could be verified.");
-      toast({ title: `${item.displayName} connected`, description: item.mcpTemplate.connectionType === "meeting-api"
+      toast({ title: `${item.displayName} connected`, description: item.mcpTemplate.connectionType === "higgsfield-api"
+        ? "Keys saved. Check a price in your agent’s Tools to verify access."
+        : item.mcpTemplate.connectionType === "meeting-api"
         ? "Key saved. Try Recent meetings in your agent’s Tools to verify access."
         : item.mcpTemplate.connectionType === "channel-webhook"
         ? "Saved without sending a message. Post and reply each require approval."
@@ -488,9 +490,9 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
       const response = await desktopApiFetch("/api/tools/catalog", { cache: "no-store" });
       if (!response.ok) throw new Error();
       const { items }: { items: ToolCatalogItem[] } = await response.json();
-      const item = items.find(row => row.id === catalogId && (row.connectionMode === "oauth" || row.mcpTemplate));
+      const item = setupItem(items, catalogId);
       const agents = items.filter(row => row.agent?.agentId);
-      if (!item || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
+      if (!item || (!item.mcpTemplate && item.connectionMode !== "oauth") || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
       setState({ item, agents });
     } catch { setFailed(true); } finally { setBusy(false); }
   }
@@ -536,7 +538,7 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
       setItems(data.items ?? []);
       const id = new URLSearchParams(window.location.search).get("app");
       if (id && Object.hasOwn(setupNames, id) && !local) {
-        const selected = data.items?.find((row: ToolCatalogItem) => row.id === id);
+        const selected = setupItem(data.items ?? [], id);
         if (selected?.mcpTemplate) setQuickConnectItem(selected);
         else if (selected?.connectionMode === "oauth") setDetailsItem(selected);
         const url = new URL(window.location.href);
@@ -565,6 +567,7 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
       custom: [],
     };
     for (const item of items) {
+      if (item.setupVia && setupItem(items, item.id) !== item) continue;
       const group = filterOf(item, local);
       if (!group || group === "all") continue;
       if (!itemMatches(item, searchQuery)) continue;

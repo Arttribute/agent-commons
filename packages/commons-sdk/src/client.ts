@@ -44,6 +44,7 @@ import {
   ApprovalMode,
   ConnectorApp,
   ConnectorPreview,
+  HiggsfieldInput,
   MeetingConnection,
   PendingReview,
   SocialProvider,
@@ -1400,6 +1401,25 @@ export class CommonsClient {
     return {
       list: (options?: { discover?: boolean }): Promise<{ apps: ConnectorApp[] }> =>
         this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : "")),
+    };
+  }
+
+  /** Dedicated Higgsfield API credentials. Generation requires a fresh owner-approved estimate. */
+  get higgsfield() {
+    const review = (id: string) => `/v1/connected-apps/reviews/${encodeURIComponent(id)}`;
+    return {
+      add: (agentId: string, credentials: { keyId: string; keySecret: string }): Promise<McpServer> =>
+        this.mcp.createServer({
+          ownerId: agentId, ownerType: "agent", isPublic: false,
+          name: "Higgsfield", connectionType: "higgsfield-api", connectionConfig: credentials,
+        }),
+      prepare: (agentId: string, actionId: string, args: HiggsfieldInput): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/higgsfield-reviews", { agentId, actionId, args }),
+      /** Sends the prompt to Higgsfield. Ask the owner before checking price. */
+      estimate: (id: string): Promise<{ usd: string }> => this.request("POST", review(id) + "/estimate", {}),
+      /** Paid. Use only the exact estimate explicitly accepted by the owner. Never retry. */
+      generate: (id: string, approvedUsd: string): Promise<{ status: "completed"; result: { requestId: string; estimatedUsd: string } }> =>
+        this.request("POST", review(id), { action: "approve", approvedUsd }),
     };
   }
 

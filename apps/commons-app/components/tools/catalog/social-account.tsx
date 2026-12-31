@@ -88,7 +88,7 @@ export function SocialAccount({ agentId, provider }: { agentId: string; provider
         <p className="mt-1 text-muted-foreground">AI agent · {instagram ? "Your photo caption" : "Your update"}</p>
       </div>
       {!account && !error && <Loader2 aria-label="Loading account" className="size-4 animate-spin" />}
-      {account && !account.enabled && <p className="text-xs text-muted-foreground">Provider setup is pending. Publishing is off.</p>}
+      {account && !account.enabled && <p className="text-xs text-muted-foreground">{instagram ? "Instagram publishing requires a reviewed connection to a Professional account." : "Publishing is off while X API billing and posting access are pending."} No post will be sent.</p>}
       {account?.enabled && (!account.connected || account.reconnect) && (
         <Button size="sm" type="button" disabled={busy} onClick={() => void update("POST")}>
           {account.reconnect ? "Reconnect" : "Connect"} {name}

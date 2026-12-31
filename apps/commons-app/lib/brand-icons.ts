@@ -53,6 +53,7 @@ const connectors: Record<string, BrandIcon> = {
   "oauth:slack": slack, "channel:slack": slack,
   "oauth:hubspot": hubspot, "oauth:hubspot-mcp": hubspot,
   "meeting:fireflies": mark("fireflies.png", "rounded-md"),
+  "media:higgsfield": mark("higgsfield.png", "rounded-md"),
   "meeting:recall": mark("recall.png", "rounded-md"),
   "meeting:otter": mark("otter.png", "rounded-md"),
   "meeting:granola": mark("granola.png", "rounded-md"),
