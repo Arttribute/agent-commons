@@ -44,24 +44,24 @@ function WorkspacePreview() {
           ))}
         </div>
       </div>
-      <div style={wallpaper} className="px-4 py-3 sm:px-10">
-        <div className={cn("overflow-hidden rounded-lg border shadow-sm", tokens.panel)}>
-          <div className={cn("flex items-center gap-3 border-b px-2.5 py-1 text-[11px]", tokens.topBar)}>
+      <div style={wallpaper} className="relative aspect-video w-full">
+        <div className={cn("absolute inset-[8%] flex flex-col overflow-hidden rounded-lg border shadow-sm", tokens.panel)}>
+          <div className={cn("flex shrink-0 items-center gap-3 border-b px-2.5 py-1.5 text-xs", tokens.topBar)}>
             <TrafficLights tone={mode} />
             {view === "Files" ? "Workspace" : view === "Browser" ? "agentcommons.io" : "Terminal"}
           </div>
           {view === "Files" ? (
-            <div className="flex h-16 items-center justify-evenly text-[11px]">
-              <span><MacFolderIcon className="mx-auto size-8" />Projects</span>
-              <span><MacFolderIcon className="mx-auto size-8" />Reports</span>
-              <span><MacFileIcon name="Notes.md" className="mx-auto size-8" />Notes.md</span>
+            <div className="flex flex-1 items-center justify-evenly text-center text-xs">
+              <span><MacFolderIcon className="mx-auto size-10 sm:size-12" />Projects</span>
+              <span><MacFolderIcon className="mx-auto size-10 sm:size-12" />Reports</span>
+              <span><MacFileIcon name="Notes.md" className="mx-auto size-10 sm:size-12" />Notes.md</span>
             </div>
           ) : view === "Terminal" ? (
-            <pre className="h-16 bg-zinc-950 px-3 py-2 text-[11px] leading-5 text-zinc-100"><span className="text-emerald-300">workspace %</span> ls{"\n"}Projects   Reports   Notes.md</pre>
+            <pre className="flex-1 whitespace-pre-wrap bg-zinc-950 px-3 py-2 text-xs leading-5 text-zinc-100"><span className="text-emerald-300">workspace %</span> ls{"\n"}Projects   Reports   Notes.md</pre>
           ) : (
-            <div className="grid h-16 place-content-center justify-items-center gap-1">
-              <span className="text-sm font-medium">Agent Commons</span>
-              <span className={cn("text-[11px]", tokens.textDim)}>Your workspace</span>
+            <div className="grid flex-1 place-content-center justify-items-center gap-1">
+              <span className="font-medium">Agent Commons</span>
+              <span className={cn("text-xs", tokens.textDim)}>Your workspace</span>
             </div>
           )}
         </div>
