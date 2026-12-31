@@ -44,6 +44,15 @@ import {
   ApprovalMode,
   ConnectorApp,
   ConnectorPreview,
+  HiggsfieldInput,
+  MeetingConnection,
+  MeetingSource,
+  GoogleMeetRequest,
+  GoogleMeetResult,
+  MeetingInvite,
+  MeetingPreferences,
+  MeetingAsset,
+  MeetingPermissions,
   PendingReview,
   SocialProvider,
   SocialProfile,
@@ -1399,6 +1408,74 @@ export class CommonsClient {
     return {
       list: (options?: { discover?: boolean }): Promise<{ apps: ConnectorApp[] }> =>
         this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : "")),
+    };
+  }
+
+  /** Dedicated Higgsfield API credentials. Generation requires a fresh owner-approved estimate. */
+  get higgsfield() {
+    const review = (id: string) => `/v1/connected-apps/reviews/${encodeURIComponent(id)}`;
+    return {
+      add: (agentId: string, credentials: { keyId: string; keySecret: string }): Promise<McpServer> =>
+        this.mcp.createServer({
+          ownerId: agentId, ownerType: "agent", isPublic: false,
+          name: "Higgsfield", connectionType: "higgsfield-api", connectionConfig: credentials,
+        }),
+      prepare: (agentId: string, actionId: string, args: HiggsfieldInput): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/higgsfield-reviews", { agentId, actionId, args }),
+      /** Sends the prompt to Higgsfield. Ask the owner before checking price. */
+      estimate: (id: string): Promise<{ usd: string }> => this.request("POST", review(id) + "/estimate", {}),
+      /** Paid. Use only the exact estimate explicitly accepted by the owner. Never retry. */
+      generate: (id: string, approvedUsd: string): Promise<{ status: "completed"; result: { requestId: string; estimatedUsd: string } }> =>
+        this.request("POST", review(id), { action: "approve", approvedUsd }),
+    };
+  }
+
+  /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
+  get meetings() {
+    return {
+      /** Direct Google Meet owner controls. Ask before each operation. Keep results private. */
+      google: <T extends GoogleMeetRequest>(input: T): Promise<GoogleMeetResult<T>> =>
+        this.request("POST", "/v1/connected-apps/google-meet", input),
+      /** Resolve a single eligible meeting connection and prepare a private invitation. */
+      prepareInvite: (agentId: string): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/meeting-invitations", { agentId }),
+      /** Only the owner can allow a particular file for presentations. This is separate from read access. */
+      assetPermissions: (itemId: string): Promise<MeetingPermissions> =>
+        this.request("GET", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`),
+      allowAsset: (itemId: string, access: { agentId: string; label: string; duration: "hour" | "day" | "always";
+        firstPage?: number; lastPage?: number }): Promise<MeetingPermissions> =>
+        this.request("POST", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`, { ...access, action: "allow" }),
+      revokeAsset: (itemId: string, grantId: string): Promise<MeetingPermissions> =>
+        this.request("POST", `/v1/connected-apps/meeting-assets/${encodeURIComponent(itemId)}`, { action: "revoke", grantId }),
+      library: (agentId: string): Promise<{ assets: MeetingAsset[] }> =>
+        this.request("GET", `/v1/connected-apps/meeting-library/${encodeURIComponent(agentId)}`),
+      /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
+      getPreferences: (agentId: string): Promise<{ meeting: NonNullable<ConnectorPreview["meeting"]>; preferences: MeetingPreferences | null; connections: MeetingSource[] }> =>
+        this.request("GET", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`),
+      savePreferences: (agentId: string, preferences: MeetingPreferences): Promise<{ preferences: MeetingPreferences }> =>
+        this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, preferences),
+      resetPreferences: (agentId: string): Promise<{ preferences: null }> =>
+        this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, { reset: true }),
+      /** Approve a Calendar event and a separately confirmed scheduled Recall invitation together. */
+      approveEventWithInvite: (id: string, meeting: MeetingInvite & { actionId: string; joinAt: string; botName: string }): Promise<
+        { status: "completed"; calendarInvite: "scheduled"; result: { message: string; botId: string; joinAt: string } } |
+        { status: "completed"; calendarInvite: "unconfirmed" }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),
+      /** Reuse a private connection or save a key for one agent. Connect the returned server before requesting a review. */
+      add: (agentId: string, connection: MeetingConnection): Promise<McpServer> =>
+        this.mcp.createServer({
+          ownerId: agentId, ownerType: "agent", isPublic: false,
+          name: connection.provider, connectionType: "meeting-api", connectionConfig: connection,
+        }),
+      /** Request review without running the action. Use the action ID from mcp.listTools. */
+      prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number; text?: string } = {}): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+      approvePresentation: (id: string, frame: { jpeg: string; shareConsent: true }): Promise<{ status: "completed"; result: { message: string } }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting: frame }),
+      /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
+      approveInvite: (id: string, meeting: MeetingInvite): Promise<{ status: "completed"; result: { message: string; botId?: string; joinAt?: string } }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting }),
     };
   }
 

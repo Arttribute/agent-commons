@@ -1,5 +1,68 @@
 # @agent-commons/cli
 
+## 0.9.14
+
+### Patch Changes
+
+- Updated dependencies [81fc4df]
+  - @agent-commons/sdk@0.36.0
+
+## 0.9.13
+
+### Patch Changes
+
+- Updated dependencies [069d0cf]
+  - @agent-commons/sdk@0.35.0
+
+## 0.9.12
+
+### Patch Changes
+
+- Updated dependencies [22378a3]
+  - @agent-commons/sdk@0.34.0
+
+## 0.9.11
+
+### Patch Changes
+
+- Updated dependencies [fde3107]
+  - @agent-commons/sdk@0.33.0
+
+## 0.9.10
+
+### Patch Changes
+
+- Updated dependencies [0ba22dd]
+  - @agent-commons/sdk@0.32.0
+
+## 0.9.9
+
+### Patch Changes
+
+- Updated dependencies [99a38b3]
+  - @agent-commons/sdk@0.31.0
+
+## 0.9.8
+
+### Patch Changes
+
+- Updated dependencies [c5e5030]
+  - @agent-commons/sdk@0.30.0
+
+## 0.9.7
+
+### Patch Changes
+
+- Updated dependencies [9da96e6]
+  - @agent-commons/sdk@0.29.0
+
+## 0.9.6
+
+### Patch Changes
+
+- Updated dependencies [a7e6b62]
+  - @agent-commons/sdk@0.28.0
+
 ## 0.9.5
 
 ### Patch Changes

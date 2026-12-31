@@ -1,3 +1,7 @@
+import { higgsfieldConfig, type HiggsfieldAccount } from './higgsfield';
+import { beginRecall, provisionRecall, readSetup } from './recall-setup';
+import { meetingAvatar } from './meeting-camera';
+import { meetingConfig, meetingName, meetingProviders, type MeetingConnection } from './meeting-tools';
 import { channelDestination } from './channel-webhook';
 import { EncryptionService } from '~/modules/encryption';
 import {
@@ -7,7 +11,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { DatabaseService } from '~/modules/database/database.service';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, ne, sql } from 'drizzle-orm';
 import * as schema from '#/models/schema';
 import { InferSelectModel } from 'drizzle-orm';
 import {
@@ -32,6 +36,8 @@ export class McpServerService {
   private preset(config: Record<string, any>, connectionType: string): string | undefined {
     try {
       const settings = this.transportConfig(config);
+      if (connectionType === 'higgsfield-api') return 'media:higgsfield';
+      if (connectionType === 'meeting-api') return `meeting:${settings.provider}`;
       if (connectionType === 'hubspot-mcp') return 'oauth:hubspot-mcp';
       if (connectionType === 'channel-webhook') return `channel:${channelDestination(settings).provider}`;
       const { url } = settings;
@@ -52,6 +58,96 @@ export class McpServerService {
     return JSON.parse(this.encryption.decrypt(encryptedValue, iv, tag));
   }
 
+  // Only the original, directly connected workspace can supply credentials.
+  // The reference carries no key. A transfer or disconnect invalidates it.
+  private async recallSources(owner: string, target: string, sourceId?: string) {
+    const a = schema.agent;
+    const m = schema.mcpServer;
+    const candidates = await this.db.select({
+      id: m.serverId, config: m.connectionConfig, agentName: a.name,
+    }).from(m).innerJoin(a, eq(m.ownerId, a.agentId)).where(and(
+      eq(m.ownerType, 'agent'), eq(m.connectionType, 'meeting-api'), eq(m.isPublic, false),
+      eq(m.status, 'connected'), ne(m.ownerId, target),
+      sql`coalesce(nullif(${a.ownerUserId}, ''), ${a.owner}) = ${owner}`,
+      sourceId ? eq(m.serverId, sourceId) : undefined,
+    )).orderBy(m.serverId);
+    return candidates.flatMap(row => {
+      if (!row.config?.sealed) return [];
+      try {
+        const source = this.transportConfig(row.config);
+        if (source.provider !== 'recall' || source.linkedBy !== owner || source.sourceServerId !== undefined) return [];
+        const credentials = meetingConfig({ provider: 'recall', region: source.region, apiKey: source.apiKey,
+          verificationSecret: source.verificationSecret }, owner);
+        return [{ id: row.id, agentName: row.agentName || 'My agent', credentials }];
+      } catch { return []; }
+    });
+  }
+
+  async setupRecall(owner: string, agent: string, input: Record<string, unknown>) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException();
+    const current = await this.db.query.agent.findFirst({
+      where: a => eq(a.agentId, agent), columns: { ownerUserId: true, owner: true },
+    });
+    if (!owner || (current?.ownerUserId || current?.owner) !== owner) throw new BadRequestException('Check agent ownership.');
+    const servers = await this.db.query.mcpServer.findMany({
+      where: m => and(eq(m.ownerId, agent), eq(m.ownerType, 'agent'), eq(m.connectionType, 'meeting-api')),
+      columns: { connectionConfig: true },
+    });
+    if (servers.some(s => this.preset(s.connectionConfig, 'meeting-api') === 'meeting:recall')) {
+      throw new BadRequestException('Use the existing meeting connection.');
+    }
+    if (input.action === 'start' && typeof input.region === 'string' && input.createKey === true) {
+      return beginRecall(this.encryption, owner, agent, input.region);
+    }
+    if (input.action !== 'finish') throw new BadRequestException();
+    const connectionConfig = await provisionRecall(readSetup(this.encryption, owner, agent, input));
+    const server = await this.createServer({ callerId: owner, ownerType: 'agent', ownerId: agent,
+      dto: { name: 'Recall.ai', connectionType: 'meeting-api', connectionConfig, isPublic: false } });
+    return { serverId: server.serverId };
+  }
+
+  async meetingConnections(ownerId: string, agentId: string) {
+    return (await this.recallSources(ownerId, agentId)).map(({ id, agentName, credentials }) => ({
+      sourceServerId: id, agentName, region: credentials.region!, spokenControls: !!credentials.verificationSecret,
+    }));
+  }
+
+  private async recallReference(sourceId: unknown, owner: string, target: string) {
+    if (typeof sourceId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sourceId)) {
+      const [source] = await this.recallSources(owner, target, sourceId);
+      if (source?.id === sourceId) return source.credentials;
+    }
+    throw new BadRequestException('Choose a connected meeting account you own.');
+  }
+
+  async meetingAccount(server: InferSelectModel<typeof schema.mcpServer>): Promise<MeetingConnection> {
+    const config = await this.privateAccount<MeetingConnection & { sourceServerId?: string }>(server, 'meeting-api');
+    if (config.sourceServerId === undefined) return config;
+    const source = await this.recallReference(config.sourceServerId, config.linkedBy, server.ownerId);
+    // Always send the target server ID to Recall, never that of the source.
+    return { ...source, agentId: server.ownerId, botName: config.botName, avatar: config.avatar };
+  }
+
+  higgsfieldAccount(server: InferSelectModel<typeof schema.mcpServer>) {
+    return this.privateAccount<HiggsfieldAccount>(server, 'higgsfield-api');
+  }
+
+  private async privateAccount<T extends { linkedBy: string }>(server: InferSelectModel<typeof schema.mcpServer>, kind: string) {
+    if (server.ownerType !== 'agent' || server.isPublic || server.connectionType !== kind ||
+        !server.connectionConfig.sealed) throw new BadRequestException('Check the private connection.');
+    const current = await this.db.query.agent.findFirst({
+      where: a => eq(a.agentId, server.ownerId), columns: { ownerUserId: true, owner: true, avatar: true, name: true },
+    });
+    const config = this.transportConfig(server.connectionConfig) as T;
+    if (!config.linkedBy || (current?.ownerUserId || current?.owner) !== config.linkedBy) {
+      throw new BadRequestException('Reconnect this account to the agent.');
+    }
+    if (kind === 'meeting-api' && 'provider' in config && config.provider === 'recall') {
+      return { ...config, agentId: server.ownerId, botName: meetingName(current?.name), avatar: meetingAvatar(current?.avatar) };
+    }
+    return config;
+  }
+
   async record(serverId: string) {
     const server = await this.db.query.mcpServer.findFirst({ where: (s) => eq(s.serverId, serverId) });
     if (!server) throw new NotFoundException('MCP server not found.');
@@ -65,9 +161,36 @@ export class McpServerService {
     ownerId: string;
     ownerType: 'user' | 'agent';
     dto: CreateMcpServerDto;
+    callerId?: string;
   }): Promise<McpServerResponseDto> {
     try {
-      if (params.dto.connectionType === 'hubspot-mcp') {
+      if (params.dto.connectionType === 'meeting-api' || params.dto.connectionType === 'higgsfield-api') {
+        if (params.ownerType !== 'agent' || params.dto.isPublic || !params.callerId) {
+          throw new BadRequestException('Connect privately to an agent you own.');
+        }
+        const agent = await this.db.query.agent.findFirst({
+          where: a => eq(a.agentId, params.ownerId), columns: { ownerUserId: true, owner: true, name: true },
+        });
+        if (!agent || (agent.ownerUserId || agent.owner) !== params.callerId) {
+          throw new BadRequestException('Only the current agent owner can add this connection.');
+        }
+        const { connectionType, connectionConfig } = params.dto;
+        if (connectionType === 'higgsfield-api') {
+          params.dto = { name: 'Higgsfield', connectionType, isPublic: false,
+            connectionConfig: higgsfieldConfig(connectionConfig ?? {}, params.callerId) };
+        } else if (connectionConfig && Object.hasOwn(connectionConfig, 'sourceServerId')) {
+          const { provider, sourceServerId, ...extra } = connectionConfig;
+          if (provider !== 'recall' || Object.keys(extra).length) {
+            throw new BadRequestException('Choose one meeting account.');
+          }
+          await this.recallReference(sourceServerId, params.callerId, params.ownerId);
+          const reference = { provider: 'recall', linkedBy: params.callerId, sourceServerId };
+          params.dto = { name: meetingProviders.recall, connectionType, isPublic: false, connectionConfig: reference };
+        } else {
+          const config = meetingConfig(connectionConfig ?? {}, params.callerId, agent.name);
+          params.dto = { name: meetingProviders[config.provider], connectionType, connectionConfig: config, isPublic: false };
+        }
+      } else if (params.dto.connectionType === 'hubspot-mcp') {
         const connectionId = params.dto.connectionConfig?.connectionId;
         if (params.ownerType !== 'agent' || params.dto.isPublic || typeof connectionId !== 'string' ||
             !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(connectionId)) {
@@ -180,7 +303,7 @@ export class McpServerService {
   ): Promise<McpServerResponseDto> {
     try {
       const server = await this.record(serverId);
-      if (['channel-webhook', 'hubspot-mcp'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
+      if (['channel-webhook', 'hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
         throw new BadRequestException('Remove this connection and add a new one to change the destination.');
       }
       if (dto.connectionConfig) {

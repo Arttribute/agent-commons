@@ -25,9 +25,15 @@ COPY vendor/sheetjs/xlsx-0.20.3.tgz vendor/sheetjs/xlsx-0.20.3.tgz
 RUN pnpm install --filter commons-api... --frozen-lockfile
 
 COPY apps/commons-api apps/commons-api
+COPY apps/commons-app/lib/agent-look.ts apps/commons-app/lib/agent-look.ts
+COPY apps/commons-app/lib/commons-motion apps/commons-app/lib/commons-motion
+COPY apps/commons-app/lib/meeting-frame.ts apps/commons-app/lib/meeting-frame.ts
+COPY apps/commons-app/lib/tools/presentation-pages.ts apps/commons-app/lib/tools/presentation-pages.ts
+COPY apps/commons-app/lib/tools/powerpoint.ts apps/commons-app/lib/tools/powerpoint.ts
 COPY packages/commons-agent-core packages/commons-agent-core
 
 RUN pnpm --filter commons-api build \
+    && node apps/commons-api/scripts/build-meeting-portrait.cjs \
     && pnpm --filter commons-api deploy --prod --ignore-scripts /deploy \
     && cp -r apps/commons-api/dist /deploy/dist
 

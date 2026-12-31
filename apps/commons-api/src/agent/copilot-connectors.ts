@@ -6,8 +6,15 @@ import { pendingWorkspaceScopes } from '~/oauth/connector-policy';
 // Only catalog identifiers can cross the chat boundary. The client resolves the
 // actual destination and credential form from its own authenticated catalog.
 const connectors = {
+  higgsfield: ['media:higgsfield', ''],
+  otter: ['meeting:otter', ''],
+  fireflies: ['meeting:fireflies', ''],
+  granola: ['meeting:granola', ''],
+  tldv: ['meeting:tldv', ''],
+  recall: ['meeting:recall', ''],
   gmail: ['google:gmail', 'google_workspace'],
   drive: ['google:drive', 'google_workspace'],
+  meet: ['google:meet', 'google_workspace'],
   calendar: ['google:calendar', 'google_workspace'],
   sheets: ['google:sheets', 'google_workspace'],
   github: ['oauth:github', 'github'],
@@ -28,7 +35,16 @@ const connectors = {
 
 export type SetupConnector = keyof typeof connectors;
 
-export async function prepareConnectorSetup(db: DatabaseService, ownerId: string, connector: SetupConnector, targetAgentId?: string) {
+type SetupResult = {
+  connectorSetup: { catalogId: string; agentId?: string };
+  studioUrl: string;
+  message: string;
+  setupAvailable: boolean;
+  accountLinked?: boolean;
+  pendingPermissions?: string[];
+};
+
+export async function prepareConnectorSetup(db: DatabaseService, ownerId: string, connector: SetupConnector, targetAgentId?: string): Promise<SetupResult> {
   if (typeof connector !== 'string' || !Object.hasOwn(connectors, connector)) {
     throw new BadRequestException('Choose an Agent Commons connector.');
   }
@@ -54,7 +70,18 @@ export async function prepareConnectorSetup(db: DatabaseService, ownerId: string
     where: p => and(eq(p.providerKey, key), eq(p.isPlatform, true)),
     columns: { providerId: true, isActive: true, scopes: true },
   });
-  if (!provider?.isActive) return { ...setup, setupAvailable: false };
+  if (!provider?.isActive) {
+    if (connector === 'slack' || connector === 'hubspot_crm') {
+      const alternative = await prepareConnectorSetup(db, ownerId, connector === 'slack' ? 'slack_channel' : 'hubspot', targetAgentId);
+      if (alternative.setupAvailable) return {
+        ...alternative,
+        message: connector === 'slack'
+          ? 'Workspace OAuth is unavailable. Offer the Slack channel form for one webhook destination. No channel listing. Never request the webhook in chat.'
+          : 'Native CRM is unavailable. Offer the official HubSpot MCP connector. Permissions follow the HubSpot grant.',
+      };
+    }
+    return { ...setup, setupAvailable: false, message: 'Provider access is not enabled. No permission or secret is needed from the user yet.' };
+  }
   const agentProfile = key === 'instagram' || key === 'x';
   const account = agentProfile ? targetAgentId : ownerId;
   const connection = account && await db.query.oauthConnection.findFirst({

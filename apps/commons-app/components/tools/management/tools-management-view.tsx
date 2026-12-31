@@ -15,12 +15,14 @@ import {
   Users,
 } from "lucide-react";
 import type { Tool } from "@/types/tool";
-import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { setupItem, type ToolCatalogItem } from "@/lib/tools/catalog";
 import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { SocialAccount } from "@/components/tools/catalog/social-account";
+import { GoogleMeetControls } from "@/components/mcp/google-meet";
+import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
 import type { CreateMcpServerRequest } from "@/types/mcp";
@@ -237,7 +239,11 @@ function McpQuickConnectDialog({
       const sync = await fetch(`${endpoint}/sync`, { method: "POST" });
       const result = await sync.json();
       if (!sync.ok || !result.success || !result.toolsDiscovered) throw new Error("No tools could be verified.");
-      toast({ title: `${item.displayName} connected`, description: item.mcpTemplate.connectionType === "channel-webhook"
+      toast({ title: `${item.displayName} connected`, description: item.mcpTemplate.connectionType === "higgsfield-api"
+        ? "Keys saved. Check a price in your agent’s Tools to verify access."
+        : item.mcpTemplate.connectionType === "meeting-api"
+        ? "Key saved. Try Recent meetings in your agent’s Tools to verify access."
+        : item.mcpTemplate.connectionType === "channel-webhook"
         ? "Saved without sending a message. Post and reply each require approval."
         : `${result.toolsDiscovered} actions available to the selected agent.` });
       onClose();
@@ -255,7 +261,7 @@ function McpQuickConnectDialog({
           <DialogTitle>Connect {item.displayName}</DialogTitle>
           <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
-        {item.mcpTemplate?.connectionType !== "channel-webhook" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
+        {item.mcpTemplate?.connectionType === "streamable-http" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
         <Label htmlFor="mcp-agent">Choose an agent</Label>
         <select id="mcp-agent" className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm"
           value={agentId} disabled={loading} onChange={(event) => setAgentId(event.target.value)}>
@@ -265,7 +271,7 @@ function McpQuickConnectDialog({
         <p className="text-xs text-muted-foreground">New actions ask before each use. Change approvals or disconnect in the agent’s Tools settings.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {item.mcpTemplate && (
-          <PresetAccess key={item.id + agentId} template={item.mcpTemplate} disabled={!agentId || loading}>
+          <PresetAccess checkExisting agentId={agentId} key={item.id + agentId} template={item.mcpTemplate} disabled={!agentId || loading}>
             {(ready, takeConfig) => (
               <DialogFooter>
                 <Button type="button" variant="outline" disabled={loading} onClick={onClose}>Cancel</Button>
@@ -363,6 +369,9 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
   }
   const account = <ScopePermissions item={item} returnUrl={initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
+  if (item.id === "google:meet" && item.status === "connected") {
+    return <div className="space-y-4"><GoogleMeetControls item={item} />{account}</div>;
+  }
   if (!item.tools?.length && !hubspot) return account;
   return (
     <Tabs defaultValue="account" className="min-w-0">
@@ -477,6 +486,7 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
   const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [selection, setSelection] = useState(agentId ?? "");
   const Icon = connectorBrand(catalogId)?.icon ?? PlugZap;
   async function open() {
     if (busy) return;
@@ -486,9 +496,9 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
       const response = await desktopApiFetch("/api/tools/catalog", { cache: "no-store" });
       if (!response.ok) throw new Error();
       const { items }: { items: ToolCatalogItem[] } = await response.json();
-      const item = items.find(row => row.id === catalogId && (row.connectionMode === "oauth" || row.mcpTemplate));
+      const item = setupItem(items, catalogId);
       const agents = items.filter(row => row.agent?.agentId);
-      if (!item || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
+      if (!item || (!item.mcpTemplate && item.connectionMode !== "oauth") || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
       setState({ item, agents });
     } catch { setFailed(true); } finally { setBusy(false); }
   }
@@ -501,7 +511,19 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
       </Button>
       {failed && <p role="alert" className="mt-1 text-xs">Check the agent and your access in <a className="underline" href="/studio/tools">Studio Tools</a>.</p>}
       {state && (state.item.mcpTemplate
-        ? <McpQuickConnectDialog {...state} initialAgentId={agentId} onClose={close} />
+        ? <section className="mt-2 max-w-xl space-y-2 rounded-2xl border bg-background p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <select aria-label="Choose your agent" className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-2"
+                value={selection} onChange={event => setSelection(event.target.value)}>
+                <option value="">{state.agents.length ? "Choose an agent" : "Create an agent first"}</option>
+                {state.agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+              </select>
+              <Button type="button" size="sm" variant="ghost" onClick={close}>Done</Button>
+            </div>
+            {selection && state.agents.some(row => row.agent?.agentId === selection) && (catalogId === "meeting:recall"
+              ? <MeetingSettings agentId={selection} template={state.item} />
+              : <AgentMcpSection key={selection} agentId={selection} template={state.item} />)}
+          </section>
         : <ToolDetailsDialog {...state} initialAgentId={agentId} open onOpenChange={open => !open && close()} onAction={close} />)}
     </div>
   );
@@ -534,7 +556,7 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
       setItems(data.items ?? []);
       const id = new URLSearchParams(window.location.search).get("app");
       if (id && Object.hasOwn(setupNames, id) && !local) {
-        const selected = data.items?.find((row: ToolCatalogItem) => row.id === id);
+        const selected = setupItem(data.items ?? [], id);
         if (selected?.mcpTemplate) setQuickConnectItem(selected);
         else if (selected?.connectionMode === "oauth") setDetailsItem(selected);
         const url = new URL(window.location.href);
@@ -563,6 +585,7 @@ export function ToolsManagementView({ userAddress }: ToolsManagementViewProps) {
       custom: [],
     };
     for (const item of items) {
+      if (item.setupVia && setupItem(items, item.id) !== item) continue;
       const group = filterOf(item, local);
       if (!group || group === "all") continue;
       if (!itemMatches(item, searchQuery)) continue;

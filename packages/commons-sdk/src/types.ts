@@ -1202,7 +1202,95 @@ export interface ConnectorApp {
   tools: { name: string; readOnly: boolean; schema: unknown }[];
 }
 
+export type MeetingSource = {
+  sourceServerId: string;
+  agentName: string;
+  region: string;
+  spokenControls: boolean;
+};
+
+export type GoogleMeetRoom = {
+  url: string; code: string; transcription: boolean; smartNotes: boolean;
+};
+
+type MeetTime = { startTime?: string; endTime?: string };
+type MeetPage = { nextPageToken?: string };
+type MeetChange = { transcription: boolean; smartNotes?: boolean } | { smartNotes: boolean; transcription?: boolean };
+
+export type GoogleMeetRequest = { connectionId: string; confirmed: true } & (
+  | { action: "settings"; meeting: string }
+  | ({ action: "update"; meeting: string } & (
+      (MeetChange & { consent: true }) |
+      { transcription: false; smartNotes?: false } | { smartNotes: false; transcription?: false }
+    ))
+  | { action: "create" }
+  | { action: "records"; meeting: string; pageToken?: string }
+  | { action: "smartNotes" | "transcripts"; record: string; pageToken?: string }
+  | { action: "entries"; transcript: string; pageToken?: string }
+);
+
+export type GoogleMeetResult<T extends GoogleMeetRequest> =
+  T extends { action: "records" } ? MeetPage & { records: (MeetTime & { name: string })[] } :
+  T extends { action: "smartNotes" | "transcripts" } ? MeetPage & { files: (MeetTime & { name: string; state?: string; url?: string })[] } :
+  T extends { action: "entries" } ? MeetPage & { entries: (MeetTime & { text?: string; languageCode?: string })[] } :
+  GoogleMeetRoom;
+
+export type MeetingConnection =
+  | { provider: "recall"; sourceServerId: string }
+  | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
+  | { provider: "recall"; apiKey: string; verificationSecret?: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
+
+type MeetingCamera = { avatar?: never; background?: never; accent?: never; motion?: never }
+  | { avatar: string; background?: string; accent?: string; motion?: true };
+
+export type MeetingAsset = {
+  grantId: string; agentId: string; itemId: string; kind: string; label: string;
+  firstPage: number; lastPage: number; expiresAt: string | null;
+};
+
+export type MeetingPermissions = { supported: boolean; assets: MeetingAsset[] };
+
+export type MeetingPreferences = {
+  inviteOnCreate: boolean;
+  showAvatar: boolean;
+  library?: boolean;
+  motion?: boolean;
+  background: string;
+  accent?: string;
+  mode: "listen" | "chat" | "voice";
+  voice: "marin" | "cedar";
+  followUps?: boolean;
+  role: "questions" | "recap" | "facilitator";
+};
+
+/** Explicit, per-invitation playback. Each frame is a raw base64 JPEG. */
+export type MeetingPresentation = {
+  shareConsent: true; library: true; control: "host"; verificationSecret?: string;
+  frames?: never; computer?: never; seconds?: never;
+} | { shareConsent: true; library?: never } & (
+  | { frames: string[]; computer?: never }
+  | { frames?: never; computer: { deck: string; count: number; allowUpdates: true; wakeOnce?: true } }
+) & (
+  | { control: "auto"; seconds: 15 | 30 | 60 }
+  | { control: "host" | "room"; verificationSecret: string }
+);
+
+export type MeetingInvite = { url: string; consent: true; joinAt?: string } & (
+  | { mode?: "listen"; presentation?: never; botName?: never; avatar?: never; background?: never; accent?: never; motion?: never }
+  | (MeetingCamera & { mode: "listen" | "chat"; presentation?: MeetingPresentation; botName: string })
+  | (MeetingCamera & { mode: "voice"; presentation?: MeetingPresentation; botName: string; voice: "marin" | "cedar";
+      role: "questions" | "recap" | "facilitator"; liveConsent: true; followUps?: boolean; briefing?: string })
+);
+
+export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9:16" } | { requestId: string };
+
 export interface ConnectorPreview {
+  generation?: { model: string };
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; library?: boolean; verifiedCues?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
+    freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
+  calendarInvite?: { actionId: string; joinAt: string };
+  meetingChat?: boolean;
+  meetingShare?: { agentId: string };
   id: string;
   title: string;
   account?: string;
@@ -1256,7 +1344,7 @@ export interface McpToolDefinition {
   updatedAt: string;
 }
 
-export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp";
+export type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp" | "meeting-api" | "higgsfield-api";
 
 export interface McpServer {
   serverId: string;

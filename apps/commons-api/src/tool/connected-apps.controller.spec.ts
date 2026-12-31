@@ -10,7 +10,7 @@ describe('connected apps preserve account and permission boundaries', () => {
     const connections = { getConnectionByOwner: jest.fn().mockResolvedValue({ status: 'active', connectionId: 'alice-connection', scopes: ['crm.objects.contacts.read'] }) };
     const invocation = { invokeDynamicTool: jest.fn().mockResolvedValue({ results: [] }) };
     const mcp = { invoke: jest.fn().mockResolvedValue({ content: [] }), list: jest.fn().mockResolvedValue([]) };
-    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any), tools, connections, invocation, mcp, providers };
+    return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any, {} as any), tools, connections, invocation, mcp, providers };
   };
   const request = { principal: { principalId: 'alice', principalType: 'user' }, headers: { 'x-initiator': 'bob' } } as any;
   it('keeps Workspace results out of direct model calls even with a confirmation flag', async () => {

@@ -43,7 +43,7 @@ describe('HubSpot agent permissions', () => {
       list: jest.fn().mockResolvedValue([{ name: action.toolName, inputSchema: action.inputSchema }]),
       invoke: jest.fn().mockResolvedValue({ content: [] }),
     };
-    const discovery = new McpToolDiscoveryService(db as any, service as any, pool as any, hubspot as any, {} as any);
+    const discovery = new McpToolDiscoveryService(db as any, service as any, pool as any, hubspot as any, {} as any, { limit: async () => 15 } as any, { allowed: async () => true, cloud: async () => undefined, forget: async () => {} } as any);
     const controller = new McpServerController(service as any, pool as any, discovery);
     return { discovery, pool, action, hubspot, controller, server, service };
   }

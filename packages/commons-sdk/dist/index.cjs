@@ -903,6 +903,51 @@ var CommonsClient = class _CommonsClient {
       list: (options) => this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : ""))
     };
   }
+  /** Dedicated Higgsfield API credentials. Generation requires a fresh owner-approved estimate. */
+  get higgsfield() {
+    const review = (id2) => `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`;
+    return {
+      add: (agentId, credentials) => this.mcp.createServer({
+        ownerId: agentId,
+        ownerType: "agent",
+        isPublic: false,
+        name: "Higgsfield",
+        connectionType: "higgsfield-api",
+        connectionConfig: credentials
+      }),
+      prepare: (agentId, actionId, args) => this.request("POST", "/v1/connected-apps/higgsfield-reviews", { agentId, actionId, args }),
+      /** Sends the prompt to Higgsfield. Ask the owner before checking price. */
+      estimate: (id2) => this.request("POST", review(id2) + "/estimate", {}),
+      /** Paid. Use only the exact estimate explicitly accepted by the owner. Never retry. */
+      generate: (id2, approvedUsd) => this.request("POST", review(id2), { action: "approve", approvedUsd })
+    };
+  }
+  /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
+  get meetings() {
+    return {
+      /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
+      getPreferences: (agentId) => this.request("GET", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`),
+      savePreferences: (agentId, preferences) => this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, preferences),
+      resetPreferences: (agentId) => this.request("POST", `/v1/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`, { reset: true }),
+      /** Approve a Calendar event and a separately confirmed scheduled Recall invitation together. */
+      approveEventWithInvite: (id2, meeting) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting }),
+      /** Save a key for one agent. Connect the returned server before requesting a review. */
+      add: (agentId, connection) => this.mcp.createServer({
+        ownerId: agentId,
+        ownerType: "agent",
+        isPublic: false,
+        name: connection.provider,
+        connectionType: "meeting-api",
+        connectionConfig: connection
+      }),
+      /** Request review without running the action. Use the action ID from mcp.listTools. */
+      prepare: (agentId, actionId, args = {}) => this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+      approvePresentation: (id2, frame) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting: frame }),
+      /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
+      approveInvite: (id2, meeting) => this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`, { action: "approve", meeting })
+    };
+  }
   /** Render the preview privately. Only submit the owner's explicit decision. */
   get reviews() {
     const path = (id2) => `/v1/connected-apps/reviews/${encodeURIComponent(id2)}`;

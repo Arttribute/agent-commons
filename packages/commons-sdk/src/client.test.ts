@@ -1144,6 +1144,125 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("separates private Higgsfield input, pricing and payment approval", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.higgsfield.add("agent", { keyId: "demo-key", keySecret: "example-secret" });
+    await client.higgsfield.prepare("agent", "image", { prompt: "Example prompt", aspectRatio: "1:1" });
+    await client.higgsfield.estimate("review");
+    await client.higgsfield.generate("review", "0.03");
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(fetch.mock.calls.every(([url]) => !url.includes("secret") && !url.includes("Example"))).toBe(true);
+    expect(bodies[0]).toMatchObject({ connectionType: "higgsfield-api", isPublic: false });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "image", args: { prompt: "Example prompt", aspectRatio: "1:1" } });
+    expect(fetch.mock.calls[2][0]).toContain("/reviews/review/estimate");
+    expect(bodies[2]).toEqual({});
+    expect(bodies[3]).toEqual({ action: "approve", approvedUsd: "0.03" });
+  });
+
+  it("separates individual asset permissions from the live invitation", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const allow = { agentId: "my agent", label: "Forecast", duration: "day", firstPage: 2, lastPage: 6 } as const;
+    await client.meetings.assetPermissions("my item");
+    await client.meetings.allowAsset("my item", allow);
+    await client.meetings.library("my agent");
+    await client.meetings.revokeAsset("my item", "grant");
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", mode: "listen", consent: true,
+      botName: "AI transcription - Olive", presentation: { library: true, control: "host", shareConsent: true } } as const;
+    await client.meetings.approveInvite("review", meeting);
+    expect(fetch.mock.calls[0][0]).toContain("/meeting-assets/my%20item");
+    expect(fetch.mock.calls[2][0]).toContain("/meeting-library/my%20agent");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ ...allow, action: "allow" });
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ action: "revoke", grantId: "grant" });
+    expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({ action: "approve", meeting });
+  });
+
+  it("scopes preferences to the owner’s agent and sends future times only at approval", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const prefs = { mode: "listen", voice: "cedar", role: "recap", background: "#1b1a19", inviteOnCreate: true, showAvatar: false } as const;
+    await client.meetings.getPreferences("my agent");
+    await client.meetings.savePreferences("my agent", prefs);
+    await client.meetings.resetPreferences("my agent");
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, mode: "listen",
+      botName: "AI transcription - Demo", joinAt: new Date(Date.now() + 3600000).toISOString() } as const;
+    await client.meetings.approveInvite("review", meeting);
+    await client.meetings.approveEventWithInvite("event", { ...meeting, actionId: "join" });
+    expect(fetch.mock.calls[0][0]).toContain("/meeting-preferences/my%20agent");
+    expect(fetch.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body))).toEqual([
+      prefs, { reset: true }, { action: "approve", meeting }, { action: "approve", meeting: { ...meeting, actionId: "join" } },
+    ]);
+  });
+
+  it("never includes presentation pixels in the proposal", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.prepare("agent", "present", { meetingId: "bot" });
+    await client.meetings.approvePresentation("review", { jpeg: "/9j/synthetic", shareConsent: true });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toEqual({ agentId: "agent", actionId: "present", args: { meetingId: "bot" } });
+    expect(bodies[1]).toEqual({ action: "approve", meeting: { jpeg: "/9j/synthetic", shareConsent: true } });
+  });
+
+  it("prepares invitations and scopes Google controls to explicit private requests", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const connection = { provider: "recall", sourceServerId: "source" } as const;
+    await client.meetings.add("agent", connection);
+    await client.meetings.prepareInvite("agent");
+    const request = { action: "update", meeting: "abc-defg-hij", transcription: true, consent: true,
+      connectionId: "my-connection", confirmed: true } as const;
+    await client.meetings.google(request);
+    await client.meetings.google({ action: "entries", transcript: "conferenceRecords/one/transcripts/t",
+      connectionId: "my-connection", confirmed: true });
+    expect(fetch.mock.calls[1][0]).toContain("/connected-apps/meeting-invitations");
+    expect(fetch.mock.calls[2][0]).toContain("/connected-apps/google-meet");
+    expect(fetch.mock.calls.every(([url]) => !/abc-defg|conferenceRecords|source|my-connection/.test(url))).toBe(true);
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toMatchObject({ connectionType: "meeting-api", isPublic: false, connectionConfig: connection });
+    expect(bodies[1]).toEqual({ agentId: "agent" });
+    expect(bodies[2]).toEqual(request);
+  });
+
+  it("keeps meeting links out of proposals and credentials out of URLs", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.add("agent", { provider: "recall", region: "us-east-1", apiKey: "example-secret" });
+    await client.meetings.prepare("agent", "join-id");
+    await client.meetings.approveInvite("review", { url: "https://meet.google.com/abc-defg-hij", consent: true });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(fetch.mock.calls.every(([url]) => !url.includes("secret") && !url.includes("meet.google"))).toBe(true);
+    expect(bodies[0]).toMatchObject({ connectionType: "meeting-api", isPublic: false,
+      connectionConfig: { provider: "recall", apiKey: "example-secret", region: "us-east-1" } });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "join-id", args: {} });
+    expect(bodies[2]).toEqual({ action: "approve", meeting: { url: "https://meet.google.com/abc-defg-hij", consent: true } });
+  });
+
+  it("keeps presentation frames and the signing secret in the one-use decision body", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const presentation = { frames: ["/9j/synthetic"], control: "host" as const, verificationSecret: "whsec_synthetic", shareConsent: true as const };
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, mode: "listen", botName: "AI transcription - Demo", presentation } as const;
+    await client.meetings.prepare("agent", "join");
+    await client.meetings.approveInvite("review", meeting);
+    expect(JSON.stringify(fetch.mock.calls[0])).not.toContain("whsec_");
+    expect(fetch.mock.calls[1][0]).not.toContain("whsec_");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: "approve", meeting });
+  });
+
+  it("sends live voice settings only on an invitation decision and chat only as a proposal", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, botName: "AI transcription - Demo",
+      avatar: "/agent-face/sweet.png", motion: true, background: "#141414", accent: "#ed5125", mode: "voice", voice: "marin", role: "questions", liveConsent: true } as const;
+    await client.meetings.approveInvite("review", meeting);
+    await client.meetings.prepare("agent", "chat", { meetingId: "b", text: "Next steps?" });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toEqual({ action: "approve", meeting });
+    expect(bodies[1]).toEqual({ agentId: "agent", actionId: "chat", args: { meetingId: "b", text: "Next steps?" } });
+  });
+
   it("keeps private channel and preset credentials out of paths and scopes updates to one action", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

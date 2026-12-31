@@ -15,6 +15,8 @@ const shared = [
 export const targets = {
   api: {
     inputs: [
+      'apps/commons-app/lib/agent-look.ts', 'apps/commons-app/lib/commons-motion',
+      'apps/commons-app/lib/meeting-frame.ts', 'apps/commons-app/lib/tools/presentation-pages.ts', 'apps/commons-app/lib/tools/powerpoint.ts',
       'apps/commons-api', 'packages/commons-agent-core', 'vendor/sheetjs', 'infra/searxng',
       'buildspec.aws.yml', 'infra/aws/ecs-express-service.yml',
       'infra/aws/set-express-alarm-threshold.sh',

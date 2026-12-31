@@ -68,7 +68,7 @@ Redirect just that user to the URL. Agent Commons handles the registered
 callback. After consent, call `owner.oauth.listConnections()` to get the
 `connections` array and check the granted scopes. The callback does not send
 provider credentials to your code. One Google Workspace connection serves
-Gmail, Calendar, Drive and Sheets.
+Gmail, Calendar, Meet, Drive and Sheets.
 
 | Provider key | Request |
 | --- | --- |
@@ -139,6 +139,366 @@ during `connect` so skip `sync` for that preset.
 Channel tools use `{ text }` or `{ text, threadId }`. The actions for a Slack
 webhook labeled `updates` are `slack_post_to_updates` and
 `slack_reply_in_updates`. Discord uses the `discord_` prefix.
+
+## Higgsfield
+
+Use an authenticated owner client. Keep secrets and output URLs out of logs,
+prompts and browser storage. Use a dedicated key pair per agent. See
+[Higgsfield setup](/docs/guides/connections#higgsfield) for account and billing details.
+
+```ts
+const server = await owner.higgsfield.add(agentId, { keyId, keySecret })
+await owner.mcp.connect(server.serverId)
+const { tools } = await owner.mcp.listTools(server.serverId)
+const image = tools.find(t => t.toolName === "agc_higgsfield_image")
+if (!image || image.approvalMode !== "request") throw new Error("Check agent permissions")
+const { connectorReviewId } = await owner.higgsfield.prepare(agentId, image.mcpToolId, {
+  prompt: "A blue paper boat floating on a still pond", aspectRatio: "16:9",
+})
+const preview = await owner.reviews.preview(connectorReviewId)
+// Show the exact model and inputs privately. Wait for the owner's decision.
+```
+
+Only after permission to send the prompt for pricing, call
+`owner.higgsfield.estimate(connectorReviewId)`. Display the returned `usd`
+string and request a separate payment decision. Call
+`owner.higgsfield.generate(connectorReviewId, usd)` only on explicit approval.
+For a decline use `owner.reviews.decide(connectorReviewId, "reject")`.
+
+| Authenticated request | Body or result |
+| --- | --- |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name: "Higgsfield"`, `connectionType: "higgsfield-api"`, `isPublic: false`, `connectionConfig: { keyId, keySecret }`. Use the connect and list tools routes above. |
+| `POST /v1/connected-apps/higgsfield-reviews` | `{ agentId, actionId, args }`, with `actionId` from `mcpToolId`. Returns `connectorReviewId`. |
+| `GET /v1/connected-apps/reviews/:id` | Inspect `args`, `generation.model` for paid actions, and the ten-minute expiry. |
+| `POST /v1/connected-apps/reviews/:id/estimate` | Send `{}` to request the current price. No generation is submitted. |
+| `POST /v1/connected-apps/reviews/:id` | `{ action: "approve", approvedUsd: usd }` for generation. Rechecks price and submits once. The private result contains `requestId` and `estimatedUsd`. |
+
+`agc_higgsfield_image` and `agc_higgsfield_video` take a text `prompt` of
+up to 2,000 characters and `aspectRatio` of `16:9`, `9:16` or `1:1`.
+The server uses the review ID as the provider idempotency key. Never retry a
+payment or prepare another automatically. For `agc_higgsfield_status`, use
+a new review with `{ requestId }`. Show the preview, then call
+`owner.reviews.decide(id, "approve")` on approval without a price.
+A completed job returns `outputUrl` privately. Only Request and Never are allowed.
+
+## Direct Google Meet controls
+
+Use `owner.meetings.google(input)` or `POST /v1/connected-apps/google-meet`
+with the signed-in owner's Google Workspace `connectionId` and `confirmed: true`
+after each explicit choice. Send links and IDs in JSON bodies only. Render the
+response privately outside model context, analytics, logs and conversation history.
+These requests use [Meet REST v2](https://developers.google.com/workspace/meet/api/guides/overview).
+They work without Recall. They do not join a live participant or stream audio.
+
+```typescript
+// Owner chooses Settings for this room in a private form.
+const room = await owner.meetings.google({
+  action: "settings", meeting: privateLink, connectionId, confirmed: true,
+});
+// After a separate confirmation and notice of required participant consent.
+if (enableTranscription && approved && consent) {
+  await owner.meetings.google({
+    action: "update", meeting: room.code, connectionId, confirmed: true,
+    transcription: true, consent: true,
+  });
+}
+```
+
+| `action` | Additional fields | Private response | Google permission suffix |
+| --- | --- | --- | --- |
+| `settings` | `meeting`, a Meet code or direct HTTPS link without query parameters | `code`, `url`, `transcription`, `smartNotes` | `meetings.space.settings` |
+| `update` | `meeting`, changed booleans `transcription` or `smartNotes`, `consent: true` when enabling either | Updated settings for the room, including future uses of this link | `meetings.space.settings` |
+| `create` | None | A new room with Google defaults | `meetings.space.created` |
+| `records` | `meeting` | `records` with conference resource names and call times | `meetings.space.readonly` |
+| `transcripts`, `smartNotes` | `record` from `records[].name` | `files` with status and Google Docs URLs when ready | `meetings.space.readonly` |
+| `entries` | `transcript` from a transcript file’s `name` | `entries` with text, language and timing | `meetings.space.readonly` |
+
+Pass `nextPageToken` as `pageToken` with the same list action and resource.
+Do not request pending scopes. Creation and history stay gated while
+[Google verification](https://developers.google.com/workspace/meet/api/guides/authenticate-authorize)
+is pending. Check Meet before retrying an uncertain change. Agent credentials
+cannot access these controls.
+
+## Meeting actions
+
+Use the signed-in owner client from above. These connections use the private
+agent MCP routes and fixed provider APIs. Pass credentials only in the body.
+[Choose a meeting provider](/docs/guides/connections#meetings-and-transcripts)
+and check its plan and retention settings first.
+
+```typescript
+// The owner signs into Recall once in Studio → agent → Meetings.
+// Optional for a second agent with no connection, after the owner picks a source.
+const { connections } = await owner.meetings.getPreferences(agentId);
+const selected = connections.find(s => s.sourceServerId === chosenSourceId);
+if (selected && confirmedReuse) {
+  const server = await owner.meetings.add(agentId, {
+    provider: "recall", sourceServerId: selected.sourceServerId,
+  });
+  await owner.mcp.connect(server.serverId);
+}
+// One eligible Recall connection with Join set to Request is required.
+const pending = await owner.meetings.prepareInvite(agentId);
+const preview = await owner.reviews.preview(pending.connectorReviewId);
+// Show preview.account, preview.meeting, preview.args and expiry to the owner.
+```
+
+The proposal contains no meeting link. Collect the direct link privately
+from the owner only after showing the preview and obtaining per-meeting
+permission. The owner must have notified participants and obtained any
+required consent. Inside that decision handler, use
+`owner.meetings.approveInvite(reviewId, { url: joinUrl, consent: true })`.
+Reject with `owner.reviews.decide(reviewId, "reject")`. An invitation receipt
+does not guarantee admission. Never retry a join blindly.
+
+| HTTP route | Body or result |
+| --- | --- |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `{ provider: "recall", sourceServerId }` to reuse an account, or `provider`, `apiKey` and only for Recall, `region`. |
+| `POST /v1/mcp/servers/:serverId/connect` | Register fixed actions without reading history. Validate credentials with an approved recent list. |
+| `GET /v1/mcp/servers/:serverId/tools` | Use the returned `mcpToolId` as `actionId`. |
+| `GET /v1/connected-apps/meeting-assets/:itemId` | Owner-only list of presentation grants on this file and whether its source is supported. |
+| `POST /v1/connected-apps/meeting-assets/:itemId` | Allow a file version for one owned agent or revoke a specific grant. General read access is unchanged. |
+| `GET /v1/connected-apps/meeting-library/:agentId` | List current grants for the owner’s agent. No file contents or URLs. |
+| `GET /v1/connected-apps/meeting-preferences/:agentId` | Current owner’s `meeting` preview, reusable `connections` and saved `preferences` or `null`. |
+| `POST /v1/connected-apps/meeting-preferences/:agentId` | Replace the defaults with `MeetingPreferences` or clear them with `{ reset: true }`. |
+| `POST /v1/connected-apps/meeting-invitations` | `{ agentId }` prepares a private Recall invitation. Returns a `connectorReviewId`. No bot is sent yet. |
+| `POST /v1/connected-apps/meeting-reviews` | `{ agentId, actionId, args }` returns a `connectorReviewId`. |
+| `GET /v1/connected-apps/reviews/:id` | Preview the exact action. Join previews include `meeting.provider` and `meeting.botName`. |
+| `POST /v1/connected-apps/reviews/:id` | For a join, send `{ action: "approve", meeting: { url, consent: true } }`. For other actions, send just `action` unless including an event invitation. |
+
+Provider IDs are `fireflies`, `otter`, `granola`, `tldv` and `recall`.
+For a known tool ID, `owner.meetings.prepare(agentId, actionId, args)` also
+supports other providers and actions. With a private key, pass
+`{ provider: "recall", apiKey, region, verificationSecret }` to `meetings.add`.
+The secret is optional for manual setup. Never combine credentials with
+`sourceServerId`. Only a directly linked, active account on another agent
+with the same current owner is eligible. Removing that source blocks reuse.
+
+Recall regions are `us-east-1`, `us-west-2`, `eu-central-1` and `ap-northeast-1`.
+Each action name starts with `agc_`, the provider ID and an underscore.
+Use `recent` with empty arguments, `transcript` with `{ meetingId, offset? }`,
+`join` with empty arguments for Recall or Fireflies and `leave` or `cancel` with
+`{ meetingId }` for Recall. The meeting ID for Recall is the bot ID.
+
+Only `request` and `never` are supported. Reviews expire after ten minutes
+and can be consumed once. Keep meeting titles, links, bot IDs, transcripts
+and provider errors out of logs and model prompts. The private result includes
+at most ten meetings or 8,000 transcript characters. For another excerpt,
+prepare a new review with the returned `nextOffset`.
+
+### Save preferences and schedule a meeting
+
+Use an authenticated owner session. The API rejects extra fields such as
+links, keys, duration overrides and consent in preferences. Present each
+choice to the owner before saving. `getPreferences` and `resetPreferences`
+use the same agent ID.
+
+```ts
+const settings = await owner.meetings.getPreferences(agentId);
+await owner.meetings.savePreferences(agentId, {
+  mode: "listen", role: "questions", voice: "marin",
+  showAvatar: true, background: "#1b1a19", inviteOnCreate: true,
+});
+```
+
+Display `meeting.freeLimitMinutes` when present. A value of `15` means
+the owner should [upgrade](https://www.agentcommons.io/settings/billing)
+for longer calls before approving. The service checks the plan again at
+approval and sets provider limits. The Recall backup timer includes time
+in the lobby. Paid users still have provider limits and a one-hour live
+voice recording cap. The provider controls final departure.
+
+For Recall, pass `joinAt` as a UTC ISO timestamp over ten minutes in the
+future in `approveInvite`. Omit it to join now. Use `result.botId` with
+`agc_recall_cancel` for a scheduled invitation or `agc_recall_leave` after
+the call starts. Cancellation needs its own review and leaves Calendar unchanged.
+
+Where Calendar creation is available, a qualifying event preview includes
+`calendarInvite` and `meeting`. Offer an opt-out. If the owner approves both,
+use `owner.meetings.approveEventWithInvite` with the private invitation plus
+the exact `actionId` and `joinAt` from `preview.calendarInvite` and the
+preview bot name. The link goes only to Recall. A response with
+`calendarInvite: "unconfirmed"` means the event exists. Check Recall and
+avoid replaying the event. External calendar changes are not synchronized.
+
+### Configure a Recall invitation
+
+The join preview returns `meeting.presence: true` on supported versions.
+Show `meeting.botName` and the optional `meeting.avatar` to the owner.
+Pass the exact name and, only when selected, the complete preview avatar
+on the approval. Treat it as an opaque reference including any fragment.
+With an avatar, optional `background` and `accent` accept six-digit hex
+colors such as `#19162a` and `#bd93ff`. The default background is dark
+and the accent comes from the agent. A changed identity requires a fresh
+review. The default is Listen with the camera off. Set `motion: true` alongside
+a built-in avatar only after the owner chooses animation and the preview
+reports `meeting.motion`. It uses a four-core bot at additional cost and the
+same duration limits as Live voice. Photos support the still camera only.
+Saved preferences can remember `motion`. Approval still applies to each call.
+Older clients and Fireflies can use just `url` and `consent`.
+
+For one approved invitation with meeting chat enabled, use this decision
+inside the owner’s confirmation handler.
+
+```typescript
+const meeting = preview.meeting;
+if (meeting?.provider !== "recall" || !meeting.presence) throw new Error("Check invitation");
+const receipt = await owner.meetings.approveInvite(preview.id, {
+  url: joinUrl, consent: true, mode: "chat", botName: meeting.botName,
+  ...(showAvatar && meeting.avatar && { avatar: meeting.avatar }),
+});
+```
+
+| `meeting.mode` | Owner decision fields in `POST /v1/connected-apps/reviews/:id` |
+| --- | --- |
+| `listen` | The standard join fields. Include `botName` when sharing the avatar. |
+| `chat` | Also include `botName`. Each `agc_recall_chat` message needs a new review. |
+| `voice` | Include `botName`, `voice` (`marin` or `cedar`), `role` (`questions`, `recap` or `facilitator`) and a separate `liveConsent: true`. |
+
+Before voice approval, explain [setup, billing, audio sharing and automatic
+speech](/docs/guides/connections#choose-how-your-agent-participates). Require
+a separate affirmative decision. Never derive consent from an agent request.
+Live voice uses Recall’s saved OpenAI credential and an isolated session.
+No other modes send audio to OpenAI through this integration.
+
+For Chat or Live voice, use the current connection’s active bot ID. The
+`agc_recall_chat` action accepts `{ meetingId, text }` with one line of
+plain text up to 360 characters. Avoid links and markup. Call
+`owner.meetings.prepare(agentId, chatActionId, { meetingId, text })`, show
+the exact text and bot ID from `owner.reviews.preview`, then call
+`owner.reviews.decide` with the owner’s decision. All participants are the
+audience. Never auto-retry a send.
+
+### Meeting presentations
+
+For playback after the owner leaves the app, check `preview.meeting.playback`
+on a Recall invitation review. When true, display each image in order and
+offer a separate opt-in. The owner can approve a `MeetingPresentation` inside
+`meeting.presentation` on an invitation decision, including a scheduled one.
+
+```ts
+const { meeting } = preview;
+if (!meeting?.playback) throw new Error("Sync Recall and enable presentation reviews");
+await owner.meetings.approveInvite(preview.id, {
+  url: joinUrl, consent: true, botName: meeting.botName, mode: "listen",
+  presentation: { control: "auto", seconds: 30, frames: reviewedJpegs, shareConsent: true },
+});
+```
+
+Use one to twelve standard base64 JPEGs, no data prefix, totaling at most
+3,000,000 characters. Each image must meet the single-frame limits below.
+Use `control: "auto"` with `seconds` of 15, 30 or 60 for timed playback after
+recording starts. For spoken cues replace `seconds` with the workspace
+`verificationSecret` and set `control` to `"host"` or explicitly to `"room"`.
+Only that invitation authorizes these images. A new review is needed to
+add material. Playback is limited to the first 15 minutes on free accounts
+or 60 minutes on extended plans. Schedule up to 30 days in advance.
+
+Recall sends [final transcripts](https://docs.recall.ai/docs/bot-real-time-transcription)
+to `POST /v1/meeting-events/recall` only for spoken cues. The endpoint
+verifies the raw body with the [workspace signature](https://docs.recall.ai/docs/authenticating-requests-from-recallai).
+The empty acknowledgement also covers ignored requests. Keep the secret
+out of model arguments, logs, client storage and reusable preferences.
+Read [meeting controls](/docs/guides/connections#choose-a-fixed-presentation-or-live-folder)
+for cue examples and recording disclosures.
+
+#### On-demand Library presentations
+
+Use the owner client in a private settings or approval flow. Never pass these
+methods to an agent as tools. The owner must approve the specific version and
+audience. The active host can use any current grant including additions during
+the meeting.
+
+```typescript
+const access = await owner.meetings.assetPermissions(itemId)
+if (!access.supported) throw new Error("Use a supported cloud file")
+const allowed = await owner.meetings.allowAsset(itemId, {
+  agentId, label: "Forecast", duration: "day", firstPage: 2, lastPage: 4,
+})
+const { assets } = await owner.meetings.library(agentId)
+```
+
+The POST body for granting adds `action: "allow"`. Use `hour`, `day` or
+`always` for the duration. Pages are inclusive and default to 1 through 100.
+Remove a grant with `owner.meetings.revokeAsset(itemId, grantId)` or POST
+`{ action: "revoke", grantId }`. Grant IDs change when permissions change.
+
+Save `library: true` with meeting preferences to preselect this mode.
+A Recall connection can include `verificationSecret` in its private configuration.
+The preview reports `verifiedCues` and never returns the credential. Only when
+`meeting.library` and `meeting.playback` are available and the owner explicitly
+approves, include the following field on the invitation.
+
+```typescript
+const presentation = {
+  library: true, control: "host", shareConsent: true,
+  ...(!meeting.verifiedCues && { verificationSecret }),
+} as const
+```
+
+Do not include frames, a computer, timing or room-wide control. Only signed
+final utterances from a confirmed host can choose an approved asset.
+[Voice examples and limits](/docs/guides/connections#ask-the-agent-to-present-from-your-library)
+
+#### Live slides from the agent computer
+
+When `preview.meeting.cloud` is available, the owner can explicitly authorize
+updates from one published folder on the agent’s assigned CommonOS computer.
+Supply `computer` in place of `frames`. Check `ready` before inviting.
+Only offer `wakeOnce: true` when `autoWake` is enabled and the owner
+approves normal compute billing. Readiness is checked again during playback.
+
+```ts
+const presentation: import("@agent-commons/sdk").MeetingPresentation = {
+  shareConsent: true, control: "auto", seconds: 30,
+  computer: { deck: "design-review", count: 2, allowUpdates: true },
+};
+```
+
+A task on that computer publishes `meetings/design-review/slide-1.json`
+through `slide-2.json` relative to its workspace. A deck name starts with
+a lowercase letter or digit and uses up to 40 lowercase letters, digits
+or hyphens. Use one to twelve sequential pages. Write a temporary file
+and rename it atomically after rendering. Use the same JPEG limits as
+manual sharing. A file has exactly these four fields.
+
+```ts
+const page = { audience: "meeting", deck: "design-review", slide: 1, jpeg };
+```
+
+Anyone able to write to the folder can change what appears on the next
+read. Use only public material approved for this audience. Voice cues
+cannot supply paths or commands. `followUps: true` on a Live voice
+invitation allows immediate spoken follow-ups. It grants no file access.
+
+#### Manual sharing
+
+Refresh an existing Recall server’s actions. List its tools and locate
+`agc_recall_present` and `agc_recall_stop`. Both use `{ meetingId: botId }`
+and require separate owner reviews. The server checks bot ownership and
+admission before sharing. The model cannot provide pixels or consent.
+
+```ts
+const pendingShare = await owner.meetings.prepare(agentId, presentActionId, { meetingId: botId });
+const previewShare = await owner.reviews.preview(pendingShare.connectorReviewId);
+if (previewShare.meetingShare?.agentId !== agentId) throw new Error("Check the target");
+// Display the target and decoded frame privately. Continue only on explicit approval.
+await owner.meetings.approvePresentation(previewShare.id, { jpeg, shareConsent: true });
+```
+
+The decision body for `POST /v1/connected-apps/reviews/:id` is
+`{ action: "approve", meeting: { jpeg, shareConsent: true } }`. Submit
+one standard base64 JPEG without a data prefix, up to 1,700,000 characters
+and 1920 × 1080 pixels. The API strips metadata and fits the image into
+1600 × 900 before requesting a [Recall screenshare](https://docs.recall.ai/reference/bot_output_screenshare_create).
+Keep image bytes and signed links out of tool arguments, prompts and logs.
+Show a new review for a replacement image. Confirm screen visibility in
+the meeting and request `agc_recall_stop` with a new review to end it.
+
+For Live voice, `approveInvite` also accepts an optional `briefing` with up
+to 900 characters of owner-approved public notes on one line. No links
+or email addresses. State that Recall and OpenAI receive the notes and
+live audio. Never infer voice or screen-sharing consent from saved settings.
 
 ## Social accounts
 

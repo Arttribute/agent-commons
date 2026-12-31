@@ -37,6 +37,7 @@ import {
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Button } from "@/components/ui/button";
+import { PresentationButton } from "@/components/mcp/meeting-presenter";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -792,7 +793,10 @@ function BrowserWindow({
   onRefresh: () => void;
 }) {
   const [url, setUrl] = useState(computer.browser?.url ?? "");
+  const urlField = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState("");
+  const blender = "https://developer.puter.com/labs/blender-web/";
   const light = mode === "light";
 
   useEffect(() => {
@@ -802,14 +806,17 @@ function BrowserWindow({
   const open = async () => {
     if (!url.trim()) return;
     setOpening(true);
+    setOpenError("");
     try {
-      await fetch(`/api/agents/${agentId}/computer/browser/open`, {
+      const res = await fetch(`/api/agents/${agentId}/computer/browser/open`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       });
+      if (!res.ok) throw new Error();
       onRefresh();
-    } finally {
+    } catch { setOpenError("Couldn’t open this page. Check browser and network access."); }
+    finally {
       setOpening(false);
     }
   };
@@ -843,10 +850,11 @@ function BrowserWindow({
           >
             <span className={cn("h-2 w-2 shrink-0 rounded-full", browserStatusClass(computer.browser?.status))} />
             <input
+              ref={urlField}
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") open();
+                if (event.key === "Enter" && !opening) open();
               }}
               placeholder="Enter a URL and press ⏎"
               className={cn(
@@ -855,10 +863,13 @@ function BrowserWindow({
               )}
             />
           </div>
+          {computer.browser?.screenshot && <PresentationButton pages={[{ title: "Agent browser snapshot", image: computer.browser.screenshot }]} />}
         </div>
       }
     >
       <div className="flex h-full min-h-0 flex-col">
+        {openError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{openError}</p>}
+        {url === blender && <p className="px-3 py-2 text-xs">Puter’s experimental Blender Web needs WebGPU. Use public demo scenes only. Press Enter in the address bar to open.</p>}
         <div className={cn("min-h-0 flex-1 overflow-auto", light ? "bg-zinc-50" : "bg-white/[0.02]")}>
           {computer.browser?.screenshot ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -871,6 +882,8 @@ function BrowserWindow({
             <div className={cn("flex h-full min-h-[240px] flex-col items-center justify-center gap-2 text-sm", tokens.textDim)}>
               <Globe className="h-8 w-8" />
               <span>{computer.browser?.status === "starting" ? "Browser is launching…" : "No viewport captured yet"}</span>
+              {!opening && computer.browser?.status !== "starting" && <Button type="button" size="sm" variant="outline"
+                onClick={() => { setUrl(blender); urlField.current?.focus(); }}>Try Blender Web</Button>}
             </div>
           )}
         </div>

@@ -15,11 +15,20 @@ const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
   "chat:write": { label: "Post messages", hint: "Send a message as the Slack bot in a channel it has joined" },
   "profile:read": { label: "Read profile", hint: "Identify the Canva account you connect" },
   "design:meta:read": { label: "Find designs", hint: "Search your designs and see their titles and IDs" },
-  "design:content:write": { label: "Create designs", hint: "Canva grants permission to write designs. This action creates a blank design." },
+  "design:content:write": { label: "Create designs", hint: "Canva includes design content read access with write access. This action creates a blank design." },
   "read:user": { label: "Read GitHub profile", hint: "Identify the account you connect" },
   repo: { label: "Read and write repositories", hint: "GitHub includes public and private code, issues and pull requests. Grant only if needed." },
   "https://www.googleapis.com/auth/drive.metadata.readonly": {
     label: "Search Drive", hint: "See file names and metadata across Drive, without opening file contents",
+  },
+  "https://www.googleapis.com/auth/meetings.space.settings": {
+    label: "Meeting settings", hint: "See and edit your Meet settings, including automatic transcripts and smart notes",
+  },
+  "https://www.googleapis.com/auth/meetings.space.created": {
+    label: "Create meetings", hint: "Create and manage Meet rooms created here",
+  },
+  "https://www.googleapis.com/auth/meetings.space.readonly": {
+    label: "Past calls", hint: "Read available call records, transcripts and smart notes links for meetings you can access",
   },
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": {
     label: "List calendars", hint: "See the calendars you subscribe to",
@@ -237,7 +246,7 @@ export function ScopePermissions({
       </div>
 
       {item.category === "google_workspace" && (
-        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.{" "}
+        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Meet, Drive and Sheets share one connection. Disconnecting removes all Google access here.{" "}
           <a className="underline underline-offset-2" href="/privacy#google-workspace" target="_blank" rel="noopener noreferrer">How we handle Google data</a>
         </p>
       )}
@@ -290,7 +299,9 @@ export function ScopePermissions({
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
           {providerUnavailable
-            ? `${item.displayName} needs its platform OAuth app configured before accounts can connect.`
+            ? `${item.statusLabel}. No account permission is required until this connection opens.`
+            : item.id === "google:meet"
+              ? "Room controls are private to you. Connecting Google Meet won’t invite an agent or start capturing a call."
             : item.category === "google_workspace"
               ? "Review each action in a private chat. Results open only for you. Anything you type or paste into chat may be sent to your model and saved in history."
               : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}
@@ -326,7 +337,7 @@ export function ScopePermissions({
           >
             {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {providerUnavailable
-              ? "Platform setup required"
+              ? "Unavailable"
               : connected
                 ? remotePermissions ? "Review permissions" : "Add permissions"
                 : "Connect"}

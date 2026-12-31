@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { AgentAutonomy } from "@/components/agents/agent-autonomy";
 import { AgentRuntimeSurface } from "@/components/agents/agent-runtime-surface";
@@ -28,6 +29,7 @@ export type ChatSection =
   | "model"
   | "heartbeat"
   | "tools"
+  | "meetings"
   | "skills"
   | "tasks"
   | "memory"
@@ -43,6 +45,7 @@ export const CHAT_SECTIONS: Record<ChatSection, { title: string; hint?: string; 
   instructions: { docs: "agentInstructions", title: "Instructions", hint: "Persona, greeting, conversation starters and the system prompt." },
   model: { docs: "agentModels", title: "Model", hint: "The model this agent thinks with, and your own provider key if you have one." },
   heartbeat: { docs: "heartbeat", title: "Heartbeat", hint: "Let the agent check in on its own at a set interval." },
+  meetings: { title: "Meetings", hint: "How this agent joins and participates in your calls." },
   tools: { docs: "agentTools", title: "Tools", hint: "What this agent can use: platform tools, connected apps and your own tools." },
   skills: { docs: "skills", title: "Skills", hint: "Reusable know-how the agent loads when a task calls for it." },
   tasks: { title: "Scheduled tasks", fill: true },
@@ -119,6 +122,8 @@ export function AgentSectionScreen({
             <AgentAutonomy agentId={agentId} isOwner={isOwner} actionsTarget={actions} />
           </div>
         );
+      case "meetings":
+        return isOwner ? <MeetingSettings agentId={agentId} /> : null;
       case "tools":
         return <ToolsView agentId={agentId} agentTools={agentTools} setAgentTools={setAgentTools} runtimeType={agent.runtimeType} isOwner={isOwner} />;
       case "skills":

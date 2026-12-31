@@ -105,7 +105,9 @@ export function setupDraft(text: string, streaming: boolean, legacy?: PurposeDra
 }
 
 const aliases: Record<string, RegExp> = {
+  "meeting:recall": /\b(?:recall|meetings?|google meet|zoom|teams|notetaker|transcribe)\b/i,
   "google:gmail": /\b(?:gmail|inbox|e-?mails?|mailbox)\b/i,
+  "google:meet": /\b(?:meet settings|meet room|smart notes|automatic transcripts?|auto-transcribe)\b/i,
   "google:calendar": /\b(?:calendar|meetings?|appointments?|availability)\b/i,
   "google:drive": /\b(?:drive|shared files?|folders?)\b/i,
   "google:docs": /\b(?:docs?|documents?)\b/i,

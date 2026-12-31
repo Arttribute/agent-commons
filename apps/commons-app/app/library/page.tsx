@@ -7,6 +7,7 @@ import { DashboardSideBar } from "@/components/layout/dashboard-side-bar";
 import { PageTitle } from "@/components/layout/page-header";
 import { CommonsAppsBar } from "@/components/plugins/apps-bar";
 import { SeedanceGenerator } from "@/components/canvas/seedance-generator";
+import { MeetingAccess } from "@/components/library/meeting-access";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { useAgents } from "@/hooks/use-agents";
 import { useAuth } from "@/context/AuthContext";
@@ -537,14 +538,15 @@ export default function LibraryPage() {
         open={!local && !!selected}
         onOpenChange={(open) => !open && setSelected(null)}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Access to {selected?.name}</DialogTitle>
             <DialogDescription>
-              Private by default. Grant a specific agent, user, or workspace
-              read access.
+              Manage reading and presenting separately.
             </DialogDescription>
           </DialogHeader>
+          <details className="space-y-3">
+          <summary className="cursor-pointer py-1 text-sm font-medium">Read access</summary>
           <div className="flex gap-2">
             <select
               value={grantType}
@@ -577,10 +579,13 @@ export default function LibraryPage() {
               ))
             ) : (
               <p className="text-sm text-stone-500">
-                No explicit grants. Only you can access this item.
+                No additional read permissions.
               </p>
             )}
           </div>
+          </details>
+          {selected && ["pdf", "image", "presentation", "spreadsheet"].includes(selected.kind) &&
+            <MeetingAccess key={selected.itemId} item={selected} agents={agents} />}
           <p className="text-xs text-stone-500">
             Storage:{" "}
             {selected?.blobs?.[0]?.storageProvider === "ipfs"

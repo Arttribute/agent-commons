@@ -1,3 +1,8 @@
+import { higgsfieldTask, higgsfieldTools, reservedHiggsfield, runHiggsfield, estimateHiggsfield } from './higgsfield';
+import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
+import { MeetingPlaybackService } from './meeting-playback.service';
+import { MeetingDurationService } from './meeting-duration.service';
+import { runMeeting } from './meeting-client';
 import { network, networks, type Network } from '~/oauth/social-profile';
 import { SocialAccountService } from '~/oauth/social-account.service';
 import { ManagedMcpService } from '~/oauth/managed-mcp.service';
@@ -37,6 +42,8 @@ export class McpToolDiscoveryService {
     private readonly connectionService: McpConnectionService,
     private readonly managed: ManagedMcpService,
     private readonly socials: SocialAccountService,
+    private readonly duration: MeetingDurationService,
+    private readonly playback: MeetingPlaybackService,
   ) {}
 
   private async hubspotAccount(server: InferSelectModel<typeof schema.mcpServer>) {
@@ -56,6 +63,14 @@ export class McpToolDiscoveryService {
   }
 
   private async discover(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.connectionType === 'higgsfield-api') {
+      await this.serverService.higgsfieldAccount(server);
+      return { tools: higgsfieldTools() };
+    }
+    if (server.connectionType === 'meeting-api') {
+      const { provider } = await this.serverService.meetingAccount(server);
+      return { tools: meetingTools(provider) };
+    }
     // Managed OAuth credentials must never enter the shared client pool.
     if (server.connectionType === 'hubspot-mcp') {
       const { ownerId, connectionId } = await this.hubspotAccount(server);
@@ -85,6 +100,12 @@ export class McpToolDiscoveryService {
       const toolsList = await this.discover(server);
       if (toolsList.tools.some(tool => Object.values(networks).some(n => n.action === tool.name))) {
         throw new BadRequestException('Reserved social action name.');
+      }
+      if (server.connectionType !== 'higgsfield-api' && toolsList.tools.some(t => reservedHiggsfield(t.name))) {
+        throw new BadRequestException('Reserved Higgsfield action name.');
+      }
+      if (server.connectionType !== 'meeting-api' && toolsList.tools.some(t => reservedMeetingName(t.name))) {
+        throw new BadRequestException('Reserved meeting action name.');
       }
       if (server.connectionType !== 'channel-webhook' && toolsList.tools.some((tool) =>
         /^(discord|slack)_(post_to|reply_in)_/.test(tool.name))) {
@@ -273,15 +294,62 @@ export class McpToolDiscoveryService {
   async setApproval(id: string, mode: unknown) {
     const approvalMode = parseApprovalMode(mode);
     const existing = await this.getTool(id);
-    if ((await this.serverService.record(existing.serverId)).connectionType.startsWith('social-')) {
+    const { connectionType } = await this.serverService.record(existing.serverId);
+    if (['meeting-api', 'higgsfield-api'].includes(connectionType) && approvalMode === 'automatic') {
+      throw new BadRequestException('Choose Request or Never for this action.');
+    }
+    if (connectionType.startsWith('social-')) {
       throw new BadRequestException('Change posting permissions in the agent’s social settings.');
     }
     await this.db.update(schema.mcpTool).set({ approvalMode, updatedAt: new Date() })
       .where(eq(schema.mcpTool.mcpToolId, id));
+    if (connectionType === 'meeting-api' && approvalMode === 'never' &&
+        ['agc_recall_present', 'agc_recall_stop'].includes(existing.toolName)) {
+      await this.playback.revoke(existing.serverId);
+    }
     return this.getTool(id);
   }
 
+  meetingConnections(ownerId: string, agentId: string) {
+    return this.serverService.meetingConnections(ownerId, agentId);
+  }
+
+  async meetingLimit(ownerId: string) {
+    return this.duration.limit(ownerId);
+  }
+
+  async meetingPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>) {
+    const server = await this.serverService.record(serverId);
+    const config = await this.serverService.meetingAccount(server);
+    if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== ownerId) {
+      throw new BadRequestException('Check the agent and meeting connection.');
+    }
+    const action = meetingAction(config.provider, name, args);
+    const titles = { present: 'Present a snapshot', stop: 'Stop sharing', cancel: 'Cancel scheduled invite', chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
+    return {
+      title: titles[action], account: meetingProviders[config.provider],
+      ...(action === 'present' && { meetingShare: { agentId } }),
+      ...(action === 'chat' && { meetingChat: true }),
+      ...(action === 'join' && { meeting: { provider: config.provider, freeLimitMinutes: await this.meetingLimit(ownerId),
+        ...(config.provider === 'recall' && { presence: true, motion: true, library: true, verifiedCues: !!config.verificationSecret, agentId, avatar: config.avatar, playback: await this.playback.allowed(serverId), cloud: await this.playback.cloud(config) }),
+        botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
+    };
+  }
+
+  async higgsfieldPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>, estimate = false) {
+    const server = await this.serverService.record(serverId);
+    const config = await this.serverService.higgsfieldAccount(server);
+    if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== ownerId) {
+      throw new BadRequestException('Check the agent and Higgsfield connection.');
+    }
+    const task = higgsfieldTask(name, args);
+    if (estimate) return estimateHiggsfield(config, task);
+    return { title: task.title, account: 'Higgsfield', ...(task.model && { generation: { model: task.model } }) };
+  }
+
   async invokeTool(params: {
+    generation?: { reviewId: string; approvedUsd?: unknown };
+    meeting?: unknown;
     serverId: string;
     toolName: string;
     args: Record<string, any>;
@@ -305,7 +373,54 @@ export class McpToolDiscoveryService {
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       let result;
-      if (server.connectionType.startsWith('social-')) {
+      if (server.connectionType === 'meeting-api' || server.connectionType === 'higgsfield-api') {
+        const config = server.connectionType === 'meeting-api'
+          ? await this.serverService.meetingAccount(server) : await this.serverService.higgsfieldAccount(server);
+        const action = await this.db.query.mcpTool.findFirst({
+          where: t => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
+        });
+        if (params.ownerId !== config.linkedBy || params.mode !== 'request' ||
+            !action?.isActive || action.approvalMode !== 'request' || action.toolName !== params.toolName) {
+          throw new BadRequestException('Check your action approvals.');
+        }
+        if ('provider' in config) {
+          const key = meetingAction(config.provider, action.toolName, params.args);
+          const limited = key === 'join' && !!(await this.meetingLimit(config.linkedBy));
+          const plan = (params.meeting as { presentation?: unknown } | undefined)?.presentation;
+          const prepared = key === 'join' && plan !== undefined
+            ? await this.playback.prepare(server.serverId, config, plan) : undefined;
+          if (config.provider === 'recall' && ['stop','cancel','leave','present'].includes(key)) {
+            if (key === 'present' && !(params.meeting as any)?.shareConsent) throw new BadRequestException('Review sharing first.');
+            // A manual takeover, cancellation or stop revokes future playback.
+            await this.playback.forget(server.serverId, params.args.meetingId);
+          }
+          const started = Date.now();
+          result = await runMeeting(config, server.serverId, action.toolName, params.args, params.meeting, !limited);
+          if (config.provider === 'recall') {
+            if ((limited || prepared) && 'botId' in result && typeof result.botId === 'string') {
+              const start = 'joinAt' in result && typeof result.joinAt === 'string' ? Date.parse(result.joinAt) : started;
+              if (limited) await this.duration.track(server.serverId, result.botId, start, config);
+              if (prepared) {
+                try { await prepared(result.botId, start, limited); }
+                catch {
+                  await runMeeting(config, server.serverId, start > Date.now() ? 'agc_recall_cancel' : 'agc_recall_leave',
+                    { meetingId: result.botId });
+                  throw new Error('Could not save the presentation.');
+                }
+              }
+            }
+            if (key === 'cancel' || key === 'leave') {
+              await this.duration.forget(server.serverId, params.args.meetingId);
+            }
+          }
+        } else {
+          if (!params.generation) throw new BadRequestException('Review this generation first.');
+          const task = higgsfieldTask(action.toolName, params.args);
+          result = await runHiggsfield(config, task, params.generation.reviewId, params.generation.approvedUsd);
+        }
+      } else if (reservedHiggsfield(params.toolName) || params.generation || reservedMeetingName(params.toolName) || params.meeting !== undefined) {
+        throw new BadRequestException('A private provider connection is required.');
+      } else if (server.connectionType.startsWith('social-')) {
         result = await this.socials.publish(server, params);
       } else if (server.connectionType === 'hubspot-mcp') {
         const { ownerId, connectionId } = await this.hubspotAccount(server);
@@ -381,7 +496,7 @@ export class McpToolDiscoveryService {
     promptsDiscovered: number;
   }> {
     const toolSync = await this.syncTools(serverId);
-    if ((await this.serverService.record(serverId)).connectionType === 'hubspot-mcp') {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes((await this.serverService.record(serverId)).connectionType)) {
       return { ...toolSync, resourcesDiscovered: 0, promptsDiscovered: 0 };
     }
 

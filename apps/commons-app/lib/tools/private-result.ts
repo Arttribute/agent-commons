@@ -21,6 +21,23 @@ export function privateResultSummary(title: string, data: unknown): string | und
   if (!data || typeof data !== "object" || Array.isArray(data)) return;
   const result = data as Row;
   switch (title.toLowerCase()) {
+    case "generate image":
+    case "generate video":
+      return text(result.requestId) ? `Request ID\n${text(result.requestId)}\n\nUse Check generation to retrieve the result.` : undefined;
+    case "check generation":
+      return [text(result.status), text(result.outputUrl)].filter(Boolean).join("\n\n") || undefined;
+    case "recent meetings":
+      return rows(result.meetings).map(item =>
+        [text(item.title), text(item.date), text(item.status), text(item.mode), text(item.id)].filter(Boolean).join("\n")
+      ).join("\n\n") || "No meetings found for this connection.";
+    case "join and transcribe":
+    case "message everyone":
+    case "cancel scheduled invite":
+    case "leave meeting":
+      return [text(result.message), text(result.joinAt), text(result.botId)].filter(Boolean).join("\n");
+    case "read transcript":
+      return [text(result.transcript) || text(result.message),
+        typeof result.nextOffset === "number" ? `Continue at character ${result.nextOffset}.` : ""].filter(Boolean).join("\n\n");
     case "gmail: search messages": {
       const count = rows(result.messages).length;
       if (!count && result.resultSizeEstimate !== 0) return;

@@ -1,6 +1,8 @@
+import { googleMeet } from './google-meet';
+import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 import { ConnectorReviewService } from './connector-review.service';
 import { hasToolScopes, needsReview, requiresPrivateReview } from '~/oauth/connector-policy';
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { resolveCallerId } from '~/modules/auth';
 import { OAuthProviderService } from '~/oauth/oauth-provider.service';
@@ -12,12 +14,73 @@ import { ToolInvocationService } from './tool-invocation.service';
 /** Exposes provider tools to a local model without sending its chat to a cloud model. */
 @Controller({ path: 'connected-apps', version: '1' })
 export class ConnectedAppsController {
-  constructor(private readonly tools: ToolService, private readonly providers: OAuthProviderService, private readonly connections: OAuthConnectionService, private readonly invocation: ToolInvocationService, private readonly mcp: ManagedMcpService, private readonly reviews: ConnectorReviewService) {}
+  constructor(
+    private readonly tools: ToolService,
+    private readonly providers: OAuthProviderService,
+    private readonly connections: OAuthConnectionService,
+    private readonly invocation: ToolInvocationService,
+    private readonly mcp: ManagedMcpService,
+    private readonly reviews: ConnectorReviewService,
+    private readonly tokens: OAuthTokenInjectionService,
+  ) {}
 
   private caller(req: Request) {
     const id = resolveCallerId(req);
     if (!id || (req as any).principal?.principalType === 'agent') throw new UnauthorizedException('Sign in to connect your apps.');
     return id;
+  }
+
+  @Post('higgsfield-reviews')
+  higgsfieldReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args: Record<string, unknown>) {
+    return this.reviews.proposeHiggsfield(this.caller(req), agentId, actionId, args);
+  }
+
+  @Post('reviews/:id/estimate')
+  estimate(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reviews.review(this.caller(req), id, 'estimate');
+  }
+
+  @Get('meeting-assets/:itemId')
+  assetAccess(@Req() req: Request, @Param('itemId', ParseUUIDPipe) itemId: string) {
+    return this.reviews.meetingAssetAccess(this.caller(req), itemId);
+  }
+
+  @Post('meeting-assets/:itemId')
+  changeAssetAccess(@Req() req: Request, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() body: unknown) {
+    return this.reviews.meetingAssetAccess(this.caller(req), itemId, body);
+  }
+
+  @Get('meeting-library/:agentId')
+  meetingLibrary(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.meetingLibrary(this.caller(req), agentId);
+  }
+
+  @Get('meeting-preferences/:agentId')
+  meetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.meetingSettings(this.caller(req), agentId);
+  }
+
+  @Post('meeting-preferences/:agentId')
+  saveMeetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
+    return this.reviews.saveMeetingSettings(this.caller(req), agentId, body);
+  }
+
+  @Post('google-meet')
+  @Header('Cache-Control', 'private, no-store')
+  meet(@Req() req: Request, @Body() body: unknown) {
+    return googleMeet(this.tokens, this.caller(req), body);
+  }
+
+  @Post('meeting-invitations')
+  invitation(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.proposeInvitation(this.caller(req), agentId);
+  }
+
+  @Post('meeting-reviews')
+  meetingReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {
+    return this.reviews.proposeMeeting(this.caller(req), agentId, actionId, args ?? {});
   }
 
   @Get('reviews/:id')
@@ -26,9 +89,11 @@ export class ConnectedAppsController {
   }
 
   @Post('reviews/:id')
-  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string) {
+  decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown, @Body('approvedUsd') approvedUsd?: unknown) {
     if (action !== 'approve' && action !== 'reject') throw new BadRequestException('Choose approve or reject.');
-    return this.reviews.review(this.caller(req), id, action);
+    const caller = this.caller(req);
+    if (approvedUsd !== undefined) return this.reviews.review(caller, id, action, meeting, approvedUsd);
+    return meeting === undefined ? this.reviews.review(caller, id, action) : this.reviews.review(caller, id, action, meeting);
   }
 
   @Get()

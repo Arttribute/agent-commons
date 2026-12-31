@@ -1052,7 +1052,111 @@ interface ConnectorApp {
         schema: unknown;
     }[];
 }
+type MeetingConnection = {
+    provider: "fireflies" | "granola" | "otter" | "tldv";
+    apiKey: string;
+} | {
+    provider: "recall";
+    apiKey: string;
+    region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1";
+};
+type MeetingCamera = {
+    avatar?: never;
+    background?: never;
+    accent?: never;
+} | {
+    avatar: string;
+    background?: string;
+    accent?: string;
+};
+type MeetingPreferences = {
+    inviteOnCreate: boolean;
+    showAvatar: boolean;
+    background: string;
+    accent?: string;
+    mode: "listen" | "chat" | "voice";
+    voice: "marin" | "cedar";
+    followUps?: boolean;
+    role: "questions" | "recap" | "facilitator";
+};
+/** Explicit, per-invitation playback. Each frame is a raw base64 JPEG. */
+type MeetingPresentation = {
+    shareConsent: true;
+} & ({
+    frames: string[];
+    computer?: never;
+} | {
+    frames?: never;
+    computer: {
+        deck: string;
+        count: number;
+        allowUpdates: true;
+        wakeOnce?: true;
+    };
+}) & ({
+    control: "auto";
+    seconds: 15 | 30 | 60;
+} | {
+    control: "host" | "room";
+    verificationSecret: string;
+});
+type MeetingInvite = {
+    url: string;
+    consent: true;
+    joinAt?: string;
+} & ({
+    mode?: "listen";
+    presentation?: never;
+    botName?: never;
+    avatar?: never;
+    background?: never;
+    accent?: never;
+} | (MeetingCamera & {
+    mode: "listen" | "chat";
+    presentation?: MeetingPresentation;
+    botName: string;
+}) | (MeetingCamera & {
+    mode: "voice";
+    presentation?: MeetingPresentation;
+    botName: string;
+    voice: "marin" | "cedar";
+    role: "questions" | "recap" | "facilitator";
+    liveConsent: true;
+    followUps?: boolean;
+    briefing?: string;
+}));
+type HiggsfieldInput = {
+    prompt: string;
+    aspectRatio: "1:1" | "16:9" | "9:16";
+} | {
+    requestId: string;
+};
 interface ConnectorPreview {
+    generation?: {
+        model: string;
+    };
+    meeting?: {
+        provider: "fireflies" | "recall";
+        botName: string;
+        agentId?: string;
+        presence?: boolean;
+        playback?: boolean;
+        cloud?: {
+            ready: boolean;
+            autoWake: boolean;
+        };
+        avatar?: string;
+        freeLimitMinutes?: 15 | null;
+        preferences?: MeetingPreferences;
+    };
+    calendarInvite?: {
+        actionId: string;
+        joinAt: string;
+    };
+    meetingChat?: boolean;
+    meetingShare?: {
+        agentId: string;
+    };
     id: string;
     title: string;
     account?: string;
@@ -1111,7 +1215,7 @@ interface McpToolDefinition {
     createdAt: string;
     updatedAt: string;
 }
-type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp";
+type McpConnectionType = "stdio" | "sse" | "http" | "streamable-http" | "channel-webhook" | "hubspot-mcp" | "meeting-api" | "higgsfield-api";
 interface McpServer {
     serverId: string;
     name: string;
@@ -3402,6 +3506,84 @@ declare class CommonsClient {
             apps: ConnectorApp[];
         }>;
     };
+    /** Dedicated Higgsfield API credentials. Generation requires a fresh owner-approved estimate. */
+    get higgsfield(): {
+        add: (agentId: string, credentials: {
+            keyId: string;
+            keySecret: string;
+        }) => Promise<McpServer>;
+        prepare: (agentId: string, actionId: string, args: HiggsfieldInput) => Promise<PendingReview>;
+        /** Sends the prompt to Higgsfield. Ask the owner before checking price. */
+        estimate: (id: string) => Promise<{
+            usd: string;
+        }>;
+        /** Paid. Use only the exact estimate explicitly accepted by the owner. Never retry. */
+        generate: (id: string, approvedUsd: string) => Promise<{
+            status: "completed";
+            result: {
+                requestId: string;
+                estimatedUsd: string;
+            };
+        }>;
+    };
+    /** Private meeting accounts and one-use owner review. Never give an agent an API key or join URL. */
+    get meetings(): {
+        /** Owner defaults only. Consent and meeting links are never persisted as preferences. */
+        getPreferences: (agentId: string) => Promise<{
+            meeting: NonNullable<ConnectorPreview["meeting"]>;
+            preferences: MeetingPreferences | null;
+        }>;
+        savePreferences: (agentId: string, preferences: MeetingPreferences) => Promise<{
+            preferences: MeetingPreferences;
+        }>;
+        resetPreferences: (agentId: string) => Promise<{
+            preferences: null;
+        }>;
+        /** Approve a Calendar event and a separately confirmed scheduled Recall invitation together. */
+        approveEventWithInvite: (id: string, meeting: MeetingInvite & {
+            actionId: string;
+            joinAt: string;
+            botName: string;
+        }) => Promise<{
+            status: "completed";
+            calendarInvite: "scheduled";
+            result: {
+                message: string;
+                botId: string;
+                joinAt: string;
+            };
+        } | {
+            status: "completed";
+            calendarInvite: "unconfirmed";
+        }>;
+        /** Save a key for one agent. Connect the returned server before requesting a review. */
+        add: (agentId: string, connection: MeetingConnection) => Promise<McpServer>;
+        /** Request review without running the action. Use the action ID from mcp.listTools. */
+        prepare: (agentId: string, actionId: string, args?: {
+            meetingId?: string;
+            offset?: number;
+            text?: string;
+        }) => Promise<PendingReview>;
+        /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
+        approvePresentation: (id: string, frame: {
+            jpeg: string;
+            shareConsent: true;
+        }) => Promise<{
+            status: "completed";
+            result: {
+                message: string;
+            };
+        }>;
+        /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
+        approveInvite: (id: string, meeting: MeetingInvite) => Promise<{
+            status: "completed";
+            result: {
+                message: string;
+                botId?: string;
+                joinAt?: string;
+            };
+        }>;
+    };
     /** Render the preview privately. Only submit the owner's explicit decision. */
     get reviews(): {
         preview: (id: string) => Promise<ConnectorPreview>;
@@ -4909,4 +5091,4 @@ declare function listWorkflowTemplates(): readonly [{
 }];
 declare function buildWorkflowTemplate(templateName: WorkflowTemplateName, ctx: WorkflowTemplateContext): WorkflowTemplateBuild;
 
-export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentCardSkill, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppAllowance, type AppCapacity, type AppCreditChange, type AppCreditKind, type AppCreditPlan, type AppCreditResult, type AppLimits, type AppPeople, type AppPerson, type AppPersonDetail, type AppReport, type AppUsageReport, type AppUsageTotals, type ApprovalMode, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type ConnectorApp, type ConnectorPreview, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPreset, type McpPrompt, type McpResource, type McpServer, type McpToolDefinition, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PendingReview, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectMove, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type SharedLibraryItem, type Skill, type SkillAgentAssignment, type SkillIndex, type SocialPermission, type SocialPost, type SocialProfile, type SocialProvider, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };
+export { type A2AArtifact, type A2ADataPart, type A2AFilePart, type A2AMessage, type A2AMessagePart, type A2ASendTaskParams, type A2ASkill, type A2ATask, type A2ATaskState, type A2ATextPart, type ActivityEvent, type Agent, type AgentCard, type AgentCardSkill, type AgentComputer, type AgentComputerBrowser, type AgentComputerConfig, type AgentComputerDesiredState, type AgentComputerEvent, type AgentComputerGpu, type AgentComputerGpuType, type AgentComputerInstance, type AgentComputerLifecycle, type AgentComputerResourceMode, type AgentComputerResourceProfile, type AgentComputerResources, type AgentComputerStatus, type AgentComputerTerminal, type AgentLog, type AgentMemory, type AgentSkill, type AgentWallet, type AnswerExpression, type ApiKey, type ApiKeyPrincipalType, type AppAllowance, type AppCapacity, type AppCreditChange, type AppCreditKind, type AppCreditPlan, type AppCreditResult, type AppLimits, type AppPeople, type AppPerson, type AppPersonDetail, type AppReport, type AppUsageReport, type AppUsageTotals, type ApprovalMode, type ArcadeGameWrite, type ArcadeProject, type ArcadeProjectSummary, type ArcadePublication, type AutoTopup, type BillingCatalog, type BillingInvoice, type BillingPaymentMethod, type BusyCode, type CapabilityName, type CapabilityProviderConfiguration, type CapabilityProviderDefinition, type CapabilityProviderInput, type CatalogModel, type ChatCompletion, type ChatCompletionChunk, type ChatContentPart, type ChatExchange, type ChatFinish, type ChatFunction, type ChatMessage, type ChatPrompt, type ChatReceipt, type ChatRequest, type ChatResult, type ChatStage, type ChatTokens, type ChatToolCall, type ChatUsage, type CheckedChat, type CodeProject, type CodeProjectFile, CommonsClient, type CommonsClientConfig, CommonsError, type CommonsRequestOptions, type CompletionMessage, type ComputeProfile, type ComputerActionParams, type ComputerBrowserOpenParams, type ComputerCommandParams, type ComputerConfigUpdate, type ComputerFile, type ComputerGpu, type ComputerGpuType, type ComputerLifecycle, type ComputerNetworkAccess, type ComputerPersistence, type ComputerResizeParams, type ComputerResourceMode, type ComputerResourceProfile, type ComputerResourceUpdate, type ComputerResources, type ConnectorApp, type ConnectorPreview, type CreateAgentParams, type CreateApiKeyParams, type CreateMemoryParams, type CreateSkillParams, type CreateTaskParams, type CreateToolKeyParams, type CreateToolParams, type CreateUiPluginParams, type CreateWalletParams, type CreatedApiKey, type CreatedDeveloperApiKey, type CreditBalance, type CreditCampaign, type CreditDirection, type CreditLedgerEntry, type CreditPlatform, type CreditSummary, type CreditTransfer, type CreditWriteParams, type DeveloperApiKey, type DeveloperBalance, type DeveloperProject, type DeveloperProjectEnvironment, type DeveloperRates, type DeveloperStatement, type ExpressionChoice, type FileArtifact, type FileContent, type FileContentArtifact, type FileContentDownload, type FlagEvaluation, type GenerateImageParams, type GeneratedImageAsset, type Goal, type HiggsfieldInput, type KnowledgeDocument, type KnowledgeFolder, type KnowledgeGrant, type KnowledgeGraph, type KnowledgeLink, type KnowledgePermission, type KnowledgeProviderDefinition, type KnowledgeProviderId, type KnowledgeSearchResult, type KnowledgeSpace, type LibraryGrant, type LibraryItem, type LibraryShareLink, type LiveCallRecord, type LiveCallRequest, LiveCallTicket, type LiveQuestion, type McpConnectionType, type McpPreset, type McpPrompt, type McpResource, type McpServer, type McpToolDefinition, type MeetingConnection, type MeetingInvite, type MeetingPreferences, type MeetingPresentation, type MemorySourceType, type MemoryStats, type MemoryType, type ModelCatalog, type ModelConfig, type ModelKind, type ModelProvider, type ModelSetting, type ModelTier, type OAuthConnection, type OAuthProvider, type OutputPresentation, type PendingReview, type PlanEntitlements, type PlanKey, type ProjectAccess, type ProjectImageSettings, type ProjectMediaJob, type ProjectMediaRequest, type ProjectMove, type ProjectSpeechRequest, type ProjectStats, type ProjectVideoSettings, type ReceivedInvite, type RequestLog, type RequestLogFilters, type RunAnswer, type RunParams, type SentInvite, type Session, type SharedLibraryItem, type Skill, type SkillAgentAssignment, type SkillIndex, type SocialPermission, type SocialPost, type SocialProfile, type SocialProvider, type Space, type SpaceMember, type SpaceMessage, type SpeakerTurn, type StatsRange, type StreamEvent, type StreamEventType, type StreamedChat, type StreamedChatEvent, type SubscriptionInfo, type Task, type Tool, type ToolKey, type ToolPermission, type UiPlugin, type UiPluginApproval, type UiPluginCapabilityGrant, type UiPluginCapabilityName, type UiPluginCollection, type UiPluginConnection, type UiPluginConnectionStatus, type UiPluginGrants, type UiPluginLayout, type UiPluginManifest, type UiPluginPermission, type UiPluginStorageSettings, type UiPluginSurface, type UpdateMemoryParams, type UpdateUiPluginGrantsParams, type UploadFileInput, type UsageAggregation, type UsageEvent, type WalletBalance, type WalletType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowExecution, type WorkflowNode, type WorkflowNodeType, type WorkflowTemplateBuild, type WorkflowTemplateContext, type WorkflowTemplateName, type WorkflowTemplateTool, type WorkflowValue, type WorkflowValueKind, type Workspace, type WorkspaceActivity, type WorkspaceInvite, type WorkspaceMember, type WorkspaceRole, buildWorkflowTemplate, listWorkflowTemplates, packChatPrompt, recoverChatTurn };

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrivateInput } from "@/components/ui/private-input";
 import { createPortal } from "react-dom";
 import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
@@ -1402,7 +1403,7 @@ export default function ChatInputBox({
             </label>}
             {webSearchProvider !== "managed" && <label className="block space-y-1.5 text-sm">
               <span>API key {webSearchProvider === "searxng" && <span className="text-muted-foreground">(if required)</span>}</span>
-              <input type="password" required={webSearchProvider === "brave"} autoComplete="off" value={webSearchApiKey} onChange={(event) => setWebSearchApiKey(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" />
+              <PrivateInput required={webSearchProvider === "brave"} value={webSearchApiKey} onPrivateChange={setWebSearchApiKey} className="w-full rounded-md border border-border bg-background px-3 py-2" />
             </label>}
             {webSearchProvider === "managed" && <p className="text-xs text-muted-foreground">No API key or account required. Approved queries go to Agent Commons Search.</p>}
             {webSearchError && <p role="alert" className="text-xs text-destructive">{webSearchError}</p>}

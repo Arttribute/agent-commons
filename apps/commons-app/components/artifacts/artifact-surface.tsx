@@ -1,4 +1,6 @@
 "use client";
+import { PresentationButton } from "@/components/mcp/meeting-presenter";
+import { parseWorkbookPreview, splitPresentation, presentationPages } from "@/lib/tools/presentation-pages";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 
 
@@ -164,6 +166,8 @@ export function ArtifactSurface({
     [artifact, preview],
   );
 
+  const pages = useMemo(() => !preview ? [] : preview.kind === "image" ?
+    [{ title: "Image", image: `/api/library-file/${encodeURIComponent(artifact.fileId)}` }] : presentationPages(preview), [preview, artifact.fileId]);
   const hasSource = Boolean(
     preview && (preview.kind === "code" || preview.kind === "app" || preview.codeProject),
   );
@@ -186,6 +190,8 @@ export function ArtifactSurface({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          <PresentationButton key={artifact.fileId} pages={pages}
+            powerpointId={resolved.kind === "presentation" && /\.pptx$/i.test(resolved.name ?? "") ? artifact.fileId : undefined} />
           <ToolbarButton
             label={view === "provenance" ? "Hide provenance" : "Provenance"}
             active={view === "provenance"}
@@ -835,63 +841,6 @@ function EmptyPreview({ preview }: { preview: ArtifactPreview }) {
       </p>
     </div>
   );
-}
-
-function splitPresentation(content: string) {
-  return content
-    .split(/--- Slide \d+ ---/g)
-    .map((slide) => slide.trim())
-    .filter(Boolean);
-}
-
-function parseWorkbookPreview(content: string) {
-  return content
-    .split(/^## Sheet: /gm)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const newline = part.indexOf("\n");
-      const name = newline >= 0 ? part.slice(0, newline).trim() : part;
-      const csv = newline >= 0 ? part.slice(newline + 1) : "";
-      return {
-        name,
-        rows: parseCsv(csv).slice(0, 500),
-      };
-    });
-}
-
-function parseCsv(csv: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let index = 0; index < csv.length; index += 1) {
-    const char = csv[index];
-    if (char === '"') {
-      if (quoted && csv[index + 1] === '"') {
-        cell += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (char === "," && !quoted) {
-      row.push(cell);
-      cell = "";
-    } else if ((char === "\n" || char === "\r") && !quoted) {
-      if (char === "\r" && csv[index + 1] === "\n") index += 1;
-      row.push(cell);
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += char;
-    }
-  }
-  if (cell || row.length) {
-    row.push(cell);
-    if (row.some(Boolean)) rows.push(row);
-  }
-  return rows;
 }
 
 function codeLanguage(fileName: string) {

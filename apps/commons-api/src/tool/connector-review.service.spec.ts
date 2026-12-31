@@ -22,6 +22,81 @@ describe('Agent action reviews', () => {
     return { service, pending, connection, invoke, execute, tool, assignment, encryption, agent };
   };
 
+  it('only prepares invitations for one eligible connection on an owned agent', async () => {
+    const { service } = setup();
+    const getToolsByOwner = jest.fn();
+    Object.assign((service as any).mcp, { getToolsByOwner });
+    const propose = jest.spyOn(service, 'proposeMcp').mockResolvedValue({ connectorReviewId: 'preview' } as any);
+    await expect(service.proposeInvitation('other', 'agent')).rejects.toThrow();
+    expect(getToolsByOwner).not.toHaveBeenCalled();
+    const join = { toolName: 'agc_recall_join', approvalMode: 'request', mcpToolId: 'call', serverId: 's' };
+    for (const tools of [[], [join, join], [{ ...join, approvalMode: 'never' }], [{ ...join, approvalMode: 'automatic' }]]) {
+      getToolsByOwner.mockResolvedValueOnce(tools);
+      await expect(service.proposeInvitation('alice', 'agent')).rejects.toThrow();
+    }
+    expect(propose).not.toHaveBeenCalled();
+    getToolsByOwner.mockResolvedValueOnce([join]);
+    await expect(service.proposeInvitation('alice', 'agent')).resolves.toEqual({ connectorReviewId: 'preview' });
+    expect(propose).toHaveBeenCalledWith('alice', 'agent', join, {});
+  });
+
+  it('loads and resets defaults only after checking the agent owner', async () => {
+    const { service, execute } = setup();
+    const prefs = { mode: 'chat', voice: 'marin', role: 'facilitator', background: '#121212', showAvatar: true, inviteOnCreate: true };
+    const meetingConnections = jest.fn().mockResolvedValue([]);
+    Object.assign((service as any).mcp, { meetingLimit: async () => 15, meetingConnections });
+    await expect(service.meetingSettings('other', 'agent')).rejects.toThrow();
+    expect(meetingConnections).not.toHaveBeenCalled();
+    await expect(service.saveMeetingSettings('other', 'agent', prefs)).rejects.toThrow();
+    await expect(service.saveMeetingSettings('alice', 'agent', { ...prefs, consent: true })).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    await expect(service.saveMeetingSettings('alice', 'agent', prefs)).resolves.toEqual({ preferences: prefs });
+    execute.mockResolvedValueOnce([{ settings: prefs }]);
+    await expect(service.meetingSettings('alice', 'agent')).resolves.toMatchObject({ preferences: prefs, meeting: { freeLimitMinutes: 15 } });
+    await expect(service.saveMeetingSettings('alice', 'agent', { reset: true })).resolves.toEqual({ preferences: null });
+  });
+
+  it('prepares an optional invite from the approved start time and keeps Calendar results out of Recall', async () => {
+    const { service, execute, pending, invoke, tool, connection, encryption } = setup();
+    tool.name = 'google_calendar_create_event';
+    Object.assign(tool.apiSpec, { oauthProviderKey: 'google_workspace', oauthScopes: ['calendar.example'] });
+    connection.scopes = ['calendar.example'];
+    const joinAt = new Date(Date.now() + 3600_000).toISOString();
+    const args = { startDateTime: joinAt, summary: 'Event' };
+    const botName = 'AI transcription - Demo';
+    const meeting = { botName, url: 'https://meet.google.com/abc-defg-hij', consent: true, joinAt, actionId: 'call' };
+    encryption.decrypt = () => JSON.stringify({ name: tool.name, spec: tool.apiSpec, args });
+    const settings = { mode: 'listen', voice: 'marin', role: 'recap', background: '#111111', showAvatar: false, inviteOnCreate: true };
+    const invokeTool = jest.fn().mockResolvedValue({ botId: 'bot', joinAt });
+    Object.assign((service as any).mcp, {
+      getToolsByOwner: async () => [{ toolName: 'agc_recall_join', approvalMode: 'request', mcpToolId: 'call', serverId: 's' }],
+      meetingPreview: async () => ({ meeting: { provider: 'recall', botName } }), invokeTool,
+    });
+    const queue = () => execute.mockResolvedValueOnce(pending).mockResolvedValueOnce([{ settings }]);
+    queue();
+    await expect(service.review('alice', 'one', 'preview')).resolves.toMatchObject({ calendarInvite: { joinAt, actionId: 'call' } });
+    for (const invalid of [{ consent: false }, { joinAt: 'later' }, { actionId: 'other' }, { botName: 'changed' }]) {
+      queue();
+      await expect(service.review('alice', 'one', 'approve', { ...meeting, ...invalid })).rejects.toThrow();
+    }
+    expect(invoke).not.toHaveBeenCalled();
+    queue();
+    invoke.mockRejectedValueOnce(new Error('Event failed'));
+    await expect(service.review('alice', 'one', 'approve', meeting)).rejects.toThrow('Event failed');
+    expect(invokeTool).not.toHaveBeenCalled();
+    invoke.mockResolvedValue({ summary: 'Private response' });
+    queue();
+    await expect(service.review('alice', 'one', 'approve', meeting)).resolves.toMatchObject({ calendarInvite: 'scheduled' });
+    expect(JSON.stringify(invokeTool.mock.calls)).not.toContain('Private response');
+    expect(JSON.stringify(invoke.mock.calls)).not.toContain(meeting.url);
+    queue();
+    invokeTool.mockRejectedValueOnce(new Error('Lost connection'));
+    await expect(service.review('alice', 'one', 'approve', meeting)).resolves.toEqual({ status: 'completed', calendarInvite: 'unconfirmed' });
+    execute.mockResolvedValueOnce(pending);
+    await service.review('alice', 'one', 'approve');
+    expect(invokeTool).toHaveBeenCalledTimes(2);
+  });
+
   it('never executes a proposal, returns only a handle, and consumes the approved arguments once', async () => {
     const { service, execute, pending, invoke, tool, encryption } = setup();
     const proposed = await service.propose('alice', 'assignment', tool as any, { title: 'Original', confirmed: true });

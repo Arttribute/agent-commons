@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildToolCatalog } from "./catalog.ts";
+import { buildToolCatalog, setupItem } from "./catalog.ts";
 import { canUseAction } from "../agent-setup.ts";
 
 const google = "https://www.googleapis.com/auth/";
@@ -35,6 +35,7 @@ test("available scopes cover implemented actions without asking for full Drive o
   const items = catalog();
   const scopes = items.filter((item) => item.category === "google_workspace").flatMap((item) => item.oauthScopes);
   assert.deepEqual(scopes.sort(), ["gmail.send", "gmail.readonly", "spreadsheets.readonly",
+    "meetings.space.settings", "meetings.space.created", "meetings.space.readonly",
     "drive.metadata.readonly", "calendar.events.owned.readonly", "calendar.calendarlist.readonly", "calendar.events.owned"]
     .map((key) => google + key).sort());
   assert.deepEqual(items.find((item) => item.id === "oauth:github").oauthScopes, ["read:user", "repo"]);
@@ -44,7 +45,7 @@ test("available scopes cover implemented actions without asking for full Drive o
 
 test("pending scopes stay out of connect links and pause actions even on older grants", () => {
   const pendingScopes = ["gmail.send", "gmail.readonly", "drive.metadata.readonly", "spreadsheets.readonly",
-    "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
+    "meetings.space.created", "meetings.space.readonly", "calendar.events.owned", "calendar.events.owned.readonly"].map((key) => google + key);
   const items = buildToolCatalog({
     providers: [{ providerKey: "google_workspace", isActive: true, pendingScopes }],
     connections: [connection("gmail.send")], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [],
@@ -59,6 +60,9 @@ test("pending scopes stay out of connect links and pause actions even on older g
   const drive = items.find((i) => i.id === "google:drive");
   assert.equal(drive.connectUrl, undefined);
   assert.equal(drive.statusLabel, "Awaiting Google verification");
+  const meet = items.find((i) => i.id === "google:meet");
+  assert.equal(new URL(meet.connectUrl, "https://www.agentcommons.io").searchParams.get("scopes"), google + "meetings.space.settings");
+  assert.deepEqual(meet.pendingScopes, [google + "meetings.space.created", google + "meetings.space.readonly"]);
   const cal = items.find((i) => i.id === "google:calendar");
   const existing = { ...cal, status: "connected", grantedScopes: [google + "calendar"] };
   assert.equal(canUseAction(existing, { name: "google_calendar_list_calendars" }), true);
@@ -104,6 +108,21 @@ test("Slack and Canva only offer the scopes used by the account and implemented 
   assert.deepEqual(items.find((i) => i.id === "oauth:canva").oauthScopes, ["profile:read", "design:meta:read", "design:content:write"]);
 });
 
+test("meeting setup stays distinct from remote MCP and a display name cannot spoof access", () => {
+  const inputs = { providers: [], connections: [], staticTools: [], userTools: [], agents: [], workflows: [] };
+  for (const provider of ["fireflies", "otter", "tldv", "granola", "recall"]) {
+    const id = "meeting:" + provider;
+    const server = { name: provider, status: "connected", toolsCount: 2 };
+    const item = buildToolCatalog({ ...inputs, mcpServers: [server] }).find(i => i.id === id);
+    assert.equal(item.status, "available");
+    assert.equal(item.mcpTemplate.connectionType, "meeting-api");
+    assert.equal(item.mcpTemplate.meetingProvider, provider);
+    assert.equal(item.mcpTemplate.apiKey, undefined);
+    const linked = buildToolCatalog({ ...inputs, mcpServers: [{ ...server, presetId: id }] });
+    assert.equal(linked.find(i => i.id === id).status, "connected");
+  }
+});
+
 test("channel presets are private, do not contain webhook secrets, and have no broad workspace scopes", () => {
   for (const [service, url] of [["slack", "https://hooks.slack.com"], ["discord", "https://discord.com"]]) {
     const entry = catalog().find((item) => item.id === `channel:${service}`);
@@ -111,4 +130,32 @@ test("channel presets are private, do not contain webhook secrets, and have no b
     assert.equal(entry.connectUrl, undefined);
     assert.equal(entry.oauthScopes, undefined);
   }
+});
+
+test("old links offer the working HubSpot and Slack routes without faking permissions", () => {
+  const available = (...names) => buildToolCatalog({
+    providers: names.map(providerKey => ({ providerKey, isActive: true })),
+    connections: [], mcpServers: [], agents: [], workflows: [], staticTools: [], userTools: [],
+  });
+  const limited = available("hubspot_mcp");
+  assert.equal(setupItem(limited, "oauth:slack").id, "channel:slack");
+  assert.equal(setupItem(limited, "oauth:hubspot").id, "oauth:hubspot-mcp");
+  for (const id of ["oauth:instagram", "oauth:canva", "oauth:x", "oauth:slack", "oauth:hubspot"]) {
+    const disabled = limited.find(i => i.id === id);
+    assert.equal(disabled.status, "needs_configuration");
+    assert.notEqual(disabled.statusLabel, "Needs setup");
+    assert.equal(disabled.connectUrl, undefined);
+    assert.equal(disabled.verified, false);
+  }
+  const native = available("slack", "hubspot", "hubspot_mcp");
+  assert.equal(setupItem(native, "oauth:slack").id, "oauth:slack");
+  assert.equal(setupItem(native, "oauth:hubspot").id, "oauth:hubspot");
+  assert.equal(setupItem(available(), "oauth:hubspot").status, "needs_configuration");
+});
+
+test("Higgsfield uses only the dedicated private API connection", () => {
+  const entry = catalog().find(i => i.id === "media:higgsfield");
+  assert.equal(entry.mcpTemplate.connectionType, "higgsfield-api");
+  assert.equal(entry.connectUrl, undefined);
+  assert.equal(entry.status, "available");
 });

@@ -57,10 +57,11 @@ import {
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
+import { GoogleMeetControls } from "@/components/mcp/google-meet";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
 import { creditLabel } from "@/lib/studio-pricing";
-import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { setupItem, type ToolCatalogItem } from "@/lib/tools/catalog";
 import { Badge } from "@/components/ui/badge";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Button } from "@/components/ui/button";
@@ -801,6 +802,7 @@ export function ToolsView({
 
   const filteredCatalog = useMemo(() => {
     return catalog.filter((item) => {
+      if (item.setupVia && setupItem(catalog, item.id) !== item) return false;
       if (statusFilter === "connected") return isConnected(item);
       if (statusFilter === "not-connected") return !isConnected(item);
       return true;
@@ -810,7 +812,7 @@ export function ToolsView({
   const selectedItem = useMemo(() => {
     if (!selectedItemId) return filteredCatalog[0] ?? null;
     return (
-      catalog.find((i) => i.id === selectedItemId) ?? filteredCatalog[0] ?? null
+      setupItem(catalog, selectedItemId) ?? filteredCatalog[0] ?? null
     );
   }, [catalog, filteredCatalog, selectedItemId]);
 
@@ -1106,6 +1108,8 @@ export function ToolsView({
                 <SocialAccount key={agentId + selectedItem.id} agentId={agentId} provider={selectedItem.authProviderKey!} />
               ) : selectedItem.connectionMode === "oauth" && (
                 <div className="rounded-xl border border-border bg-background p-4">
+                  {selectedItem.id === "google:meet" && selectedItem.status === "connected" &&
+                    <div className="mb-4 border-b pb-4"><GoogleMeetControls key={selectedItem.oauthConnectionId} item={selectedItem} /></div>}
                   <ScopePermissions
                     key={selectedItem.id}
                     item={selectedItem}

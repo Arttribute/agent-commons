@@ -1,5 +1,59 @@
 # @agent-commons/sdk
 
+## 0.36.0
+
+### Minor Changes
+
+- 81fc4df: Manage Google Meet rooms and read authorized call records privately. Reuse a connected Recall workspace across owned agents and prepare a meeting invitation by agent ID.
+
+## 0.35.0
+
+### Minor Changes
+
+- 069d0cf: Manage individual Library presentation grants and let a verified meeting host request permitted assets during a call.
+
+## 0.34.0
+
+### Minor Changes
+
+- 22378a3: Support optional animation of built-in meeting avatars in saved preferences and individual Recall invitations.
+
+## 0.33.0
+
+### Minor Changes
+
+- fde3107: Authorize a timed or voice-controlled presentation for one immediate or scheduled Recall invitation. Use fixed frames or authorize a live folder on the assigned agent computer. Live voice can answer direct follow-ups.
+
+## 0.32.0
+
+### Minor Changes
+
+- 0ba22dd: Approve one presentation frame for a Recall meeting and pass optional, owner-approved presentation notes to a live voice invitation.
+
+## 0.31.0
+
+### Minor Changes
+
+- 99a38b3: Save and reset per-agent meeting preferences, show the free meeting limit, and schedule an approved invitation on its own or with Calendar event creation.
+
+## 0.30.0
+
+### Minor Changes
+
+- c5e5030: Configure the agent’s avatar, chat permissions and optional live voice for each Recall.ai invitation. Request a separate owner review before sending a message to the meeting.
+
+## 0.29.0
+
+### Minor Changes
+
+- 9da96e6: Add owner-scoped Higgsfield setup, private reviews, cost estimates and explicit generation approval.
+
+## 0.28.0
+
+### Minor Changes
+
+- a7e6b62: Add private meeting connections for Fireflies, Recall.ai, Granola, Otter and tl;dv. Prepare a single owner review and submit the meeting link only when approving an invitation.
+
 ## 0.27.0
 
 ### Minor Changes

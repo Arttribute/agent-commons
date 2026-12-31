@@ -7,12 +7,14 @@ import {
   Body,
   Param,
   Query,
+  Header,
   HttpCode,
   HttpStatus,
   BadRequestException,
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { resolveCallerId } from '~/modules/auth';
 import { McpServerService } from './mcp-server.service';
 import { McpConnectionService } from './mcp-connection.service';
 import { McpToolDiscoveryService } from './mcp-tool-discovery.service';
@@ -46,8 +48,23 @@ export class McpServerController {
   ): Promise<McpServerResponseDto> {
     return await this.serverService.createServer({
       ...req.mcpOwner!,
+      callerId: resolveCallerId(req) ?? undefined,
       dto,
     });
+  }
+
+  @Post('recall-setup')
+  @Header('Cache-Control', 'private, no-store')
+  async setupRecall(@Req() req: McpRequest, @Body() body: Record<string, unknown>) {
+    const caller = resolveCallerId(req);
+    const target = req.mcpOwner;
+    if (!caller || target?.ownerType !== 'agent') throw new BadRequestException();
+    const result = await this.serverService.setupRecall(caller, target.ownerId, body);
+    if ('serverId' in result) {
+      await this.connect(result.serverId);
+      return { connected: true };
+    }
+    return result;
   }
 
   /**
@@ -123,10 +140,10 @@ export class McpServerController {
     const serverDto = await this.serverService.getServer(serverId);
     const server = await this.serverService.record(serverId);
 
-    if (server.connectionType === 'hubspot-mcp') {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)) {
       const result = await this.toolDiscovery.syncTools(serverId);
       if (!result.success || result.toolsDiscovered === 0) {
-        throw new BadRequestException('Check the HubSpot account and try again.');
+        throw new BadRequestException('Check the connection and try again.');
       }
       await this.serverService.updateStatus(serverId, 'connected');
       return { connected: true, capabilities: ['tools'], toolsDiscovered: result.toolsDiscovered, lastConnectedAt: new Date(), lastError: null };
@@ -161,7 +178,7 @@ export class McpServerController {
     @Param('serverId') serverId: string,
   ): Promise<McpStatusResponseDto> {
     const server = await this.serverService.getServer(serverId);
-    const connected = server.connectionType === 'hubspot-mcp'
+    const connected = ['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)
       ? server.status === 'connected'
       : this.connectionService.isConnected(serverId);
 

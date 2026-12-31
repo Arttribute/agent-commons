@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PrivateInput } from "@/components/ui/private-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -194,14 +195,10 @@ export function CreateMcpServerDialog({
                   </div>
                   <div>
                     <Label htmlFor="mcp-token">Access token (optional)</Label>
-                    <Input
+                    <PrivateInput
                       id="mcp-token"
-                      type="password"
-                      autoComplete="off"
                       value={formData.connectionConfig.apiKey || ""}
-                      onChange={(event) =>
-                        updateConfig({ apiKey: event.target.value })
-                      }
+                      onPrivateChange={apiKey => updateConfig({ apiKey })}
                     />
                     <p className="text-xs text-muted-foreground mt-1">
                       For providers that supply a bearer token. Use the

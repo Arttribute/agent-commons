@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PrivateInput } from "@/components/ui/private-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -187,13 +188,10 @@ export function ManageKeysDialog({
                 <Label htmlFor="value" className="text-xs">
                   API Key Value *
                 </Label>
-                <Input
+                <PrivateInput
                   id="value"
-                  type="password"
                   value={newKey.value}
-                  onChange={(e) =>
-                    setNewKey({ ...newKey, value: e.target.value })
-                  }
+                  onPrivateChange={value => setNewKey({ ...newKey, value })}
                   placeholder="sk-..."
                   className="h-8 text-sm font-mono"
                 />

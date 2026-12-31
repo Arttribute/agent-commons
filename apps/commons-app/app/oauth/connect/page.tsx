@@ -29,7 +29,7 @@ function OAuthConnectContent() {
   // Never let a link label impersonate another service on a consent screen.
   const requestedLabel = searchParams.get("label");
   const toolLabel = providerKey && ["google_workspace", "google", "google_oauth"].includes(providerKey) &&
-    requestedLabel && ["Gmail", "Google Drive", "Google Calendar", "Google Sheets"].includes(requestedLabel)
+    requestedLabel && ["Gmail", "Google Drive", "Google Calendar", "Google Meet", "Google Sheets"].includes(requestedLabel)
     ? requestedLabel : undefined;
 
   const fetchProvider = useCallback(
@@ -142,6 +142,7 @@ function OAuthConnectContent() {
 
   const Mark = accountBrand(provider.providerKey)?.icon;
   const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
+  const workspace = identityScopes.length > 0;
   const permissions = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes;
   const pending = permissions.some((scope) => provider.pendingScopes?.includes(scope));
   const scopes = [...identityScopes, ...permissions]
@@ -151,7 +152,9 @@ function OAuthConnectContent() {
   return (
     <AuthShell>
       {Mark && <Mark size={40} className="mb-4 dark:!invert-0" />}
-      <AuthTitle description="Choose which actions each agent can use. Disconnect at any time in Studio → Tools.">
+      <AuthTitle description={workspace
+        ? "Google tools share one account. Disconnect them together in Studio → Tools."
+        : "Choose which actions each agent can use. Disconnect at any time in Studio → Tools."}>
         Connect {toolLabel || provider.displayName}
       </AuthTitle>
       {status === "unauthenticated" && (
@@ -182,7 +185,12 @@ function OAuthConnectContent() {
         </>
       )}
       {pending && <p role="status" className="mb-4 text-sm">Google verification is pending for the requested permissions. Return to Tools to see which permissions are available.</p>}
-      <p className="mb-4 text-xs text-stone-600">Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history.</p>
+      <p className="mb-4 text-xs text-stone-600">
+        {workspace ? <>
+          You confirm each use. Google results open privately. Only share content in chat if you want it sent to the model and saved in history.{" "}
+          <a href="/privacy#google-workspace" target="_blank" rel="noreferrer" className="underline">Google data and privacy</a>
+        </> : "Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history."}
+      </p>
       <div className="flex gap-2">
         <button onClick={() => router.push(returnUrl)} disabled={connecting} className={authSecondaryButtonClass}>
           Cancel
