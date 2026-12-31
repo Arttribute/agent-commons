@@ -83,7 +83,7 @@ export class ConnectorReviewService {
   async meetingSettings(ownerId: string, agentId: string) {
     const agent = await this.checkAgentOwner(agentId, ownerId);
     return {
-      meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
+      meeting: { provider: 'recall', freeLimitMinutes: await this.mcp.meetingLimit(ownerId), presence: true, motion: true, botName: meetingName(agent.name), avatar: meetingAvatar(agent.avatar), agentId },
       preferences: (await this.savedPreferences(ownerId, agentId)) ?? null,
     };
   }

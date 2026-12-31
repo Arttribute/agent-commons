@@ -82,6 +82,7 @@ const publicRoutes: Array<[string, RequestInit?]> = [
   ["/v1/oauth/providers/google"],
   ["/v1/oauth/callback/google"],
   ["/v1/billing/webhook", { method: "POST" }],
+  ["/v1/meeting-events/camera"],
   ["/v1/meeting-events/recall", { method: "POST" }],
   ["/v1/files/upload-direct?ticket=invalid", { method: "POST" }],
   ["/v1/previews/example-project/"],
@@ -100,6 +101,7 @@ for (const [path, init] of publicRoutes) {
   );
 }
 
+await expectStatus("Camera only permits reads", app.request("/v1/meeting-events/camera", { method: "POST" }), 401);
 await expectStatus("Recall only permits POST", app.request("/v1/meeting-events/recall"), 401);
 await expectStatus(
   "page metadata is read-only",

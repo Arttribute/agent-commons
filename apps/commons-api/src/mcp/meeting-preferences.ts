@@ -4,13 +4,14 @@ import { cameraColor } from './meeting-camera';
 export function meetingPreferences(value: unknown) {
   const invalid = () => new BadRequestException('Choose meeting preferences without a link, key or consent.');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
-  const { inviteOnCreate, showAvatar, mode, voice, role, background, accent, followUps, ...other } = value as Record<string, unknown>;
-  if ((followUps !== undefined && typeof followUps !== 'boolean') || Object.keys(other).length || typeof showAvatar !== 'boolean' || typeof inviteOnCreate !== 'boolean' ||
+  const { inviteOnCreate, showAvatar, mode, voice, role, background, accent, followUps, motion, ...other } = value as Record<string, unknown>;
+  if ((motion !== undefined && typeof motion !== 'boolean') ||
+      (followUps !== undefined && typeof followUps !== 'boolean') || Object.keys(other).length || typeof showAvatar !== 'boolean' || typeof inviteOnCreate !== 'boolean' ||
       !cameraColor(background) || (accent !== undefined && !cameraColor(accent)) ||
       (mode !== 'listen' && mode !== 'chat' && mode !== 'voice') ||
       (voice !== 'marin' && voice !== 'cedar') ||
       (role !== 'questions' && role !== 'recap' && role !== 'facilitator')) throw invalid();
-  return { inviteOnCreate, showAvatar, mode, voice, role, background, ...(followUps === true && { followUps }), ...(accent && { accent }) };
+  return { inviteOnCreate, showAvatar, mode, voice, role, background, ...(motion === true && showAvatar && { motion }), ...(followUps === true && { followUps }), ...(accent && { accent }) };
 }
 
 // The owner supplies an exact UTC instant. Recall reserves a scheduled bot

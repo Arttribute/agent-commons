@@ -1206,12 +1206,13 @@ export type MeetingConnection =
   | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
   | { provider: "recall"; apiKey: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
 
-type MeetingCamera = { avatar?: never; background?: never; accent?: never }
-  | { avatar: string; background?: string; accent?: string };
+type MeetingCamera = { avatar?: never; background?: never; accent?: never; motion?: never }
+  | { avatar: string; background?: string; accent?: string; motion?: true };
 
 export type MeetingPreferences = {
   inviteOnCreate: boolean;
   showAvatar: boolean;
+  motion?: boolean;
   background: string;
   accent?: string;
   mode: "listen" | "chat" | "voice";
@@ -1230,7 +1231,7 @@ export type MeetingPresentation = { shareConsent: true } & (
 );
 
 export type MeetingInvite = { url: string; consent: true; joinAt?: string } & (
-  | { mode?: "listen"; presentation?: never; botName?: never; avatar?: never; background?: never; accent?: never }
+  | { mode?: "listen"; presentation?: never; botName?: never; avatar?: never; background?: never; accent?: never; motion?: never }
   | (MeetingCamera & { mode: "listen" | "chat"; presentation?: MeetingPresentation; botName: string })
   | (MeetingCamera & { mode: "voice"; presentation?: MeetingPresentation; botName: string; voice: "marin" | "cedar";
       role: "questions" | "recap" | "facilitator"; liveConsent: true; followUps?: boolean; briefing?: string })
@@ -1240,7 +1241,7 @@ export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9
 
 export interface ConnectorPreview {
   generation?: { model: string };
-  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
   meetingChat?: boolean;

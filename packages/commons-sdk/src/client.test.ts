@@ -1217,7 +1217,7 @@ describe("Connector permissions and social accounts", () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);
     const meeting = { url: "https://meet.google.com/abc-defg-hij", consent: true, botName: "AI transcription - Demo",
-      avatar: "/agent-face/sweet.png", background: "#141414", accent: "#ed5125", mode: "voice", voice: "marin", role: "questions", liveConsent: true } as const;
+      avatar: "/agent-face/sweet.png", motion: true, background: "#141414", accent: "#ed5125", mode: "voice", voice: "marin", role: "questions", liveConsent: true } as const;
     await client.meetings.approveInvite("review", meeting);
     await client.meetings.prepare("agent", "chat", { meetingId: "b", text: "Next steps?" });
     const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));

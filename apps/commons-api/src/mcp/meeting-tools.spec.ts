@@ -78,7 +78,9 @@ describe('Private meeting connectors', () => {
   it('only remembers exact settings, never credentials, time or consent', () => {
     const prefs = { mode: 'listen', background: '#1b1a19', showAvatar: true, inviteOnCreate: true, role: 'recap', voice: 'cedar' };
     expect(meetingPreferences(prefs)).toEqual(prefs);
-    for (const params of [invite, { liveConsent: true }, { apiKey: key }, { background: 'url(x)' }, { joinAt: 'now' }, { mode: 'act' }]) {
+    expect(meetingPreferences({ ...prefs, motion: true })).toMatchObject({ motion: true });
+    expect(meetingPreferences({ ...prefs, motion: true, showAvatar: false })).not.toHaveProperty('motion');
+    for (const params of [invite, { motion: 'yes' }, { liveConsent: true }, { apiKey: key }, { background: 'url(x)' }, { joinAt: 'now' }, { mode: 'act' }]) {
       expect(() => meetingPreferences({ ...prefs, ...params })).toThrow();
     }
   });
@@ -224,6 +226,48 @@ describe('Private meeting connectors', () => {
     expect(settings.metadata.ac_mode).toBe('listen');
     expect(settings.output_media).toBeUndefined();
     expect(settings.automatic_video_output).toBeUndefined();
+  });
+
+  it('uses only the reviewed character and colors on a remote camera, with or without voice', async () => {
+    const previous = process.env.APP_ENV;
+    try {
+      process.env.APP_ENV = 'production';
+      const account = { ...config('recall'), avatar: 'default', agentId: 'private-seed' };
+      const inputs = { ...invite, botName: account.botName, avatar: 'default', motion: true, background: '#242424' };
+      const send = (fields: object) => runMeeting(account, 'server', 'agc_recall_join', {}, { ...inputs, ...fields }, true);
+      for (const invalid of [{ avatar: undefined }, { motion: 1 }, { avatar: 'https://example.org' }, { camera: 'x' }]) {
+        await expect(send(invalid)).rejects.toThrow();
+      }
+      const picture = 'https://gateway.pinata.cloud/ipfs/' + 'a'.repeat(48);
+      await expect(runMeeting({ ...account, avatar: picture }, 'server', 'agc_recall_join', {},
+        { ...inputs, avatar: picture })).rejects.toThrow();
+      expect(http).not.toHaveBeenCalled();
+      reply({ id: 'bot' });
+      await send({});
+      const body = JSON.parse(http.mock.calls[0][1].body);
+      expect(body.automatic_video_output).toBeUndefined();
+      expect(body.output_media.audio).toBeUndefined();
+      expect(body.variant.google_meet).toBe('web_4_core');
+      expect(body.automatic_leave.in_call_recording_timeout).toBe(3600);
+      const camera = body.output_media.camera;
+      expect(camera.kind).toBe('webpage');
+      const url = new URL(camera.config.url);
+      expect(url.href.split('#')[0]).toBe('https://api.agentcommons.io/v1/meeting-events/camera');
+      expect(url.href).not.toMatch(/private-seed|abc-defg|api-key/);
+      const params = new URLSearchParams(url.hash.slice(1));
+      expect(params.get('name')).toBe('Demo');
+      expect(params.get('look')).toMatch(/^[/]agent-face[/]/);
+      expect(params.get('background')).toBe(inputs.background);
+      process.env.APP_ENV = 'staging';
+      reply({ id: 'bot' });
+      await send({ mode: 'voice', role: 'questions', liveConsent: true, voice: 'marin' });
+      const both = JSON.parse(http.mock.calls[1][1].body).output_media;
+      expect(both.audio.kind).toBe('openai');
+      expect(new URL(both.camera.config.url).hostname).toMatch(/[.]ecs[.]eu-west-1[.]on[.]aws$/);
+    } finally {
+      if (previous === undefined) delete process.env.APP_ENV;
+      else process.env.APP_ENV = previous;
+    }
   });
 
   it('renders only the approved agent image and isolates the per-call voice from agent tools and prompts', async () => {

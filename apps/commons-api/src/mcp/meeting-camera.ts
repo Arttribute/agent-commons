@@ -22,7 +22,7 @@ export function meetingAvatar(avatar?: string | null) {
   return undefined;
 }
 
-function character(src: string, seed: string) {
+function portraitRenderer() {
   // The production image prebuilds this bundle. A source checkout can also
   // run the API without first building the app or starting a browser.
   const path = resolve(process.cwd(), 'dist/meeting-portrait.cjs');
@@ -30,7 +30,37 @@ function character(src: string, seed: string) {
     if (process.env.NODE_ENV === 'production') throw new Error('Camera renderer unavailable');
     require(resolve(process.cwd(), 'scripts/build-meeting-portrait.cjs'))();
   }
-  const studio = require(path);
+  return require(path);
+}
+
+function cameraName(botName: string) {
+  return botName.replace(/^AI transcription - /, '').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 24);
+}
+
+export function cameraDocument(): { html: string; policy: string } {
+  portraitRenderer();
+  return require(resolve(process.cwd(), 'dist/meeting-camera.json'));
+}
+
+export function meetingOrigin() {
+  if (process.env.APP_ENV === 'staging') return 'https://ag-b7136e87d30944de9c1020597d7fb5ce.ecs.eu-west-1.on.aws';
+  if (process.env.APP_ENV === 'production') return 'https://api.agentcommons.io';
+  throw new Error('Public meeting endpoints are unavailable in this environment');
+}
+
+// Only the approved public look, colors and display name travel to the
+// renderer. The fragment never goes to the HTTP server or its logs.
+export function motionCamera(src: string, seed: string, botName: string, background = '#1b1a19', accent?: string) {
+  if (src.startsWith('https:') || (src !== 'default' && meetingAvatar(src) !== src) ||
+      !cameraColor(background) || (accent !== undefined && !cameraColor(accent))) throw new Error('Unsupported motion settings');
+  const studio = portraitRenderer();
+  const look = studio.readLook(src) ?? studio.defaultLook(seed);
+  const hash = new URLSearchParams({ look: studio.faceUrl(look), name: cameraName(botName), background, accent: accent ?? look.accent });
+  return { kind: 'webpage', config: { url: meetingOrigin() + '/v1/meeting-events/camera#' + hash } };
+}
+
+function character(src: string, seed: string) {
+  const studio = portraitRenderer();
   const look = studio.readLook(src) ?? studio.defaultLook(seed);
   const canvas = createCanvas(448, 448);
   Object.assign(canvas, { getBoundingClientRect: () => ({ width: 448, height: 448 }) });
@@ -63,7 +93,7 @@ export async function cameraImage(src: string, seed: string, botName: string, ba
   const avatar = src.startsWith('https:') ? await uploadedPortrait(src) : character(src, seed);
   const color = accent ?? avatar.accent;
   if (!cameraColor(color)) throw new Error('Unsupported accent');
-  const name = botName.replace(/^AI transcription - /, '').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 24);
+  const name = cameraName(botName);
   const [r, g, b] = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16));
   const ink = .299 * r + .587 * g + .114 * b >= 140 ? '#151413' : '#fafaf9';
   const frame = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720">

@@ -15,6 +15,7 @@ export type MeetingPreview = {
   botName: string;
   freeLimitMinutes?: number | null;
   presence?: boolean;
+  motion?: boolean;
   playback?: boolean;
   cloud?: { ready: boolean; autoWake: boolean };
   avatar?: string;
@@ -25,6 +26,7 @@ export type Presence = {
   mode: "listen" | "chat" | "voice";
   followUps?: boolean;
   showAvatar: boolean;
+  motion?: boolean;
   background: string;
   accent?: string;
   voice: "marin" | "cedar";
@@ -33,12 +35,17 @@ export type Presence = {
 
 export const defaultPresence: Presence = { mode: "listen", showAvatar: false, background: dark, voice: "marin", role: "questions" };
 
+export function usesMotion(meeting: MeetingPreview, value: Presence) {
+  return !!(meeting.motion && value.showAvatar && value.motion && meeting.avatar && !meeting.avatar.startsWith("https:"));
+}
+
 export function presenceApproval(meeting: MeetingPreview, value: Presence, liveConsent: boolean) {
   if (!meeting.presence || meeting.provider !== "recall") return {};
   return {
     botName: meeting.botName,
     mode: value.mode,
     ...(value.showAvatar && meeting.avatar && { avatar: meeting.avatar, background: value.background, ...(value.accent && { accent: value.accent }) }),
+    ...(usesMotion(meeting, value) && { motion: true }),
     ...(value.mode === "voice" && { voice: value.voice, role: value.role, ...(value.followUps && { followUps: true }), liveConsent }),
   };
 }
@@ -59,6 +66,7 @@ function MeetingCamera({ meeting, value, onChange }: {
   const look = useMemo(() => readLook(meeting.avatar) ?? defaultLook(meeting.agentId ?? ""), [meeting.avatar, meeting.agentId]);
   const name = meeting.botName.replace(/^AI transcription - /, "");
   const photo = meeting.avatar?.startsWith("https://");
+  const moving = usesMotion(meeting, value);
   const saved = photo ? "#10b981" : look.accent;
   const accent = value.accent ?? saved;
   const [r, g, b] = [1, 3, 5].map(i => parseInt(value.background.slice(i, i + 2), 16));
@@ -70,7 +78,7 @@ function MeetingCamera({ meeting, value, onChange }: {
         style={{ color: ink, background: `radial-gradient(ellipse 36% 51% at 50% 43%, ${accent}1f, transparent), ${value.background}` }}>
         <div className="absolute left-1/2 top-[12.4%] aspect-square h-[62.2%] -translate-x-1/2">
           {photo ? <img alt="" referrerPolicy="no-referrer" className="size-full object-contain" src={meeting.avatar} />
-            : <CharacterCanvas live={false} look={look} />}
+            : <CharacterCanvas live={moving} phase={moving ? "listening" : "idle"} look={look} />}
         </div>
         <div className="absolute inset-x-2 top-[81%] flex items-center justify-center gap-2 text-[10px]">
           <bdi className="truncate font-semibold">{name}</bdi>
@@ -78,6 +86,15 @@ function MeetingCamera({ meeting, value, onChange }: {
           <span className="shrink-0 opacity-80">Agent Commons AI</span>
         </div>
       </div>
+      {meeting.motion && !photo && <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-0.5" checked={moving}
+          onChange={e => onChange({ ...value, motion: e.target.checked })} />
+        <span>Animate avatar
+          <span className="mt-0.5 block text-muted-foreground">
+            Gentle movement without lip sync. Uses a four-core Recall bot at extra cost{meeting.freeLimitMinutes === 15 ? "." : " for up to an hour."}
+          </span>
+        </span>
+      </label>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Camera background">
           {[{ label: "Dark", color: dark, Icon: Moon }, { label: "Light", color: light, Icon: Sun }].map(({ label, color, Icon }) => (
@@ -131,11 +148,11 @@ export function MeetingPresence({ meeting, value, onChange, disabled, defaults }
         </span>
         <div className="min-w-[4.5rem] flex-1">
           <div className="text-sm font-medium"><bdi>{name}</bdi></div>
-          <div className="text-xs text-muted-foreground">{visible ? "Still avatar" : "Camera off"}</div>
+          <div className="text-xs text-muted-foreground">{usesMotion(meeting, value) ? "Animated avatar" : visible ? "Still avatar" : "Camera off"}</div>
         </div>
         {meeting.avatar && (
           <button type="button" role="switch" aria-label="Show avatar in meeting" aria-checked={value.showAvatar}
-            onClick={() => onChange({ ...value, showAvatar: !value.showAvatar })}
+            onClick={() => onChange({ ...value, showAvatar: !value.showAvatar, motion: undefined })}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium">
             Avatar
             <span className={`flex h-5 w-9 items-center rounded-full p-0.5 ${value.showAvatar ? "bg-foreground" : "bg-muted-foreground/40"}`}>
