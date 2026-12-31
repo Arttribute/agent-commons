@@ -1,16 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, ShieldCheck, Unplug } from "lucide-react";
+import { Loader2, Unplug } from "lucide-react";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
+import { MeetingHint } from "@/components/mcp/meeting-controls";
 import { useToast } from "@/hooks/use-toast";
 
 /** Friendly names for well-known OAuth scopes; falls back to the scope's tail */
 const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
+  "meeting:write:meeting": { label: "Schedule meetings", hint: "Create a Zoom meeting as host" },
+  "meeting:read:meeting": { label: "View details", hint: "Look up a meeting you host by its ID" },
+  "cloud_recording:read:meeting_transcript": { label: "Read transcripts", hint: "Open an available Zoom transcript" },
+  "Calendars.ReadWrite": { label: "Schedule meetings", hint: "Microsoft grants calendar read and write access. Here you can create a Teams event." },
+  "OnlineMeetings.Read": { label: "View details", hint: "Find a meeting by its Teams link" },
+  "OnlineMeetingTranscript.Read.All": { label: "Read transcripts", hint: "Read available transcripts for meetings you can access. Admin approval may be needed." },
   "channels:read": { label: "List public channels", hint: "Find public channel names and IDs without reading messages" },
   "chat:write": { label: "Post messages", hint: "Send a message as the Slack bot in a channel it has joined" },
   "profile:read": { label: "Read profile", hint: "Identify the Canva account you connect" },
@@ -123,11 +129,8 @@ export function scopeLabel(scope: string) {
   return { label: tail.replace(/[._-]/g, " "), hint: scope };
 }
 
-/**
- * Claude-connectors-style permission list for an OAuth tool: each scope is a
- * capability row with a toggle. Applying changes re-runs the OAuth consent
- * flow with exactly the selected scopes.
- */
+// OAuth grants and Agent Commons permission choices are separate. Never
+// treat a saved switch as proof that Google authorized an operation.
 export function ScopePermissions({
   item,
   returnUrl,
@@ -148,53 +151,92 @@ export function ScopePermissions({
   const [applying, setApplying] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
+  const reviewId = useId();
+  const workspace = item.category === "google_workspace";
+  const canSave = workspace && item.supportsWorkspacePermissions !== false;
   const remotePermissions = item.authProviderKey === "hubspot_mcp";
-  const requested = useMemo(() => item.oauthScopes ?? [], [item]);
-  const granted = useMemo(() => new Set(item.grantedScopes ?? []), [item]);
+  const requested = useMemo(() => item.oauthScopes ?? [], [item.oauthScopes]);
+  const granted = useMemo(() => new Set([...(item.grantedScopes ?? []), ...(item.coveredScopes ?? [])]),
+    [item.grantedScopes, item.coveredScopes]);
   const pending = new Set(item.pendingScopes);
-  const available = [...selected].filter((scope) => !pending.has(scope));
-  const waiting = requested.some((scope) => pending.has(scope));
-  const connected = item.status === "connected";
+  const available = requested.filter(s => selected.has(s) && !pending.has(s) && (!workspace || !granted.has(s)));
+  const connected = workspace ? !!item.oauthConnectionId : item.status === "connected";
   const providerUnavailable = item.status === "needs_configuration";
-  const connectionLabel = [
-    "google_workspace",
-    "google",
-    "google_oauth",
-  ].includes(item.authProviderKey ?? "")
-    ? "Google Workspace account (all Google tools)"
-    : `${item.displayName} account`;
+  const connectionLabel = workspace ? "Google Workspace account (all Google tools)" : `${item.displayName} account`;
+  const [saving, setSaving] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(canSave);
+  const [refresh, reload] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const endpoint = "/api/oauth/workspace-permissions";
 
   useEffect(() => {
-    // New grants always require an explicit selection.
-    setSelected(new Set(requested.filter((scope) => granted.has(scope))));
-  }, [item.id, connected, requested, granted]);
+    const controller = new AbortController();
+    setSelected(new Set(requested.filter(scope => granted.has(scope) && !item.disabledScopes?.includes(scope))));
+    setError("");
+    setSaved(false);
+    if (!canSave) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error();
+      const { choices } = await response.json();
+      if (controller.signal.aborted) return;
+      if (!choices || typeof choices !== "object" || Array.isArray(choices)) throw new Error();
+      setSelected(new Set(requested.filter(scope => typeof choices[scope] === "boolean" ? choices[scope] : granted.has(scope))));
+      setLoading(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("Couldn’t load permissions.");
+    });
+    return () => controller.abort();
+  }, [canSave, item.id, item.oauthConnectionId, item.disabledScopes, requested, granted, refresh]);
 
   if ((!remotePermissions && requested.length === 0) || !item.authProviderKey) return null;
-
-  const toggle = (scope: string) => {
-    if (pending.has(scope) || granted.has(scope) || applying || providerUnavailable) return;
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(scope)) next.delete(scope);
-      else next.add(scope);
-      return next;
-    });
+  const busy = !!saving || applying || disconnecting;
+  const update = async (scope: string) => {
+    if (busy || loading || (!canSave && (pending.has(scope) || granted.has(scope) || providerUnavailable))) return;
+    const enabled = !selected.has(scope);
+    const next = new Set(selected);
+    if (enabled) next.add(scope);
+    else next.delete(scope);
+    setSelected(next);
+    if (!canSave) return;
+    setSaved(false);
+    setError("");
+    setSaving(scope);
+    try {
+      const result = await fetch(endpoint, {
+        method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope, enabled }),
+      });
+      if (!result.ok) throw new Error();
+      const response = await result.json();
+      if (response.scope !== scope || response.enabled !== enabled) throw new Error();
+      setSaved(true);
+    } catch {
+      setSelected(selected);
+      setLoading(true);
+      setError("Couldn’t confirm the change.");
+    } finally {
+      setSaving("");
+    }
   };
 
-  const dirty =
-    selected.size !== requested.filter((scope) => granted.has(scope)).length ||
-    [...selected].some((scope) => !granted.has(scope));
-
+  const newGrant = available.some(scope => !granted.has(scope));
   const apply = async () => {
-    if (!remotePermissions && available.length === 0) return;
+    if (busy || providerUnavailable || (!workspace && !remotePermissions && !available.length)) return;
+    // Identity-only linking is available even when every product scope is in review.
+    const scopes = workspace && !available.length ? ["openid", "email"] : available;
     setApplying(true);
     if (onAuthorize) {
-      try { await onAuthorize(available); }
+      try { await onAuthorize(scopes); }
       finally { setApplying(false); }
       return;
     }
-    const url = `/oauth/connect?provider=${encodeURIComponent(item.authProviderKey!)}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(item.displayName)}&returnUrl=${encodeURIComponent(returnUrl)}`;
-    router.push(url);
+    const params = new URLSearchParams({ provider: item.authProviderKey!, scopes: scopes.join(" "), label: item.displayName, returnUrl });
+    router.push("/oauth/connect?" + params);
   };
 
   const disconnect = async () => {
@@ -234,115 +276,66 @@ export function ScopePermissions({
   };
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-3 pb-2">
-        <div>
-          <p className="text-sm font-medium">{title}</p>
-          <p className="text-xs text-muted-foreground">
-            {subtitle ?? `Choose permissions for this account.`}
-          </p>
-        </div>
-        <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
+    <div className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{workspace ? "Access in Agent Commons" : title}</span>
+        <MeetingHint label={workspace ? "About Google access" : "About account permissions"}>
+          {workspace ? "Google shares your account ID and email. Turning off a switch blocks that action here for all agents. Disconnecting removes all Google tools together. Results open privately." :
+            item.id === "oauth:zoom" || item.id === "oauth:teams" ? "Only you can use these controls. Adding access does not invite an agent." :
+            "Review your agent’s actions separately. Connected data may reach your model and chat history."}
+        </MeetingHint>
+        {workspace && <a href="/privacy#google-workspace" target="_blank" rel="noreferrer"
+          className="ml-auto underline underline-offset-2">Google data</a>}
       </div>
-
-      {item.category === "google_workspace" && (
-        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Meet, Drive and Sheets share one connection. Disconnecting removes all Google access here.{" "}
-          <a className="underline underline-offset-2" href="/privacy#google-workspace" target="_blank" rel="noopener noreferrer">How we handle Google data</a>
-        </p>
-      )}
-      {waiting && (
-        <p className="pb-2 text-xs text-muted-foreground">Actions marked “Awaiting verification” are paused, even if you already granted access.</p>
-      )}
-      {remotePermissions && <p className="text-xs text-muted-foreground">Choose your HubSpot account and permissions on its approval screen. Available tools follow those permissions.</p>}
-      <div className="divide-y divide-border/70 rounded-xl border border-border">
-        {requested.map((scope) => {
+      {subtitle && !workspace && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+      {!!requested.length && <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+        {requested.map(scope => {
           const { label, hint } = scopeLabel(scope);
-          const isGranted = granted.has(scope);
+          const review = pending.has(scope);
+          const locked = !canSave && (granted.has(scope) || review || providerUnavailable);
           return (
-            <div key={scope} className="flex items-center gap-3 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium">{label}</p>
-                  {pending.has(scope) ? (
-                    <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Awaiting verification</span>
-                  ) : connected && (
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 py-px text-[10px] font-medium",
-                        isGranted
-                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-300/15 dark:text-emerald-300"
-                          : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {isGranted ? "granted" : "not granted"}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">{hint}</p>
-                {isGranted && (
-                  <p className="text-xs text-muted-foreground">
-                    Disconnect the account to remove this granted permission.
-                  </p>
-                )}
+            <div key={scope} className="flex min-h-12 items-center justify-between gap-2 px-3 py-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
+                <span className="break-words text-sm font-medium">{label}</span>
+                <MeetingHint label={"About " + label}>{hint}</MeetingHint>
+                {saving === scope && <Loader2 className="size-3.5 animate-spin" aria-label="Saving" />}
+                {review && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">In review</span>}
               </div>
-              <Switch
-                checked={selected.has(scope)}
-                onCheckedChange={() => toggle(scope)}
-                disabled={isGranted || pending.has(scope) || applying || providerUnavailable}
-                aria-label={`Allow: ${label}`}
-              />
+              {locked && granted.has(scope) ? <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Granted</span> :
+                <Switch className="data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-600" checked={selected.has(scope)} onCheckedChange={() => void update(scope)}
+                  disabled={busy || loading || locked} aria-label={`Allow: ${label}`}
+                  aria-describedby={review ? reviewId : undefined} />}
             </div>
           );
         })}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-        <p className="min-w-36 flex-1 text-[11px] leading-4 text-muted-foreground">
-          {providerUnavailable
-            ? `${item.statusLabel}. No account permission is required until this connection opens.`
-            : item.id === "google:meet"
-              ? "Room controls are private to you. Connecting Google Meet won’t invite an agent or start capturing a call."
-            : item.category === "google_workspace"
-              ? "Review each action in a private chat. Results open only for you. Anything you type or paste into chat may be sent to your model and saved in history."
-              : "Choose actions separately for each agent. Connected data may be sent to your selected model and saved in chat history."}
-        </p>
-        <div className="flex shrink-0 items-center gap-2">
-          {!onAuthorize && item.oauthConnectionId && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8"
-              onClick={disconnect}
-              disabled={disconnecting || applying}
-            >
-              {disconnecting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Unplug className="h-3.5 w-3.5" />
-              )}
-              Disconnect
-            </Button>
-          )}
-          <Button
-            size="sm"
-            className="h-8"
-            onClick={apply}
-            disabled={
-              providerUnavailable ||
-              applying ||
-              disconnecting ||
-              (!remotePermissions && available.length === 0) ||
-              (connected && !dirty && !remotePermissions)
-            }
-          >
-            {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {providerUnavailable
-              ? "Unavailable"
-              : connected
-                ? remotePermissions ? "Review permissions" : "Add permissions"
-                : "Connect"}
-          </Button>
-        </div>
+      </div>}
+      {workspace && !canSave && !providerUnavailable && <p className="text-xs text-muted-foreground">
+        Google sign-in is available. Reopen Tools after the update to edit saved access.
+      </p>}
+      {workspace && !!pending.size && <p id={reviewId} className="text-xs text-muted-foreground">
+        Actions in review need Google approval.
+      </p>}
+      {workspace && !connected && !available.length &&
+        <p className="text-xs text-muted-foreground">Only your Google ID and email will be requested.</p>}
+      {providerUnavailable && <p className="text-xs text-muted-foreground">{item.statusLabel}</p>}
+      {error && <p role="alert" className="text-xs text-destructive">
+        {error} <button type="button" className="underline" onClick={() => reload(value => value + 1)}>Retry</button>
+      </p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {workspace && <span className="mr-auto text-xs text-muted-foreground" role="status">
+          {loading && !error ? "Loading…" : saved ? "Saved" : ""}
+        </span>}
+        {!onAuthorize && item.oauthConnectionId &&
+          <Button size="sm" variant="ghost" className="h-8 px-2 text-muted-foreground" onClick={disconnect} disabled={busy}>
+            {disconnecting ? <Loader2 className="size-3.5 animate-spin" /> : <Unplug className="size-3.5" />}
+            Disconnect
+          </Button>}
+        {!providerUnavailable && (!connected || newGrant || remotePermissions) &&
+          <Button size="sm" className="h-8" onClick={() => void apply()}
+            disabled={busy || loading || (!workspace && !remotePermissions && !available.length)}>
+            {applying && <Loader2 className="size-3.5 animate-spin" />}
+            {connected ? remotePermissions ? "Review permissions" : "Grant access" : workspace ? "Connect Google" : "Connect"}
+          </Button>}
       </div>
     </div>
   );

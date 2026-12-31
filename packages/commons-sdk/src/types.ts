@@ -1209,6 +1209,29 @@ export type MeetingSource = {
   spokenControls: boolean;
 };
 
+type MeetingConsent = { connectionId: string; confirmed: true };
+/** Future start in UTC, for example 2030-05-20T15:00:00Z. No invitations are sent. */
+type ScheduleMeeting = { action: "create"; title: string; startsAt: string; minutes: number };
+type MeetingDetails = { meetingId: string; joinUrl: string; title?: string; startsAt?: string };
+export type ZoomMeetingRequest = MeetingConsent & (
+  | ScheduleMeeting
+  | { action: "details"; meetingId: string }
+  | { action: "transcript"; meetingId: string }
+);
+export type ZoomMeetingResult<T extends ZoomMeetingRequest> =
+  T extends { action: "transcript" } ? { text: string } : MeetingDetails;
+
+export type TeamsMeetingRequest = MeetingConsent & (
+  | ScheduleMeeting
+  | { action: "details"; joinUrl: string }
+  | { action: "transcripts"; meetingId: string }
+  | { action: "transcript"; meetingId: string; transcriptId: string }
+);
+export type TeamsMeetingResult<T extends TeamsMeetingRequest> =
+  T extends { action: "transcript" } ? { text: string } :
+  T extends { action: "transcripts" } ? { transcripts: { transcriptId: string; createdAt?: string }[] } :
+  T extends ScheduleMeeting ? { eventId: string; joinUrl: string; title: string; startsAt: string } : MeetingDetails;
+
 export type GoogleMeetRoom = {
   url: string; code: string; transcription: boolean; smartNotes: boolean;
 };
@@ -1289,6 +1312,12 @@ export interface ConnectorPreview {
   meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; library?: boolean; verifiedCues?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
+  meetingChoice?: {
+    kind: "live" | "scheduled" | "past";
+    choices: { key: string; platform: string; suffix?: string; start?: string }[];
+    automatic: boolean;
+    fixed: boolean;
+  };
   meetingChat?: boolean;
   meetingShare?: { agentId: string };
   id: string;
@@ -1350,7 +1379,7 @@ export interface McpServer {
   serverId: string;
   name: string;
   description?: string;
-  connectionType: McpConnectionType | "social-x" | "social-instagram";
+  connectionType: McpConnectionType | "provider-oauth" | "social-x" | "social-instagram";
   presetId?: string | null;
   connectionConfig: Record<string, any>;
   status: "connected" | "disconnected" | "error";
@@ -2359,6 +2388,10 @@ export interface OAuthProvider {
 }
 
 export interface OAuthConnection {
+  /** Individual Workspace actions covered by the grant, including older scopes. */
+  coveredScopes?: string[];
+  /** Owner blocks, including actions covered by a wider scope. */
+  disabledScopes?: string[];
   connectionId: string;
   providerKey: string;
   providerDisplayName?: string;

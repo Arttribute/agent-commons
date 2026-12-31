@@ -38,8 +38,11 @@ function providerRuntimeConfig(providerKey: string): ProviderRuntimeConfig {
     case 'google':
     case 'google_oauth':
     case 'github':
+    case 'teams':
     case 'hubspot_mcp':
       return { pkce: true };
+    case 'zoom':
+      return { tokenClientAuth: 'basic', includeClientCredentialsOnRevoke: true };
     case 'hubspot':
       return { revokeRefreshToken: true, includeClientCredentialsOnRevoke: true };
     case 'canva':
@@ -78,6 +81,14 @@ function parseScopes(scopes?: string | string[]) {
     .filter(Boolean);
 }
 
+// A tenant may return a wider grant. Neither initial consent nor a refresh can
+// expand the actions the user selected in Agent Commons.
+function meetingGrants(provider: string, selected: string[], reported?: string | string[]) {
+  const granted = parseScopes(reported).map(s => provider === 'teams'
+    ? s.replace(/^https:\/\/graph\.microsoft\.com\//i, '') : s);
+  return selected.filter(s => granted.includes(s));
+}
+
 function extractTokenSet(providerKey: string, payload: any): ProviderTokenSet {
   if (providerKey === 'slack') {
     if (payload?.ok === false) {
@@ -108,6 +119,8 @@ function extractProviderUserIdentity(
   tokenPayload: any,
 ): ProviderUserIdentity {
   if (providerKey === 'hubspot_mcp') return hubSpotMcpIdentity(tokenPayload);
+  if (providerKey === 'teams') return { id: optionalString(userInfo?.id), name: userInfo?.displayName };
+  if (providerKey === 'zoom') return { id: optionalString(userInfo?.id), name: userInfo?.display_name };
 
   if (providerKey === 'hubspot') {
     return { id: optionalString(userInfo?.user_id ?? tokenPayload?.hub_id), email: userInfo?.user, name: userInfo?.hub_domain ?? (tokenPayload?.hub_id ? `HubSpot account ${tokenPayload.hub_id}` : undefined) };
@@ -277,6 +290,9 @@ export class OAuthFlowService {
         // Bind even a single-product grant to a verified account.
         scopes = ['openid', 'email', ...scopes];
       }
+      if (['teams', 'zoom'].includes(provider.providerKey)) {
+        scopes = [...groups.default, ...scopes];
+      }
       scopes = [...new Set(scopes)];
 
       if ((provider.providerKey === 'instagram' || (provider.providerKey === 'x' && scopes.includes('tweet.write'))) &&
@@ -307,7 +323,11 @@ export class OAuthFlowService {
       authUrl.searchParams.append('redirect_uri', params.redirectUri);
       authUrl.searchParams.append('response_type', 'code');
       authUrl.searchParams.append('state', state.stateId);
-      if (scopes.length > 0) {
+      if (provider.providerKey === 'zoom') {
+        authUrl.searchParams.set('scope', groups.default.join(' '));
+        const optional = scopes.filter(s => !groups.default.includes(s));
+        if (optional.length) authUrl.searchParams.set('optional_scope', optional.join(' '));
+      } else if (scopes.length > 0) {
         authUrl.searchParams.append(
           'scope',
           scopes.join(runtimeConfig.scopeDelimiter || ' '),
@@ -490,7 +510,12 @@ export class OAuthFlowService {
 
       // Parse scopes (handle both string and array formats)
       let grantedScopes: string[];
-      if (tokenSet.scope !== undefined) {
+      if (['zoom', 'teams'].includes(provider.providerKey)) {
+        grantedScopes = meetingGrants(provider.providerKey, stateRecord.requestedScopes, tokenSet.scope);
+        if (!grantedScopes.includes(provider.providerKey === 'zoom' ? 'user:read:user' : 'User.Read')) {
+          throw new BadRequestException('Grant access to identify the connected meeting account.');
+        }
+      } else if (tokenSet.scope !== undefined) {
         grantedScopes = parseScopes(tokenSet.scope);
       } else {
         grantedScopes = stateRecord.requestedScopes;
@@ -505,7 +530,7 @@ export class OAuthFlowService {
         throw new BadRequestException('HubSpot could not confirm access. Check your permissions and reconnect.');
       }
 
-      if (['google_workspace', 'google', 'google_oauth', 'github'].includes(provider.providerKey)
+      if (['google_workspace', 'google', 'google_oauth', 'github', 'zoom', 'teams'].includes(provider.providerKey)
         && !providerUserIdentity.id) {
         throw new BadRequestException('The account identity could not be verified. Reconnect the app.');
       }
@@ -717,7 +742,10 @@ export class OAuthFlowService {
       await this.connectionService.updateConnectionTokens(connectionId, {
         accessToken: newTokenSet.accessToken,
         accessTokenExpiresAt,
-        scopes: newTokenSet.scope === undefined ? undefined : parseScopes(newTokenSet.scope),
+        scopes: newTokenSet.scope === undefined ? undefined :
+          ['zoom', 'teams'].includes(provider.providerKey)
+            ? meetingGrants(provider.providerKey, connection.scopes, newTokenSet.scope)
+            : parseScopes(newTokenSet.scope),
         refreshToken: newTokenSet.refreshToken, // May be undefined
         idToken: newTokenSet.idToken, // May be undefined
       });

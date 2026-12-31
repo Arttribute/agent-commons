@@ -57,7 +57,7 @@ import {
 import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
-import { GoogleMeetControls } from "@/components/mcp/google-meet";
+import { directApp } from "@/components/mcp/direct-meetings";
 import { ScopePermissions } from "@/components/tools/catalog/scope-permissions";
 import { CostDashboard } from "@/components/usage/cost-dashboard";
 import { creditLabel } from "@/lib/studio-pricing";
@@ -1075,41 +1075,22 @@ export function ToolsView({
               }
             />
             <div className="mx-auto max-w-4xl space-y-4 p-5">
-              {/* Description */}
-              <Panel title="About this tool">
-                <p className="text-sm leading-6 text-muted-foreground">
-                  {selectedItem.description}
-                </p>
-                {selectedItem.tags.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {selectedItem.tags.map((tag) => (
-                      <Badge key={tag} variant="secondary" className="text-xs">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
+              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 {selectedItem.documentationUrl && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-3"
-                    onClick={() =>
-                      window.open(selectedItem.documentationUrl, "_blank")
-                    }
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Documentation
-                  </Button>
+                  <a href={selectedItem.documentationUrl} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 underline underline-offset-2">
+                    <ExternalLink className="size-3.5" />Learn more
+                  </a>
                 )}
-              </Panel>
+                {(directApp(selectedItem) || selectedItem.id === "google:meet") &&
+                  <Link className="font-medium text-foreground underline underline-offset-2"
+                    href={`/studio/agents/${encodeURIComponent(agentId)}?section=meetings`}>Open Meetings</Link>}
+              </div>
 
               {["oauth:instagram", "oauth:x"].includes(selectedItem.id) ? (
                 <SocialAccount key={agentId + selectedItem.id} agentId={agentId} provider={selectedItem.authProviderKey!} />
               ) : selectedItem.connectionMode === "oauth" && (
                 <div className="rounded-xl border border-border bg-background p-4">
-                  {selectedItem.id === "google:meet" && selectedItem.status === "connected" &&
-                    <div className="mb-4 border-b pb-4"><GoogleMeetControls key={selectedItem.oauthConnectionId} item={selectedItem} /></div>}
                   <ScopePermissions
                     key={selectedItem.id}
                     item={selectedItem}

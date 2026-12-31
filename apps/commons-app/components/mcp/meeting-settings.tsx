@@ -5,6 +5,7 @@ import { MeetingHint, MeetingSwitch, MeetingTip, MeetingLabel } from "./meeting-
 import { CalendarClock, Check, ChevronDown, LibraryBig, Loader2, Plug, Presentation, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { DirectMeetingSection } from "./direct-meetings";
 import { GoogleMeetSection } from "./google-meet";
 import { MeetingPresenter } from "./meeting-presenter";
 import { AgentMcpSection } from "./agent-mcp-section";
@@ -146,6 +147,7 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
           </div>}
       </div>
       <GoogleMeetSection />
+      <DirectMeetingSection />
       <details className="group border-t pt-2">
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm">
           <Presentation className="size-4" aria-hidden />Present a file or browser view

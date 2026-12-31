@@ -75,8 +75,11 @@ export interface ToolCatalogItem {
   authProviderKey?: string;
   oauthScopes?: string[];
   pendingScopes?: string[];
+  supportsWorkspacePermissions?: boolean;
   /** Scopes actually granted on the live OAuth connection, when one exists */
   grantedScopes?: string[];
+  disabledScopes?: string[];
+  coveredScopes?: string[];
   oauthConnectionId?: string;
   connectUrl?: string;
   mcpTemplate?: McpServerTemplate;
@@ -242,6 +245,20 @@ const googleWorkspaceSeed = [
 
 const oauthAppSeed = [
   {
+    id: "oauth:zoom", displayName: "Zoom", icon: "Video", providerKeys: ["zoom"],
+    description: "Schedule your own meetings, view details or open a transcript privately.",
+    scopes: ["meeting:write:meeting", "meeting:read:meeting", "cloud_recording:read:meeting_transcript"],
+    docs: "https://docs.agentcommons.io/docs/guides/connections#zoom-and-microsoft-teams",
+    tags: ["zoom", "meetings", "transcript", "scheduling", "oauth"],
+  },
+  {
+    id: "oauth:teams", displayName: "Microsoft Teams", icon: "Video", providerKeys: ["teams"],
+    description: "Schedule a Teams calendar event or open a transcript with your work or school account.",
+    scopes: ["Calendars.ReadWrite", "OnlineMeetings.Read", "OnlineMeetingTranscript.Read.All"],
+    docs: "https://docs.agentcommons.io/docs/guides/connections#zoom-and-microsoft-teams",
+    tags: ["microsoft", "teams", "meetings", "transcript", "scheduling", "oauth"],
+  },
+  {
     id: "oauth:instagram",
     displayName: "Instagram",
     description: "Publish a labeled photo post from this agent’s Professional account after reviewing the caption and public JPEG URL.",
@@ -316,9 +333,9 @@ const oauthAppSeed = [
 
 const meetingTemplates = [
   ["recall", "Recall.ai", "Sign in once to bring your agent to Google Meet, Zoom or Teams. Recall charges for usage.", "https://docs.recall.ai/docs/bot-overview"],
-  ["fireflies", "Fireflies", "Invite the Fireflies notetaker to Meet, Zoom or Teams, find recent meetings and read transcripts.", "https://docs.fireflies.ai/getting-started/introduction"],
-  ["otter", "Otter", "Find recent conversations and read transcripts with an Otter Enterprise API key.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
-  ["granola", "Granola", "Find meeting notes and read transcripts with a personal Business or Enterprise API key.", "https://docs.granola.ai/introduction"],
+  ["fireflies", "Fireflies", "Find meetings and read transcripts. Advanced setup also supports notetaker invitations.", "https://docs.fireflies.ai/getting-started/introduction"],
+  ["otter", "Otter", "Find Otter conversations and open transcripts privately.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
+  ["granola", "Granola", "Search your Granola notes and open available transcripts.", "https://docs.granola.ai/introduction"],
   ["tldv", "tl;dv", "Find recent meetings you participated in and read individual transcripts.", "https://doc.tldv.io/"],
 ] as const;
 
@@ -326,7 +343,7 @@ const mcpSeed = [
   {
     id: "media:higgsfield",
     displayName: "Higgsfield",
-    description: "Create an image or short video from a prompt. Check the price and approve each generation using your Higgsfield API balance.",
+    description: "Check available media and models. Advanced setup supports image and video generation with cost approval.",
     docs: "https://docs.higgsfield.ai/docs/quickstart",
     tags: ["media", "video", "image", "higgsfield", "muse"],
     icon: "Image",
@@ -378,7 +395,7 @@ const mcpSeed = [
   {
     id: "mcp:linear",
     displayName: "Linear",
-    description: "Work with issues, projects and teams through Linear’s official MCP server. Use a separate key with the least access this agent needs.",
+    description: "Connect your Linear account to look up issues, projects and teams.",
     icon: "ListChecks",
     tags: ["issues", "projects", "teams", "mcp"],
     docs: "https://linear.app/docs/mcp",
@@ -432,6 +449,7 @@ export function buildToolCatalog(params: {
   const googleItems = googleWorkspaceSeed.map((item) => {
     const accountStatus = oauthStatus(providers, connections, GOOGLE_PROVIDER_ALIASES);
     const grants = grantedScopesFor(connections, GOOGLE_PROVIDER_ALIASES);
+    const account = oauthConnectionFor(connections, GOOGLE_PROVIDER_ALIASES);
     const legacyScopes: Record<string, string[]> = {
       "google:drive": ["drive.readonly", "drive"],
       "google:calendar": ["calendar.events", "calendar.events.readonly", "calendar.readonly", "calendar"],
@@ -444,9 +462,9 @@ export function buildToolCatalog(params: {
     const pendingScopes = item.scopes.filter((scope) => googleProvider?.pendingScopes?.includes(scope));
     const available = item.scopes.filter((scope) => !googleProvider?.pendingScopes?.includes(scope));
     const waiting = pendingScopes.length > 0 && !available.length;
-    const connectUrl = !available.length ? undefined : `/oauth/connect?provider=${encodeURIComponent(
+    const connectUrl = accountStatus === "needs_configuration" ? undefined : `/oauth/connect?provider=${encodeURIComponent(
       googleProviderKey,
-    )}&scopes=${encodeURIComponent(available.join(" "))}&label=${encodeURIComponent(
+    )}&scopes=${encodeURIComponent(available.length ? available.join(" ") : "openid email")}&label=${encodeURIComponent(
       item.displayName,
     )}&returnUrl=${encodeURIComponent("/studio/tools")}`;
 
@@ -466,17 +484,21 @@ export function buildToolCatalog(params: {
       categoryLabel: "Google Workspace",
       connectionMode: "oauth" as const,
       status,
-      statusLabel: waiting ? "Awaiting Google verification" : statusLabel(status),
-      actionLabel: waiting ? "View permissions" : actionLabel(status, "oauth"),
+      statusLabel: waiting ? account ? "Google linked" : "Google review" : statusLabel(status),
+      actionLabel: waiting ? account ? "Manage access" : "Connect Google" : actionLabel(status, "oauth"),
       icon: item.icon,
       tags: [...item.tags],
       pendingScopes,
+      // During a rolling release the site can precede the permissions API.
+      supportsWorkspacePermissions: googleProvider?.supportsWorkspacePermissions === true,
       verified: Boolean(googleProvider?.isActive) && !waiting,
       sourceLabel: "Google Workspace",
       documentationUrl: item.docs,
       authProviderKey: googleProviderKey,
       oauthScopes: [...item.scopes],
       grantedScopes: grants,
+      coveredScopes: account?.coveredScopes,
+      disabledScopes: account?.disabledScopes,
       oauthConnectionId: oauthConnectionFor(
         connections,
         GOOGLE_PROVIDER_ALIASES,
@@ -496,6 +518,8 @@ export function buildToolCatalog(params: {
       setupVia ? "Use HubSpot MCP" :
       item.id === "oauth:instagram" ? "Instagram publishing unavailable" :
       item.id === "oauth:x" ? "X publishing off" :
+      item.id === "oauth:zoom" ? "Zoom access pending" :
+      item.id === "oauth:teams" ? "Microsoft setup pending" :
       item.id === "oauth:canva" ? "Canva access pending" : "Provider unavailable";
     const providerKey =
       findProvider(providers, [...item.providerKeys])?.providerKey ??
@@ -537,7 +561,7 @@ export function buildToolCatalog(params: {
       grantedScopes: social ? [] : grantedScopesFor(connections, [...item.providerKeys]),
       oauthConnectionId: social ? undefined : oauthConnectionFor(connections, [...item.providerKeys])
         ?.connectionId,
-      connectUrl: social || unavailable ? undefined : connectUrl,
+      connectUrl: social || unavailable || ["oauth:zoom", "oauth:teams"].includes(item.id) ? undefined : connectUrl,
       tools: social ? [] : itemTools,
     };
   });
@@ -553,7 +577,7 @@ export function buildToolCatalog(params: {
       displayName: item.displayName,
       description: item.description,
       category: "mcp_api" as const,
-      categoryLabel: item.template.connectionType === "higgsfield-api" ? "Media" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
+      categoryLabel: item.id === "mcp:linear" ? "Work apps" : item.template.connectionType === "higgsfield-api" ? "Media" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
       connectionMode: "mcp" as const,
       status,
       statusLabel: statusLabel(status),
@@ -561,7 +585,7 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       verified: true,
-      sourceLabel: item.template.connectionType === "higgsfield-api" ? "Higgsfield API" : item.template.connectionType === "meeting-api" ? "Meeting API" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
+      sourceLabel: item.id === "mcp:linear" || item.template.connectionType === "higgsfield-api" ? "Account" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
       documentationUrl: item.docs,
       mcpTemplate: item.template,
     };

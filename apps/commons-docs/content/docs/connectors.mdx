@@ -46,8 +46,10 @@ your own approval handler against cross-site requests.
 | `GET /v1/oauth/connections/:id/test` | `oauth.test(id)` |
 | `DELETE /v1/oauth/connections/:id` | `oauth.revoke(id)` |
 | `GET /v1/connected-apps` | `connectedApps.list()` |
+| `GET /v1/oauth/workspace-permissions` | `oauth.workspacePermissions()` |
+| `PUT /v1/oauth/workspace-permissions` | `oauth.setWorkspacePermission(scope, enabled)` |
 
-Look up the active provider and its `scopeGroups`. Show only available options.
+Look up the active provider and its `scopeGroups`. Label pending choices.
 Omit `pendingScopes` from new Workspace grants. Disable actions that need
 those scopes, even on existing connections. Send a specific scope list
 after the user chooses. For example, this function starts GitHub profile consent.
@@ -84,6 +86,31 @@ See [HubSpot setup and removal](/docs/guides/hubspot) for an example.
 Workspace results can only be requested through private agent reviews.
 Use the [social routes](#social-accounts) for publishing consent.
 
+### Save Workspace choices
+
+Use the owner's session. `GET /v1/oauth/workspace-permissions` returns
+`{ choices }` keyed by full scope URL. `PUT` accepts one `{ scope, enabled }`
+and echoes it after saving. Omit owner and agent IDs. A saved choice persists
+across reconnects. False blocks the action across this owner’s agents and
+overrides a broad grant. True still requires consent, availability and a
+private owner review. These endpoints do not issue credentials.
+
+```ts
+const scope = "https://www.googleapis.com/auth/gmail.send";
+await owner.oauth.setWorkspacePermission(scope, false);
+const { choices } = await owner.oauth.workspacePermissions();
+const account = await owner.oauth.connect({
+  providerKey: "google_workspace", scopes: ["openid", "email"],
+});
+// Open account.authorizationUrl only for the owner who chose to connect.
+```
+
+For identity-only sign-in while verification is pending, use the example above.
+Ask for additional available scopes only after explicit selection. Connections
+report Google’s `scopes`, individual `coveredScopes` and local `disabledScopes`.
+For each action check its exact scope against the latter two lists and exclude
+`pendingScopes`. Recheck after consent. Never infer access from a saved preference.
+
 ## Action permissions
 
 | Method and path | SDK |
@@ -99,6 +126,40 @@ action. For MCP use the `mcpToolId` from the server’s tool list. Set
 `approvalMode` explicitly to `never`, `request` or `automatic`. Automatic
 allows execution without an owner decision. Workspace and social publishing
 allow only Never and Request. The account must also have the necessary scopes.
+
+## Provider sign-in for an agent
+
+Use the hosted sign-in for `linear`, `otter`, `tldv`, `fireflies`, `granola`
+and `higgsfield`. Send the owner to the Agent Commons page in a browser.
+The server handles OAuth with PKCE, encrypted credentials and access to
+the provider's hosted MCP service. No token belongs in a chat or setup URL.
+
+```ts
+const setup = owner.connectedApps.setupUrl(agentId, "linear");
+// Open setup in the owner's browser. Resume after the owner connects.
+const { servers } = await owner.mcp.listServers(agentId, "agent");
+const account = servers.find(s => s.presetId === "mcp:linear" &&
+  s.connectionType === "provider-oauth" && s.status === "connected");
+if (!account) throw new Error("Connect Linear first");
+const { tools } = await owner.mcp.listTools(account.serverId);
+const read = tools.find(t => t.toolName === "ac_private_linear_list_issues" &&
+  t.isActive && t.approvalMode === "request");
+if (!read) throw new Error("Check available actions and permissions");
+const pending = await owner.connectedApps.prepareRead(agentId, read.mcpToolId, { limit: 5 });
+const preview = await owner.reviews.preview(pending.connectorReviewId);
+// Render preview.account, preview.title and preview.args in a private view.
+// Pass the owner's explicit "approve" or "reject" decision.
+const outcome = await owner.reviews.decide(preview.id, decision);
+```
+
+Pass `"staging"` as the third argument to `setupUrl` for a staging agent.
+Use the discovered `inputSchema` and `mcpToolId`. Availability depends on
+the workspace. `POST /v1/connected-apps/account-reviews` takes
+`{ agentId, actionId, args }` and returns `connectorReviewId`. Only selected
+reads are enabled. Keep results in the owner's private view. For paid
+Higgsfield generation or a Fireflies invitation, use the separate manual
+connection below. Removing the connection deletes its local grant.
+Revoke access at the provider as well.
 
 ## MCP and channel setup
 
@@ -120,7 +181,7 @@ export async function addUpdates(owner: CommonsClient, agentId: string, url: str
 }
 ```
 
-For other services use `owner.mcp.addPreset(agentId, preset)`. For Linear
+For manual setup use `owner.mcp.addPreset(agentId, preset)`. For Linear
 pass `{ id: "linear", apiKey }`. For HubSpot pass
 `{ id: "hubspot-mcp", connectionId }`. Public documentation presets need
 only `id`, one of `deepwiki`, `microsoft-learn`, `aws-knowledge` or
@@ -219,6 +280,56 @@ Do not request pending scopes. Creation and history stay gated while
 is pending. Check Meet before retrying an uncertain change. Agent credentials
 cannot access these controls.
 
+## Direct Zoom and Microsoft Teams controls
+
+Use `POST /v1/connected-apps/zoom` or `POST /v1/connected-apps/teams` with
+an authenticated owner, never an agent credential. Check provider availability
+before offering [account setup](/docs/guides/connections#zoom-and-microsoft-teams).
+Zoom is limited to internal testing while publisher access is pending.
+Teams depends on a registered Microsoft Entra client and delegated consent.
+These routes call Zoom REST and Microsoft Graph directly. They do not send a
+participant into a call. Use [live meeting actions](#meeting-actions) separately.
+
+Every JSON body needs `connectionId` from the owner’s matching OAuth connection,
+`confirmed: true` after a deliberate choice, and `action`. The SDK uses
+`owner.meetings.zoom(input)` and `owner.meetings.teams(input)`. Only send
+the fields for the selected action. Keep request and response data out of
+URLs, logs, agent context and persistent chat history.
+
+| Provider and action | Additional fields | Result | Delegated permission |
+| --- | --- | --- | --- |
+| Zoom `create` | `title`, `startsAt`, `minutes` | Meeting ID and private join URL | `meeting:write:meeting` |
+| Zoom `details` | `meetingId` as 9–11 digits | Hosted meeting details and join URL | `meeting:read:meeting` |
+| Zoom `transcript` | `meetingId` | Latest available WebVTT `text` for the selected ID | `cloud_recording:read:meeting_transcript` |
+| Teams `create` | `title`, `startsAt`, `minutes` | Calendar `eventId` and private `joinUrl` | `Calendars.ReadWrite` |
+| Teams `details` | `joinUrl` | Online `meetingId` and details | `OnlineMeetings.Read` |
+| Teams `transcripts` | `meetingId` | `transcripts` with `transcriptId` and creation times | `OnlineMeetingTranscript.Read.All` |
+| Teams `transcript` | `meetingId`, `transcriptId` | WebVTT `text` | `OnlineMeetingTranscript.Read.All` |
+
+```typescript
+// The owner chooses to schedule an empty meeting. start is a future Date.
+const scheduled = await owner.meetings.zoom({
+  action: "create", connectionId: zoomConnectionId, confirmed: true,
+  title: "Project review", startsAt: start.toISOString(), minutes: 30,
+});
+
+// A separate owner action looks up one existing Teams event.
+const call = await owner.meetings.teams({
+  action: "details", connectionId: teamsConnectionId, confirmed: true,
+  joinUrl: privateTeamsLink,
+});
+```
+
+Use UTC ISO timestamps ending in `Z`, a title of 1–160 characters and a
+duration of 1–1,440 minutes. No attendees are added. Treat join links like
+passwords. Never automatically retry creation after a timeout. Check the
+provider calendar first. A missing grant or unavailable file can return 403.
+Transcripts must already exist and fit within 2 MB. Teams lists the first
+provider page. [Graph transcripts](https://learn.microsoft.com/en-us/graph/api/onlinemeeting-list-transcripts?view=graph-rest-1.0)
+require eligible calendar-backed meetings. The online meeting ID is distinct
+from the calendar event ID. [Zoom REST](https://developers.zoom.us/docs/api/meetings/)
+uses the latest instance for recurring numeric IDs.
+
 ## Meeting actions
 
 Use the signed-in owner client from above. These connections use the private
@@ -276,9 +387,24 @@ with the same current owner is eligible. Removing that source blocks reuse.
 
 Recall regions are `us-east-1`, `us-west-2`, `eu-central-1` and `ap-northeast-1`.
 Each action name starts with `agc_`, the provider ID and an underscore.
-Use `recent` with empty arguments, `transcript` with `{ meetingId, offset? }`,
-`join` with empty arguments for Recall or Fireflies and `leave` or `cancel` with
-`{ meetingId }` for Recall. The meeting ID for Recall is the bot ID.
+Use `recent` and `join` with empty arguments. For manual transcript
+connections other than Recall, pass `{ meetingId, offset? }` for `transcript`.
+
+### Select a meeting automatically
+
+For Recall, omit `meetingId` when preparing `leave`, `cancel`, `present`,
+`stop`, `chat` and `transcript`. Pass `{ text }` for chat and optionally
+`{ offset }` for a transcript. Read `preview.meetingChoice`. Display the
+platform, start time and optional room suffix for this agent's eligible calls.
+Only preselect the sole entry if `automatic` is true. With several options,
+ask the owner to select one. With no options, refresh the preview or decline.
+Always ask for confirmation before executing.
+
+Send the selected `key` with `owner.meetings.approveChoice(preview.id, key)`,
+or `{ action: "approve", meeting: { choice: key } }` on the review endpoint.
+The server rechecks eligibility. Never reuse a key in another review.
+For legacy requests that specified an ID (`fixed: true`), omit the choice
+and use the usual decision. Reject with `owner.reviews.decide(id, "reject")`.
 
 Only `request` and `never` are supported. Reviews expire after ten minutes
 and can be consumed once. Keep meeting titles, links, bot IDs, transcripts
@@ -309,8 +435,7 @@ in the lobby. Paid users still have provider limits and a one-hour live
 voice recording cap. The provider controls final departure.
 
 For Recall, pass `joinAt` as a UTC ISO timestamp over ten minutes in the
-future in `approveInvite`. Omit it to join now. Use `result.botId` with
-`agc_recall_cancel` for a scheduled invitation or `agc_recall_leave` after
+future in `approveInvite`. Omit it to join now. Prepare `agc_recall_cancel` for a scheduled invitation or `agc_recall_leave` after
 the call starts. Cancellation needs its own review and leaves Calendar unchanged.
 
 Where Calendar creation is available, a qualifying event preview includes
@@ -361,13 +486,11 @@ a separate affirmative decision. Never derive consent from an agent request.
 Live voice uses Recall’s saved OpenAI credential and an isolated session.
 No other modes send audio to OpenAI through this integration.
 
-For Chat or Live voice, use the current connection’s active bot ID. The
-`agc_recall_chat` action accepts `{ meetingId, text }` with one line of
-plain text up to 360 characters. Avoid links and markup. Call
-`owner.meetings.prepare(agentId, chatActionId, { meetingId, text })`, show
-the exact text and bot ID from `owner.reviews.preview`, then call
-`owner.reviews.decide` with the owner’s decision. All participants are the
-audience. Never auto-retry a send.
+For Chat or Live voice, prepare `agc_recall_chat` with
+`owner.meetings.prepare(agentId, chatActionId, { text })`. Use one line of
+plain text up to 360 characters. Avoid links and markup. Show the exact
+text and meeting, then follow the meeting selection steps above.
+All participants are the audience. Never auto-retry a send.
 
 ### Meeting presentations
 
@@ -474,20 +597,22 @@ invitation allows immediate spoken follow-ups. It grants no file access.
 #### Manual sharing
 
 Refresh an existing Recall server’s actions. List its tools and locate
-`agc_recall_present` and `agc_recall_stop`. Both use `{ meetingId: botId }`
-and require separate owner reviews. The server checks bot ownership and
+`agc_recall_present` and `agc_recall_stop`. Both require separate owner reviews. The server checks bot ownership and
 admission before sharing. The model cannot provide pixels or consent.
 
 ```ts
-const pendingShare = await owner.meetings.prepare(agentId, presentActionId, { meetingId: botId });
+const pendingShare = await owner.meetings.prepare(agentId, presentActionId);
 const previewShare = await owner.reviews.preview(pendingShare.connectorReviewId);
 if (previewShare.meetingShare?.agentId !== agentId) throw new Error("Check the target");
+const targets = previewShare.meetingChoice;
+if (!targets?.choices.length) throw new Error("Refresh after admission");
+const choice = targets.automatic ? targets.choices[0].key : await pickMeeting(targets.choices);
 // Display the target and decoded frame privately. Continue only on explicit approval.
-await owner.meetings.approvePresentation(previewShare.id, { jpeg, shareConsent: true });
+await owner.meetings.approvePresentation(previewShare.id, { choice, jpeg, shareConsent: true });
 ```
 
 The decision body for `POST /v1/connected-apps/reviews/:id` is
-`{ action: "approve", meeting: { jpeg, shareConsent: true } }`. Submit
+`{ action: "approve", meeting: { choice, jpeg, shareConsent: true } }`. Submit
 one standard base64 JPEG without a data prefix, up to 1,700,000 characters
 and 1920 × 1080 pixels. The API strips metadata and fits the image into
 1600 × 900 before requesting a [Recall screenshare](https://docs.recall.ai/reference/bot_output_screenshare_create).

@@ -39,12 +39,13 @@ function MeetAccount() {
   }, []);
   if (item === undefined) return <Loader2 aria-label="Checking Meet access" className="size-4 animate-spin" />;
   return <div className="space-y-2 py-2 text-xs">
+    <p className="text-muted-foreground">Use Join or schedule for a live agent, voice or presentations.</p>
     {item?.status === "connected" && <GoogleMeetControls item={item} />}
     <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
       <a className="underline underline-offset-2" href={manage}>
         {item?.status === "connected" ? "Manage permissions" : "Connect Google Meet"}
       </a>
-      {item?.status !== "connected" && <span>Room settings without a bot</span>}
+      {item?.status !== "connected" && <span>Room settings only</span>}
       {!!item?.pendingScopes?.length && <span>New rooms and past calls await verification.</span>}
     </div>
   </div>;
@@ -54,7 +55,7 @@ function MeetAccount() {
 // provider responses out of URLs, browser persistence, chat and tool results.
 export function GoogleMeetControls({ item }: { item: ToolCatalogItem }) {
   const has = (key: string) => item.oauthConnectionId && item.grantedScopes?.includes(prefix + key)
-    && !item.pendingScopes?.includes(prefix + key);
+    && !item.pendingScopes?.includes(prefix + key) && !item.disabledScopes?.includes(prefix + key);
   const [meeting, setMeeting] = useState("");
   const [room, setRoom] = useState<Room>();
   const [draft, setDraft] = useState<Settings>({ transcription: false, smartNotes: false });
@@ -94,7 +95,9 @@ export function GoogleMeetControls({ item }: { item: ToolCatalogItem }) {
         }),
       });
       if (!response.ok) {
-        setError(response.status === 403 ? "Check your host access, permissions and Workspace plan." :
+        const failure = await response.json().catch(() => null);
+        setError(failure?.code === "MEET_FEATURE_UNAVAILABLE" ? "Google hasn’t enabled this setting for your account. Check your Workspace plan or ask your administrator." :
+          response.status === 403 ? "Check your host access, permissions and Workspace plan." :
           "Couldn’t confirm this request. Check Meet and your permissions before retrying.");
         return;
       }

@@ -47,11 +47,11 @@ const actions = {
   recent: 'List recent meetings. Only the owner can open the list of titles, dates and IDs.',
   transcript: 'Read one transcript privately by meeting ID. Ask for the ID, never a link or passcode.',
   join: 'Ask the owner to invite a visible AI notetaker to Google Meet, Zoom or Microsoft Teams now or at a future time chosen in review. The owner enters the link and can allow the confirmed host to request files authorized in Library or queue specific slides during approval. Timed shows and signed spoken cues work after leaving the app. Never ask for links or passwords in chat. Do not retry.',
-  chat: 'Propose one short plain-text message to everyone in a live Recall meeting. Requires the bot ID, a Chat or Live voice invite and owner approval. Never include a meeting link, private notes or credentials. Do not retry.',
-  present: 'Ask the owner to approve a single visible slide, sheet or agent browser snapshot for everyone in this active Recall meeting. Use only a bot ID. Never include files, links, screenshots or approval in arguments.',
-  stop: 'Ask to stop sharing the presentation in this Recall meeting by bot ID.',
-  cancel: 'Cancel a future Recall invitation by bot ID. Only for this agent’s scheduled bot. Does not change the calendar or remove past recordings.',
-  leave: 'Remove this agent’s Recall.ai notetaker from a call by bot ID.',
+  chat: 'Propose one short plain-text message to everyone in a live Recall meeting. Requires a Chat or Live voice invite and owner approval. Never include a meeting link, private notes or credentials. Do not retry.',
+  present: 'Ask the owner to approve a single visible slide, sheet or agent browser snapshot for everyone in this active Recall meeting. Never include files, links, screenshots or approval in arguments.',
+  stop: 'Ask to stop sharing the presentation in this Recall meeting.',
+  cancel: 'Cancel a future Recall invitation. Only for this agent’s scheduled bot. Does not change the calendar or remove past recordings.',
+  leave: 'Remove this agent’s Recall.ai notetaker from a call.',
 };
 
 export function meetingTools(provider: MeetingProvider) {
@@ -61,22 +61,26 @@ export function meetingTools(provider: MeetingProvider) {
   return keys.map(action => {
     const needsId = action === 'present' || action === 'stop' || action === 'transcript' || action === 'leave' || action === 'chat' || action === 'cancel';
     const properties: Record<string, unknown> = {};
-    if (needsId) properties.meetingId = { type: 'string', description: provider === 'recall' ? 'Bot ID' : 'Meeting, conversation or note ID' };
+    if (needsId) properties.meetingId = { type: 'string', description: provider === 'recall' ? 'Optional. Omit to select this agent’s meeting privately.' : 'Meeting, conversation or note ID' };
     if (action === 'chat') properties.text = { type: 'string', minLength: 1, maxLength: 360, description: 'One line for the whole meeting' };
     if (action === 'transcript') properties.offset = { type: 'integer', minimum: 0, description: 'Character offset for the next section' };
     return {
       name: `agc_${provider}_${action}`,
-      description: `${meetingProviders[provider]} — ${actions[action]}`,
-      inputSchema: { type: 'object' as const, additionalProperties: false, properties, required: action === 'chat' ? ['meetingId', 'text'] : needsId ? ['meetingId'] : [] },
+      description: `${meetingProviders[provider]} — ${actions[action]}` +
+        (needsId && provider === 'recall' ? ' Omit meetingId. Agent Commons finds this agent’s calls. Never ask for an ID.' : ''),
+      inputSchema: { type: 'object' as const, additionalProperties: false, properties, required: action === 'chat' ? ['text'] : needsId && provider !== 'recall' ? ['meetingId'] : [] },
     };
   });
 }
 
-export function meetingAction(provider: MeetingProvider, name: string, args: Record<string, unknown>) {
+export const selectRecallMeeting = (name: string) => /^agc_recall_(present|stop|chat|leave|cancel|transcript)$/.test(name);
+
+export function meetingAction(provider: MeetingProvider, name: string, args: Record<string, unknown>, review = false) {
   const tool = meetingTools(provider).find(t => t.name === name);
   if (!tool || !args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
-      (tool.inputSchema.required.length && (typeof args.meetingId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(args.meetingId))) ||
+      (Object.hasOwn(tool.inputSchema.properties, 'meetingId') &&
+       !(review && provider === 'recall' && args.meetingId === undefined) && (typeof args.meetingId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(args.meetingId))) ||
       (name === 'agc_recall_chat' && (typeof args.text !== 'string' || !args.text.trim() || args.text.length > 360 ||
         /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|https?:\/\/|(?:meet\.google|teams\.microsoft|teams\.live)\.com|zoom\.(?:us|com)\//iu.test(args.text))) ||
       (args.offset !== undefined && (typeof args.offset !== 'number' || !Number.isSafeInteger(args.offset) || args.offset < 0 || args.offset > 8_000_000))) {

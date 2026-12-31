@@ -40,6 +40,28 @@ describe('Agent action reviews', () => {
     expect(propose).toHaveBeenCalledWith('alice', 'agent', join, {});
   });
 
+  it('keeps bot IDs out of the preview, then refuses to switch calls under an approval', async () => {
+    const { service, execute, encryption } = setup();
+    const tool = { toolName: 'agc_recall_present', approvalMode: 'request', mcpToolId: 'present', serverId: 'server', inputSchema: {} };
+    const args = { agentId: 'agent', serverId: 'server', name: tool.toolName, args: {}, schema: {} };
+    encryption.decrypt = () => JSON.stringify(args);
+    execute.mockResolvedValue([{ review_id: 'test', mcp_tool_id: 'present', payload: {} }]);
+    const invokeTool = jest.fn().mockResolvedValue({ message: 'sent' });
+    const meetingChoices = jest.fn().mockResolvedValue({ targets: [{ id: 'hidden', key: 'first', platform: 'Teams' }], more: false });
+    (service as any).mcp = { getToolsByOwner: async () => [tool], meetingPreview: async () => ({ meetingShare: { agentId: 'agent' } }),
+      meetingChoices, invokeTool };
+    const preview = await service.review('alice', 'test', 'preview');
+    expect(preview).toMatchObject({ meetingChoice: { automatic: true, choices: [{ key: 'first', platform: 'Teams' }] } });
+    expect(JSON.stringify(preview)).not.toContain('hidden');
+    const frame = { jpeg: 'synthetic', shareConsent: true };
+    await expect(service.review('alice', 'test', 'approve', frame)).rejects.toThrow();
+    meetingChoices.mockResolvedValueOnce({ targets: [{ id: 'replaced', key: 'other' }] });
+    await expect(service.review('alice', 'test', 'approve', { ...frame, choice: 'first' })).rejects.toThrow();
+    expect(invokeTool).not.toHaveBeenCalled();
+    await service.review('alice', 'test', 'approve', { ...frame, choice: 'first' });
+    expect(invokeTool).toHaveBeenCalledWith(expect.objectContaining({ args: { meetingId: 'hidden' }, meeting: frame }));
+  });
+
   it('loads and resets defaults only after checking the agent owner', async () => {
     const { service, execute } = setup();
     const prefs = { mode: 'chat', voice: 'marin', role: 'facilitator', background: '#121212', showAvatar: true, inviteOnCreate: true };

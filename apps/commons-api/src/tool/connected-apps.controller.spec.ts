@@ -13,6 +13,12 @@ describe('connected apps preserve account and permission boundaries', () => {
     return { controller: new ConnectedAppsController(tools as any, providers as any, connections as any, invocation as any, mcp as any, {} as any, {} as any), tools, connections, invocation, mcp, providers };
   };
   const request = { principal: { principalId: 'alice', principalType: 'user' }, headers: { 'x-initiator': 'bob' } } as any;
+  it('rejects agent principals for owner-only meeting endpoints', async () => {
+    const { controller } = setup();
+    const req = { headers: { 'x-initiator': 'alice' }, principal: { principalType: 'agent', principalId: 'bot' } } as any;
+    expect(() => controller.zoom(req, { confirmed: true })).toThrow(/Sign in/);
+    expect(() => controller.teams(req, { confirmed: true })).toThrow(/Sign in/);
+  });
   it('keeps Workspace results out of direct model calls even with a confirmation flag', async () => {
     const { controller, providers, tools, invocation } = setup();
     providers.listProviders.mockResolvedValue([{ providerKey: 'google_workspace', displayName: 'Google', scopes: { default: [] } }]);

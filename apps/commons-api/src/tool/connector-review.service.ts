@@ -1,3 +1,5 @@
+import { signedAction } from '~/mcp/provider-actions';
+import { selectRecallMeeting } from '~/mcp/meeting-tools';
 import { reservedHiggsfield } from '~/mcp/higgsfield';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -61,7 +63,7 @@ export class ConnectorReviewService {
     if (!isPlatformConnector(tool) || !spec?.oauthProviderKey) throw new ForbiddenException();
     assertWorkspaceActionAvailable(spec.oauthProviderKey, spec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
-    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) {
+    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes, connection.disabledScopes)) {
       throw new ForbiddenException('Connect the account and grant this permission first.');
     }
     const { confirmed, _commonsConfirmed, _commonsConnectionId, ...inputs } = args;
@@ -138,6 +140,10 @@ export class ConnectorReviewService {
 
   proposeMeeting(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
     return this.proposePrivate(ownerId, agentId, actionId, args, reservedMeetingName);
+  }
+
+  proposeAccountRead(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
+    return this.proposePrivate(ownerId, agentId, actionId, args, signedAction);
   }
 
   proposeHiggsfield(ownerId: string, agentId: string, actionId: string, args: Record<string, unknown>) {
@@ -234,6 +240,25 @@ export class ConnectorReviewService {
       }
       if (reservedMeetingName(name)) {
         const preview = await this.mcp.meetingPreview(serverId, agentId, ownerId, name, args);
+        if (selectRecallMeeting(name) && (select || args.meetingId === undefined)) {
+          const { targets, more } = await this.mcp.meetingChoices(serverId, agentId, ownerId, name, id);
+          const { meetingId, ...fields } = args;
+          const eligible = targets.filter(t => meetingId === undefined || t.id === meetingId);
+          if (select) {
+            const choices = eligible.map(({ id: _private, ...option }) => option);
+            return { id, ...preview, args: fields, expiresAt: row.expires_at, meetingChoice: {
+              choices, kind: name === 'agc_recall_cancel' ? 'scheduled' : name === 'agc_recall_transcript' ? 'past' : 'live',
+              automatic: choices.length === 1 && (!more || meetingId !== undefined), fixed: meetingId !== undefined,
+            } };
+          }
+          // Do not guess again when the set of calls changes while the owner is reviewing.
+          if (!meeting || typeof meeting !== 'object' || Array.isArray(meeting)) throw new BadRequestException('Choose a meeting first.');
+          const { choice, ...details } = meeting as Record<string, unknown>;
+          const chosen = eligible.find(t => t.key === choice);
+          if (!chosen) throw new BadRequestException('Meeting unavailable. Review again.');
+          args.meetingId = chosen.id;
+          meeting = Object.keys(details).length ? details : undefined;
+        }
         if (select) {
           const preferences = preview.meeting?.provider === 'recall' ? await this.savedPreferences(ownerId, agentId) : undefined;
           return { id, ...preview, args, expiresAt: row.expires_at,
@@ -247,7 +272,8 @@ export class ConnectorReviewService {
       }
       if (select) {
         const origin = await this.mcp.reviewDestination(serverId, agentId);
-        return { id, title: stored.social ? 'Publish a public post' : name,
+        const label = signedAction(name) ? name.replace(/^ac_private_[a-z]+_/, '').replaceAll('_', ' ').replace(/^./, (s: string) => s.toUpperCase()) : name;
+        return { id, title: stored.social ? 'Publish a public post' : label,
           account: `${current.serverName} · ${origin}`,
           args: stored.social ? socialDraft(stored.social, args) : args, expiresAt: row.expires_at };
       }
@@ -270,7 +296,7 @@ export class ConnectorReviewService {
     assertWorkspaceActionAvailable(tool.apiSpec.oauthProviderKey, tool.apiSpec.oauthScopes);
     const connection = await this.connections.getConnectionByOwner(ownerId, tool.apiSpec.oauthProviderKey, 'user');
     if (connection?.status !== 'active' || connection.connectionId !== row.connection_id ||
-        !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes)) {
+        !hasToolScopes(connection.scopes, tool.apiSpec.oauthScopes, connection.disabledScopes)) {
       throw new ForbiddenException('The connected account or its permissions changed.');
     }
     const plan = calendar && tool.apiSpec.oauthProviderKey === 'google_workspace' && (select || meeting !== undefined)

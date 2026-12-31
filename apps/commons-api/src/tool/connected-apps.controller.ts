@@ -1,3 +1,4 @@
+import { directMeeting } from './direct-meetings';
 import { googleMeet } from './google-meet';
 import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 import { ConnectorReviewService } from './connector-review.service';
@@ -28,6 +29,13 @@ export class ConnectedAppsController {
     const id = resolveCallerId(req);
     if (!id || (req as any).principal?.principalType === 'agent') throw new UnauthorizedException('Sign in to connect your apps.');
     return id;
+  }
+
+  @Post('account-reviews')
+  @Header('Cache-Control', 'private, no-store')
+  accountReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {
+    return this.reviews.proposeAccountRead(this.caller(req), agentId, actionId, args ?? {});
   }
 
   @Post('higgsfield-reviews')
@@ -66,6 +74,18 @@ export class ConnectedAppsController {
     return this.reviews.saveMeetingSettings(this.caller(req), agentId, body);
   }
 
+  @Post('zoom')
+  @Header('Cache-Control', 'private, no-store')
+  zoom(@Req() req: Request, @Body() body: unknown) {
+    return directMeeting(this.tokens, this.caller(req), 'zoom', body);
+  }
+
+  @Post('teams')
+  @Header('Cache-Control', 'private, no-store')
+  teams(@Req() req: Request, @Body() body: unknown) {
+    return directMeeting(this.tokens, this.caller(req), 'teams', body);
+  }
+
   @Post('google-meet')
   @Header('Cache-Control', 'private, no-store')
   meet(@Req() req: Request, @Body() body: unknown) {
@@ -84,11 +104,13 @@ export class ConnectedAppsController {
   }
 
   @Get('reviews/:id')
+  @Header('Cache-Control', 'private, no-store')
   preview(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
     return this.reviews.review(this.caller(req), id, 'preview');
   }
 
   @Post('reviews/:id')
+  @Header('Cache-Control', 'private, no-store')
   decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown, @Body('approvedUsd') approvedUsd?: unknown) {
     if (action !== 'approve' && action !== 'reject') throw new BadRequestException('Choose approve or reject.');
     const caller = this.caller(req);
@@ -100,7 +122,7 @@ export class ConnectedAppsController {
   async catalog(@Req() req: Request, @Query('discover') discover?: string) {
     const ownerId = this.caller(req);
     const [tools, providers] = await Promise.all([this.tools.getAllTools({ ownerType: 'platform', visibility: 'platform' }), this.providers.listProviders()]);
-    const apps = await Promise.all(providers.filter((p) => !requiresPrivateReview(p.providerKey)).map(async (provider) => {
+    const apps = await Promise.all(providers.filter((p) => !requiresPrivateReview(p.providerKey) && !['zoom', 'teams'].includes(p.providerKey)).map(async (provider) => {
       const connection = await this.connections.getConnectionByOwner(ownerId, provider.providerKey, 'user');
       const appTools = tools.filter((tool) => tool.apiSpec?.authType === 'oauth2' && tool.apiSpec.oauthProviderKey === provider.providerKey);
       const scopes = [...new Set([...((provider.scopes as any)?.default ?? []), ...appTools.flatMap((tool) => tool.apiSpec?.oauthScopes ?? [])])];
@@ -109,7 +131,7 @@ export class ConnectedAppsController {
         const remote = connection?.status === 'active' && discover === '1' ? await this.mcp.list(ownerId, 'hubspot_mcp', connection.connectionId).catch(() => { error = 'Unable to discover HubSpot actions. Check the account connection.'; return []; }) : [];
         return { id: 'oauth:hubspot_mcp', providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes: [], error, tools: remote.slice(0, 90).map((tool) => ({ name: `hubspot_mcp__${tool.name}`, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true, schema: { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } } })) };
       }
-      return { id: `oauth:${provider.providerKey}`, providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes, tools: connection?.status === 'active' ? appTools.filter((tool) => hasToolScopes(connection.scopes, tool.apiSpec?.oauthScopes)).map((tool) => ({ schema: tool.schema, readOnly: !needsReview(tool.apiSpec!), name: tool.name })) : [] };
+      return { id: `oauth:${provider.providerKey}`, providerKey: provider.providerKey, name: provider.displayName, connected: connection?.status === 'active', connectionId: connection?.connectionId, accountName: connection?.providerUserEmail || connection?.providerUserName, scopes, tools: connection?.status === 'active' ? appTools.filter((tool) => hasToolScopes(connection.scopes, tool.apiSpec?.oauthScopes, connection.disabledScopes)).map((tool) => ({ schema: tool.schema, readOnly: !needsReview(tool.apiSpec!), name: tool.name })) : [] };
     }));
     return { apps };
   }
@@ -131,7 +153,7 @@ export class ConnectedAppsController {
       throw new ForbiddenException('Use a private agent chat and approve this Google action once.');
     }
     const connection = await this.connections.getConnectionByOwner(ownerId, spec.oauthProviderKey, 'user');
-    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes)) throw new UnauthorizedException('Connect this app and approve the required permissions first.');
+    if (connection?.status !== 'active' || !hasToolScopes(connection.scopes, spec.oauthScopes, connection.disabledScopes)) throw new UnauthorizedException('Connect this app and approve the required permissions first.');
     if (expectedConnectionId && connection.connectionId !== expectedConnectionId) throw new UnauthorizedException('The connected account changed. Select the app again.');
     const approved = _commonsConfirmed === true && !!expectedConnectionId;
     return this.invocation.invokeDynamicTool(spec, inputArgs, {

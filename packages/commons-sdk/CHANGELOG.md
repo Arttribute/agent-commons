@@ -1,5 +1,23 @@
 # @agent-commons/sdk
 
+## 0.39.0
+
+### Minor Changes
+
+- 6b4fd7e: Save Google Workspace permission choices before sign-in and block individual actions without disconnecting the whole account.
+
+## 0.38.0
+
+### Minor Changes
+
+- bdf0fd7: Open account setup in Studio, request private reviews of connected actions, and approve the selected agent’s meeting without collecting a bot ID.
+
+## 0.37.0
+
+### Minor Changes
+
+- f80950c: Add typed Zoom and Microsoft Teams owner controls for scheduling, meeting details and private transcript retrieval on enabled accounts.
+
 ## 0.36.0
 
 ### Minor Changes

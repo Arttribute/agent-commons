@@ -424,3 +424,41 @@ describe('HubSpot MCP approval and token privacy', () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 });
+
+describe('private meeting OAuth', () => {
+  const original = global.fetch;
+  afterEach(() => { global.fetch = original; });
+  it.each(['zoom', 'teams'])('binds %s to its identity and requested actions only', async key => {
+    const zoom = key === 'zoom';
+    const identity = zoom ? 'user:read:user' : 'User.Read';
+    const permission = zoom ? 'meeting:read:meeting' : 'OnlineMeetings.Read';
+    const defaults = zoom ? [identity] : [identity, 'offline_access'];
+    const provider = { providerId: 'p', providerKey: key, isActive: true, authUrl: 'https://example.test/auth',
+      userInfoUrl: 'https://example.test/me', tokenUrl: 'https://example.test/token', clientId: 'test',
+      scopes: { default: defaults, read: [permission] } };
+    const redirectUri = 'https://staging.agentcommons.io/api/oauth/callback/' + key;
+    const state = { stateId: 's', ownerId: 'owner', providerId: 'p', redirectUri,
+      requestedScopes: [...defaults, permission], codeVerifier: zoom ? undefined : 'verifier' };
+    const save = jest.fn().mockResolvedValue({ connectionId: 'test' });
+    const service = new OAuthFlowService({
+      getProvider: async () => provider, getProviderById: async () => provider, getDecryptedClientSecret: async () => 'secret',
+    } as any, { createConnection: save } as any, {
+      generateCodeVerifier: () => 'verifier', generateCodeChallenge: async () => 'challenge',
+      createState: async () => state, consumeState: async () => state,
+    } as any);
+    const result = await service.initiateFlow({ userId: 'owner', providerKey: key, requestedScopes: [permission], redirectUri });
+    const query = new URL(result.authorizationUrl).searchParams;
+    expect(query.get('scope')).toBe(zoom ? identity : state.requestedScopes.join(' '));
+    expect(query.get('optional_scope')).toBe(zoom ? permission : null);
+    expect(query.get('code_challenge_method')).toBe(zoom ? null : 'S256');
+    const scope = zoom ? identity + ' meeting:write:meeting' : 'https://graph.microsoft.com/User.Read OnlineMeetings.Read Calendars.ReadWrite';
+    const fetch = jest.fn().mockResolvedValueOnce(Response.json({ access_token: 'synthetic', scope }))
+      .mockResolvedValueOnce(Response.json({ id: 'host', email: 'unneeded', mail: 'unneeded' }));
+    global.fetch = fetch;
+    await service.handleCallback({ code: 'example', state: 's', redirectUri });
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', providerUserId: 'host',
+      providerUserEmail: undefined, scopes: zoom ? [identity] : [identity, permission] }));
+    if (zoom) expect(fetch.mock.calls[0][1].headers.Authorization).toMatch(/^Basic /);
+    else expect(fetch.mock.calls[0][1].body).toContain('code_verifier=verifier');
+  });
+});

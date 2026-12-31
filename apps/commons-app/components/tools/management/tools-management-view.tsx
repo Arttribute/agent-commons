@@ -21,7 +21,7 @@ import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
 import { ManageKeysDialog } from "@/components/tools/management/manage-keys-dialog";
 import { ManagePermissionsDialog } from "@/components/tools/management/manage-permissions-dialog";
 import { SocialAccount } from "@/components/tools/catalog/social-account";
-import { GoogleMeetControls } from "@/components/mcp/google-meet";
+import { directApp } from "@/components/mcp/direct-meetings";
 import { MeetingSettings } from "@/components/mcp/meeting-settings";
 import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
@@ -261,7 +261,7 @@ function McpQuickConnectDialog({
           <DialogTitle>Connect {item.displayName}</DialogTitle>
           <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
-        {item.mcpTemplate?.connectionType === "streamable-http" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
+        {item.mcpTemplate?.connectionType === "streamable-http" && item.id !== "mcp:linear" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
         <Label htmlFor="mcp-agent">Choose an agent</Label>
         <select id="mcp-agent" className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm"
           value={agentId} disabled={loading} onChange={(event) => setAgentId(event.target.value)}>
@@ -369,8 +369,12 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
   }
   const account = <ScopePermissions item={item} returnUrl={initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
-  if (item.id === "google:meet" && item.status === "connected") {
-    return <div className="space-y-4"><GoogleMeetControls item={item} />{account}</div>;
+  if (directApp(item) || item.id === "google:meet") {
+    return <div className="space-y-3">
+      {account}
+      {initialAgentId && <a className="text-xs font-medium underline underline-offset-2"
+        href={`/studio/agents/${encodeURIComponent(initialAgentId)}?section=meetings`}>Open Meetings</a>}
+    </div>;
   }
   if (!item.tools?.length && !hubspot) return account;
   return (
@@ -387,7 +391,6 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
           <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
           {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
         </select>
-        {!agentId && <p className="text-xs text-muted-foreground">Select an agent to view and change its action approvals.</p>}
         {agentId && (hubspot
           ? <AgentMcpSection key={agentId} agentId={agentId} template={item} />
           : <AgentApprovals key={agentId} agentId={agentId} item={item} />)}
@@ -418,7 +421,7 @@ function ToolDetailsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain rounded-xl p-4 sm:p-6">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain rounded-xl p-4 sm:p-6">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <ToolIcon item={item} size="lg" showConnected />
@@ -434,8 +437,8 @@ function ToolDetailsDialog({
             </div>
           </div>
         </DialogHeader>
-        <div className="space-y-5">
-          <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
+        <div className="space-y-3">
+          {!isOauth && <p className="text-sm text-muted-foreground">{item.description}</p>}
 
           {isOauth ? (
             <AccountAndAgentAccess key={item.id} item={item} agents={agents} initialAgentId={initialAgentId} />
@@ -457,7 +460,7 @@ function ToolDetailsDialog({
               <Button variant="ghost" size="sm" className="text-muted-foreground" asChild>
                 <a href={item.documentationUrl} target="_blank" rel="noreferrer">
                   <ExternalLink className="h-3.5 w-3.5" />
-                  Documentation
+                  Learn more
                 </a>
               </Button>
             ) : (

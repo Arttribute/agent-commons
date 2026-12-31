@@ -918,6 +918,19 @@ describe("platform parity surfaces", () => {
     );
   });
 
+  it("reads and updates owner choices without changing a provider grant", async () => {
+    const fetch = makeFetch({});
+    const oauth = makeClient(fetch).oauth;
+    const scope = "https://www.googleapis.com/auth/gmail.send";
+    await oauth.workspacePermissions();
+    await oauth.setWorkspacePermission(scope, false);
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ["http://api.test/v1/oauth/workspace-permissions", "GET"],
+      ["http://api.test/v1/oauth/workspace-permissions", "PUT"],
+    ]);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ scope, enabled: false });
+  });
+
   it("supports OAuth connection get and update", async () => {
     const getFetch = makeFetch({ connection: { connectionId: "conn-1" } });
     await makeClient(getFetch).oauth.getConnection("conn-1");
@@ -1195,6 +1208,32 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("links to the selected agent and keeps private action inputs out of URLs", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    expect(client.connectedApps.setupUrl("agent/a", "linear")).toBe(
+      "https://www.agentcommons.io/studio/agents/agent%2Fa?section=tools&app=mcp%3Alinear");
+    expect(client.connectedApps.setupUrl("a", "otter", "staging")).toBe(
+      "https://staging.agentcommons.io/studio/agents/a?section=tools&app=meeting%3Aotter");
+    expect(client.connectedApps.setupUrl("a", "higgsfield")).toContain("app=media%3Ahiggsfield");
+    await client.connectedApps.prepareRead("agent", "read", { query: "private" });
+    expect(fetch.mock.calls[0][0]).toMatch(/\/v1\/connected-apps\/account-reviews$/);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ agentId: "agent", actionId: "read", args: { query: "private" } });
+  });
+
+  it("supports selecting an eligible call without retaining a provider ID", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.prepare("agent", "present");
+    await client.meetings.approvePresentation("review", { choice: "room", jpeg: "image", shareConsent: true });
+    await client.meetings.approveChoice("other-review", "other-room");
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { agentId: "agent", actionId: "present", args: {} },
+      { action: "approve", meeting: { choice: "room", jpeg: "image", shareConsent: true } },
+      { action: "approve", meeting: { choice: "other-room" } },
+    ]);
+  });
+
   it("never includes presentation pixels in the proposal", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);
@@ -1203,6 +1242,19 @@ describe("Connector permissions and social accounts", () => {
     const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
     expect(bodies[0]).toEqual({ agentId: "agent", actionId: "present", args: { meetingId: "bot" } });
     expect(bodies[1]).toEqual({ action: "approve", meeting: { jpeg: "/9j/synthetic", shareConsent: true } });
+  });
+
+  it("sends direct meeting identifiers and join links only in owner request bodies", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    const owner = { connectionId: "selected", confirmed: true } as const;
+    const zoom = { ...owner, action: "transcript", meetingId: "1122334455" } as const;
+    const teams = { ...owner, action: "details", joinUrl: "https://teams.microsoft.com/meet/1122334455?p=private" } as const;
+    await client.meetings.zoom(zoom);
+    await client.meetings.teams(teams);
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname.split("/").pop())).toEqual(["zoom", "teams"]);
+    expect(fetch.mock.calls.every(([url, init]) => init.method === "POST" && !/112233|private|selected/.test(url))).toBe(true);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([zoom, teams]);
   });
 
   it("prepares invitations and scopes Google controls to explicit private requests", async () => {

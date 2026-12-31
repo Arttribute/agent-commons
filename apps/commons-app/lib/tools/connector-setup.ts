@@ -3,6 +3,7 @@
 export const setupNames = {
   "google:gmail": "Gmail", "google:calendar": "Google Calendar", "google:meet": "Google Meet",
   "google:drive": "Google Drive", "google:sheets": "Google Sheets",
+  "oauth:zoom": "Zoom", "oauth:teams": "Microsoft Teams",
   "oauth:github": "GitHub", "oauth:slack": "Slack",
   "oauth:hubspot-mcp": "HubSpot MCP", "oauth:hubspot": "HubSpot",
   "oauth:canva": "Canva", "oauth:x": "X", "oauth:instagram": "Instagram",

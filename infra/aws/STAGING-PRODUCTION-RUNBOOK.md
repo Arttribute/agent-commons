@@ -142,6 +142,10 @@ Recommended values:
     `https://<web-domain>/api/oauth/callback/github`.
   - Slack: `SLACK_OAUTH_*`, `SLACK_OAUTH_ENABLED=true`, callback
     `https://<web-domain>/api/oauth/callback/slack`.
+  - Zoom uses `ZOOM_OAUTH_*` with `ZOOM_OAUTH_ENABLED=true` and callback
+    `https://<web-domain>/api/oauth/callback/zoom`. Keep development internal.
+  - Microsoft Teams uses `TEAMS_OAUTH_*` with `TEAMS_OAUTH_ENABLED=true` and
+    callback `https://<web-domain>/api/oauth/callback/teams`. Use delegated access.
   - Canva: `CANVA_OAUTH_*`, `CANVA_OAUTH_ENABLED=true`, callback
     `https://<web-domain>/api/oauth/callback/canva`; enable Authorization Code
     with PKCE in Canva.

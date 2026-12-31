@@ -141,8 +141,9 @@ function OAuthConnectContent() {
   }
 
   const Mark = accountBrand(provider.providerKey)?.icon;
-  const identityScopes = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey) ? ["openid", "email"] : [];
-  const workspace = identityScopes.length > 0;
+  const workspace = ["google", "google_workspace", "google_oauth"].includes(provider.providerKey);
+  const meetingAccount = ["zoom", "teams"].includes(provider.providerKey);
+  const identityScopes = workspace ? ["openid", "email"] : meetingAccount ? provider.defaultScopes : [];
   const permissions = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : provider.defaultScopes;
   const pending = permissions.some((scope) => provider.pendingScopes?.includes(scope));
   const scopes = [...identityScopes, ...permissions]
@@ -154,6 +155,7 @@ function OAuthConnectContent() {
       {Mark && <Mark size={40} className="mb-4 dark:!invert-0" />}
       <AuthTitle description={workspace
         ? "Google tools share one account. Disconnect them together in Studio → Tools."
+        : meetingAccount ? "These permissions are for your private meeting controls. You can disconnect in Studio → Tools."
         : "Choose which actions each agent can use. Disconnect at any time in Studio → Tools."}>
         Connect {toolLabel || provider.displayName}
       </AuthTitle>
@@ -189,7 +191,8 @@ function OAuthConnectContent() {
         {workspace ? <>
           You confirm each use. Google results open privately. Only share content in chat if you want it sent to the model and saved in history.{" "}
           <a href="/privacy#google-workspace" target="_blank" rel="noreferrer" className="underline">Google data and privacy</a>
-        </> : "Choose actions for each agent after connecting. App data can be sent to your selected model and saved in chat history."}
+        </> : meetingAccount ? "Meeting details are private to you." :
+          "Connected data may reach your model and chat history."}
       </p>
       <div className="flex gap-2">
         <button onClick={() => router.push(returnUrl)} disabled={connecting} className={authSecondaryButtonClass}>
