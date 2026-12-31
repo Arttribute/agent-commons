@@ -1,3 +1,4 @@
+import { meetingOrigin } from './meeting-camera';
 import { BadRequestException } from '@nestjs/common';
 import { presentSnapshot } from './meeting-presentation';
 import { recallInvitation } from './meeting-presence';
@@ -29,16 +30,6 @@ function transcript(data: unknown, offset: number) {
   return { transcript: full.slice(offset, end), ...(end < full.length && { nextOffset: end }) };
 }
 
-function recallEventURL() {
-  // Staging is deployed directly to the public ECS API. Production uses
-  // the gateway. Never route test utterances to a production collector.
-  if (process.env.APP_ENV === 'staging') {
-    return 'https://ag-b7136e87d30944de9c1020597d7fb5ce.ecs.eu-west-1.on.aws/v1/meeting-events/recall';
-  }
-  if (process.env.APP_ENV === 'production') return 'https://api.agentcommons.io/v1/meeting-events/recall';
-  throw new Error('Signed meeting events are unavailable in this environment');
-}
-
 async function recall(config: MeetingConnection, serverId: string, action: string, id: string, offset: number, message: string, invite?: unknown, extended = false) {
   const base = `https://${config.region}.recall.ai/api/v1/bot/`;
   const auth = { Authorization: 'Token ' + config.apiKey };
@@ -51,7 +42,7 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
       recording_config: {
         ...(control && control !== 'auto' && { realtime_endpoints: [{
           type: 'webhook', events: ['transcript.data'],
-          url: recallEventURL(),
+          url: meetingOrigin() + '/v1/meeting-events/recall',
         }] }),
         video_mixed_mp4: null, participant_events: null, meeting_metadata: null,
         transcript: { provider: { recallai_streaming: { language_code: 'auto', mode: 'prioritize_accuracy' } } },

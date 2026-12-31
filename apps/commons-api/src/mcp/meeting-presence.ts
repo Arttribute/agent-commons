@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { presentationPlan } from './meeting-cues';
 import { scheduledTime } from './meeting-preferences';
-import { cameraColor, cameraImage } from './meeting-camera';
+import { cameraColor, cameraImage, motionCamera } from './meeting-camera';
 import { meetingInvite, type MeetingConnection } from './meeting-tools';
 
 const roles = {
@@ -45,10 +45,7 @@ function liveVoice(botName: string, voice: string, role: keyof typeof roles, bri
     tools: [{ type: 'function', name: 'wait_for_user', description: 'Remain silent until addressed by name.',
       parameters: { type: 'object', properties: {}, required: [], additionalProperties: false } }],
   };
-  return {
-    output_media: { audio: { kind: 'openai', config: { session } } },
-    variant: { zoom: 'web_4_core', google_meet: 'web_4_core', microsoft_teams: 'web_4_core' },
-  };
+  return { audio: { kind: 'openai', config: { session } } };
 }
 
 // Only the approving owner can supply these settings. Older clients keep
@@ -56,13 +53,14 @@ function liveVoice(botName: string, voice: string, role: keyof typeof roles, bri
 export function validateInvitation(config: Pick<MeetingConnection, 'botName' | 'avatar'>, value: unknown) {
   const invalid = () => new BadRequestException('Review the meeting settings and permission again.');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
-  const { url, consent, joinAt, mode = 'listen', botName, avatar, background, accent, voice, role, briefing, liveConsent, presentation, followUps, ...extra } = value as Record<string, unknown>;
+  const { url, consent, joinAt, mode = 'listen', botName, avatar, background, accent, voice, role, briefing, liveConsent, presentation, followUps, motion, ...extra } = value as Record<string, unknown>;
   const plan = presentation === undefined ? undefined : presentationPlan(presentation);
   if (plan && botName !== config.botName) throw invalid();
   const meeting_url = meetingInvite({ url, consent });
   const join_at = scheduledTime(joinAt);
   if ((joinAt !== undefined && !join_at) || Object.keys(extra).length || (mode !== 'listen' && mode !== 'chat' && mode !== 'voice') ||
       ((mode !== 'listen' || avatar !== undefined || botName !== undefined) && botName !== config.botName) ||
+      (motion !== undefined && (motion !== true || typeof avatar !== 'string' || avatar.startsWith('https:'))) ||
       (background !== undefined && (!avatar || !cameraColor(background))) ||
       (accent !== undefined && (!avatar || !cameraColor(accent))) ||
       (avatar !== undefined && (!avatar || avatar !== config.avatar))) throw invalid();
@@ -76,12 +74,16 @@ export function validateInvitation(config: Pick<MeetingConnection, 'botName' | '
     audio = liveVoice(config.botName, voice, role as keyof typeof roles, briefing as string | undefined, plan?.frames?.length ?? plan?.computer?.count, followUps === true);
   } else if (followUps !== undefined || briefing !== undefined || voice !== undefined || role !== undefined || liveConsent !== undefined) throw invalid();
 
-  return { mode, audio, avatar, background, accent, meeting_url, join_at, control: plan?.control };
+  return { mode, audio, avatar, motion, background, accent, meeting_url, join_at, control: plan?.control };
 }
 
 export async function recallInvitation(config: MeetingConnection, value: unknown, extended = false) {
-  const { mode, audio, avatar, background, accent, meeting_url, join_at, control } = validateInvitation(config, value);
-  const image = typeof avatar === 'string'
+  const { mode, audio, avatar, motion, background, accent, meeting_url, join_at, control } = validateInvitation(config, value);
+  const camera = motion && typeof avatar === 'string'
+    ? motionCamera(avatar, config.agentId ?? '', config.botName, background as string | undefined, accent as string | undefined)
+    : undefined;
+  const agentMedia = !!camera || mode === 'voice';
+  const image = !camera && typeof avatar === 'string'
     ? await cameraImage(avatar, config.agentId ?? '', config.botName, background as string | undefined, accent as string | undefined)
     : undefined;
   const notice = mode === 'voice'
@@ -96,8 +98,11 @@ export async function recallInvitation(config: MeetingConnection, value: unknown
       chat: { on_bot_join: { send_to: 'everyone', message:
         `An Agent Commons AI notetaker is transcribing this meeting.${notice}${presentation} Ask the host to remove it at any time.` } },
       ...(image && { automatic_video_output: { in_call_recording: image, in_call_not_recording: image } }),
-      ...audio,
-      ...(!extended || mode === 'voice' ? { automatic_leave: {
+      ...(agentMedia && {
+        output_media: { ...audio, ...(camera && { camera }) },
+        variant: { zoom: 'web_4_core', google_meet: 'web_4_core', microsoft_teams: 'web_4_core' },
+      }),
+      ...(!extended || agentMedia ? { automatic_leave: {
         in_call_recording_timeout: extended ? 3600 : 900,
         in_call_not_recording_timeout: 120,
       } } : {}),

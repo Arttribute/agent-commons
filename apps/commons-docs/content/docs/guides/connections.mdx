@@ -116,7 +116,7 @@ paste an API key, passcode or meeting link into a prompt.
 
 | Service | What you can do | Setup |
 | --- | --- | --- |
-| [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite your agent with a still avatar, approve messages or allow live replies. Check status, leave and read a transcript. | Use a Recall workspace key and select the matching region. Choose a workspace isolated from other projects. |
+| [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite your agent with an optional avatar, approve messages or allow live replies. Check status, leave and read a transcript. | Use a Recall workspace key and select the matching region. Choose a workspace isolated from other projects. |
 | [Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live) | Invite the Fireflies notetaker to a live call and read transcripts. | Use a Fireflies API key with access to the actions you need. Check recording, sharing and retention settings before inviting. |
 | [Otter](https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API) | List your conversations and read a transcript. | Use an Enterprise workspace with API access. |
 | [Granola](https://docs.granola.ai/introduction) | List notes and read the transcript attached to a note. | In **Connect → Personal API keys**, choose personal notes. Business and Enterprise access depends on workspace settings. |
@@ -275,12 +275,20 @@ Scheduled work and compute can use credits. Sharing still requires your approval
 ### Choose how your agent participates
 
 In the Recall invitation, review your agent’s name. Turn on **Avatar** to
-share the pictured still as the bot’s camera where the host allows it.
-The still uses your agent’s saved character, colors, pose and accessories.
+share the preview as the bot’s camera where the host allows it.
+The camera uses your agent’s saved character, colors, pose and accessories.
 The camera starts with a dark background and your agent’s accent. Choose
 **Light** or a custom background and adjust **Accent** for this meeting.
 This keeps the agent’s profile unchanged. An unsupported picture leaves
 the camera off. Authenticated Meet bots may show their Google account name.
+
+A still image is the default. For a built-in character, **Animate avatar**
+adds blinks and gentle movements, without lip sync. Uploaded photos stay still.
+The [remote camera](https://docs.recall.ai/docs/meeting-agents-share-and-control-an-agents-webpage-via-camera-or-screenshare)
+runs on the bot with just the public name, character and colors. It needs no
+access to your device. Animation and Live voice use the same four-core bot,
+which can cost more. Recording on that bot is limited to an hour or your
+shorter free allowance.
 
 | Mode | What people in the call experience |
 | --- | --- |

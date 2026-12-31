@@ -279,8 +279,12 @@ on the approval. Treat it as an opaque reference including any fragment.
 With an avatar, optional `background` and `accent` accept six-digit hex
 colors such as `#19162a` and `#bd93ff`. The default background is dark
 and the accent comes from the agent. A changed identity requires a fresh
-review. Defaults are Listen
-with no camera. Older clients and Fireflies can use just `url` and `consent`.
+review. The default is Listen with the camera off. Set `motion: true` alongside
+a built-in avatar only after the owner chooses animation and the preview
+reports `meeting.motion`. It uses a four-core bot at additional cost and the
+same duration limits as Live voice. Photos support the still camera only.
+Saved preferences can remember `motion`. Approval still applies to each call.
+Older clients and Fireflies can use just `url` and `consent`.
 
 For one approved invitation with meeting chat enabled, use this decision
 inside the owner’s confirmation handler.

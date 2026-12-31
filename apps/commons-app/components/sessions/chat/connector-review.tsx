@@ -6,7 +6,7 @@ import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
 import { MeetingPlayback, playbackApproval, type Playback } from "@/components/mcp/meeting-playback";
 import { MeetingPresenter } from "@/components/mcp/meeting-presenter";
-import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
+import { MeetingLimit, MeetingPresence, defaultPresence, presenceApproval, usesMotion, type MeetingPreview } from "@/components/mcp/meeting-presence";
 import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
 import { Button } from "@/components/ui/button";
 
@@ -330,6 +330,7 @@ function PendingReview({ id }: { id: string }) {
             <input type="checkbox" className="mt-1" checked={consent} disabled={!!busy || !platform}
               onChange={e => setConsent(e.target.checked)} />
             I’m authorized to invite this agent. I’ve notified participants and obtained consent for recording and transcription.
+            {!live && usesMotion(preview.meeting, presence) && " I approve the extra cost for the animated camera."}
           </label>
         </div>
       )}

@@ -327,7 +327,7 @@ export class McpToolDiscoveryService {
       ...(action === 'present' && { meetingShare: { agentId } }),
       ...(action === 'chat' && { meetingChat: true }),
       ...(action === 'join' && { meeting: { provider: config.provider, freeLimitMinutes: await this.meetingLimit(ownerId),
-        ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar, playback: await this.playback.allowed(serverId), cloud: await this.playback.cloud(config) }),
+        ...(config.provider === 'recall' && { presence: true, motion: true, agentId, avatar: config.avatar, playback: await this.playback.allowed(serverId), cloud: await this.playback.cloud(config) }),
         botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
     };
   }

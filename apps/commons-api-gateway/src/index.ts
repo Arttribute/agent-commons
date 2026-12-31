@@ -157,6 +157,10 @@ export function createGatewayApp() {
     headers.delete("host");
     headers.delete("content-length");
     headers.delete("authorization");
+    if (targetPath === "/v1/meeting-events/camera") {
+      url.search = "";
+      for (const key of Array.from(headers.keys())) headers.delete(key);
+    }
     if (targetPath === "/v1/meeting-events/recall") {
       for (const key of Array.from(headers.keys())) {
         if (!["content-type", "webhook-id", "webhook-timestamp", "webhook-signature"].includes(key)) headers.delete(key);
@@ -259,6 +263,9 @@ export function createGatewayApp() {
         c.req.path,
       ),
     );
+  app.get("/v1/meeting-events/camera", (c) =>
+    publicProxy(c, "agent-commons", process.env.AGENT_COMMONS_INTERNAL_URL, c.req.path),
+  );
   // Only this POST can deliver signed Recall utterances. Preserve the raw
   // bytes and webhook headers for verification with the per-meeting key.
   app.post("/v1/meeting-events/recall", (c) =>
