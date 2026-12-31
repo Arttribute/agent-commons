@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileText, History, Loader2, LogOut, Video } from "lucide-react";
+import { FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
 import { ConnectorReview } from "@/components/sessions/chat/connector-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import type { McpTool } from "@/types/mcp";
 
 const choices = [
   { key: "join", label: "Join and transcribe", Icon: Video },
+  { key: "chat", label: "Message everyone", Icon: MessageSquare },
   { key: "recent", label: "Recent meetings", Icon: History },
   { key: "transcript", label: "Read transcript", Icon: FileText },
   { key: "leave", label: "Leave meeting", Icon: LogOut },
@@ -22,6 +23,8 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
   const [selected, setSelected] = useState<McpTool>();
   const [review, setReview] = useState("");
   const [meetingId, setMeetingId] = useState("");
+  const [message, setMessage] = useState("");
+  const chat = selected?.toolName === "agc_recall_chat";
   const [offset, setOffset] = useState("");
   const [busy, setBusy] = useState("");
   const [failed, setFailed] = useState(false);
@@ -41,6 +44,7 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
       setReview(connectorReviewId);
       setSelected(undefined);
       setMeetingId("");
+      setMessage("");
       setOffset("");
     } catch { setFailed(true); }
     finally { setBusy(""); }
@@ -57,6 +61,9 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
               disabled={!!busy || tool.approvalMode !== "request"} className="gap-1.5 rounded-lg text-xs"
               onClick={() => {
                 setFailed(false);
+                setSelected(undefined);
+                setOffset("");
+                setMessage("");
                 if (key === "join" || key === "recent") void propose(tool, {});
                 else setSelected(tool);
               }}>
@@ -75,18 +82,25 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
             <Input className="mt-1" value={meetingId} autoComplete="off" spellCheck={false} maxLength={160}
               onChange={e => setMeetingId(e.target.value.trim())} placeholder="Copy the ID from Recent meetings" />
           </label>
+          {chat && (
+            <label className="block text-xs font-medium">Message for everyone
+              <Input className="mt-1" autoComplete="off" maxLength={360} value={message} onChange={e => setMessage(e.target.value)}
+                placeholder="One line, without links" />
+              <span className="mt-1 block font-normal text-muted-foreground">Requires an active meeting invited with Chat or Live voice. {message.length}/360</span>
+            </label>
+          )}
           {selected.toolName.endsWith("_transcript") && (
             <label className="block text-xs text-muted-foreground">Start at character (optional)
               <Input type="number" min={0} max={8000000} value={offset} placeholder="0" onChange={e => setOffset(e.target.value)} />
             </label>
           )}
           <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={!!busy || !/^[a-z0-9_-]{1,160}$/i.test(meetingId) ||
+            <Button type="button" size="sm" disabled={!!busy || (chat && !message.trim()) || !/^[a-z0-9_-]{1,160}$/i.test(meetingId) ||
               (!!offset && !/^\d{1,7}$/.test(offset))}
-              onClick={() => void propose(selected, { meetingId, ...(offset && selected.toolName.endsWith("_transcript") && { offset: Number(offset) }) })}>
-              Review {meetingLabel(selected.toolName).toLowerCase()}
+              onClick={() => void propose(selected, { meetingId, ...(chat && { text: message }), ...(offset && selected.toolName.endsWith("_transcript") && { offset: Number(offset) }) })}>
+              Review {chat ? "message" : meetingLabel(selected.toolName).toLowerCase()}
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(undefined)}>Cancel</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setSelected(undefined); setMeetingId(""); setMessage(""); }}>Cancel</Button>
           </div>
         </div>
       )}

@@ -122,6 +122,7 @@ export type {
   ConnectorPreview,
   HiggsfieldInput,
   MeetingConnection,
+  MeetingInvite,
   PendingReview,
   SocialProvider,
   SocialProfile,

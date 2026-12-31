@@ -233,6 +233,50 @@ and provider errors out of logs and model prompts. The private result includes
 at most ten meetings or 8,000 transcript characters. For another excerpt,
 prepare a new review with the returned `nextOffset`.
 
+### Configure a Recall invitation
+
+The join preview returns `meeting.presence: true` on supported versions.
+Show `meeting.botName` and the optional `meeting.avatar` to the owner.
+Pass the exact name and, only when selected, the complete preview avatar
+on the approval. Treat it as an opaque reference including any fragment.
+With an avatar, optional `background` and `accent` accept six-digit hex
+colors such as `#19162a` and `#bd93ff`. The default background is dark
+and the accent comes from the agent. A changed identity requires a fresh
+review. Defaults are Listen
+with no camera. Older clients and Fireflies can use just `url` and `consent`.
+
+For one approved invitation with meeting chat enabled, use this decision
+inside the owner’s confirmation handler.
+
+```typescript
+const meeting = preview.meeting;
+if (meeting?.provider !== "recall" || !meeting.presence) throw new Error("Check invitation");
+const receipt = await owner.meetings.approveInvite(preview.id, {
+  url: joinUrl, consent: true, mode: "chat", botName: meeting.botName,
+  ...(showAvatar && meeting.avatar && { avatar: meeting.avatar }),
+});
+```
+
+| `meeting.mode` | Owner decision fields in `POST /v1/connected-apps/reviews/:id` |
+| --- | --- |
+| `listen` | The standard join fields. Include `botName` when sharing the avatar. |
+| `chat` | Also include `botName`. Each `agc_recall_chat` message needs a new review. |
+| `voice` | Include `botName`, `voice` (`marin` or `cedar`), `role` (`questions`, `recap` or `facilitator`) and a separate `liveConsent: true`. |
+
+Before voice approval, explain [setup, billing, audio sharing and automatic
+speech](/docs/guides/connections#choose-how-your-agent-participates). Require
+a separate affirmative decision. Never derive consent from an agent request.
+Live voice uses Recall’s saved OpenAI credential and an isolated session.
+No other modes send audio to OpenAI through this integration.
+
+For Chat or Live voice, use the current connection’s active bot ID. The
+`agc_recall_chat` action accepts `{ meetingId, text }` with one line of
+plain text up to 360 characters. Avoid links and markup. Call
+`owner.meetings.prepare(agentId, chatActionId, { meetingId, text })`, show
+the exact text and bot ID from `owner.reviews.preview`, then call
+`owner.reviews.decide` with the owner’s decision. All participants are the
+audience. Never auto-retry a send.
+
 ## Social accounts
 
 Use `x` or `instagram` for `:provider`. Each profile belongs to one agent.

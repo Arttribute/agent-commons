@@ -15,6 +15,8 @@ export type MeetingConnection = {
   region?: string;
   linkedBy: string;
   botName: string;
+  avatar?: string;
+  agentId?: string;
 };
 
 const regions = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'];
@@ -27,31 +29,37 @@ export function meetingConfig(config: Record<string, unknown>, ownerId: string, 
       (provider === 'recall' ? typeof region !== 'string' || !regions.includes(region) : region !== undefined)) {
     throw new BadRequestException('Check the meeting provider, API key and region.');
   }
-  const name = agentName?.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 24) || 'Agent Commons';
   return { provider: provider as MeetingProvider, apiKey, region: region as string | undefined,
-    linkedBy: ownerId, botName: `AI transcription - ${name}` };
+    linkedBy: ownerId, botName: meetingName(agentName) };
+}
+
+export function meetingName(agentName?: string | null) {
+  const name = agentName?.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 24) || 'Agent Commons';
+  return `AI transcription - ${name}`;
 }
 
 const actions = {
   recent: 'List recent meetings. Only the owner can open the list of titles, dates and IDs.',
   transcript: 'Read one transcript privately by meeting ID. Ask for the ID, never a link or passcode.',
   join: 'Ask the owner to invite a visible AI notetaker to Google Meet, Zoom or Microsoft Teams now. The owner enters the link privately during approval. Never ask for links or passwords in chat. Do not retry.',
+  chat: 'Propose one short plain-text message to everyone in a live Recall meeting. Requires the bot ID, a Chat or Live voice invite and owner approval. Never include a meeting link, private notes or credentials. Do not retry.',
   leave: 'Remove this agent’s Recall.ai notetaker from a call by bot ID.',
 };
 
 export function meetingTools(provider: MeetingProvider) {
   const keys: (keyof typeof actions)[] = ['recent', 'transcript'];
   if (provider === 'recall' || provider === 'fireflies') keys.push('join');
-  if (provider === 'recall') keys.push('leave');
+  if (provider === 'recall') keys.push('leave', 'chat');
   return keys.map(action => {
-    const needsId = action === 'transcript' || action === 'leave';
+    const needsId = action === 'transcript' || action === 'leave' || action === 'chat';
     const properties: Record<string, unknown> = {};
     if (needsId) properties.meetingId = { type: 'string', description: provider === 'recall' ? 'Bot ID' : 'Meeting, conversation or note ID' };
+    if (action === 'chat') properties.text = { type: 'string', minLength: 1, maxLength: 360, description: 'One line for the whole meeting' };
     if (action === 'transcript') properties.offset = { type: 'integer', minimum: 0, description: 'Character offset for the next section' };
     return {
       name: `agc_${provider}_${action}`,
       description: `${meetingProviders[provider]} — ${actions[action]}`,
-      inputSchema: { type: 'object' as const, additionalProperties: false, properties, required: needsId ? ['meetingId'] : [] },
+      inputSchema: { type: 'object' as const, additionalProperties: false, properties, required: action === 'chat' ? ['meetingId', 'text'] : needsId ? ['meetingId'] : [] },
     };
   });
 }
@@ -61,6 +69,8 @@ export function meetingAction(provider: MeetingProvider, name: string, args: Rec
   if (!tool || !args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
       (tool.inputSchema.required.length && (typeof args.meetingId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(args.meetingId))) ||
+      (name === 'agc_recall_chat' && (typeof args.text !== 'string' || !args.text.trim() || args.text.length > 360 ||
+        /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|https?:\/\/|(?:meet\.google|teams\.microsoft|teams\.live)\.com|zoom\.(?:us|com)\//iu.test(args.text))) ||
       (args.offset !== undefined && (typeof args.offset !== 'number' || !Number.isSafeInteger(args.offset) || args.offset < 0 || args.offset > 8_000_000))) {
     throw new BadRequestException('Check the meeting action and ID. Enter private links only at approval.');
   }

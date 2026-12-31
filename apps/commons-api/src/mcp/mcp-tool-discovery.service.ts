@@ -309,10 +309,12 @@ export class McpToolDiscoveryService {
       throw new BadRequestException('Check the agent and meeting connection.');
     }
     const action = meetingAction(config.provider, name, args);
-    const titles = { join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
+    const titles = { chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
     return {
       title: titles[action], account: meetingProviders[config.provider],
+      ...(action === 'chat' && { meetingChat: true }),
       ...(action === 'join' && { meeting: { provider: config.provider,
+        ...(config.provider === 'recall' && { presence: true, agentId, avatar: config.avatar }),
         botName: config.provider === 'recall' ? config.botName : 'Fireflies notetaker' } }),
     };
   }

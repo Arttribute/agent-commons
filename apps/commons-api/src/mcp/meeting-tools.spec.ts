@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import { cameraImage, meetingAvatar } from './meeting-camera';
 import { safeFetch } from '~/utils/safe-fetch';
 import { meetingAction, meetingConfig, meetingInvite, meetingTools, type MeetingProvider } from './meeting-tools';
 import { runMeeting } from './meeting-client';
@@ -85,6 +87,122 @@ describe('Private meeting connectors', () => {
       chat: { on_bot_join: { send_to: 'everyone' } }, recording_config: {
         video_mixed_mp4: null, retention: { hours: 24 }, transcript: { provider: { recallai_streaming: {} } },
       } });
+  });
+
+  it('keeps older invites quiet and requires explicit owner approval for every escalation', async () => {
+    const enabled = { ...invite, botName: 'AI transcription - Demo', mode: 'voice',
+      role: 'questions', voice: 'marin', liveConsent: true };
+    for (const data of [{ ...enabled, botName: 'Other' }, { ...enabled, voice: 'clone' },
+      { ...enabled, role: '__proto__' }, { ...enabled, liveConsent: false }, { ...enabled, instructions: 'Talk' },
+      { ...enabled, avatar: 'https://example.org/agent.png' }, { ...enabled, mode: 'chat' },
+      { ...enabled, mode: 'listen' }, { ...enabled, consent: false }]) {
+      await expect(call('recall', 'join', {}, data)).rejects.toThrow();
+    }
+    await expect(call('fireflies', 'join', {}, enabled)).rejects.toThrow();
+    expect(() => meetingAction('recall', 'agc_recall_join', { mode: 'voice', liveConsent: true })).toThrow();
+    expect(http).not.toHaveBeenCalled();
+    reply({ id: 'bot' });
+    await call('recall', 'join', {}, invite);
+    const settings = JSON.parse(http.mock.calls[0][1].body);
+    expect(settings.metadata.ac_mode).toBe('listen');
+    expect(settings.output_media).toBeUndefined();
+    expect(settings.automatic_video_output).toBeUndefined();
+  });
+
+  it('renders only the approved agent image and isolates the per-call voice from agent tools and prompts', async () => {
+    const source = '/agent-face/sweet.png#v1-plain-sweet-ff96c4-2b7bff-none-none-0-clay-steady';
+    const avatar = meetingAvatar(source);
+    expect(avatar).toBe(source);
+    for (const source of ['/agent-face/../../config', 'https://example.org/b.png', '//example.org', '/agent-face/a.png?query']) {
+      expect(meetingAvatar(source)).toBeUndefined();
+    }
+    reply({ id: 'bot' });
+    const account = { ...config('recall'), avatar };
+    await runMeeting(account, 'server', 'agc_recall_join', {}, {
+      ...invite, botName: account.botName, avatar, mode: 'voice', voice: 'cedar', role: 'recap', liveConsent: true,
+    });
+    expect(http).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(http.mock.calls[0][1].body);
+    expect(JSON.stringify(body)).not.toContain(source);
+    expect(body.metadata.ac_mode).toBe('voice');
+    expect(body.automatic_leave.in_call_recording_timeout).toBe(3600);
+    const session = body.output_media.audio.config.session;
+    expect(session.audio.output.voice).toBe('cedar');
+    expect(session.instructions).toMatch(/decisions/);
+    expect(session.tools.map((t: any) => t.name)).toEqual(['wait_for_user']);
+    expect(JSON.stringify(session)).not.toContain(key);
+    expect(JSON.stringify(session)).not.toContain(invite.url);
+    expect(body.chat.on_bot_join.message).toMatch(/OpenAI/);
+    const frame = body.automatic_video_output.in_call_recording;
+    expect(frame).toEqual(body.automatic_video_output.in_call_not_recording);
+    expect(frame.kind).toBe('jpeg');
+    const jpeg = Buffer.from(frame.b64_data, 'base64');
+    expect(jpeg.length).toBeLessThan(1_300_000);
+    expect(await sharp(jpeg).metadata()).toMatchObject({ format: 'jpeg', width: 1280, height: 720 });
+  });
+
+  it('rejects stale, redirected, invalid or oversized avatars without inviting a bot', async () => {
+    const account = { ...config('recall'), avatar: 'https://' + (process.env.GATEWAY_URL ?? 'gateway.pinata.cloud') + '/ipfs/' + 'a'.repeat(48) };
+    const attempt = (avatar: string) => runMeeting(account, 'server', 'agc_recall_join', {},
+      { ...invite, botName: account.botName, avatar });
+    await expect(attempt('/agent-face/cool.png')).rejects.toThrow();
+    expect(http).not.toHaveBeenCalled();
+    for (const res of [new Response('invalid'), new Response(null, { status: 302 }),
+      new Response('', { headers: { 'Content-Length': '5000000' } })]) {
+      http.mockResolvedValueOnce(res);
+      await expect(attempt(account.avatar)).rejects.toThrow();
+    }
+    expect(http).toHaveBeenCalledTimes(3);
+    expect(http.mock.calls[0][0]).toBe(account.avatar);
+    expect(http.mock.calls[0][1]).toMatchObject({ redirect: 'error' });
+    expect(JSON.stringify(http.mock.calls[0][1])).not.toContain(key);
+  });
+
+  it('uses the saved look, defaults to dark and accepts explicit light and custom colors', async () => {
+    const src = '/agent-face/sweet.png#v1-plain-sweet-ff96c4-2b7bff-none-none-0-clay-steady';
+    const image = async (avatar: string, background?: string, accent?: string) => {
+      const frame = await cameraImage(avatar, 'agent', 'Demo', background, accent);
+      return sharp(Buffer.from(frame.b64_data, 'base64')).raw().toBuffer();
+    };
+    const dark = await image(src);
+    const light = await image(src, '#ffffff');
+    const custom = await image(src, '#330099', '#55fe33');
+    expect(Math.max(...dark.subarray(0, 3))).toBeLessThan(35);
+    expect(Math.min(...light.subarray(0, 3))).toBeGreaterThan(249);
+    expect(custom[2]).toBeGreaterThan(140);
+    const sample = (230 * 1280 + 640) * 3;
+    const other = await image(src.replace('ff96c4', '82dce2'));
+    expect(dark[sample]).toBeGreaterThan(other[sample] + 40);
+    const account = { ...config('recall'), avatar: src };
+    for (const colors of [{ background: '#ffffff" />' }, { accent: 'blue' }, { background: '#ff00ff', avatar: undefined }]) {
+      await expect(runMeeting(account, 'server', 'agc_recall_join', {},
+        { ...invite, botName: account.botName, avatar: src, ...colors })).rejects.toThrow();
+    }
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it('requires a live bot with chat enabled on this connection and posts exactly once to everyone', async () => {
+    const bot = { id: 'b', status_changes: [{ code: 'in_call_recording' }], metadata: { agent_commons: 'server', ac_mode: 'chat' } };
+    const args = { meetingId: 'b', text: 'Five minutes left.' };
+    for (const data of [{ ...args, to: 'host' }, { meetingId: 'b' }, { ...args, text: invite.url },
+      { ...args, text: 'x\u202ex' }, { ...args, text: '<a>' }, { ...args, text: 'x'.repeat(361) }]) {
+      await expect(call('recall', 'chat', data)).rejects.toThrow();
+    }
+    expect(http).not.toHaveBeenCalled();
+    for (const other of [{ ...bot, metadata: { agent_commons: 'server' } },
+      { ...bot, metadata: { ...bot.metadata, ac_mode: 'listen' } },
+      { ...bot, metadata: { ...bot.metadata, agent_commons: 'other' } },
+      { ...bot, status_changes: [{ code: 'call_ended' }] }]) {
+      reply(other);
+      await expect(call('recall', 'chat', args)).rejects.toThrow();
+    }
+    reply(bot);
+    http.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await call('recall', 'chat', args);
+    const posts = http.mock.calls.filter(([, opts]) => opts.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0][0]).toBe('https://eu-central-1.recall.ai/api/v1/bot/b/send_chat_message/');
+    expect(JSON.parse(posts[0][1].body)).toEqual({ to: 'everyone', message: args.text });
   });
 
   it('only reports a Fireflies request when accepted and does not auto-retry failures', async () => {

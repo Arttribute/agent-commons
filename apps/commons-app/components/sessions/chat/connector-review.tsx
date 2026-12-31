@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, Clock3, Hand, Loader2, LockKeyhole, X } from "lucide-react";
 import { reviewFields } from "@/lib/tools/review-fields";
 import { privateResult } from "@/lib/tools/private-result";
+import { MeetingPresence, defaultPresence, presenceApproval, type MeetingPreview } from "@/components/mcp/meeting-presence";
 import { Button } from "@/components/ui/button";
 
 export function reviewIds(results: unknown[]) {
@@ -23,7 +24,7 @@ export function reviewIds(results: unknown[]) {
   return Array.from(ids).slice(0, 10);
 }
 
-type Preview = { generation?: { model: string }; meeting?: { provider: "recall" | "fireflies"; botName: string }; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
+type Preview = { generation?: { model: string }; meeting?: MeetingPreview; meetingChat?: boolean; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
 type Decision = "approve" | "reject";
 type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
@@ -92,6 +93,13 @@ function PendingReview({ id }: { id: string }) {
   const joinLink = useRef<HTMLInputElement>(null);
   const [platform, setPlatform] = useState("");
   const [consent, setConsent] = useState(false);
+  const [presence, setPresence] = useState(defaultPresence);
+  const [liveConsent, setLiveConsent] = useState(false);
+  const live = preview?.meeting?.presence && presence.mode === "voice";
+  function resetConsent() {
+    setConsent(false);
+    setLiveConsent(false);
+  }
   const submitted = useRef(false);
   const path = `/api/connected-apps/reviews/${id}`;
 
@@ -143,8 +151,8 @@ function PendingReview({ id }: { id: string }) {
     const generating = action === "approve" && preview.generation;
     if (pricing || (generating && !price)) return;
     const joining = action === "approve" && preview.meeting;
-    if (joining && (!consent || !platform || !joinLink.current?.value.trim())) return;
-    const meeting = joining ? { url: joinLink.current?.value.trim(), consent } : undefined;
+    if (joining && (!consent || !platform || !joinLink.current?.value.trim() || (live && !liveConsent))) return;
+    const meeting = joining ? { url: joinLink.current?.value.trim(), consent, ...presenceApproval(joining, presence, liveConsent) } : undefined;
     if (joinLink.current) joinLink.current.value = "";
     submitted.current = true;
     setBusy(action);
@@ -192,9 +200,13 @@ function PendingReview({ id }: { id: string }) {
       </div>
       {preview.meeting && (
         <div className="mt-3 space-y-2.5">
+          {preview.meeting.provider === "recall" && preview.meeting.presence && (
+            <MeetingPresence meeting={preview.meeting} value={presence} disabled={!!busy}
+              onChange={next => { resetConsent(); setPresence(next); }} />
+          )}
           <p className="text-xs text-muted-foreground">
             {preview.meeting.provider === "recall"
-              ? <>Recall.ai will receive the meeting link and process audio as <bdi>{preview.meeting.botName}</bdi>. Transcript retention is set to 24 hours. Video is off.</>
+              ? <>Recall receives the link and audio for <bdi>{preview.meeting.botName}</bdi>. It keeps recordings for 24 hours without mixed video.</>
               : <>Fireflies will receive the link and send its notetaker. Recording, sharing and retention follow your Fireflies settings.</>}
             {" "}Provider charges may apply. The host can refuse or remove the notetaker.
           </p>
@@ -204,7 +216,7 @@ function PendingReview({ id }: { id: string }) {
               placeholder="Google Meet, Zoom or Teams" disabled={!!busy}
               className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-normal"
               onChange={e => {
-                setConsent(false);
+                resetConsent();
                 const url = e.target.value.trim();
                 const service = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[/?]|$)/i.test(url)
                   ? "Google Meet" : /^https:\/\/(?:[a-z0-9-]+\.)?zoom\.(?:us|com)\/j\/\d{9,11}(?:[/?]|$)/i.test(url)
@@ -214,10 +226,17 @@ function PendingReview({ id }: { id: string }) {
               }} />
           </label>
           <p className="text-xs text-muted-foreground">{platform ? `${platform} link detected.` : "Use a direct join link, without invitation text."} The link stays out of chat.</p>
+          {live && (
+            <label className="flex items-start gap-2 text-xs leading-5">
+              <input type="checkbox" className="mt-1" checked={liveConsent} disabled={!!busy || !platform}
+                onChange={e => setLiveConsent(e.target.checked)} />
+              I have permission to share everyone’s live audio with OpenAI and allow automatic AI replies. I approve the extra charges.
+            </label>
+          )}
           <label className="flex items-start gap-2 text-xs leading-5">
             <input type="checkbox" className="mt-1" checked={consent} disabled={!!busy || !platform}
               onChange={e => setConsent(e.target.checked)} />
-            I’m authorized to invite this notetaker. I’ve informed participants about recording and transcription and obtained the required consent.
+            I’m authorized to invite this agent. I’ve notified participants and obtained consent for recording and transcription.
           </label>
         </div>
       )}
@@ -226,6 +245,9 @@ function PendingReview({ id }: { id: string }) {
           <p className="font-medium">{preview.generation.model}</p>
           <p className="text-muted-foreground">Checking the price sends this prompt to Higgsfield. Generation uses your API balance. Download your result within one hour.</p>
         </div>
+      )}
+      {preview.meetingChat && (
+        <p className="mt-3 text-xs text-muted-foreground">Everyone in the meeting can see this message. Check the bot ID against your private meeting result before sending.</p>
       )}
       {fields.length > 0 && (
         <dl className="mt-3 space-y-1.5">
@@ -255,8 +277,8 @@ function PendingReview({ id }: { id: string }) {
           <Button type="button" disabled={pricing || !!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy || pricing || (!!preview.generation && !price) || (!!preview.meeting && (!platform || !consent))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
-            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : preview.meeting ? "Invite once" : "Approve once"}
+          <Button type="button" disabled={!!busy || pricing || (!!preview.generation && !price) || (!!preview.meeting && (!platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+            {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : preview.meeting ? "Invite once" : preview.meetingChat ? "Send once" : "Approve once"}
           </Button>
         </div>
       </div>

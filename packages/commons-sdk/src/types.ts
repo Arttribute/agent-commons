@@ -1206,11 +1206,22 @@ export type MeetingConnection =
   | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
   | { provider: "recall"; apiKey: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
 
+type MeetingCamera = { avatar?: never; background?: never; accent?: never }
+  | { avatar: string; background?: string; accent?: string };
+
+export type MeetingInvite = { url: string; consent: true } & (
+  | { mode?: "listen"; botName?: never; avatar?: never; background?: never; accent?: never }
+  | (MeetingCamera & { mode: "listen" | "chat"; botName: string })
+  | (MeetingCamera & { mode: "voice"; botName: string; voice: "marin" | "cedar";
+      role: "questions" | "recap" | "facilitator"; liveConsent: true })
+);
+
 export type HiggsfieldInput = { prompt: string; aspectRatio: "1:1" | "16:9" | "9:16" } | { requestId: string };
 
 export interface ConnectorPreview {
   generation?: { model: string };
-  meeting?: { provider: "fireflies" | "recall"; botName: string };
+  meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; avatar?: string };
+  meetingChat?: boolean;
   id: string;
   title: string;
   account?: string;
