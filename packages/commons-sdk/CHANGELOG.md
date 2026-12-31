@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.34.0
+
+### Minor Changes
+
+- 22378a3: Support optional animation of built-in meeting avatars in saved preferences and individual Recall invitations.
+
 ## 0.33.0
 
 ### Minor Changes
