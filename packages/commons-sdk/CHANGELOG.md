@@ -1,5 +1,11 @@
 # @agent-commons/sdk
 
+## 0.29.0
+
+### Minor Changes
+
+- 9da96e6: Add owner-scoped Higgsfield setup, private reviews, cost estimates and explicit generation approval.
+
 ## 0.28.0
 
 ### Minor Changes
