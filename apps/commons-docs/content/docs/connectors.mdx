@@ -351,7 +351,7 @@ to `POST /v1/meeting-events/recall` only for spoken cues. The endpoint
 verifies the raw body with the [workspace signature](https://docs.recall.ai/docs/authenticating-requests-from-recallai).
 The empty acknowledgement also covers ignored requests. Keep the secret
 out of model arguments, logs, client storage and reusable preferences.
-Read [meeting controls](/docs/guides/connections#have-your-agent-present-without-you)
+Read [meeting controls](/docs/guides/connections#choose-a-fixed-presentation-or-live-folder)
 for cue examples and recording disclosures.
 
 #### On-demand Library presentations
@@ -392,7 +392,7 @@ Do not include frames, a computer, timing or room-wide control. Only signed
 final utterances from a confirmed host can choose an approved asset.
 [Voice examples and limits](/docs/guides/connections#ask-the-agent-to-present-from-your-library)
 
-### Live slides from the agent computer
+#### Live slides from the agent computer
 
 When `preview.meeting.cloud` is available, the owner can explicitly authorize
 updates from one published folder on the agent’s assigned CommonOS computer.
