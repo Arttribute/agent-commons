@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MeetingHint } from "./meeting-controls";
+import { MeetingButton, MeetingHint, MeetingTip } from "./meeting-controls";
 import { MoreHorizontal, Presentation, ScreenShareOff, CalendarX2, FileText, History, Loader2, LogOut, MessageSquare, Video } from "lucide-react";
 import { ConnectorReview } from "@/components/sessions/chat/connector-review";
 import { Button } from "@/components/ui/button";
@@ -57,13 +57,13 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
 
   return (
     <div className="space-y-2 py-2">
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 [container-type:inline-size]">
         {choices.map(({ key, label, Icon }) => {
           const tool = tools.find(t => t.toolName.endsWith("_" + key));
           if (!tool || (tools.length > 3 && !expand && key !== "join" && key !== "recent")) return null;
           return (
-            <Button key={key} type="button" size="sm" variant={key === "join" ? "default" : "outline"}
-              disabled={!!busy || tool.approvalMode !== "request"} className="gap-1.5 rounded-lg text-xs"
+            <MeetingButton key={key} label={label} variant={key === "join" ? "default" : "outline"}
+              disabled={!!busy || tool.approvalMode !== "request"}
               onClick={() => {
                 setFailed(false);
                 setSelected(undefined);
@@ -73,11 +73,12 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
                 else setSelected(tool);
               }}>
               {busy === tool.mcpToolId ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Icon aria-hidden className="size-3.5" />}
-              {label}
-            </Button>
+            </MeetingButton>
           );
         })}
-        {tools.length > 3 && <Button type="button" variant="ghost" size="sm" aria-expanded={expand} aria-label="More meeting actions" onClick={() => toggle(!expand)}><MoreHorizontal className="size-4" /></Button>}
+        {tools.length > 3 && <MeetingTip label={expand ? "Fewer actions" : "More meeting actions"}>
+          <Button type="button" variant="ghost" size="icon" className="size-9 sm:size-8" aria-expanded={expand} aria-label="More meeting actions" onClick={() => toggle(!expand)}><MoreHorizontal className="size-4" /></Button>
+        </MeetingTip>}
         {expand && <MeetingHint label="About meeting actions">Review each action before it runs. Results stay out of the agent’s chat history.</MeetingHint>}
       </div>
       {review && <ConnectorReview key={review} id={review} />}

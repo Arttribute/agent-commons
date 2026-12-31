@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImagePlus, LibraryBig, Monitor, Presentation, Square, Volume2 } from "lucide-react";
 import { LibraryPickerDialog, type LibraryPickerItem } from "@/components/sessions/chat/library-picker-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { MeetingButton } from "./meeting-controls";
 import { Button } from "@/components/ui/button";
 import { closeMeetingFrame, meetingFrame, showMeetingFrame } from "@/lib/meeting-frame";
 import { presentationPages, type PresentationPage } from "@/lib/tools/presentation-pages";
@@ -175,10 +176,10 @@ export function MeetingPresenter({ agentId, initial, powerpointId, onFrame, disa
   const page = pages[index];
   return (
     <div className="min-w-0 space-y-2.5 text-xs">
-      {!initial && <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" type="button" variant="outline" disabled={disabled || busy} onClick={() => setLibrary(true)}><LibraryBig />Library</Button>
-        <Button size="sm" type="button" variant="outline" disabled={disabled || busy} onClick={fromComputer}><Monitor />Agent browser</Button>
-        <Button size="sm" type="button" variant="outline" disabled={disabled || busy} onClick={() => upload.current?.click()}><ImagePlus />Image</Button>
+      {!initial && <div className="flex flex-wrap gap-1.5 [container-type:inline-size]">
+        <MeetingButton label="Library" disabled={disabled || busy} onClick={() => setLibrary(true)}><LibraryBig aria-hidden /></MeetingButton>
+        <MeetingButton label="Agent browser" disabled={disabled || busy} onClick={fromComputer}><Monitor aria-hidden /></MeetingButton>
+        <MeetingButton label="Image" disabled={disabled || busy} onClick={() => upload.current?.click()}><ImagePlus aria-hidden /></MeetingButton>
         <input ref={upload} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
           const file = e.target.files?.[0];
           e.target.value = "";
@@ -213,9 +214,9 @@ export function MeetingPresenter({ agentId, initial, powerpointId, onFrame, disa
       )}
       {!onFrame && (frame || display) && (
         <>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" type="button" disabled={!frame} onClick={present}><Presentation />{display ? "Show this frame" : "Open presentation tab"}</Button>
-            {display && <Button size="sm" type="button" variant="outline" onClick={close}><Square />End presentation</Button>}
+          <div className="flex flex-wrap gap-2 [container-type:inline-size]">
+            <MeetingButton label={display ? "Show this frame" : "Open presentation tab"} variant="default" disabled={!frame} onClick={present}><Presentation aria-hidden /></MeetingButton>
+            {display && <MeetingButton label="End presentation" onClick={close}><Square aria-hidden /></MeetingButton>}
           </div>
           {display && frame !== shown && <p role="status" className="font-medium">Preview changed. The audience still sees your last frame.</p>}
           <p className="text-muted-foreground">Share only the “Agent Commons · Presentation” tab in your call. Changing the preview leaves the last frame on screen until you show a new one.</p>

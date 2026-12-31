@@ -3,7 +3,7 @@
 import { useId, useMemo } from "react";
 import { AudioLines, Headphones, MessageSquare, Moon, Sun, Video, VideoOff } from "lucide-react";
 
-import { MeetingHint, MeetingSwitch } from "./meeting-controls";
+import { MeetingHint, MeetingSwitch, MeetingLabel, MeetingTip } from "./meeting-controls";
 import { CharacterCanvas } from "@/components/agents/character";
 import { defaultLook, readLook } from "@/lib/agent-look";
 
@@ -94,14 +94,16 @@ function MeetingCamera({ meeting, value, onChange }: {
         onChange={motion => onChange({ ...value, motion })}
         hint="Gentle movement without lip sync. Uses a four-core bot. Uploaded photos stay still." />}
       {moving && <p className="text-xs text-muted-foreground">Extra Recall charges{meeting.freeLimitMinutes === 15 ? "" : " · Up to 1 hour"}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Camera background">
+      <div className="flex flex-wrap items-center justify-between gap-2 [container-type:inline-size]">
+        <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label="Camera background">
           {[{ label: "Dark", color: dark, Icon: Moon }, { label: "Light", color: light, Icon: Sun }].map(({ label, color, Icon }) => (
-            <button type="button" key={label} aria-pressed={value.background === color}
-              onClick={() => onChange({ ...value, background: color })}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
-              <Icon aria-hidden className="size-3.5" />{label}
-            </button>
+            <MeetingTip label={label} key={label}>
+              <button type="button" aria-label={label} aria-pressed={value.background === color}
+                onClick={() => onChange({ ...value, background: color })}
+                className="inline-flex h-8 min-w-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
+                <Icon aria-hidden className="size-3.5" /><MeetingLabel>{label}</MeetingLabel>
+              </button>
+            </MeetingTip>
           ))}
           <input type="color" aria-label="Custom background color" title="Custom background color"
             className="size-8 cursor-pointer rounded-md bg-transparent p-0.5"
@@ -155,21 +157,26 @@ export function MeetingPresence({ meeting, value, onChange, disabled, defaults }
           onChange={showAvatar => onChange({ ...value, showAvatar, motion: undefined })} />}
       </div>
       {visible && <MeetingCamera meeting={meeting} value={value} onChange={onChange} />}
-      <fieldset className="min-w-0">
+      <fieldset className="min-w-0 [container-type:inline-size]">
         <legend className="sr-only">{defaults ? "Participation" : "In this meeting"}</legend>
-        <div className="mb-1 flex items-center text-sm font-medium">Participation
-          <MeetingHint label="About participation">Listen takes notes. Chat adds messages you approve. Live voice answers aloud when addressed by name and may mishear a cue.</MeetingHint>
-        </div>
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
-          {options.map(({ id, title, Icon }) => (
-            <label key={id} className="relative flex cursor-pointer">
-              <input type="radio" name={group} className="peer sr-only" value={id} checked={value.mode === id}
-                onChange={() => onChange({ ...value, mode: id })} />
-              <span className="flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-center font-medium text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
-                <Icon aria-hidden className="size-4" />{title}
-              </span>
-            </label>
-          ))}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex shrink-0 items-center text-sm">
+            <span className="[@container(max-width:15rem)]:sr-only">Participation</span>
+            <MeetingHint label="About participation">Listen takes notes. Chat adds messages you approve. Live voice answers aloud when addressed by name and may mishear a cue.</MeetingHint>
+          </div>
+          <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
+            {options.map(({ id, title, Icon }) => (
+              <MeetingTip key={id} label={title}>
+                <label className="relative flex cursor-pointer">
+                  <input type="radio" name={group} aria-label={title} className="peer sr-only" value={id} checked={value.mode === id}
+                    onChange={() => onChange({ ...value, mode: id })} />
+                  <span className="inline-flex h-8 min-w-9 items-center justify-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                    <Icon aria-hidden className="size-4" /><MeetingLabel>{title}</MeetingLabel>
+                  </span>
+                </label>
+              </MeetingTip>
+            ))}
+          </div>
         </div>
       </fieldset>
       {value.mode === "voice" && (

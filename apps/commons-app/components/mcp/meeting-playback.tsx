@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AudioLines, Play, Plus, Presentation, X } from "lucide-react";
-import { MeetingSwitch, MeetingHint } from "./meeting-controls";
+import { MeetingSwitch, MeetingHint, MeetingButton } from "./meeting-controls";
 import { PrivateInput } from "@/components/ui/private-input";
 import { Button } from "@/components/ui/button";
 import { MeetingPresenter } from "./meeting-presenter";
@@ -92,13 +92,13 @@ export function MeetingPlayback({ meeting, value, setValue, disabled, validTime 
       <div className="flex items-center">Present without me
         <MeetingHint label="About custom presentations">Review up to 12 frames or use a live folder on the agent’s computer. The agent can present after you close Studio if the host allows it.</MeetingHint>
       </div>
-      <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Start presentation">
+      <div className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5 [container-type:inline-size]" role="group" aria-label="Start presentation">
         {([["auto", "After admission", Play], ["host", "On cue", AudioLines]] as const).map(([key, label, Icon]) =>
-          <button type="button" key={key} disabled={disabled} aria-pressed={automatic === (key === "auto")}
+          <MeetingButton key={key} label={label} variant="ghost" disabled={disabled} aria-pressed={automatic === (key === "auto")}
             onClick={() => change({ control: key, verificationSecret: "" })}
-            className="inline-flex min-h-9 flex-1 items-center justify-center gap-2 rounded-md px-2 font-medium aria-pressed:bg-background aria-pressed:shadow-sm">
-            <Icon className="size-3.5" aria-hidden />{label}
-          </button>)}
+            className="h-8 flex-1 rounded-md aria-pressed:bg-background aria-pressed:shadow-sm">
+            <Icon className="size-3.5" aria-hidden />
+          </MeetingButton>)}
       </div>
       {automatic ? <label className="flex flex-wrap items-center justify-between gap-1">
         Time per frame
