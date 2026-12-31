@@ -22,11 +22,31 @@ describe('Agent action reviews', () => {
     return { service, pending, connection, invoke, execute, tool, assignment, encryption, agent };
   };
 
+  it('only prepares invitations for one eligible connection on an owned agent', async () => {
+    const { service } = setup();
+    const getToolsByOwner = jest.fn();
+    Object.assign((service as any).mcp, { getToolsByOwner });
+    const propose = jest.spyOn(service, 'proposeMcp').mockResolvedValue({ connectorReviewId: 'preview' } as any);
+    await expect(service.proposeInvitation('other', 'agent')).rejects.toThrow();
+    expect(getToolsByOwner).not.toHaveBeenCalled();
+    const join = { toolName: 'agc_recall_join', approvalMode: 'request', mcpToolId: 'call', serverId: 's' };
+    for (const tools of [[], [join, join], [{ ...join, approvalMode: 'never' }], [{ ...join, approvalMode: 'automatic' }]]) {
+      getToolsByOwner.mockResolvedValueOnce(tools);
+      await expect(service.proposeInvitation('alice', 'agent')).rejects.toThrow();
+    }
+    expect(propose).not.toHaveBeenCalled();
+    getToolsByOwner.mockResolvedValueOnce([join]);
+    await expect(service.proposeInvitation('alice', 'agent')).resolves.toEqual({ connectorReviewId: 'preview' });
+    expect(propose).toHaveBeenCalledWith('alice', 'agent', join, {});
+  });
+
   it('loads and resets defaults only after checking the agent owner', async () => {
     const { service, execute } = setup();
     const prefs = { mode: 'chat', voice: 'marin', role: 'facilitator', background: '#121212', showAvatar: true, inviteOnCreate: true };
-    Object.assign((service as any).mcp, { meetingLimit: async () => 15 });
+    const meetingConnections = jest.fn().mockResolvedValue([]);
+    Object.assign((service as any).mcp, { meetingLimit: async () => 15, meetingConnections });
     await expect(service.meetingSettings('other', 'agent')).rejects.toThrow();
+    expect(meetingConnections).not.toHaveBeenCalled();
     await expect(service.saveMeetingSettings('other', 'agent', prefs)).rejects.toThrow();
     await expect(service.saveMeetingSettings('alice', 'agent', { ...prefs, consent: true })).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();

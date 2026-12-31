@@ -58,6 +58,12 @@ async function cloudAuthMiddleware(request: NextRequest, event: NextFetchEvent) 
 
     if (signedIn) return NextResponse.next();
 
+    // An expired session must never send a provider code or state through sign-in.
+    if (pathname === "/api/meetings/recall") {
+      return NextResponse.redirect(new URL("/studio/agents", origin), {
+        status: 303, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+      });
+    }
     const login = new URL("/login", origin);
     login.searchParams.set("callbackUrl", `${pathname}${search}`);
     return NextResponse.redirect(login);

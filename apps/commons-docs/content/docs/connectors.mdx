@@ -68,7 +68,7 @@ Redirect just that user to the URL. Agent Commons handles the registered
 callback. After consent, call `owner.oauth.listConnections()` to get the
 `connections` array and check the granted scopes. The callback does not send
 provider credentials to your code. One Google Workspace connection serves
-Gmail, Calendar, Drive and Sheets.
+Gmail, Calendar, Meet, Drive and Sheets.
 
 | Provider key | Request |
 | --- | --- |
@@ -181,6 +181,44 @@ a new review with `{ requestId }`. Show the preview, then call
 `owner.reviews.decide(id, "approve")` on approval without a price.
 A completed job returns `outputUrl` privately. Only Request and Never are allowed.
 
+## Direct Google Meet controls
+
+Use `owner.meetings.google(input)` or `POST /v1/connected-apps/google-meet`
+with the signed-in owner's Google Workspace `connectionId` and `confirmed: true`
+after each explicit choice. Send links and IDs in JSON bodies only. Render the
+response privately outside model context, analytics, logs and conversation history.
+These requests use [Meet REST v2](https://developers.google.com/workspace/meet/api/guides/overview).
+They work without Recall. They do not join a live participant or stream audio.
+
+```typescript
+// Owner chooses Settings for this room in a private form.
+const room = await owner.meetings.google({
+  action: "settings", meeting: privateLink, connectionId, confirmed: true,
+});
+// After a separate confirmation and notice of required participant consent.
+if (enableTranscription && approved && consent) {
+  await owner.meetings.google({
+    action: "update", meeting: room.code, connectionId, confirmed: true,
+    transcription: true, consent: true,
+  });
+}
+```
+
+| `action` | Additional fields | Private response | Google permission suffix |
+| --- | --- | --- | --- |
+| `settings` | `meeting`, a Meet code or direct HTTPS link without query parameters | `code`, `url`, `transcription`, `smartNotes` | `meetings.space.settings` |
+| `update` | `meeting`, changed booleans `transcription` or `smartNotes`, `consent: true` when enabling either | Updated settings for the room, including future uses of this link | `meetings.space.settings` |
+| `create` | None | A new room with Google defaults | `meetings.space.created` |
+| `records` | `meeting` | `records` with conference resource names and call times | `meetings.space.readonly` |
+| `transcripts`, `smartNotes` | `record` from `records[].name` | `files` with status and Google Docs URLs when ready | `meetings.space.readonly` |
+| `entries` | `transcript` from a transcript file’s `name` | `entries` with text, language and timing | `meetings.space.readonly` |
+
+Pass `nextPageToken` as `pageToken` with the same list action and resource.
+Do not request pending scopes. Creation and history stay gated while
+[Google verification](https://developers.google.com/workspace/meet/api/guides/authenticate-authorize)
+is pending. Check Meet before retrying an uncertain change. Agent credentials
+cannot access these controls.
+
 ## Meeting actions
 
 Use the signed-in owner client from above. These connections use the private
@@ -189,16 +227,18 @@ agent MCP routes and fixed provider APIs. Pass credentials only in the body.
 and check its plan and retention settings first.
 
 ```typescript
-const server = await owner.meetings.add(agentId, {
-  provider: "recall",
-  region: "us-east-1", // match the workspace that issued this key
-  apiKey: process.env.RECALL_API_KEY!,
-});
-await owner.mcp.connect(server.serverId);
-const { tools } = await owner.mcp.listTools(server.serverId);
-const join = tools.find(t => t.toolName === "agc_recall_join");
-if (!join) throw new Error("Join is unavailable");
-const pending = await owner.meetings.prepare(agentId, join.mcpToolId);
+// The owner signs into Recall once in Studio → agent → Meetings.
+// Optional for a second agent with no connection, after the owner picks a source.
+const { connections } = await owner.meetings.getPreferences(agentId);
+const selected = connections.find(s => s.sourceServerId === chosenSourceId);
+if (selected && confirmedReuse) {
+  const server = await owner.meetings.add(agentId, {
+    provider: "recall", sourceServerId: selected.sourceServerId,
+  });
+  await owner.mcp.connect(server.serverId);
+}
+// One eligible Recall connection with Join set to Request is required.
+const pending = await owner.meetings.prepareInvite(agentId);
 const preview = await owner.reviews.preview(pending.connectorReviewId);
 // Show preview.account, preview.meeting, preview.args and expiry to the owner.
 ```
@@ -213,19 +253,27 @@ does not guarantee admission. Never retry a join blindly.
 
 | HTTP route | Body or result |
 | --- | --- |
-| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `provider`, `apiKey` and only for Recall, `region`. |
+| `POST /v1/mcp/servers?ownerType=agent&ownerId=:agentId` | `name`, `connectionType: "meeting-api"`, `isPublic: false` and `connectionConfig` containing `{ provider: "recall", sourceServerId }` to reuse an account, or `provider`, `apiKey` and only for Recall, `region`. |
 | `POST /v1/mcp/servers/:serverId/connect` | Register fixed actions without reading history. Validate credentials with an approved recent list. |
 | `GET /v1/mcp/servers/:serverId/tools` | Use the returned `mcpToolId` as `actionId`. |
 | `GET /v1/connected-apps/meeting-assets/:itemId` | Owner-only list of presentation grants on this file and whether its source is supported. |
 | `POST /v1/connected-apps/meeting-assets/:itemId` | Allow a file version for one owned agent or revoke a specific grant. General read access is unchanged. |
 | `GET /v1/connected-apps/meeting-library/:agentId` | List current grants for the owner’s agent. No file contents or URLs. |
-| `GET /v1/connected-apps/meeting-preferences/:agentId` | Current owner’s `meeting` preview and saved `preferences` or `null`. |
+| `GET /v1/connected-apps/meeting-preferences/:agentId` | Current owner’s `meeting` preview, reusable `connections` and saved `preferences` or `null`. |
 | `POST /v1/connected-apps/meeting-preferences/:agentId` | Replace the defaults with `MeetingPreferences` or clear them with `{ reset: true }`. |
+| `POST /v1/connected-apps/meeting-invitations` | `{ agentId }` prepares a private Recall invitation. Returns a `connectorReviewId`. No bot is sent yet. |
 | `POST /v1/connected-apps/meeting-reviews` | `{ agentId, actionId, args }` returns a `connectorReviewId`. |
 | `GET /v1/connected-apps/reviews/:id` | Preview the exact action. Join previews include `meeting.provider` and `meeting.botName`. |
 | `POST /v1/connected-apps/reviews/:id` | For a join, send `{ action: "approve", meeting: { url, consent: true } }`. For other actions, send just `action` unless including an event invitation. |
 
 Provider IDs are `fireflies`, `otter`, `granola`, `tldv` and `recall`.
+For a known tool ID, `owner.meetings.prepare(agentId, actionId, args)` also
+supports other providers and actions. With a private key, pass
+`{ provider: "recall", apiKey, region, verificationSecret }` to `meetings.add`.
+The secret is optional for manual setup. Never combine credentials with
+`sourceServerId`. Only a directly linked, active account on another agent
+with the same current owner is eligible. Removing that source blocks reuse.
+
 Recall regions are `us-east-1`, `us-west-2`, `eu-central-1` and `ap-northeast-1`.
 Each action name starts with `agc_`, the provider ID and an underscore.
 Use `recent` with empty arguments, `transcript` with `{ meetingId, offset? }`,

@@ -5,6 +5,7 @@ import { MeetingHint, MeetingSwitch, MeetingTip, MeetingLabel } from "./meeting-
 import { CalendarClock, Check, ChevronDown, LibraryBig, Loader2, Plug, Presentation, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ToolCatalogItem } from "@/lib/tools/catalog";
+import { GoogleMeetSection } from "./google-meet";
 import { MeetingPresenter } from "./meeting-presenter";
 import { AgentMcpSection } from "./agent-mcp-section";
 import { defaultPresence, MeetingPresence, MeetingLimit, type MeetingPreview } from "./meeting-presence";
@@ -19,6 +20,14 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
   const path = `/api/connected-apps/meeting-preferences/${encodeURIComponent(agentId)}`;
   const [meeting, setMeeting] = useState<MeetingPreview>();
   const [assets, setAssets] = useState<{ grantId: string; label: string; firstPage: number; lastPage: number }[]>();
+  const [recallCheck, setRecallCheck] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("recall")) return;
+    setRecallCheck(url.searchParams.get("recall") === "check");
+    url.searchParams.delete("recall");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
   const [connection, setConnection] = useState(template);
   const [value, setValue] = useState(defaults);
   const [state, setState] = useState<"loading" | "ready" | "changed" | "saving" | "saved" | "error">("loading");
@@ -86,6 +95,7 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
   return (
     <div className="not-prose mx-auto w-full min-w-0 max-w-xl space-y-3 py-2 text-sm text-foreground">
       <MeetingLimit meeting={meeting} />
+      {recallCheck && <p role="alert" className="text-xs">Recall setup wasn’t confirmed. Check your connection and revoke any unused Agent Commons key in Recall before retrying.</p>}
       <MeetingPresence meeting={meeting} value={value} disabled={saving} defaults
         onChange={next => change({ ...next, inviteOnCreate: value.inviteOnCreate })} />
       <div className="divide-y border-y">
@@ -135,6 +145,7 @@ function Settings({ agentId, template }: { agentId: string; template?: ToolCatal
             </MeetingTip>
           </div>}
       </div>
+      <GoogleMeetSection />
       <details className="group border-t pt-2">
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm">
           <Presentation className="size-4" aria-hidden />Present a file or browser view

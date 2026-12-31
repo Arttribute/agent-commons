@@ -1,6 +1,8 @@
+import { googleMeet } from './google-meet';
+import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 import { ConnectorReviewService } from './connector-review.service';
 import { hasToolScopes, needsReview, requiresPrivateReview } from '~/oauth/connector-policy';
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { resolveCallerId } from '~/modules/auth';
 import { OAuthProviderService } from '~/oauth/oauth-provider.service';
@@ -12,7 +14,15 @@ import { ToolInvocationService } from './tool-invocation.service';
 /** Exposes provider tools to a local model without sending its chat to a cloud model. */
 @Controller({ path: 'connected-apps', version: '1' })
 export class ConnectedAppsController {
-  constructor(private readonly tools: ToolService, private readonly providers: OAuthProviderService, private readonly connections: OAuthConnectionService, private readonly invocation: ToolInvocationService, private readonly mcp: ManagedMcpService, private readonly reviews: ConnectorReviewService) {}
+  constructor(
+    private readonly tools: ToolService,
+    private readonly providers: OAuthProviderService,
+    private readonly connections: OAuthConnectionService,
+    private readonly invocation: ToolInvocationService,
+    private readonly mcp: ManagedMcpService,
+    private readonly reviews: ConnectorReviewService,
+    private readonly tokens: OAuthTokenInjectionService,
+  ) {}
 
   private caller(req: Request) {
     const id = resolveCallerId(req);
@@ -54,6 +64,17 @@ export class ConnectedAppsController {
   @Post('meeting-preferences/:agentId')
   saveMeetingPreferences(@Req() req: Request, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
     return this.reviews.saveMeetingSettings(this.caller(req), agentId, body);
+  }
+
+  @Post('google-meet')
+  @Header('Cache-Control', 'private, no-store')
+  meet(@Req() req: Request, @Body() body: unknown) {
+    return googleMeet(this.tokens, this.caller(req), body);
+  }
+
+  @Post('meeting-invitations')
+  invitation(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string) {
+    return this.reviews.proposeInvitation(this.caller(req), agentId);
   }
 
   @Post('meeting-reviews')

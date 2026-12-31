@@ -40,7 +40,7 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     providerKey: 'google_workspace',
     displayName: 'Google Workspace',
     description:
-      'Connect Gmail, Calendar, Drive search and Google Sheets.',
+      'Connect Gmail, Calendar, Meet, Drive search and Google Sheets.',
     logoUrl:
       'https://www.gstatic.com/images/branding/product/1x/googleg_48dp.png',
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -52,6 +52,11 @@ const PLATFORM_PROVIDER_DEFINITIONS: PlatformProviderDefinition[] = [
     scopes: {
       default: ['openid', 'email'],
       drive: ['https://www.googleapis.com/auth/drive.metadata.readonly'],
+      meet: [
+        'https://www.googleapis.com/auth/meetings.space.settings',
+        'https://www.googleapis.com/auth/meetings.space.created',
+        'https://www.googleapis.com/auth/meetings.space.readonly',
+      ],
       calendar: [
         'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
         'https://www.googleapis.com/auth/calendar.events.owned.readonly',

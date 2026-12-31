@@ -1202,7 +1202,41 @@ export interface ConnectorApp {
   tools: { name: string; readOnly: boolean; schema: unknown }[];
 }
 
+export type MeetingSource = {
+  sourceServerId: string;
+  agentName: string;
+  region: string;
+  spokenControls: boolean;
+};
+
+export type GoogleMeetRoom = {
+  url: string; code: string; transcription: boolean; smartNotes: boolean;
+};
+
+type MeetTime = { startTime?: string; endTime?: string };
+type MeetPage = { nextPageToken?: string };
+type MeetChange = { transcription: boolean; smartNotes?: boolean } | { smartNotes: boolean; transcription?: boolean };
+
+export type GoogleMeetRequest = { connectionId: string; confirmed: true } & (
+  | { action: "settings"; meeting: string }
+  | ({ action: "update"; meeting: string } & (
+      (MeetChange & { consent: true }) |
+      { transcription: false; smartNotes?: false } | { smartNotes: false; transcription?: false }
+    ))
+  | { action: "create" }
+  | { action: "records"; meeting: string; pageToken?: string }
+  | { action: "smartNotes" | "transcripts"; record: string; pageToken?: string }
+  | { action: "entries"; transcript: string; pageToken?: string }
+);
+
+export type GoogleMeetResult<T extends GoogleMeetRequest> =
+  T extends { action: "records" } ? MeetPage & { records: (MeetTime & { name: string })[] } :
+  T extends { action: "smartNotes" | "transcripts" } ? MeetPage & { files: (MeetTime & { name: string; state?: string; url?: string })[] } :
+  T extends { action: "entries" } ? MeetPage & { entries: (MeetTime & { text?: string; languageCode?: string })[] } :
+  GoogleMeetRoom;
+
 export type MeetingConnection =
+  | { provider: "recall"; sourceServerId: string }
   | { provider: "fireflies" | "granola" | "otter" | "tldv"; apiKey: string }
   | { provider: "recall"; apiKey: string; verificationSecret?: string; region: "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1" };
 

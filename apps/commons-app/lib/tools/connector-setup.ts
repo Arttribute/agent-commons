@@ -1,7 +1,7 @@
 // Copilot may select a built-in setup form. It cannot supply a URL, scopes,
 // credentials or an approval choice. All options come from the signed-in UI.
 export const setupNames = {
-  "google:gmail": "Gmail", "google:calendar": "Google Calendar",
+  "google:gmail": "Gmail", "google:calendar": "Google Calendar", "google:meet": "Google Meet",
   "google:drive": "Google Drive", "google:sheets": "Google Sheets",
   "oauth:github": "GitHub", "oauth:slack": "Slack",
   "oauth:hubspot-mcp": "HubSpot MCP", "oauth:hubspot": "HubSpot",

@@ -21,6 +21,15 @@ const SCOPE_LABELS: Record<string, { label: string; hint: string }> = {
   "https://www.googleapis.com/auth/drive.metadata.readonly": {
     label: "Search Drive", hint: "See file names and metadata across Drive, without opening file contents",
   },
+  "https://www.googleapis.com/auth/meetings.space.settings": {
+    label: "Meeting settings", hint: "See and edit your Meet settings, including automatic transcripts and smart notes",
+  },
+  "https://www.googleapis.com/auth/meetings.space.created": {
+    label: "Create meetings", hint: "Create and manage Meet rooms created here",
+  },
+  "https://www.googleapis.com/auth/meetings.space.readonly": {
+    label: "Past calls", hint: "Read available call records, transcripts and smart notes links for meetings you can access",
+  },
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": {
     label: "List calendars", hint: "See the calendars you subscribe to",
   },
@@ -237,7 +246,7 @@ export function ScopePermissions({
       </div>
 
       {item.category === "google_workspace" && (
-        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Drive and Sheets share one connection. Disconnecting removes access to all four tools.{" "}
+        <p className="pb-2 text-xs text-muted-foreground">Google also shares your account ID and email. Gmail, Calendar, Meet, Drive and Sheets share one connection. Disconnecting removes all Google access here.{" "}
           <a className="underline underline-offset-2" href="/privacy#google-workspace" target="_blank" rel="noopener noreferrer">How we handle Google data</a>
         </p>
       )}

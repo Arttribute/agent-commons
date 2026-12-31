@@ -111,21 +111,48 @@ See the [API and SDK guide](/docs/connectors#higgsfield).
 
 In **Studio**, open an agent you own, choose **Tools**, then search for a
 provider. You can also ask Commons Copilot to set up that provider for the
-agent. Add a dedicated provider API key in the private setup field. Never
+agent. For live agents, use **Meetings → Join or schedule**. Never
 paste an API key, passcode or meeting link into a prompt.
 
 | Service | What you can do | Setup |
 | --- | --- | --- |
-| [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite your agent with an optional avatar, approve messages or allow live replies. Check status, leave and read a transcript. | Use a Recall workspace key and select the matching region. Choose a workspace isolated from other projects. |
+| [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite your agent with an optional avatar, approve messages or allow live replies. Check status, leave and read a transcript. | Choose **Continue with Recall** or use another agent’s connection. |
 | [Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live) | Invite the Fireflies notetaker to a live call and read transcripts. | Use a Fireflies API key with access to the actions you need. Check recording, sharing and retention settings before inviting. |
 | [Otter](https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API) | List your conversations and read a transcript. | Use an Enterprise workspace with API access. |
 | [Granola](https://docs.granola.ai/introduction) | List notes and read the transcript attached to a note. | In **Connect → Personal API keys**, choose personal notes. Business and Enterprise access depends on workspace settings. |
 | [tl;dv](https://doc.tldv.io/) | Find meetings you participated in and read transcripts. | Create a key in [Personal settings](https://tldv.io/app/settings/personal-settings/api-keys). |
 
-Saving the key encrypts it for this agent. It does not test the key or read
+For providers that ask for a key, saving it encrypts it for this agent. It does not test the key or read
 history. Choose **Recent meetings**, review the provider, then approve once.
 Check the plan, key, region and workspace permissions if access fails.
 A provider may charge for bots or transcription.
+
+### Connect once for live calls
+
+1. In **Studio → your agent → Meetings**, choose **Connect Recall.ai**.
+2. Select your workspace region and choose **Continue with Recall**. Check the workspace and authorization in Recall. A dedicated workspace limits exposure to unrelated meetings. Your workspace pays Recall for usage. Check pricing, trial credit and billing first.
+3. After approval, Agent Commons uses [Recall’s MCP service](https://docs.recall.ai/docs/mcp) to create a private API key and retrieve the workspace verification secret for spoken controls. Both are encrypted. You can also select **Use an existing API key**.
+4. For your next agent, choose the existing connection and confirm. The agents share billing. Their calls, Library permissions and approvals stay separate. Disconnecting the original stops new requests through that connection. End active calls and cancel scheduled bots before disconnecting. Revoke unused keys in Recall, including if setup was interrupted.
+
+### Use Google Meet directly
+
+To manage Google’s own transcripts and notes without inviting a bot, open
+**Studio → your agent → Meetings → Google Meet** and select **Connect Google Meet**.
+Or ask Commons Copilot to set up Google Meet room settings. Choose **Meeting settings**,
+confirm the account and grant access. This uses your existing Google Workspace connection.
+
+Paste a direct link or meeting code in **Private room controls** and select
+**Settings**. Change **Auto-transcribe** or **Smart notes**, check consent and
+select **Save room settings**. Changes can apply to later calls on the same
+link. Obtain permission from everyone before capture. Your Workspace plan,
+administrator and host settings determine which features work. Google creates
+the files and controls access. Turning a setting off does not delete prior files.
+
+**Create room** and **Past calls** require separate permissions. Where Google
+verification is pending, these controls remain unavailable. With access, choose
+**Past calls** for one specific link, then **Transcripts** or **Notes** for
+the intended call. Open generated files privately in Google Docs.
+Use **Join or schedule** separately for an agent with live voice or a camera.
 
 ### Set meeting preferences in Studio or chat
 
@@ -187,7 +214,7 @@ ask in chat, “Present my spreadsheet in this meeting.” Choose one source.
 ### Ask the agent to present from your Library
 
 1. Open [Library](https://www.agentcommons.io/library). On a file you own, choose **Manage access → Present in meetings**. Choose an agent, a short spoken name, a duration and optionally a page range, then **Allow presenting**. Reading a file and presenting it are separate permissions.
-2. In the agent’s **Meetings**, enable **Present from Library** and save. In the Recall connection, **Spoken presentation controls** can save the workspace verification secret encrypted for this agent. You can also enter it privately on a single invitation.
+2. In the agent’s **Meetings**, enable **Present from Library** and save. Recall sign-in includes the verification secret. With a manual key, save it under **Spoken presentation controls**. You can also enter it privately on a single invitation.
 3. In **Join and transcribe**, confirm the host can direct the agent, all participants have agreed to live transcript processing and the files are safe for everyone in the room. You can close Studio after inviting. Any host identified by Recall can direct this presentation. Host identity can be unavailable or change during the call.
 4. Say “Olive, show the forecast” to hold a page, “Olive, show slide two of the roadmap” to jump to one, or “Olive, walk us through the design deck” for a tour that advances every 30 seconds and stops after the last permitted page. Address Olive to pause, resume, move forward, go back or stop sharing. Use the agent’s own name. Only a single clear English request for an allowed name or file type can select a file. Give similar files distinct names.
 5. Use **Manage access** to revoke a grant. New grants apply even during a call. The service rechecks access before sharing and requests a stop when the displayed grant expires or is revoked. It cannot recall what people have seen. **Stop sharing** in Studio disables presentation for that invitation.
@@ -212,7 +239,7 @@ to **Request**. The invitation covers only the frames you choose for this call.
 
 1. Preview a slide, sheet, image or browser snapshot. Choose **Add this frame**. Repeat for each page in the order you want. Review the numbered thumbnails.
 2. Choose **After admission** to start with recording and advance every 15, 30 or 60 seconds. Sharing ends after the last frame. No live cues are processed in this mode.
-3. For spoken directions, choose **On cue** instead. Add the [workspace verification secret](https://docs.recall.ai/docs/authenticating-requests-from-recallai) from the API keys page in your Recall region. Keep it out of chat. By default, only a participant identified as a host by Recall can direct the slides. If the platform cannot confirm the host, commands are ignored. Choose **Anyone in the meeting** only when the whole group can direct the presentation.
+3. For spoken directions, choose **On cue** instead. If you used a manual key without a secret, add the [workspace verification secret](https://docs.recall.ai/docs/authenticating-requests-from-recallai) from the API keys page in your Recall region. Keep it out of chat. By default, only a participant identified as a host by Recall can direct the slides. If the platform cannot confirm the host, commands are ignored. Choose **Anyone in the meeting** only when the whole group can direct the presentation.
 4. To have the agent speak, select **Live voice** and add short numbered talking points. Disclose recording, AI speech, screen sharing and transcript processing to the participants. Get permission and review any charges.
 5. Approve the frames and invitation together. You can now close Agent Commons. The meeting host must admit the bot and allow screen sharing.
 
@@ -395,7 +422,7 @@ with the provider as well. If a credential was shared by mistake, rotate it ther
 first, then reconnect.
 
 Disconnecting a shared account affects other tools that use it. In particular,
-disconnecting Google affects all four Workspace tools. Disconnect a social
+disconnecting Google affects every linked Workspace tool. Disconnect a social
 account before changing profiles. Transferring or deleting an agent removes
 its social connection. Disconnecting does not undo earlier posts or messages.
 

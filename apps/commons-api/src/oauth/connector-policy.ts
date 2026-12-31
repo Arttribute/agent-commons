@@ -4,7 +4,7 @@ const google = 'https://www.googleapis.com/auth/';
 // Only request or use Google scopes cleared on the public site.
 // Staging can demonstrate pending permissions with the test account.
 const publicWorkspaceScopes = new Set([
-  'openid', 'email', google + 'calendar.calendarlist.readonly',
+  'openid', 'email', google + 'calendar.calendarlist.readonly', google + 'meetings.space.settings',
 ]);
 
 // Until Workspace processing has been approved for each model route,
@@ -52,7 +52,7 @@ export function hasToolScopes(granted: string[] = [], required?: string[]) {
 
 const origins = new Map<string, string[]>([
   ['github', ['https://api.github.com']],
-  ['google_workspace', ['https://gmail.googleapis.com', 'https://www.googleapis.com', 'https://sheets.googleapis.com']],
+  ['google_workspace', ['https://gmail.googleapis.com', 'https://www.googleapis.com', 'https://sheets.googleapis.com', 'https://meet.googleapis.com']],
   ['x', ['https://api.x.com']],
   ['hubspot', ['https://api.hubapi.com']],
   ['slack', ['https://slack.com']],

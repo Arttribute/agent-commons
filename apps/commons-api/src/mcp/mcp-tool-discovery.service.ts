@@ -310,6 +310,10 @@ export class McpToolDiscoveryService {
     return this.getTool(id);
   }
 
+  meetingConnections(ownerId: string, agentId: string) {
+    return this.serverService.meetingConnections(ownerId, agentId);
+  }
+
   async meetingLimit(ownerId: string) {
     return this.duration.limit(ownerId);
   }
