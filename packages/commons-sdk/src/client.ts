@@ -1548,6 +1548,12 @@ export class CommonsClient {
 
   get oauth() {
     return {
+      /** Private owner choices. A choice alone never grants Google access. */
+      workspacePermissions: (): Promise<{ choices: Record<string, boolean> }> =>
+        this.request("GET", "/v1/oauth/workspace-permissions"),
+      /** Set one local Workspace permission across this owner's agents. */
+      setWorkspacePermission: (scope: string, enabled: boolean): Promise<{ scope: string; enabled: boolean }> =>
+        this.request("PUT", "/v1/oauth/workspace-permissions", { scope, enabled }),
       /** List OAuth providers available on the platform (Google Workspace, GitHub, …). */
       listProviders: (): Promise<{ providers: OAuthProvider[] }> =>
         this.request("GET", "/v1/oauth/providers"),

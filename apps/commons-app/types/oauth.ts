@@ -9,6 +9,7 @@ export interface OAuthProvider {
   logoUrl: string;
   defaultScopes: string[];
   pendingScopes?: string[];
+  supportsWorkspacePermissions?: boolean;
   isActive: boolean;
   isPlatform: boolean;
 }
@@ -36,6 +37,8 @@ export interface OAuthConnection {
   providerLogoUrl: string;
   providerUserEmail: string;
   providerUserName: string;
+  coveredScopes?: string[];
+  disabledScopes?: string[];
   scopes: string[];
   status: OAuthConnectionStatus;
   canRefresh: boolean;

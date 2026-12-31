@@ -23,6 +23,7 @@ function logOAuthProxyError(method: string, _error: unknown) {
 function validPath(method: string, segments: string[]) {
   if (segments.some((segment) => !/^[a-z0-9_-]+$/i.test(segment))) return false;
   const path = segments.join('/');
+  if (path === 'workspace-permissions') return method === 'GET' || method === 'PUT';
   if (method === 'GET') return /^(providers(\/[^/]+)?|callback\/[^/]+|connections(\/[^/]+(\/test)?)?)$/.test(path);
   if (method === 'POST') return path === 'connect' || /^connections\/[^/]+\/refresh$/.test(path);
   return /^connections\/[^/]+$/.test(path);
@@ -102,7 +103,7 @@ export async function GET(
     }
 
     const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(data, { status: res.status, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     logOAuthProxyError('GET', error);
     return NextResponse.json({ error: 'OAuth request failed.' }, { status: 500 });
@@ -150,7 +151,7 @@ export async function POST(
     }
 
     const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(data, { status: res.status, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     logOAuthProxyError('POST', error);
     return NextResponse.json({ error: 'OAuth request failed.' }, { status: 500 });
@@ -170,6 +171,10 @@ export async function PUT(
     const { path: pathArray } = await params;
     if (!validPath(request.method, pathArray)) return NextResponse.json({ error: 'Unknown route' }, { status: 404 });
     const path = pathArray.join('/');
+    if (path === 'workspace-permissions' && (!request.headers.get('content-type')?.startsWith('application/json') ||
+        request.headers.get('sec-fetch-site') === 'cross-site')) {
+      return NextResponse.json({ error: 'Open Tools to update access.' }, { status: 403 });
+    }
     const body = await request.json();
     const { user, response } = await requireCurrentCommonsUser();
     if (!user) return response;
@@ -198,7 +203,7 @@ export async function PUT(
     }
 
     const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(data, { status: res.status, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     logOAuthProxyError('PUT', error);
     return NextResponse.json({ error: 'OAuth request failed.' }, { status: 500 });
@@ -244,7 +249,7 @@ export async function DELETE(
     }
 
     const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(data, { status: res.status, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     logOAuthProxyError('DELETE', error);
     return NextResponse.json({ error: 'OAuth request failed.' }, { status: 500 });

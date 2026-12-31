@@ -2388,6 +2388,10 @@ export interface OAuthProvider {
 }
 
 export interface OAuthConnection {
+  /** Individual Workspace actions covered by the grant, including older scopes. */
+  coveredScopes?: string[];
+  /** Owner blocks, including actions covered by a wider scope. */
+  disabledScopes?: string[];
   connectionId: string;
   providerKey: string;
   providerDisplayName?: string;

@@ -46,8 +46,10 @@ your own approval handler against cross-site requests.
 | `GET /v1/oauth/connections/:id/test` | `oauth.test(id)` |
 | `DELETE /v1/oauth/connections/:id` | `oauth.revoke(id)` |
 | `GET /v1/connected-apps` | `connectedApps.list()` |
+| `GET /v1/oauth/workspace-permissions` | `oauth.workspacePermissions()` |
+| `PUT /v1/oauth/workspace-permissions` | `oauth.setWorkspacePermission(scope, enabled)` |
 
-Look up the active provider and its `scopeGroups`. Show only available options.
+Look up the active provider and its `scopeGroups`. Label pending choices.
 Omit `pendingScopes` from new Workspace grants. Disable actions that need
 those scopes, even on existing connections. Send a specific scope list
 after the user chooses. For example, this function starts GitHub profile consent.
@@ -83,6 +85,31 @@ Gmail, Calendar, Meet, Drive and Sheets.
 See [HubSpot setup and removal](/docs/guides/hubspot) for an example.
 Workspace results can only be requested through private agent reviews.
 Use the [social routes](#social-accounts) for publishing consent.
+
+### Save Workspace choices
+
+Use the owner's session. `GET /v1/oauth/workspace-permissions` returns
+`{ choices }` keyed by full scope URL. `PUT` accepts one `{ scope, enabled }`
+and echoes it after saving. Omit owner and agent IDs. A saved choice persists
+across reconnects. False blocks the action across this owner’s agents and
+overrides a broad grant. True still requires consent, availability and a
+private owner review. These endpoints do not issue credentials.
+
+```ts
+const scope = "https://www.googleapis.com/auth/gmail.send";
+await owner.oauth.setWorkspacePermission(scope, false);
+const { choices } = await owner.oauth.workspacePermissions();
+const account = await owner.oauth.connect({
+  providerKey: "google_workspace", scopes: ["openid", "email"],
+});
+// Open account.authorizationUrl only for the owner who chose to connect.
+```
+
+For identity-only sign-in while verification is pending, use the example above.
+Ask for additional available scopes only after explicit selection. Connections
+report Google’s `scopes`, individual `coveredScopes` and local `disabledScopes`.
+For each action check its exact scope against the latter two lists and exclude
+`pendingScopes`. Recheck after consent. Never infer access from a saved preference.
 
 ## Action permissions
 

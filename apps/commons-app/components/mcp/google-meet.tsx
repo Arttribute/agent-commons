@@ -55,7 +55,7 @@ function MeetAccount() {
 // provider responses out of URLs, browser persistence, chat and tool results.
 export function GoogleMeetControls({ item }: { item: ToolCatalogItem }) {
   const has = (key: string) => item.oauthConnectionId && item.grantedScopes?.includes(prefix + key)
-    && !item.pendingScopes?.includes(prefix + key);
+    && !item.pendingScopes?.includes(prefix + key) && !item.disabledScopes?.includes(prefix + key);
   const [meeting, setMeeting] = useState("");
   const [room, setRoom] = useState<Room>();
   const [draft, setDraft] = useState<Settings>({ transcription: false, smartNotes: false });
