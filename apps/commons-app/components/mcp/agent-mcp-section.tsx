@@ -31,13 +31,14 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const [setup, setSetup] = useState(false);
+  const linear = template?.id === "mcp:linear";
   const media = template?.mcpTemplate?.connectionType === "higgsfield-api";
   const meeting = template?.mcpTemplate?.connectionType === "meeting-api";
   const channel = template?.mcpTemplate?.connectionType === "channel-webhook";
   const hubspot = template?.authProviderKey === "hubspot_mcp";
-  const visibleServers = servers.filter((server) => channel || hubspot || media || meeting
+  const visibleServers = servers.filter((server) => channel || hubspot || media || meeting || linear
     ? server.presetId === template?.id
-    : !server.connectionType.startsWith("social-") && server.connectionType !== "channel-webhook" && server.connectionType !== "hubspot-mcp" && server.connectionType !== "meeting-api" && server.connectionType !== "higgsfield-api");
+    : server.connectionType !== "provider-oauth" && !server.connectionType.startsWith("social-") && server.connectionType !== "channel-webhook" && server.connectionType !== "hubspot-mcp" && server.connectionType !== "meeting-api" && server.connectionType !== "higgsfield-api");
   const handleCreate = async (req: any) => {
     const server = await createServer(req);
     if (!server) throw new Error("Could not save the server. Check the HTTPS endpoint.");
@@ -105,8 +106,8 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
       )}
       {template?.mcpTemplate && !loading && (!compact || setup) && (channel || !servers.some((server) => server.presetId === template.id)) && (
         <div className={cn("space-y-2", !compact && "p-2")}>
-          {!channel && !media && !meeting && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
-          {!meeting && <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>}
+          {!channel && !media && !meeting && !linear && <p className="break-all text-xs text-muted-foreground">{template.mcpTemplate.url}</p>}
+          {!meeting && !media && !linear && <p className="text-xs">Each action starts on Request. Change approvals after connecting.</p>}
           <PresetAccess agentId={agentId} key={agentId + template.id} template={template.mcpTemplate} disabled={Boolean(syncing)}>
             {(ready, takeConfig) => (
               <Button type="button" size="sm" disabled={!ready} onClick={() => {
@@ -125,7 +126,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
           </PresetAccess>
         </div>
       )}
-      {!hubspot && !media && !meeting && <div className="flex items-center justify-between mb-2 px-1">
+      {!hubspot && !media && !meeting && !linear && <div className="flex items-center justify-between mb-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           {channel ? "Connected channels" : "MCP Servers"}
         </h3>
@@ -148,7 +149,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
         <div className="flex items-center justify-center py-3">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>
-      ) : !visibleServers.length && (hubspot || media || meeting) ? null : !visibleServers.length && channel ? (
+      ) : !visibleServers.length && (hubspot || media || meeting || linear) ? null : !visibleServers.length && channel ? (
         <p className="px-2 text-xs text-muted-foreground">No channels connected.</p>
       ) : visibleServers.length === 0 ? (
         <div className="text-center py-3">
@@ -218,7 +219,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
                   </Button>
                 </div>
               </div>
-              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} channel={channel} media={media} privateAgentId={meeting || media ? agentId : undefined} />}
+              {connected && syncing !== server.serverId && <McpActions serverId={server.serverId} channel={channel} media={media} signed={server.connectionType === "provider-oauth"} privateAgentId={meeting || media || server.connectionType === "provider-oauth" ? agentId : undefined} />}
               </div>
             );
           })}
@@ -228,7 +229,7 @@ export function AgentMcpSection({ agentId, template, heading }: Props) {
   );
 }
 
-function McpActions({ serverId, channel, media, privateAgentId }: { media: boolean; serverId: string; channel: boolean; privateAgentId?: string }) {
+function McpActions({ serverId, channel, media, privateAgentId, signed }: { signed: boolean; media: boolean; serverId: string; channel: boolean; privateAgentId?: string }) {
   const { tools, loadTools, loading, error } = useMcpToolsForServer({ serverId });
   const [saving, setSaving] = useState("");
   const [failed, setFailed] = useState(false);
@@ -250,7 +251,7 @@ function McpActions({ serverId, channel, media, privateAgentId }: { media: boole
   };
   return (
     <>
-    {privateAgentId && tools.length > 0 && (media ? <HiggsfieldActions agentId={privateAgentId} tools={tools} /> : <MeetingActions agentId={privateAgentId} tools={tools} />)}
+    {!signed && privateAgentId && tools.length > 0 && (media ? <HiggsfieldActions agentId={privateAgentId} tools={tools} /> : <MeetingActions agentId={privateAgentId} tools={tools} />)}
     <details className="my-1 px-2">
       <summary className="cursor-pointer text-xs font-medium">Action approvals</summary>
       {(failed || error) && <p role="alert" className="mt-2 text-xs text-destructive">Couldn’t update permissions. Try again.</p>}
@@ -260,9 +261,9 @@ function McpActions({ serverId, channel, media, privateAgentId }: { media: boole
         : <ApprovalKey />)}
       <div className="divide-y divide-border">
         {tools.map((tool) => (
-          <ApprovalChoice key={tool.mcpToolId} label={media ? mediaLabel(tool.toolName) : privateAgentId ? meetingLabel(tool.toolName) : channel
+          <ApprovalChoice key={tool.mcpToolId} label={signed ? tool.toolName.replace(/^ac_private_[a-z]+_/, "").replaceAll("_", " ").replace(/^./, s => s.toUpperCase()) : media ? mediaLabel(tool.toolName) : privateAgentId ? meetingLabel(tool.toolName) : channel
             ? tool.toolName.includes("_post_to_") ? "Post a message" : "Reply in a thread"
-            : tool.toolName} description={tool.description?.slice(0, 180)}
+            : tool.toolName} description={signed ? undefined : tool.description?.slice(0, 180)}
             mode={tool.approvalMode ?? "request"} busy={saving === tool.mcpToolId} disabled={!!saving || loading}
             privateOnly={!!privateAgentId} automaticReason="These actions require your approval."
             sensitive onChange={(mode) => void save(tool.mcpToolId, mode)} />

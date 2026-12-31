@@ -1410,6 +1410,17 @@ export class CommonsClient {
   /** Owner-authorized accounts and actions. Discovery asks the remote server for tool definitions. */
   get connectedApps() {
     return {
+      /** Open this link in the owner's browser. No tokens or credentials in the URL. */
+      setupUrl: (agentId: string, provider: "linear" | "otter" | "tldv" | "fireflies" | "granola" | "higgsfield" | "zoom" | "teams",
+        site: "production" | "staging" = "production") => {
+        const prefix = provider === "linear" ? "mcp" : provider === "higgsfield" ? "media" :
+          provider === "zoom" || provider === "teams" ? "oauth" : "meeting";
+        const base = site === "staging" ? "https://staging.agentcommons.io" : "https://www.agentcommons.io";
+        return base + "/studio/agents/" + encodeURIComponent(agentId) + "?section=tools&app=" + encodeURIComponent(prefix + ":" + provider);
+      },
+      /** Request a one-time private review of an action discovered on a signed-in agent account. */
+      prepareRead: (agentId: string, actionId: string, args: Record<string, unknown> = {}): Promise<PendingReview> =>
+        this.request("POST", "/v1/connected-apps/account-reviews", { agentId, actionId, args }),
       list: (options?: { discover?: boolean }): Promise<{ apps: ConnectorApp[] }> =>
         this.request("GET", "/v1/connected-apps" + (options?.discover ? "?discover=1" : "")),
     };
@@ -1480,8 +1491,11 @@ export class CommonsClient {
       /** Request review without running the action. Use the action ID from mcp.listTools. */
       prepare: (agentId: string, actionId: string, args: { meetingId?: string; offset?: number; text?: string } = {}): Promise<PendingReview> =>
         this.request("POST", "/v1/connected-apps/meeting-reviews", { agentId, actionId, args }),
+      /** Use a key from this review only, after the owner checks the target and action. */
+      approveChoice: (id: string, choice: string): Promise<{ status: "completed"; result: unknown }> =>
+        this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting: { choice } }),
       /** Only for a present review. Show the whole flattened JPEG to the owner before calling. */
-      approvePresentation: (id: string, frame: { jpeg: string; shareConsent: true }): Promise<{ status: "completed"; result: { message: string } }> =>
+      approvePresentation: (id: string, frame: { jpeg: string; shareConsent: true; choice?: string }): Promise<{ status: "completed"; result: { message: string } }> =>
         this.request("POST", `/v1/connected-apps/reviews/${encodeURIComponent(id)}`, { action: "approve", meeting: frame }),
       /** Call only after showing the preview and obtaining the owner's per-meeting confirmation. */
       approveInvite: (id: string, meeting: MeetingInvite): Promise<{ status: "completed"; result: { message: string; botId?: string; joinAt?: string } }> =>

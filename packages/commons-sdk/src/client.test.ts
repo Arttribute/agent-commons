@@ -1195,6 +1195,32 @@ describe("Connector permissions and social accounts", () => {
     ]);
   });
 
+  it("links to the selected agent and keeps private action inputs out of URLs", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    expect(client.connectedApps.setupUrl("agent/a", "linear")).toBe(
+      "https://www.agentcommons.io/studio/agents/agent%2Fa?section=tools&app=mcp%3Alinear");
+    expect(client.connectedApps.setupUrl("a", "otter", "staging")).toBe(
+      "https://staging.agentcommons.io/studio/agents/a?section=tools&app=meeting%3Aotter");
+    expect(client.connectedApps.setupUrl("a", "higgsfield")).toContain("app=media%3Ahiggsfield");
+    await client.connectedApps.prepareRead("agent", "read", { query: "private" });
+    expect(fetch.mock.calls[0][0]).toMatch(/\/v1\/connected-apps\/account-reviews$/);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ agentId: "agent", actionId: "read", args: { query: "private" } });
+  });
+
+  it("supports selecting an eligible call without retaining a provider ID", async () => {
+    const fetch = makeFetch({});
+    const client = makeClient(fetch);
+    await client.meetings.prepare("agent", "present");
+    await client.meetings.approvePresentation("review", { choice: "room", jpeg: "image", shareConsent: true });
+    await client.meetings.approveChoice("other-review", "other-room");
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { agentId: "agent", actionId: "present", args: {} },
+      { action: "approve", meeting: { choice: "room", jpeg: "image", shareConsent: true } },
+      { action: "approve", meeting: { choice: "other-room" } },
+    ]);
+  });
+
   it("never includes presentation pixels in the proposal", async () => {
     const fetch = makeFetch({});
     const client = makeClient(fetch);

@@ -29,6 +29,7 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
   const [review, setReview] = useState("");
   const [meetingId, setMeetingId] = useState("");
   const [message, setMessage] = useState("");
+  const recall = selected?.toolName.startsWith("agc_recall_");
   const chat = selected?.toolName === "agc_recall_chat";
   const [offset, setOffset] = useState("");
   const [busy, setBusy] = useState("");
@@ -69,7 +70,7 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
                 setSelected(undefined);
                 setOffset("");
                 setMessage("");
-                if (key === "join" || key === "recent") void propose(tool, {});
+                if (key === "join" || key === "recent" || (tool.toolName.startsWith("agc_recall_") && key !== "chat" && key !== "transcript")) void propose(tool, {});
                 else setSelected(tool);
               }}>
               {busy === tool.mcpToolId ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Icon aria-hidden className="size-3.5" />}
@@ -84,11 +85,11 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
       {review && <ConnectorReview key={review} id={review} />}
       {selected && (
         <div className="space-y-2 rounded-xl border bg-background p-3">
-          <label className="block text-xs font-medium">
-            {selected.toolName.startsWith("agc_recall_") ? "Bot ID" : "Meeting ID"}
+          {!recall && <label className="block text-xs font-medium">
+            Meeting ID
             <Input className="mt-1" value={meetingId} autoComplete="off" spellCheck={false} maxLength={160}
               onChange={e => setMeetingId(e.target.value.trim())} placeholder="Copy the ID from Recent meetings" />
-          </label>
+          </label>}
           {chat && (
             <label className="block text-xs font-medium">Message for everyone
               <Input className="mt-1" autoComplete="off" maxLength={360} value={message} onChange={e => setMessage(e.target.value)}
@@ -102,10 +103,10 @@ export function MeetingActions({ agentId, tools }: { agentId: string; tools: Mcp
             </label>
           )}
           <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={!!busy || (chat && !message.trim()) || !/^[a-z0-9_-]{1,160}$/i.test(meetingId) ||
+            <Button type="button" size="sm" disabled={!!busy || (chat && !message.trim()) || (!recall && !/^[a-z0-9_-]{1,160}$/i.test(meetingId)) ||
               (!!offset && !/^\d{1,7}$/.test(offset))}
-              onClick={() => void propose(selected, { meetingId, ...(chat && { text: message }), ...(offset && selected.toolName.endsWith("_transcript") && { offset: Number(offset) }) })}>
-              Review {chat ? "message" : meetingLabel(selected.toolName).toLowerCase()}
+              onClick={() => void propose(selected, { ...(!recall && { meetingId }), ...(chat && { text: message }), ...(offset && selected.toolName.endsWith("_transcript") && { offset: Number(offset) }) })}>
+              {chat ? "Review message" : "Review transcript"}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => { setSelected(undefined); setMeetingId(""); setMessage(""); }}>Cancel</Button>
           </div>

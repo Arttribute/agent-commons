@@ -107,7 +107,7 @@ export interface McpServerResponseDto {
   serverId: string;
   name: string;
   description: string | null;
-  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api' | 'higgsfield-api';
+  connectionType: 'stdio' | 'sse' | 'http' | 'streamable-http' | 'channel-webhook' | 'hubspot-mcp' | 'meeting-api' | 'higgsfield-api' | 'provider-oauth';
   presetId?: string;
   connectionConfig: {
     command?: string;

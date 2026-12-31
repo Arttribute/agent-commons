@@ -34,7 +34,7 @@ export function privateResultSummary(title: string, data: unknown): string | und
     case "message everyone":
     case "cancel scheduled invite":
     case "leave meeting":
-      return [text(result.message), text(result.joinAt), text(result.botId)].filter(Boolean).join("\n");
+      return [text(result.message), text(result.joinAt)].filter(Boolean).join("\n");
     case "read transcript":
       return [text(result.transcript) || text(result.message),
         typeof result.nextOffset === "number" ? `Continue at character ${result.nextOffset}.` : ""].filter(Boolean).join("\n\n");

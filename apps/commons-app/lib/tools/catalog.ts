@@ -330,9 +330,9 @@ const oauthAppSeed = [
 
 const meetingTemplates = [
   ["recall", "Recall.ai", "Sign in once to bring your agent to Google Meet, Zoom or Teams. Recall charges for usage.", "https://docs.recall.ai/docs/bot-overview"],
-  ["fireflies", "Fireflies", "Invite the Fireflies notetaker to Meet, Zoom or Teams, find recent meetings and read transcripts.", "https://docs.fireflies.ai/getting-started/introduction"],
-  ["otter", "Otter", "Find recent conversations and read transcripts with an Otter Enterprise API key.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
-  ["granola", "Granola", "Find meeting notes and read transcripts with a personal Business or Enterprise API key.", "https://docs.granola.ai/introduction"],
+  ["fireflies", "Fireflies", "Find meetings and read transcripts. Advanced setup also supports notetaker invitations.", "https://docs.fireflies.ai/getting-started/introduction"],
+  ["otter", "Otter", "Find Otter conversations and open transcripts privately.", "https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API"],
+  ["granola", "Granola", "Search your Granola notes and open available transcripts.", "https://docs.granola.ai/introduction"],
   ["tldv", "tl;dv", "Find recent meetings you participated in and read individual transcripts.", "https://doc.tldv.io/"],
 ] as const;
 
@@ -340,7 +340,7 @@ const mcpSeed = [
   {
     id: "media:higgsfield",
     displayName: "Higgsfield",
-    description: "Create an image or short video from a prompt. Check the price and approve each generation using your Higgsfield API balance.",
+    description: "Check available media and models. Advanced setup supports image and video generation with cost approval.",
     docs: "https://docs.higgsfield.ai/docs/quickstart",
     tags: ["media", "video", "image", "higgsfield", "muse"],
     icon: "Image",
@@ -392,7 +392,7 @@ const mcpSeed = [
   {
     id: "mcp:linear",
     displayName: "Linear",
-    description: "Work with issues, projects and teams through Linear’s official MCP server. Use a separate key with the least access this agent needs.",
+    description: "Connect your Linear account to look up issues, projects and teams.",
     icon: "ListChecks",
     tags: ["issues", "projects", "teams", "mcp"],
     docs: "https://linear.app/docs/mcp",
@@ -569,7 +569,7 @@ export function buildToolCatalog(params: {
       displayName: item.displayName,
       description: item.description,
       category: "mcp_api" as const,
-      categoryLabel: item.template.connectionType === "higgsfield-api" ? "Media" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
+      categoryLabel: item.id === "mcp:linear" ? "Work apps" : item.template.connectionType === "higgsfield-api" ? "Media" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Channel connections" : "MCP/API Integrations",
       connectionMode: "mcp" as const,
       status,
       statusLabel: statusLabel(status),
@@ -577,7 +577,7 @@ export function buildToolCatalog(params: {
       icon: item.icon,
       tags: [...item.tags],
       verified: true,
-      sourceLabel: item.template.connectionType === "higgsfield-api" ? "Higgsfield API" : item.template.connectionType === "meeting-api" ? "Meeting API" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
+      sourceLabel: item.id === "mcp:linear" || item.template.connectionType === "higgsfield-api" ? "Account" : item.template.connectionType === "meeting-api" ? "Meetings" : item.template.connectionType === "channel-webhook" ? "Incoming webhook" : "MCP",
       documentationUrl: item.docs,
       mcpTemplate: item.template,
     };

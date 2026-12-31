@@ -72,7 +72,16 @@ export async function googleMeet(tokens: OAuthTokenInjectionService, owner: stri
         headers, method, body: data && JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(12_000),
       });
       if ([400, 403, 404, 412].includes(res.status)) {
-        await res.body?.cancel();
+        if (method === 'PATCH' && res.status === 403 && res.body) {
+          // Return a stable eligibility code only. Errors can contain provider
+          // identifiers and must never be forwarded or logged.
+          const detail = await providerBytes(new Response(res.body), 32_768)
+            .then(bytes => JSON.parse(bytes.toString('utf8'))).catch(() => null);
+          if (Array.isArray(detail?.error?.details) && detail.error.details.some((d: any) => d?.reason === 'FEATURE_UNAVAILABLE_TO_USER')) {
+            throw new ForbiddenException({ statusCode: 403, code: 'MEET_FEATURE_UNAVAILABLE',
+              message: 'This Google account cannot change the selected setting.' });
+          }
+        } else await res.body?.cancel();
         throw new ForbiddenException('Check the meeting link, host permissions and Workspace feature availability.');
       }
       return JSON.parse((await providerBytes(res, 2_000_000)).toString('utf8'));

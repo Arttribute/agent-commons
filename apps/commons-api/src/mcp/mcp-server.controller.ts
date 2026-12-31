@@ -53,6 +53,23 @@ export class McpServerController {
     });
   }
 
+  @Post('provider-sign-in')
+  @Header('Cache-Control', 'private, no-store')
+  async providerSignIn(@Req() req: McpRequest, @Body() body: Record<string, unknown>) {
+    const caller = resolveCallerId(req);
+    const target = req.mcpOwner;
+    if (!caller || target?.ownerType !== 'agent' || (req as any).principal?.principalType === 'agent') throw new BadRequestException();
+    const result = await this.serverService.signIn(caller, target.ownerId, body);
+    if (!('serverId' in result)) return result;
+    try {
+      const status = await this.connect(result.serverId);
+      return { connected: true, actions: status.toolsDiscovered };
+    } catch {
+      await this.serverService.deleteServer(result.serverId);
+      throw new BadRequestException('No supported actions were available. Check your account or use advanced setup.');
+    }
+  }
+
   @Post('recall-setup')
   @Header('Cache-Control', 'private, no-store')
   async setupRecall(@Req() req: McpRequest, @Body() body: Record<string, unknown>) {
@@ -126,6 +143,10 @@ export class McpServerController {
   @Delete(':serverId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteServer(@Param('serverId') serverId: string): Promise<void> {
+    if ((await this.serverService.record(serverId)).connectionType === 'provider-oauth') {
+      await this.serverService.deleteServer(serverId);
+      return;
+    }
     await this.connectionService.disconnect(serverId);
     await this.serverService.deleteServer(serverId);
   }
@@ -140,7 +161,7 @@ export class McpServerController {
     const serverDto = await this.serverService.getServer(serverId);
     const server = await this.serverService.record(serverId);
 
-    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)) {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api', 'provider-oauth'].includes(server.connectionType)) {
       const result = await this.toolDiscovery.syncTools(serverId);
       if (!result.success || result.toolsDiscovered === 0) {
         throw new BadRequestException('Check the connection and try again.');
@@ -167,6 +188,10 @@ export class McpServerController {
   @Post(':serverId/disconnect')
   @HttpCode(HttpStatus.NO_CONTENT)
   async disconnect(@Param('serverId') serverId: string): Promise<void> {
+    if ((await this.serverService.record(serverId)).connectionType === 'provider-oauth') {
+      await this.serverService.deleteServer(serverId);
+      return;
+    }
     await this.connectionService.disconnect(serverId);
   }
 
@@ -178,7 +203,7 @@ export class McpServerController {
     @Param('serverId') serverId: string,
   ): Promise<McpStatusResponseDto> {
     const server = await this.serverService.getServer(serverId);
-    const connected = ['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType)
+    const connected = ['hubspot-mcp', 'meeting-api', 'higgsfield-api', 'provider-oauth'].includes(server.connectionType)
       ? server.status === 'connected'
       : this.connectionService.isConnected(serverId);
 
