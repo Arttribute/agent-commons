@@ -16,7 +16,8 @@ export async function meetingFrame(page: PresentationPage, signal: AbortSignal) 
   if (!ctx) throw new Error();
   ctx.fillStyle = "#181818";
   ctx.fillRect(0, 0, 1600, 900);
-  if (page.image) {
+  if (page.draw) await page.draw(ctx, signal);
+  else if (page.image) {
     const url = new URL(page.image, location.origin);
     const local = url.origin === location.origin;
     if (!local && url.protocol !== "blob:" && !/^data:image\/(?:jpeg|png|webp);base64,/i.test(page.image) &&

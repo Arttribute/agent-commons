@@ -190,7 +190,8 @@ export function ArtifactSurface({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <PresentationButton key={artifact.fileId} pages={pages} />
+          <PresentationButton key={artifact.fileId} pages={pages}
+            powerpointId={resolved.kind === "presentation" && /\.pptx$/i.test(resolved.name ?? "") ? artifact.fileId : undefined} />
           <ToolbarButton
             label={view === "provenance" ? "Hide provenance" : "Provenance"}
             active={view === "provenance"}
