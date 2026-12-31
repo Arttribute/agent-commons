@@ -262,7 +262,7 @@ function McpQuickConnectDialog({
           <DialogTitle>Connect {item.displayName}</DialogTitle>
           <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
-        {item.mcpTemplate?.connectionType === "streamable-http" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
+        {item.mcpTemplate?.connectionType === "streamable-http" && item.id !== "mcp:linear" && <p className="break-all rounded-lg bg-muted p-3 text-xs">{item.mcpTemplate?.url}</p>}
         <Label htmlFor="mcp-agent">Choose an agent</Label>
         <select id="mcp-agent" className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm"
           value={agentId} disabled={loading} onChange={(event) => setAgentId(event.target.value)}>

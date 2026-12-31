@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { providerProfiles, signInProvider, validHandoff, type ProviderName } from "@/lib/tools/provider-sign-in";
 import { PrivateInput, type PrivateHandle } from "@/components/ui/private-input";
 import { MeetingHint } from "./meeting-controls";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,81 @@ type Props = {
 
 export function PresetAccess(props: Props) {
   if (props.template.meetingProvider === "recall") return props.agentId ? <RecallAccess key={props.agentId} {...props} /> : null;
+  const provider = signInProvider(props.template);
+  if (provider) return <SignInAccess {...props} key={provider + props.agentId} provider={provider} />;
   return <ManualAccess {...props} />;
+}
+
+function SignInAccess(props: Props & { provider: ProviderName }) {
+  const { provider, agentId, disabled, checkExisting } = props;
+  const profile = providerProfiles[provider];
+  const [step, setStep] = useState<"idle" | "checking" | "opening" | "failed" | "existing" | "cancelled">(
+    checkExisting && agentId ? "checking" : "idle");
+  const [advanced, setAdvanced] = useState(false);
+  const attempt = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!checkExisting && q.get("app") === profile.app) {
+      if (q.get("connection") === "check") setStep("failed");
+      if (q.get("connection") === "cancelled") setStep("cancelled");
+    }
+    const check = new AbortController();
+    if (checkExisting && agentId) {
+      void fetch("/api/mcp/servers?ownerType=agent&ownerId=" + encodeURIComponent(agentId), { signal: check.signal, cache: "no-store" })
+        .then(res => res.ok ? res.json() : null).then(data => {
+          if (check.signal.aborted) return;
+          const exists = data?.servers?.some((s: { presetId?: string }) => s.presetId === profile.app);
+          setStep(exists ? "existing" : "idle");
+        }).catch(() => { if (!check.signal.aborted) setStep("idle"); });
+    }
+    return () => { check.abort(); attempt.current?.abort(); };
+  }, [agentId, checkExisting, profile.app]);
+
+  async function authorize() {
+    if (attempt.current || !agentId || disabled) return;
+    const controller = new AbortController();
+    attempt.current = controller;
+    setStep("opening");
+    try {
+      const res = await fetch("/api/connections/" + provider + "/start", {
+        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId }), cache: "no-store",
+      });
+      if (!res.ok) throw Error();
+      const { authorizationUrl } = await res.json();
+      if (!validHandoff(provider, window.location.origin, authorizationUrl)) throw Error();
+      if (!controller.signal.aborted) window.location.assign(authorizationUrl);
+    } catch {
+      attempt.current = null;
+      if (!controller.signal.aborted) setStep("failed");
+    }
+  }
+
+  if (step === "existing") return <a className="inline-block text-sm underline underline-offset-2"
+    href={"/studio/agents/" + encodeURIComponent(agentId) + "?section=tools&app=" + encodeURIComponent(profile.app)}>
+    Manage {profile.name} access
+  </a>;
+  const busy = !!disabled || !agentId || step === "opening" || step === "checking";
+  return <div className="space-y-2">
+    <div className="flex items-center gap-1">
+      <Button type="button" size="sm" disabled={busy} className="h-9 gap-1.5 whitespace-nowrap rounded-lg"
+        onClick={() => void authorize()}>
+        {step === "opening" ? "Connecting…" : "Connect " + profile.name}<ArrowUpRight className="size-3.5" aria-hidden />
+      </Button>
+      <MeetingHint label={"About " + profile.name + " access"}>
+        {provider === "linear" ? "Read issues, projects and teams. No changes." :
+         provider === "higgsfield" ? "Read available media and model information. Generation requires advanced setup and cost approval." :
+         provider === "fireflies" ? "Read existing meetings and transcripts. Inviting a notetaker requires advanced setup." :
+         "Search your meetings and read available notes or transcripts."} You approve each use. Results open privately.
+      </MeetingHint>
+    </div>
+    {step === "failed" && <p role="alert" className="text-xs text-destructive">Couldn’t confirm access. Check your plan and permissions, or use advanced setup.</p>}
+    {step === "cancelled" && <p role="status" className="text-xs text-muted-foreground">Sign-in cancelled.</p>}
+    <details onToggle={e => setAdvanced(e.currentTarget.open)}>
+      <summary className="w-fit cursor-pointer py-1 text-xs text-muted-foreground">Advanced setup</summary>
+      {advanced && <div className="pt-2"><ManualAccess {...props} disabled={busy} /></div>}
+    </details>
+  </div>;
 }
 
 type Source = { sourceServerId: string; agentName: string; region: string; spokenControls: boolean };

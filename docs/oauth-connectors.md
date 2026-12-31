@@ -299,3 +299,22 @@ client to outside accounts.
   Do not enable recording for validation. Use only consented synthetic material
   for transcript tests. Verify that absent scopes, a different connection and
   an agent caller all fail closed.
+
+## Per-agent sign-in for hosted services
+
+The public website serves OAuth client metadata at
+`/api/connections/{provider}/client` for `linear`, `granola`, `fireflies`,
+`tldv` and `higgsfield`. Otter uses separate registered public clients.
+The callback is `/api/connections/{provider}/callback` on the same site
+(`staging.agentcommons.io` or `www.agentcommons.io`). Keep these paths
+and issuer settings aligned across the API, web app and provider.
+A change of site requires an update to the registered Otter redirects.
+
+Open the agent’s Tools page and choose Connect. The authenticated owner
+starts OAuth with `POST /api/connections/{provider}/start`. Validate
+PKCE, issuer, exact redirect, state, agent ownership and grant storage
+on a dedicated test account. Verify that cancelling returns without a
+connection, an alternate account cannot access its actions, and deleting
+the connection removes its grant. Test only approved read operations on
+synthetic data. Never log callbacks, access or refresh tokens, or tool
+responses. When revocation is unavailable, remove access at the provider.

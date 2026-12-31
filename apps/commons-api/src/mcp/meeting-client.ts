@@ -51,7 +51,7 @@ async function recall(config: MeetingConnection, serverId: string, action: strin
     });
     if (!text(created.id)) throw new Error('Invite not confirmed');
     if (settings.join_at) return {
-      message: 'Invitation scheduled. Keep the bot ID to cancel. If the event changes, cancel this invitation and schedule a new one.',
+      message: 'Invitation scheduled. Use Cancel invitation in Meetings to cancel. If the event changes, cancel this invitation and schedule a new one.',
       botId: text(created.id), joinAt: settings.join_at,
     };
     return { message: 'Join requested. Check the lobby and admit the notetaker. Use Recent meetings to check status.', botId: text(created.id) };

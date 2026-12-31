@@ -27,6 +27,14 @@ describe('Meet v2 private controls', () => {
     if (origin == null) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = origin;
   });
 
+  it('distinguishes ineligible Workspace features without relaying raw Google errors', async () => {
+    reply(room);
+    http.mockResolvedValueOnce(Response.json({ error: { message: 'private', details: [{ reason: 'FEATURE_UNAVAILABLE_TO_USER' }] } }, { status: 403 }));
+    await expect(run({ action: 'update', meeting, transcription: false })).rejects.toMatchObject({
+      response: { code: 'MEET_FEATURE_UNAVAILABLE', statusCode: 403 },
+    });
+  });
+
   it('rejects invalid URLs, unconfirmed operations, other accounts and invalid paths before access', async () => {
     for (const input of [
       { action: 'settings', meeting: meeting + '?authuser=0' },

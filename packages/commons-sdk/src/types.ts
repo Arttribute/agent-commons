@@ -1312,6 +1312,12 @@ export interface ConnectorPreview {
   meeting?: { provider: "fireflies" | "recall"; botName: string; agentId?: string; presence?: boolean; motion?: boolean; library?: boolean; verifiedCues?: boolean; playback?: boolean; cloud?: { ready: boolean; autoWake: boolean }; avatar?: string;
     freeLimitMinutes?: 15 | null; preferences?: MeetingPreferences };
   calendarInvite?: { actionId: string; joinAt: string };
+  meetingChoice?: {
+    kind: "live" | "scheduled" | "past";
+    choices: { key: string; platform: string; suffix?: string; start?: string }[];
+    automatic: boolean;
+    fixed: boolean;
+  };
   meetingChat?: boolean;
   meetingShare?: { agentId: string };
   id: string;
@@ -1373,7 +1379,7 @@ export interface McpServer {
   serverId: string;
   name: string;
   description?: string;
-  connectionType: McpConnectionType | "social-x" | "social-instagram";
+  connectionType: McpConnectionType | "provider-oauth" | "social-x" | "social-instagram";
   presetId?: string | null;
   connectionConfig: Record<string, any>;
   status: "connected" | "disconnected" | "error";

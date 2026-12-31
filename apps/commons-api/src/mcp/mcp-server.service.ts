@@ -1,3 +1,4 @@
+import { exchangeGrant, isSignedProvider, revokeGrant, signedProviders, startSignIn, verifySignIn, type PrivateGrant } from './provider-sign-in';
 import { higgsfieldConfig, type HiggsfieldAccount } from './higgsfield';
 import { beginRecall, provisionRecall, readSetup } from './recall-setup';
 import { meetingAvatar } from './meeting-camera';
@@ -36,6 +37,7 @@ export class McpServerService {
   private preset(config: Record<string, any>, connectionType: string): string | undefined {
     try {
       const settings = this.transportConfig(config);
+      if (connectionType === 'provider-oauth' && isSignedProvider(settings.provider)) return signedProviders[settings.provider].preset;
       if (connectionType === 'higgsfield-api') return 'media:higgsfield';
       if (connectionType === 'meeting-api') return `meeting:${settings.provider}`;
       if (connectionType === 'hubspot-mcp') return 'oauth:hubspot-mcp';
@@ -80,6 +82,69 @@ export class McpServerService {
           verificationSecret: source.verificationSecret }, owner);
         return [{ id: row.id, agentName: row.agentName || 'My agent', credentials }];
       } catch { return []; }
+    });
+  }
+
+  async signIn(owner: string, agent: string, body: Record<string, unknown>) {
+    const provider = body?.provider;
+    if (!owner || !isSignedProvider(provider)) throw new BadRequestException();
+    const current = await this.db.query.agent.findFirst({
+      where: a => eq(a.agentId, agent), columns: { ownerUserId: true, owner: true },
+    });
+    if ((current?.ownerUserId || current?.owner) !== owner) throw new BadRequestException('Check agent ownership.');
+    if (body.action === 'start') return startSignIn(this.encryption, owner, agent, provider);
+    if (body.action !== 'finish') throw new BadRequestException();
+    const form = verifySignIn(this.encryption, owner, agent, provider, body);
+    const grant = await exchangeGrant(provider, owner, agent, form);
+    try {
+      return await this.db.transaction(async tx => {
+        const a = schema.agent;
+        const [now] = await tx.select({ owner: a.owner, user: a.ownerUserId }).from(a)
+          .where(eq(a.agentId, agent)).for('update');
+        if ((now?.user || now?.owner) !== owner) throw new BadRequestException();
+        const servers = await tx.query.mcpServer.findMany({
+          where: m => and(eq(m.ownerId, agent), eq(m.ownerType, 'agent')),
+          columns: { connectionType: true, connectionConfig: true },
+        });
+        const target = signedProviders[provider];
+        if (servers.some(s => this.preset(s.connectionConfig, s.connectionType) === target.preset)) {
+          throw new BadRequestException('Use the existing connection.');
+        }
+        const [row] = await tx.insert(schema.mcpServer).values({
+          name: target.name, ownerId: agent, ownerType: 'agent', isPublic: false, connectionType: 'provider-oauth',
+          connectionConfig: this.seal(grant), status: 'disconnected',
+        }).returning({ serverId: schema.mcpServer.serverId });
+        return row;
+      });
+    } catch {
+      await revokeGrant(grant);
+      throw new BadRequestException('Could not save this account. Check existing connections.');
+    }
+  }
+
+  // Serialize refresh-token rotation across API instances. Only the linked
+  // agent and its current owner can use the grant, including after a transfer.
+  async signedAccount(id: string, expectedOwner?: string, connected = true) {
+    return this.db.transaction(async tx => {
+      const [server] = await tx.select().from(schema.mcpServer).where(eq(schema.mcpServer.serverId, id)).for('update');
+      if (!server || server.connectionType !== 'provider-oauth' || server.ownerType !== 'agent' ||
+          server.isPublic || !server.connectionConfig.sealed || (connected && server.status !== 'connected')) throw new BadRequestException();
+      const grant = this.transportConfig(server.connectionConfig) as PrivateGrant;
+      const current = await tx.query.agent.findFirst({
+        where: a => eq(a.agentId, server.ownerId), columns: { ownerUserId: true, owner: true },
+      });
+      if (!grant.linkedBy || grant.agent !== server.ownerId || !isSignedProvider(grant.provider) ||
+          (current?.ownerUserId || current?.owner) !== grant.linkedBy || (expectedOwner !== undefined && grant.linkedBy !== expectedOwner)) {
+        throw new BadRequestException('Reconnect this account to the selected agent.');
+      }
+      if (grant.expires > Date.now() + 30_000) return grant;
+      if (!grant.refresh) throw new BadRequestException('Reconnect this account in Studio.');
+      const fresh = await exchangeGrant(grant.provider, grant.linkedBy, grant.agent, {
+        grant_type: 'refresh_token', refresh_token: grant.refresh,
+      });
+      await tx.update(schema.mcpServer).set({ connectionConfig: this.seal(fresh), updatedAt: new Date() })
+        .where(eq(schema.mcpServer.serverId, id));
+      return fresh;
     });
   }
 
@@ -303,7 +368,7 @@ export class McpServerService {
   ): Promise<McpServerResponseDto> {
     try {
       const server = await this.record(serverId);
-      if (['channel-webhook', 'hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
+      if (['channel-webhook', 'hubspot-mcp', 'meeting-api', 'higgsfield-api', 'provider-oauth'].includes(server.connectionType) || server.connectionType.startsWith('social-')) {
         throw new BadRequestException('Remove this connection and add a new one to change the destination.');
       }
       if (dto.connectionConfig) {
@@ -353,6 +418,10 @@ export class McpServerService {
         throw new NotFoundException(`MCP server ${serverId} not found`);
       }
 
+      if (result[0]?.connectionType === 'provider-oauth' && result[0].connectionConfig.sealed) {
+        try { await revokeGrant(this.transportConfig(result[0].connectionConfig) as PrivateGrant); }
+        catch { /* local access removed even when revocation is unavailable */ }
+      }
       this.logger.log(`Deleted MCP server: ${serverId}`);
     } catch (error: any) {
       this.logger.error(

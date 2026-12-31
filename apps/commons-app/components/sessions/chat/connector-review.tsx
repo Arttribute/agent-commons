@@ -28,7 +28,16 @@ export function reviewIds(results: unknown[]) {
   return Array.from(ids).slice(0, 10);
 }
 
-type Preview = { meetingShare?: { agentId: string }; calendarInvite?: { actionId: string; joinAt: string }; generation?: { model: string }; meeting?: MeetingPreview; meetingChat?: boolean; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
+type MeetingOption = { key: string; platform: string; start?: string; suffix?: string };
+type MeetingChoice = { choices: MeetingOption[]; kind: "scheduled" | "past" | "live"; automatic: boolean; fixed: boolean };
+function meetingName(option: MeetingOption) {
+  const date = option.start && new Date(option.start).toLocaleString(undefined, {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+  return [option.platform, date, option.suffix && "…" + option.suffix].filter(Boolean).join(" · ");
+}
+
+type Preview = { meetingChoice?: MeetingChoice; meetingShare?: { agentId: string }; calendarInvite?: { actionId: string; joinAt: string }; generation?: { model: string }; meeting?: MeetingPreview; meetingChat?: boolean; id: string; title: string; account?: string; args: Record<string, unknown>; expiresAt: string };
 
 type Decision = "approve" | "reject";
 type Receipt = { title?: string; state: "approved" | "declined" | "expired" | "error"; message: string };
@@ -98,6 +107,10 @@ function PendingReview({ id }: { id: string }) {
   const [playback, setPlayback] = useState<Playback>();
   const [jpeg, setJpeg] = useState("");
   const [shareConsent, setShareConsent] = useState(false);
+  const [chosen, choose] = useState("");
+  const [reload, refreshMeetings] = useState(0);
+  const choice = preview?.meetingChoice;
+  const selected = choice?.choices.find(option => option.key === chosen);
   const [briefing, setBriefing] = useState("");
   const [platform, setPlatform] = useState("");
   const [consent, setConsent] = useState(false);
@@ -136,12 +149,14 @@ function PendingReview({ id }: { id: string }) {
       if (data.meeting?.library && data.meeting.playback && data.meeting.preferences?.library) {
         setPlayback(libraryPlayback(data.meeting));
       }
+      const option = data.meetingChoice;
+      choose(option?.automatic && option.choices.length === 1 ? option.choices[0].key : "");
       setPreview(data);
     }).catch(() => {
       if (!controller.signal.aborted) setReceipt({ state: "error", message: "Could not load the review. Reload chat to try again." });
     });
     return () => controller.abort();
-  }, [id, path]);
+  }, [id, path, reload]);
 
   useEffect(() => {
     if (!preview || busy) return;
@@ -174,6 +189,7 @@ function PendingReview({ id }: { id: string }) {
 
   async function decide(action: Decision) {
     if (!preview || submitted.current || Date.parse(preview.expiresAt) <= Date.now()) return;
+    if (action === "approve" && choice && !selected) return;
     const generating = action === "approve" && preview.generation;
     if (pricing || (generating && !price)) return;
     const joining = action === "approve" && inviting;
@@ -194,7 +210,8 @@ function PendingReview({ id }: { id: string }) {
     const { title } = preview;
     try {
       const response = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, meeting, approvedUsd: generating ? price : undefined }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, meeting: action === "approve" && selected && !choice?.fixed ?
+          { ...meeting, choice: selected.key } : meeting, approvedUsd: generating ? price : undefined }),
       });
       if (response.status === 404) {
         setReceipt({ title, state: "expired", message: "Review expired or already handled." });
@@ -210,7 +227,7 @@ function PendingReview({ id }: { id: string }) {
         if (outcome.result != null) setResult(privateResult(outcome.calendarInvite ? "Join and transcribe" : title, outcome.result));
         setReceipt({ title, state: "approved", message: generating ? "Submitted. Save the request ID in your private result to check progress." :
           presenting ? "Share requested. Confirm the screen in your meeting. Use Stop sharing when done." :
-          joining && scheduled ? `${preview.calendarInvite ? "Event created. " : ""}Scheduled for ${start.toLocaleString()}. Save the bot ID to cancel.` :
+          joining && scheduled ? `${preview.calendarInvite ? "Event created. " : ""}Scheduled for ${start.toLocaleString()}. You can cancel in Meetings.` :
           joining ? "Invite requested. Confirm admission in the meeting." : "Action completed." });
       } else if (action === "reject" && outcome.status === "rejected") {
         setReceipt({ title, state: "declined", message: "Action declined." });
@@ -240,14 +257,31 @@ function PendingReview({ id }: { id: string }) {
           {preview.account && <p className="text-xs leading-4 text-muted-foreground"><bdi>{preview.account}</bdi></p>}
         </div>
       </div>
-      {preview.meetingShare && (
+      {choice && <div className="mt-2 min-w-0 text-xs">
+        {choice.automatic && selected ? <p className="font-medium">{meetingName(selected)}</p> :
+          choice.choices.length ? <label className="flex min-w-0 flex-col gap-1">
+            <span className="sr-only">Choose meeting</span>
+            <select value={chosen} aria-label="Choose meeting" disabled={!!busy} className="h-9 w-full min-w-0 rounded-lg border bg-background px-2 text-sm"
+              onChange={e => { choose(e.target.value); setShareConsent(false); setJpeg(""); }}>
+              <option value="">Choose meeting</option>
+              {choice.choices.map((o, i) => <option key={o.key} value={o.key}>{i + 1}. {meetingName(o)}</option>)}
+            </select>
+          </label> :
+          <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+            <span>{choice.kind === "scheduled" ? "No scheduled invitations." : choice.kind === "past" ? "No recent recordings." :
+              preview.meetingChat ? "No active call with chat enabled." : "No active meeting for this agent."}</span>
+            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" disabled={!!busy}
+              onClick={() => { choose(""); setJpeg(""); setShareConsent(false); refreshMeetings(n => n + 1); }}>Refresh</Button>
+          </div>}
+      </div>}
+      {preview.meetingShare && (!choice || selected) && (
         <div className="mt-3 space-y-3">
-          <MeetingPresenter agentId={preview.meetingShare.agentId} disabled={!!busy}
+          <MeetingPresenter key={chosen} agentId={preview.meetingShare.agentId} disabled={!!busy}
             onFrame={value => { setJpeg(value); setShareConsent(false); }} />
           <label className="flex items-start gap-2 text-xs leading-5">
             <input type="checkbox" className="mt-1" checked={shareConsent} disabled={!!busy || !jpeg}
               onChange={e => setShareConsent(e.target.checked)} />
-            I checked the bot ID and the whole image. Send this snapshot to Recall and everyone in the meeting.
+            Share this snapshot with Recall and everyone in this meeting.
           </label>
         </div>
       )}
@@ -345,7 +379,7 @@ function PendingReview({ id }: { id: string }) {
         </div>
       )}
       {preview.meetingChat && (
-        <p className="mt-3 text-xs text-muted-foreground">Everyone in the meeting can see this message. Check the bot ID against your private meeting result before sending.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Everyone in the selected meeting can see this message.</p>
       )}
       {fields.length > 0 && (
         <dl className="mt-3 space-y-1.5">
@@ -375,7 +409,7 @@ function PendingReview({ id }: { id: string }) {
           <Button type="button" disabled={pricing || !!busy} size="sm" variant="ghost" className="rounded-lg px-2.5" onClick={() => void decide("reject")}>
             {busy === "reject" && <Loader2 aria-hidden className="animate-spin" />}Decline
           </Button>
-          <Button type="button" disabled={!!busy || pricing || (!!preview.meetingShare && (!jpeg || !shareConsent)) || (!!preview.generation && !price) || (!!inviting && (incomplete || !validTime || !platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
+          <Button type="button" disabled={!!busy || pricing || (!!choice && !selected) || (!!preview.meetingShare && (!jpeg || !shareConsent)) || (!!preview.generation && !price) || (!!inviting && (incomplete || !validTime || !platform || !consent || (live && !liveConsent)))} size="sm" className="gap-1.5 rounded-lg px-2.5" onClick={() => void decide("approve")}>
             {busy === "approve" ? <Loader2 aria-hidden className="animate-spin" /> : <Check aria-hidden />}{preview.generation ? (price ? `Approve $${price}` : "Generate once") : inviting ? (preview.calendarInvite ? "Create & invite" : later ? "Schedule once" : "Invite once") : preview.meetingShare ? "Share once" : preview.meetingChat ? "Send once" : "Approve once"}
           </Button>
         </div>

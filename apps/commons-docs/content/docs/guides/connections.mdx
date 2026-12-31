@@ -81,7 +81,25 @@ Its actions follow the permissions you grant in HubSpot. Neither option grants
 permissions when you open the form. For Canva, design creation also gives
 Canva design content read access. Leave creation off for metadata search.
 
+## Sign in with your provider
+
+Open **Studio → your agent → Tools**, choose **Linear**, **Otter**, **tl;dv**,
+**Fireflies**, **Granola** or **Higgsfield** and select **Connect**. Check the
+account, workspace and permissions on the provider’s page. Return to the
+agent to choose **Request** or **Never** for each available read. You can
+decline a request without disconnecting. Results appear privately for you.
+
+You don't need to configure an MCP server. Agent Commons connects to the
+provider's hosted service and stores an encrypted grant for this agent.
+Your plan and workspace policies determine the actions available. A provider
+may ask for broader access than the read actions Agent Commons exposes.
+If the permissions are unsuitable, cancel. **Advanced setup** offers manual
+credentials for providers that support them.
+
 ## Higgsfield
+
+Use **Connect Higgsfield** for supported reads. For paid generation, choose
+**Advanced setup** and follow these steps.
 
 1. Open a private agent in Studio, choose **Tools → Higgsfield** and use a
    dedicated key ID and secret from [Higgsfield Console](https://console.higgsfield.ai).
@@ -117,15 +135,14 @@ paste an API key, passcode or meeting link into a prompt.
 | Service | What you can do | Setup |
 | --- | --- | --- |
 | [Recall.ai](https://docs.recall.ai/docs/bot-overview) | Invite your agent with an optional avatar, approve messages or allow live replies. Check status, leave and read a transcript. | Choose **Continue with Recall** or use another agent’s connection. |
-| [Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live) | Invite the Fireflies notetaker to a live call and read transcripts. | Use a Fireflies API key with access to the actions you need. Check recording, sharing and retention settings before inviting. |
-| [Otter](https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API) | List your conversations and read a transcript. | Use an Enterprise workspace with API access. |
-| [Granola](https://docs.granola.ai/introduction) | List notes and read the transcript attached to a note. | In **Connect → Personal API keys**, choose personal notes. Business and Enterprise access depends on workspace settings. |
-| [tl;dv](https://doc.tldv.io/) | Find meetings you participated in and read transcripts. | Create a key in [Personal settings](https://tldv.io/app/settings/personal-settings/api-keys). |
+| [Fireflies](https://docs.fireflies.ai/graphql-api/mutation/add-to-live) | Find meeting notes and transcripts. | Sign in for reads. For live invitations use **Advanced setup** with a Fireflies key. |
+| [Otter](https://help.otter.ai/hc/en-us/articles/35287607569687-Otter-MCP-Server) | Find conversations and review transcripts. | Sign in with Otter. Manual API access requires an eligible workspace. |
+| [Granola](https://docs.granola.ai/help-center/sharing/integrations/mcp) | Find notes and read the available transcripts. | Sign in to your workspace. For a manual key, limit access to personal notes. |
+| [tl;dv](https://support.tldv.io/en/articles/15322415-mcp) | Find meetings and read transcripts. | Sign in with tl;dv. |
 
-For providers that ask for a key, saving it encrypts it for this agent. It does not test the key or read
-history. Choose **Recent meetings**, review the provider, then approve once.
-Check the plan, key, region and workspace permissions if access fails.
-A provider may charge for bots or transcription.
+Check each read before approving it. If you use a manual key, saving it
+encrypts it for this agent. Choose **Recent meetings** and approve once
+to test access. A provider may charge for bots or transcription.
 
 ### Connect once for live calls
 
@@ -204,9 +221,8 @@ isn’t added to the Calendar event. Events created elsewhere are not monitored.
 
 While Google reviews Calendar access, use **Join and transcribe → Later**.
 Choose a local time more than 10 minutes away, enter the link privately and
-confirm **Schedule once**. Save the bot ID in the private result. If plans
-change, use **Cancel invitation** with that ID before the meeting, then
-schedule a new one. Calendar edits and cancellations do not update Recall.
+confirm **Schedule once**. If plans change, use **Cancel invitation**
+before the meeting and schedule a new one. Calendar edits and cancellations do not update Recall.
 If the event succeeds but the invitation is uncertain, check Recall before
 retrying. Use **Sync** on older connections to see new actions.
 
@@ -223,7 +239,7 @@ apply their own limits and charges. Network delays can affect when the bot exits
 2. Open **Recall.ai** or **Fireflies** in the agent’s Tools. Select **Join and transcribe** for a meeting happening now, or schedule a future call with Recall. You can also ask the agent in private chat to prepare an invitation without giving it the link.
 3. For Recall, choose [how the agent participates](#choose-how-your-agent-participates). Paste a direct Google Meet, Zoom or Microsoft Teams link into the private review. Use a standard Meet code, a Zoom `/j/` link, or a Teams `/meet/` or `/l/meetup-join/` link. Check the displayed platform and provider, confirm permission, then choose **Invite once**. The provider receives the link, including any embedded join code.
 4. Confirm the host admits the notetaker. A successful invitation only confirms a request. A waiting room, sign-in policy, recording controls or a provider limit may prevent admission. Check the call before retrying. This action does not schedule recurring joins.
-5. For Recall, open **Recent meetings** for status. Use **Leave meeting** with the bot ID to request an exit. A host can remove either notetaker from the call. Disconnecting a key does not stop a bot already in a meeting.
+5. For Recall, open **Recent meetings** for status. Use **Leave meeting** to request an exit. A host can remove either notetaker from the call. Disconnecting a key does not stop a bot already in a meeting.
 
 Recall requests a visible AI transcription name, an in-call notice where chat
 is available, no mixed video, and [24-hour recording retention](https://docs.recall.ai/docs/storage-and-playback)
@@ -325,10 +341,14 @@ read a short script with an on-device voice where available. Disclose AI
 speech and check audio with a listener. Device speech may not be captured
 by tab sharing. See [presenting in Meet](https://support.google.com/meet/answer/9308856).
 
-**Present through the agent.** After Recall joins, open **Present a snapshot**,
-check the bot ID from the private invitation result, and review one image.
+**Present through the agent.** After Recall joins, open **Present a snapshot**.
+With one eligible call, the agent selects it for you. If several are active,
+choose by platform, start time and room ending when shown. Check the
+destination and review one image. If there is no match, check admission
+and choose **Refresh**. The same selection works for chat, leaving a call,
+stopping a share and cancelling a scheduled invitation.
 **Share once** sends that image to Recall and everyone in the call.
-Confirm it appeared, then use **Stop sharing** with the same bot ID.
+Confirm it appeared, then use **Stop sharing** for that call.
 If these actions are missing, sync the connection. The host can restrict
 sharing. A snapshot stays still while the agent continues working.
 
@@ -368,7 +388,7 @@ shorter free allowance.
 | Mode | What people in the call experience |
 | --- | --- |
 | **Listen** | The default. The bot takes notes quietly and requests a transcription notice in chat. |
-| **Chat** | Adds **Message everyone**. Enter the bot ID from your private invitation result, write a short message and review it. **Send once** posts to the whole meeting. |
+| **Chat** | Adds **Message everyone**. Check the selected meeting, write a short message and review it. **Send once** posts to the whole meeting. |
 | **Live voice** | Adds automatic spoken answers and keeps chat under your approval. Choose a voice and a role. **Answer questions** uses this discussion, **Recap decisions** focuses on agreements and next steps, and **Facilitate** suggests a question or next step. |
 
 To use [live voice](https://docs.recall.ai/docs/meeting-agents-openai), save
@@ -393,9 +413,10 @@ or cameras. Verify delivery in the meeting before sending again.
 
 ### Read a transcript privately
 
-Open **Recent meetings** and approve once. Choose **View private result**,
-copy the meeting ID or Recall bot ID, then choose **Read transcript** and
-approve the specific read. For long transcripts, use the next character offset
+For Recall, choose **Read transcript** and check the selected recent meeting.
+For other manual connections, open **Recent meetings**, approve once and
+use the meeting ID from **View private result** for **Read transcript**.
+For long transcripts, use the next character offset
 shown at the end. Choose **Dismiss result** when done.
 
 Choose **Never** to disable an action or **Request** to review it each time.
@@ -419,7 +440,7 @@ For public-facing agent channels, use a clear bot name and identify who operates
 
 ## Linear and other MCP servers
 
-- For **Linear**, create a separate API key limited to the intended teams and permissions. Paste it in the Linear setup field. The preset connects to [Linear’s MCP server](https://linear.app/docs/mcp).
+- Choose **Connect Linear** to sign in with read access. Review requests for specific issues, projects and teams. For a team-limited API key use **Advanced setup**. See [Linear’s hosted service](https://linear.app/docs/mcp).
 - **DeepWiki**, **Microsoft Learn**, **AWS Knowledge** and **Cloudflare Docs** use public documentation servers. Choose the preset and connect. Each server receives the query you send it. Keep private project details out of queries.
 - For another MCP server, use its public HTTPS endpoint and supply credentials in the separate field. Leave credentials and query strings out of the URL. Run command-based servers on your own computer or an agent computer you control.
 

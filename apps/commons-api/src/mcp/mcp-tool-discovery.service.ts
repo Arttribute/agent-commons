@@ -1,5 +1,8 @@
+import { meetingTargets } from './meeting-targets';
+import { listPrivateActions, callPrivateAction, signedAction } from './provider-actions';
+import { signedProviders } from './provider-sign-in';
 import { higgsfieldTask, higgsfieldTools, reservedHiggsfield, runHiggsfield, estimateHiggsfield } from './higgsfield';
-import { meetingAction, meetingProviders, meetingTools, reservedMeetingName } from './meeting-tools';
+import { meetingAction, meetingProviders, meetingTools, reservedMeetingName, selectRecallMeeting } from './meeting-tools';
 import { MeetingPlaybackService } from './meeting-playback.service';
 import { MeetingDurationService } from './meeting-duration.service';
 import { runMeeting } from './meeting-client';
@@ -63,6 +66,9 @@ export class McpToolDiscoveryService {
   }
 
   private async discover(server: InferSelectModel<typeof schema.mcpServer>) {
+    if (server.connectionType === 'provider-oauth') {
+      return { tools: await listPrivateActions(await this.serverService.signedAccount(server.serverId, undefined, false)) };
+    }
     if (server.connectionType === 'higgsfield-api') {
       await this.serverService.higgsfieldAccount(server);
       return { tools: higgsfieldTools() };
@@ -100,6 +106,9 @@ export class McpToolDiscoveryService {
       const toolsList = await this.discover(server);
       if (toolsList.tools.some(tool => Object.values(networks).some(n => n.action === tool.name))) {
         throw new BadRequestException('Reserved social action name.');
+      }
+      if (server.connectionType !== 'provider-oauth' && toolsList.tools.some(t => signedAction(t.name))) {
+        throw new BadRequestException('Reserved provider action.');
       }
       if (server.connectionType !== 'higgsfield-api' && toolsList.tools.some(t => reservedHiggsfield(t.name))) {
         throw new BadRequestException('Reserved Higgsfield action name.');
@@ -168,6 +177,7 @@ export class McpToolDiscoveryService {
             displayName: mcpTool.name,
             description: mcpTool.description || null,
             inputSchema: mcpTool.inputSchema,
+            ...(server.connectionType === 'provider-oauth' && { approvalMode: 'request' as const }),
             isActive: true,
             usageCount: 0,
           });
@@ -295,7 +305,7 @@ export class McpToolDiscoveryService {
     const approvalMode = parseApprovalMode(mode);
     const existing = await this.getTool(id);
     const { connectionType } = await this.serverService.record(existing.serverId);
-    if (['meeting-api', 'higgsfield-api'].includes(connectionType) && approvalMode === 'automatic') {
+    if (['meeting-api', 'higgsfield-api', 'provider-oauth'].includes(connectionType) && approvalMode === 'automatic') {
       throw new BadRequestException('Choose Request or Never for this action.');
     }
     if (connectionType.startsWith('social-')) {
@@ -318,13 +328,21 @@ export class McpToolDiscoveryService {
     return this.duration.limit(ownerId);
   }
 
+  async meetingChoices(serverId: string, agentId: string, owner: string, name: string, reviewId: string) {
+    const server = await this.serverService.record(serverId);
+    const config = await this.serverService.meetingAccount(server);
+    if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== owner ||
+        config.provider !== 'recall' || !selectRecallMeeting(name)) throw new BadRequestException();
+    return meetingTargets(config, serverId, reviewId, name.slice('agc_recall_'.length));
+  }
+
   async meetingPreview(serverId: string, agentId: string, ownerId: string, name: string, args: Record<string, unknown>) {
     const server = await this.serverService.record(serverId);
     const config = await this.serverService.meetingAccount(server);
     if (server.ownerId !== agentId || server.status !== 'connected' || config.linkedBy !== ownerId) {
       throw new BadRequestException('Check the agent and meeting connection.');
     }
-    const action = meetingAction(config.provider, name, args);
+    const action = meetingAction(config.provider, name, args, true);
     const titles = { present: 'Present a snapshot', stop: 'Stop sharing', cancel: 'Cancel scheduled invite', chat: 'Message everyone', join: 'Join and transcribe', leave: 'Leave meeting', recent: 'Recent meetings', transcript: 'Read transcript' };
     return {
       title: titles[action], account: meetingProviders[config.provider],
@@ -373,7 +391,18 @@ export class McpToolDiscoveryService {
 
       if (server.status !== 'connected') throw new BadRequestException('Reconnect the MCP server first.');
       let result;
-      if (server.connectionType === 'meeting-api' || server.connectionType === 'higgsfield-api') {
+      if (server.connectionType === 'provider-oauth') {
+        if (params.mode !== 'request' || !params.ownerId || !params.actionId || !signedAction(params.toolName) ||
+            params.meeting !== undefined || params.generation) throw new BadRequestException();
+        const action = await this.db.query.mcpTool.findFirst({
+          where: t => and(eq(t.serverId, server.serverId), eq(t.mcpToolId, params.actionId)),
+        });
+        if (!action?.isActive || action.approvalMode !== 'request' || action.toolName !== params.toolName) throw new BadRequestException();
+        const grant = await this.serverService.signedAccount(server.serverId, params.ownerId);
+        result = await callPrivateAction(grant, action.toolName, action.inputSchema, params.args);
+      } else if (signedAction(params.toolName)) {
+        throw new BadRequestException('Reserved provider action.');
+      } else if (server.connectionType === 'meeting-api' || server.connectionType === 'higgsfield-api') {
         const config = server.connectionType === 'meeting-api'
           ? await this.serverService.meetingAccount(server) : await this.serverService.higgsfieldAccount(server);
         const action = await this.db.query.mcpTool.findFirst({
@@ -459,6 +488,8 @@ export class McpToolDiscoveryService {
    * Convert MCP tool to OpenAI ChatCompletionTool format
    */
   toOpenAIToolFormat(mcpTool: InferSelectModel<typeof schema.mcpTool>): ChatCompletionTool {
+    const call = selectRecallMeeting(mcpTool.toolName) && meetingTools('recall').find(t => t.name === mcpTool.toolName);
+    if (call) return { type: 'function', function: { name: call.name, description: call.description, parameters: call.inputSchema } };
     return {
       type: 'function',
       function: {
@@ -496,7 +527,7 @@ export class McpToolDiscoveryService {
     promptsDiscovered: number;
   }> {
     const toolSync = await this.syncTools(serverId);
-    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api'].includes((await this.serverService.record(serverId)).connectionType)) {
+    if (['hubspot-mcp', 'meeting-api', 'higgsfield-api', 'provider-oauth'].includes((await this.serverService.record(serverId)).connectionType)) {
       return { ...toolSync, resourcesDiscovered: 0, promptsDiscovered: 0 };
     }
 
@@ -614,6 +645,10 @@ export class McpToolDiscoveryService {
     if (server.connectionType.startsWith('social-')) {
       return network(server.connectionType.slice(7)) === 'x' ? 'https://x.com' : 'https://www.instagram.com';
     }
+    if (server.connectionType === 'provider-oauth') {
+      const account = await this.serverService.signedAccount(serverId);
+      return new URL(signedProviders[account.provider].resource).origin;
+    }
     if (server.connectionType === 'hubspot-mcp') return 'https://mcp.hubspot.com';
     const { url } = this.serverService.transportConfig(server.connectionConfig as Record<string, any>);
     // Do not put the private endpoint path, headers or token in the preview.
@@ -650,14 +685,17 @@ export class McpToolDiscoveryService {
     tool: InferSelectModel<typeof schema.mcpTool>,
     serverName: string,
   ): McpToolResponseDto {
+    // Existing installations may still have a schema requiring a bot ID. No
+    // resync should be needed for the owner to start a private call selection.
+    const live = selectRecallMeeting(tool.toolName) ? meetingTools('recall').find(t => t.name === tool.toolName) : undefined;
     return {
       mcpToolId: tool.mcpToolId,
       serverId: tool.serverId,
       serverName,
       toolName: tool.toolName,
       displayName: tool.displayName,
-      description: tool.description,
-      inputSchema: tool.inputSchema as any,
+      description: live?.description ?? tool.description,
+      inputSchema: live?.inputSchema ?? tool.inputSchema as any,
       isActive: tool.isActive || false,
       approvalMode: tool.approvalMode,
       usageCount: tool.usageCount || 0,

@@ -31,6 +31,13 @@ export class ConnectedAppsController {
     return id;
   }
 
+  @Post('account-reviews')
+  @Header('Cache-Control', 'private, no-store')
+  accountReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
+    @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args?: Record<string, unknown>) {
+    return this.reviews.proposeAccountRead(this.caller(req), agentId, actionId, args ?? {});
+  }
+
   @Post('higgsfield-reviews')
   higgsfieldReview(@Req() req: Request, @Body('agentId', ParseUUIDPipe) agentId: string,
     @Body('actionId', ParseUUIDPipe) actionId: string, @Body('args') args: Record<string, unknown>) {
@@ -97,11 +104,13 @@ export class ConnectedAppsController {
   }
 
   @Get('reviews/:id')
+  @Header('Cache-Control', 'private, no-store')
   preview(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
     return this.reviews.review(this.caller(req), id, 'preview');
   }
 
   @Post('reviews/:id')
+  @Header('Cache-Control', 'private, no-store')
   decide(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body('action') action: string, @Body('meeting') meeting?: unknown, @Body('approvedUsd') approvedUsd?: unknown) {
     if (action !== 'approve' && action !== 'reject') throw new BadRequestException('Choose approve or reject.');
     const caller = this.caller(req);
