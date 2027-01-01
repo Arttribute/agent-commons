@@ -195,11 +195,14 @@ describe('Commons voice messages in session history', () => {
       task: 'task1',
       uiContext: { activeLibraryItemId: item, timeZone: 'Africa/Nairobi' },
     };
+    const watch = jest.fn();
+    const screen = { image: 'only the live viewer' };
     const tell = jest
       .spyOn(service, 'tell')
       .mockResolvedValue({ id: row.id, accepted: true });
     runAgent.mockReturnValue(
-      of({
+      of({ type: 'toolProgress', stage: 'browser_check', toolName: 'testCodeProject', payload: { browserCheck: screen } },
+      { type: 'toolProgress', toolName: 'other', payload: { browserCheck: { image: 'unrelated' } } }, {
         type: 'final',
         payload: {
           sessionId,
@@ -216,12 +219,17 @@ describe('Commons voice messages in session history', () => {
       service.action(principal, row.id, { ...request, text: 'forged' }),
     ).rejects.toThrow();
     await expect(
-      service.action({ ...principal, principalId: 'eve' }, row.id, request),
+      service.action({ ...principal, principalId: 'eve' }, row.id, request, watch),
     ).rejects.toThrow();
+    expect(watch).not.toHaveBeenCalled();
     await Promise.all([
-      service.action(principal, row.id, request),
-      service.action(principal, row.id, request),
+      service.action(principal, row.id, request, watch),
+      service.action(principal, row.id, request, watch),
     ]);
+    expect(watch.mock.calls).toEqual([[], [screen]]);
+    const replay = await service.action(principal, row.id, request, watch);
+    expect(JSON.stringify(replay)).not.toContain(screen.image);
+    expect(watch).toHaveBeenCalledTimes(2);
     expect(runAgent).toHaveBeenCalledTimes(1);
     expect(runAgent).toHaveBeenCalledWith(
       expect.objectContaining({

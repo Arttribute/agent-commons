@@ -13,7 +13,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { filter, lastValueFrom, type Observable } from 'rxjs';
+import { filter, lastValueFrom, tap, type Observable } from 'rxjs';
 import { VOICE_TURN } from '~/agent/chat-actions';
 import {
   actionRequest,
@@ -374,7 +374,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         and coalesce((config->'pending'->'turns'->-1->>'to')::bigint,-1)<${after}`);
   }
 
-  async action(owner: Project, id: string, body: unknown) {
+  async action(owner: Project, id: string, body: unknown, progress?: (screen?: unknown) => void) {
     const parsed = actionRequest.safeParse(body);
     if (!parsed.success || JSON.stringify(body).length > 16000)
       throw new BadRequestException('Invalid voice action');
@@ -431,10 +431,11 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         if (!claimed) continue;
         // Return quickly during longer tool runs. Polls read the same answer
         // without re-running the model or a side effect.
-        const job = this.perform(owner, row, agentId, claimed, input);
+        progress?.();
+        const job = this.perform(owner, row, agentId, claimed, input, progress);
         return Promise.race([
           job,
-          delay(4500, undefined, { ref: false }).then(() => ({
+          delay(progress ? 160_000 : 4500, undefined, { ref: false }).then(() => ({
             pending: true,
           })),
         ]);
@@ -451,6 +452,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     agentId: string,
     sessionId: string,
     input: import('zod').infer<typeof actionRequest>,
+    progress?: (screen?: unknown) => void,
   ) {
     const { turns, task } = row.config.pending!;
     const current = turns.at(-1)!;
@@ -490,7 +492,15 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
                 content: t.text,
               })),
             })
-            .pipe(filter((e) => e.type === 'final')),
+            .pipe(
+              tap((event) => {
+                if (event.type === 'toolProgress' && event.stage === 'browser_check' &&
+                    event.toolName === 'testCodeProject' && event.payload?.browserCheck) {
+                  progress?.(event.payload.browserCheck);
+                }
+              }),
+              filter((e) => e.type === 'final'),
+            ),
         );
         const result = event.payload;
         if (result.sessionId !== sessionId) throw new Error('Session changed');
