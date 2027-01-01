@@ -1,5 +1,26 @@
 import { CodeProjectService } from './code-project.service';
 
+describe('private canvas code edits', () => {
+  const project = { projectId: 'code', agentId: 'creator', ownerUserId: 'owner', libraryItemId: 'file' };
+  const db = { query: {
+    codeProject: { findFirst: jest.fn().mockResolvedValue(project) },
+    codeProjectFile: { findMany: jest.fn().mockResolvedValue([]) },
+    codeProjectDeployment: { findMany: jest.fn().mockResolvedValue([]) },
+  } };
+  const service = new CodeProjectService(db as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+  it('only shares draft source for the exact owned item and keeps publishing locked to the original agent', async () => {
+    await expect(service.get('creator', 'code')).resolves.toMatchObject(project);
+    await expect(service.get('helper', 'code')).rejects.toThrow('Code project not found');
+    await expect(service.get('helper', 'code', { ownerId: 'owner', itemId: 'file' })).resolves.toMatchObject(project);
+    await expect(service.get('helper', 'code', { ownerId: 'other', itemId: 'file' })).rejects.toThrow('Code project not found');
+    await expect(service.writeFiles({ agentId: 'helper', projectId: 'code', files: [] },
+      { ownerId: 'owner', itemId: 'different' })).rejects.toThrow('Code project not found');
+    await expect(service.writeFiles({ agentId: 'helper', projectId: 'code', files: [], replace: true },
+      { ownerId: 'owner', itemId: 'file' })).rejects.toThrow('Only submit the changed files');
+    await expect(service.publish({ agentId: 'helper', projectId: 'code' })).rejects.toThrow('Code project not found');
+  });
+});
+
 describe('linked page asset revocation', () => {
   function setup(page: unknown) {
     const storage = {

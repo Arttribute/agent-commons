@@ -27,6 +27,10 @@ const MAX_FILES = 80;
 const MAX_FILE_BYTES = 250_000;
 const MAX_PROJECT_BYTES = 6_000_000;
 
+// Passed separately from model-authored arguments. A canvas grant covers
+// source reads and draft changes only, never deployments or exports.
+type ViewedCode = { ownerId: string; itemId: string };
+
 @Injectable()
 export class CodeProjectService {
   constructor(
@@ -271,8 +275,8 @@ export class CodeProjectService {
     return { repositoryUrl, repository: fullName, files: files.length };
   }
 
-  async get(agentId: string, projectId: string) {
-    const project = await this.assertProject(agentId, projectId);
+  async get(agentId: string, projectId: string, viewed?: ViewedCode) {
+    const project = await this.assertProject(agentId, projectId, viewed);
     const [files, deployments] = await Promise.all([
       this.db.query.codeProjectFile.findMany({
         where: (table) => eq(table.projectId, projectId),
@@ -299,11 +303,15 @@ export class CodeProjectService {
     framework?: 'nextjs' | 'static';
     runId?: string;
     toolCallId?: string;
-  }) {
+  }, viewed?: ViewedCode) {
     const existingProject = await this.assertProject(
       args.agentId,
       args.projectId,
+      viewed,
     );
+    if (existingProject.agentId !== args.agentId && args.replace) {
+      throw new BadRequestException('Only submit the changed files when editing a viewed project.');
+    }
     const framework = args.framework ?? existingProject.framework;
     const files = validateFiles(args.files, framework);
     const current = await this.db.query.codeProjectFile.findMany({
@@ -435,7 +443,7 @@ export class CodeProjectService {
       },
       'writeCodeProjectFiles',
     );
-    return this.get(args.agentId, args.projectId);
+    return this.get(args.agentId, args.projectId, viewed);
   }
 
   async publish(args: {
@@ -864,12 +872,14 @@ export class CodeProjectService {
     return agent;
   }
 
-  private async assertProject(agentId: string, projectId: string) {
+  private async assertProject(agentId: string, projectId: string, viewed?: ViewedCode) {
     const project = await this.db.query.codeProject.findFirst({
-      where: (table) =>
-        and(eq(table.projectId, projectId), eq(table.agentId, agentId)),
+      where: (table) => eq(table.projectId, projectId),
     });
-    if (!project) throw new NotFoundException('Code project not found');
+    if (!project || (project.agentId !== agentId && !(viewed &&
+        project.ownerUserId === viewed.ownerId && project.libraryItemId === viewed.itemId))) {
+      throw new NotFoundException('Code project not found');
+    }
     return project;
   }
 
