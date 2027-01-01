@@ -13,6 +13,8 @@ RUN pnpm --filter commons-identity build
 RUN pnpm --filter commons-identity deploy --prod /out
 
 FROM node:22-alpine AS runtime
+# Refresh security fixes in the image's own stable Alpine release.
+RUN apk upgrade --no-cache
 ENV NODE_ENV=production
 ENV PORT=3010
 WORKDIR /app
