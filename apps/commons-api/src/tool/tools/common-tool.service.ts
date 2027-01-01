@@ -3165,7 +3165,7 @@ export class CommonToolService {
       capabilities: props.capabilities,
       runId: metadata?.runId,
       toolCallId: metadata?.toolCallId,
-    });
+    }, await this.viewedCodeAccess(agentId, metadata));
   }
 
   async exportCodeProjectToComputer(

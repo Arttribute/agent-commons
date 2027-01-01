@@ -71,7 +71,7 @@ const FILE_ARTIFACT_TOOLS = new Set([
 const CANVAS_TOOLS = new Set([
   ...FILE_ARTIFACT_TOOLS, 'showInChat', 'readUploadedFile', 'searchUploadedFile',
   'getCanvasProject', 'addCanvasVersion', 'updateCanvasNotes', 'annotateCanvas',
-  'readCodeProject', 'writeCodeProjectFiles', 'analyzeMedia', 'editMedia',
+  'readCodeProject', 'writeCodeProjectFiles', 'testCodeProject', 'analyzeMedia', 'editMedia',
   'listMediaModels', 'generateMedia',
 ]);
 

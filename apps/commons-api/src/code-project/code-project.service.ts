@@ -587,8 +587,28 @@ export class CodeProjectService {
     capabilities?: BrowserCheckCapability[];
     runId?: string;
     toolCallId?: string;
-  }) {
-    const project = await this.assertProject(args.agentId, args.projectId);
+  }, viewed?: ViewedCode) {
+    const project = await this.assertProject(args.agentId, args.projectId, viewed);
+    // A Library turn is about the draft on screen, which can differ from
+    // the last public deployment. A draft check cannot qualify a release.
+    if (viewed && project.libraryItemId === viewed.itemId && project.ownerUserId === viewed.ownerId) {
+      const progress = { projectId: project.projectId, toolCallId: args.toolCallId };
+      this.emit(args.runId, 'running', 'Testing the private preview', progress, 'testCodeProject');
+      const files = await this.db.query.codeProjectFile.findMany({
+        where: (table) => eq(table.projectId, project.projectId),
+        columns: { path: true, content: true },
+        orderBy: (table) => table.path,
+      });
+      const preview = await this.builder.buildInlinePreview({
+        name: project.name, entryFile: project.entryFile, files,
+      });
+      const { url: _url, screenshots: _screenshots, ...checks } = await this.verifier.verify(
+        { privateHtml: preview.html }, args.actions, args.surfaces, args.capabilities,
+      );
+      this.emit(args.runId, checks.passed ? 'completed' : 'failed',
+        checks.passed ? 'Private preview passed' : 'Private preview needs attention', progress, 'testCodeProject');
+      return { ...checks, target: 'private-preview', warnings: preview.warnings };
+    }
     if (!project.latestDeploymentId) {
       throw new BadRequestException('Publish the project before testing it');
     }
