@@ -13,6 +13,7 @@
  */
 
 import postgres from 'postgres';
+import { postgresConnection, postgresTls } from './postgres-tls.cjs';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -23,12 +24,11 @@ dotenv.config({ path: join(__dirname, '../.env') });
 const RATE = Number(process.env.CREDIT_UNITS_PER_USD || 1000);
 
 function conn() {
-  const ssl =
-    process.env.POSTGRES_SSL === 'require'
-      ? { rejectUnauthorized: false }
-      : undefined;
-  if (process.env.DATABASE_URL)
-    return [process.env.DATABASE_URL, { ssl, max: 1, onnotice: () => {} }];
+  if (process.env.DATABASE_URL) {
+    const { connectionString, ssl } = postgresConnection(process.env.DATABASE_URL, process.env.POSTGRES_SSL);
+    return [connectionString, { ssl, max: 1, onnotice: () => {} }];
+  }
+  const ssl = postgresTls(process.env.POSTGRES_HOST, process.env.POSTGRES_SSL);
   return [
     {
       host: process.env.POSTGRES_HOST,

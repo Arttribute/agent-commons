@@ -1,3 +1,4 @@
+import { postgresConnection } from "../../commons-api/scripts/postgres-tls.cjs";
 import { randomBytes, randomUUID } from "crypto";
 import { readFile } from "fs/promises";
 import { resolve } from "path";
@@ -616,12 +617,8 @@ async function main() {
   }
 
   const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
+    ...postgresConnection(process.env.DATABASE_URL, process.env.IDENTITY_DB_SSL),
     options: `-c search_path=${process.env.IDENTITY_DB_SCHEMA ?? "commons_identity"}`,
-    ssl:
-      process.env.IDENTITY_DB_SSL === "true"
-        ? { rejectUnauthorized: false }
-        : undefined,
   });
   const client = await pool.connect();
   const linked: Array<Awaited<ReturnType<typeof upsertGroup>>> = [];

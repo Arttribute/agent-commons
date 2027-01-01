@@ -149,6 +149,13 @@ function workspaceSlug(email: string) {
   return `${base || "user"}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+// These are public client identifiers. Always check the displayed code too.
+export function deviceClientName(id: string | null): string | undefined {
+  if (id === (process.env.COMMONS_CLI_CLIENT_ID ?? "commons-cli")) return "Agent Commons CLI";
+  if (id === (process.env.COMMONS_DESKTOP_CLIENT_ID ?? "commons-desktop")) return "Agent Commons Desktop";
+  return undefined;
+}
+
 export function commonsAuthOptions(database: unknown) {
   const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3010";
   const issuer =
@@ -302,6 +309,9 @@ export function commonsAuthOptions(database: unknown) {
         }
       : {},
     account: {
+      // Keep social state in the database. Email codes use the separate OTP
+      // flow. Reassess state isolation before enabling other sign-in plugins.
+      storeStateStrategy: "database" as const,
       accountLinking: {
         enabled: true,
         trustedProviders: ["google"],
@@ -519,11 +529,7 @@ export function commonsAuthOptions(database: unknown) {
       }),
       deviceAuthorization({
         verificationUri: "/device",
-        validateClient: async (clientId) =>
-          new Set([
-            process.env.COMMONS_CLI_CLIENT_ID ?? "commons-cli",
-            process.env.COMMONS_DESKTOP_CLIENT_ID ?? "commons-desktop",
-          ]).has(clientId),
+        validateClient: async (clientId) => Boolean(deviceClientName(clientId)),
       }),
     ],
   };

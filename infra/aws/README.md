@@ -80,3 +80,11 @@ to ECR, creates or updates the Express Mode service, and verifies `/health`.
 The API custom domain `api.agentcommons.io` resolves to the AWS deployment.
 Historical Cloud Run build and secret-migration files are retained under
 `archive/gcp/` and must not be connected to an automatic trigger.
+
+## Storage and image controls
+
+The file and build buckets are private, versioned and encrypted. Deploy the separate HTTPS policy from the merged branch with `bash infra/aws/deploy-bucket-transport.sh files-staging`. The default validates the target. Add `--apply` to create the policy and run an HTTPS metadata check. Verify staging first. After promotion, repeat with `files` and `cicd`. If another policy exists, reconcile it through review before making changes. See the [S3 transport guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingEncryptionInTransit.html).
+
+Keep all three [ECR repositories immutable](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html). CodeBuild uses unique image tags. Redeploy an existing image by reference for rollback. For an existing platform bootstrap stack, create a CloudFormation change set with its previous parameter values and the promoted template. Confirm the only changes are in-place updates of the two repositories' tag mutability before execution. Avoid changing roles, runtime secrets and service configuration.
+
+Run `bash scripts/security/check-artifacts.sh` with read-only AWS access to check the active bucket and repository controls without reading stored content. Review nonzero results and archive the output with the release record in restricted storage.

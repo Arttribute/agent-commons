@@ -17,7 +17,7 @@ jobs:
     outputs:
       deploy: ${{ steps.scope.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'push'
         with:
           fetch-depth: 2
@@ -57,10 +57,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -114,23 +114,10 @@ jobs:
                 echo "CodeBuild finished with status: $status"
                 aws codebuild batch-get-builds \
                   --ids "${{ steps.build.outputs.id }}" \
-                  --query 'builds[0].phases[?phaseStatus==`FAILED`].{phase:phaseType,contexts:contexts}' \
+                  --query 'builds[0].phases[?phaseStatus==`FAILED`].{phase:phaseType,status:phaseStatus}' \
                   --output json || true
 
-                log_group=$(aws codebuild batch-get-builds \
-                  --ids "${{ steps.build.outputs.id }}" \
-                  --query 'builds[0].logs.groupName' --output text)
-                log_stream=$(aws codebuild batch-get-builds \
-                  --ids "${{ steps.build.outputs.id }}" \
-                  --query 'builds[0].logs.streamName' --output text)
-                if [ -n "$log_group" ] && [ "$log_group" != "None" ] && \
-                   [ -n "$log_stream" ] && [ "$log_stream" != "None" ]; then
-                  aws logs get-log-events \
-                    --log-group-name "$log_group" \
-                    --log-stream-name "$log_stream" \
-                    --limit 300 \
-                    --query 'events[].message' --output text || true
-                fi
+                echo "Inspect the private CodeBuild logs for this build in AWS."
                 exit 1
                 ;;
               *) sleep 15 ;;

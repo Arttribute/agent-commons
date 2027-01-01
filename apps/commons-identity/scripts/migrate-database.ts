@@ -1,3 +1,4 @@
+import { postgresConnection } from "../../commons-api/scripts/postgres-tls.cjs";
 import { readFile } from "fs/promises";
 import { resolve } from "path";
 import { Pool } from "pg";
@@ -10,11 +11,7 @@ async function main() {
     throw new Error("IDENTITY_DB_SCHEMA is invalid.");
   }
   const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl:
-      process.env.IDENTITY_DB_SSL === "true"
-        ? { rejectUnauthorized: false }
-        : undefined,
+    ...postgresConnection(process.env.DATABASE_URL, process.env.IDENTITY_DB_SSL),
   });
   const client = await pool.connect();
   try {

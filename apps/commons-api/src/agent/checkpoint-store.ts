@@ -1,3 +1,4 @@
+import { postgresTls } from '../../scripts/postgres-tls.cjs';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { Pool } from 'pg';
 
@@ -30,10 +31,7 @@ export class AgentCheckpointStore {
       idleTimeoutMillis: 30_000,
       application_name: 'commons-agent-checkpoints',
       options: '-c search_path=public',
-      ssl:
-        process.env.POSTGRES_SSL === 'require'
-          ? { rejectUnauthorized: false }
-          : undefined,
+      ssl: postgresTls(process.env.POSTGRES_HOST, process.env.POSTGRES_SSL),
     });
     // pg emits connection failures on idle clients outside query promises.
     this.pool.on('error', (error) =>

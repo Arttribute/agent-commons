@@ -16,8 +16,7 @@ export async function uploadLabFile(
   mimeType: string,
 ) {
   const upload = bucket().openUploadStream(filename, {
-    contentType: mimeType,
-    metadata: { private: true },
+    metadata: { private: true, contentType: mimeType },
   });
   await new Promise<void>((resolve, reject) => {
     Readable.from(bytes).pipe(upload).on("error", reject).on("finish", resolve);

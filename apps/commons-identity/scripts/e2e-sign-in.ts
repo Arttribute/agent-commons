@@ -80,7 +80,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const { commonsAuthOptions } = await import("../lib/auth-config");
 const { ensureOAuthClient, registerLinkClient } = await import("../lib/oauth-client-store");
-const auth = betterAuth(commonsAuthOptions(database));
+const config = commonsAuthOptions(database);
+assert(config.account.storeStateStrategy === "database", "use server-backed OAuth state");
+for (const plugin of config.plugins) {
+  assert(!["magic-link", "oauth-proxy", "phone-number"].includes(plugin.id), "review sign-in state isolation before adding plugins");
+}
+const auth = betterAuth(config);
 const { createIdentityApp } = await import("../src/index");
 const app = createIdentityApp(auth as never, database as never);
 
@@ -502,8 +507,11 @@ async function connectDevice(
   go: ReturnType<typeof browser>,
   device: { device_code: string; user_code: string },
 ) {
-  const page = await go(`${IDENTITY}/device/approve?user_code=${device.user_code}`);
-  assert(page.status === 200 && /id="approve"/.test(await page.text()), `no Connect button: ${page.status}`);
+  const page = await go(`${IDENTITY}/device/approve?user_code=${device.user_code}&client_id=untrusted&scope=untrusted`);
+  const html = await page.text();
+  assert(page.status === 200 && /id="approve"/.test(html), `no Connect button: ${page.status}`);
+  assert(html.includes("Agent Commons Desktop") && html.includes("openid profile email") &&
+    html.includes(device.user_code) && !html.includes("untrusted"), "approval must show the stored client, code and permissions");
   const approve = await go(`${IDENTITY}/api/auth/device/approve`, {
     method: "POST",
     headers: { "Content-Type": "application/json", origin: IDENTITY },

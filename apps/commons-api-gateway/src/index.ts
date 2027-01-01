@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -94,6 +94,28 @@ export function createGatewayApp() {
     c.set("requestId", requestId);
     c.header("x-request-id", requestId);
     await next();
+
+    const status = c.res.status;
+    const principal = c.get("principal");
+    const securityEvent = status === 401 || status === 403 ? "access_denied"
+      : status === 429 ? "rate_limited" : status >= 500 ? "service_error" : undefined;
+    // Preserve explicitly public routes and their cache behaviour. Do not
+    // attach a reader or tee to the upstream body (voice, video and SSE).
+    if ((principal || securityEvent) && !c.res.headers.get("cache-control")?.includes("no-store")) {
+      c.header("cache-control", "private, no-store");
+    }
+    if (securityEvent) {
+      // A correlation ID may come from a client. Pseudonymise it in the same
+      // way as the downstream API. Never log paths, legacy tokens or headers.
+      const ref = (value: string) => createHash("sha256").update("commons-audit-v1:").update(value).digest("hex").slice(0, 32);
+      console.info(JSON.stringify({
+        securityEvent, service: "gateway", at: new Date().toISOString(),
+        eventId: randomUUID(), requestRef: ref(c.get("requestId")),
+        method: c.req.method, status,
+        actorType: principal?.actorType, authMethod: principal?.credentialType,
+        actorRef: principal?.actorId ? ref(principal.actorId) : undefined,
+      }));
+    }
   });
 
   app.get("/", (c) =>

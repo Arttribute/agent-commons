@@ -42,7 +42,7 @@ Resources:
     Properties:
       RepositoryName: agent-commons/identity
       ImageScanningConfiguration: { ScanOnPush: true }
-      ImageTagMutability: MUTABLE
+      ImageTagMutability: IMMUTABLE
       LifecyclePolicy:
         LifecyclePolicyText: |
           {"rules":[{"rulePriority":1,"description":"Keep 120 images for deployment rollback","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":120},"action":{"type":"expire"}}]}
@@ -53,7 +53,7 @@ Resources:
     Properties:
       RepositoryName: agent-commons/api-gateway
       ImageScanningConfiguration: { ScanOnPush: true }
-      ImageTagMutability: MUTABLE
+      ImageTagMutability: IMMUTABLE
       LifecyclePolicy:
         LifecyclePolicyText: |
           {"rules":[{"rulePriority":1,"description":"Keep 120 images for deployment rollback","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":120},"action":{"type":"expire"}}]}

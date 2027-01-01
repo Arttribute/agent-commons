@@ -1,3 +1,4 @@
+import { requiresAuth } from '~/modules/auth/auth-policy';
 import { ConnectorReviewService } from '~/tool/connector-review.service';
 import { isPlatformConnector, agentApproval } from '~/oauth/connector-policy';
 // src/agent/agent-tools.controller.ts
@@ -251,7 +252,7 @@ export class AgentToolsController {
    */
   private assertInternalCaller(internalSecret?: string) {
     const expected = process.env.API_SECRET_KEY;
-    const authRequired = process.env.API_AUTH_REQUIRED !== 'false';
+    const authRequired = requiresAuth('API_AUTH_REQUIRED');
     if (!authRequired) return;
     if (!expected) throw new UnauthorizedException('Internal tools are unavailable');
 
