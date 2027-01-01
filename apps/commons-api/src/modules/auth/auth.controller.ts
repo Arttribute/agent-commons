@@ -90,7 +90,8 @@ export class AuthController {
     if (
       caller &&
       !isKeyAdmin(caller) &&
-      caller.principalId.toLowerCase() !== principalId?.toLowerCase()
+      (caller.principalId.toLowerCase() !== principalId?.toLowerCase() ||
+        caller.principalType !== principalType)
     ) {
       throw new ForbiddenException('You can only list your own API keys');
     }

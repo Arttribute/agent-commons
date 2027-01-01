@@ -1,3 +1,4 @@
+import { requiresAuth } from '~/modules/auth/auth-policy';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -50,7 +51,7 @@ export class SpaceRtcGateway
   private readonly logger = new Logger(SpaceRtcGateway.name);
   private readonly clientCtx = new Map<string, SocketContext>();
   private readonly clientAuth = new Map<string, SocketAuth>();
-  private readonly authEnforced = process.env.API_AUTH_REQUIRED !== 'false';
+  private readonly authEnforced = requiresAuth('API_AUTH_REQUIRED');
 
   constructor(
     private readonly monitor: StreamMonitorService,

@@ -167,6 +167,21 @@ await expectStatus(
   }),
   401,
 );
+const securityLines: string[] = [];
+const savedInfo = console.info;
+try {
+  console.info = (line) => securityLines.push(String(line));
+  const denied = await app.request("/v1/agents/private-agent?code=private-code", {
+    headers: { "x-request-id": "private-id" },
+  });
+  if (denied.status !== 401 || !denied.headers.get("cache-control")?.includes("no-store"))
+    failures.push("a denied response must not be cacheable");
+} finally {
+  console.info = savedInfo;
+}
+if (securityLines.length !== 1 || securityLines[0].includes("private-") ||
+    JSON.parse(securityLines[0]).securityEvent !== "access_denied")
+  failures.push("the gateway should record only a safe access decision");
 const nativeFetch = globalThis.fetch;
 process.env.COMMONS_IDENTITY_PLATFORM_URL = "https://identity.invalid";
 process.env.COMMONS_GATEWAY_INTERNAL_SECRET = "smoke-test-only";
