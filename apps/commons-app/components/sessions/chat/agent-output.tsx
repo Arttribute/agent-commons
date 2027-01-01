@@ -23,6 +23,8 @@ import {
   type AppChatResponse,
 } from "@/components/plugins/app-chat-card";
 import { MiniComputer } from "@/components/computers/mini-computer";
+import { BrowserCheckView } from "@/components/computers/browser-check-view";
+import { useBrowserCheck } from "@/stores/browser-check-store";
 import dynamic from "next/dynamic";
 import { connectorSetups } from "@/lib/tools/connector-setup";
 import { ConnectorReview, reviewIds } from "./connector-review";
@@ -147,9 +149,12 @@ export default function AgentOutput({
 }: AgentOutputProps) {
   // Replies may arrive as content blocks; render their text, never crash.
   const content = messageText(rawContent);
+  const checkId = metadata?.activity?.findLast(a => a.stage === "browser_check")?.payload?.checkId ??
+    metadata?.toolCalls?.findLast(c => c.name === "testCodeProject")?.result?.checkId;
+  const check = useBrowserCheck(agentId, checkId);
   const computerToolCalls = getComputerToolCalls(metadata?.toolCalls ?? []);
   const activities = normalizeActivities(
-    metadata?.activity?.filter(a => a.toolName !== "showInChat" || a.status !== "completed"),
+    metadata?.activity?.filter(a => a.stage !== "browser_check" && (a.toolName !== "showInChat" || a.status !== "completed")),
     metadata?.toolCalls?.filter(call => call.name !== "showInChat" || call.status === "error"),
   ).map(displayActivity);
   const computerActivities = activities.filter(
@@ -275,7 +280,7 @@ export default function AgentOutput({
             hasContent={Boolean(content)}
           />
           {mode !== "private-local" && !isStreaming && resourceApprovals.map((change) => <ResourceApprovalCard key={change.changeId} change={change} onApproved={onResourcesApproved} />)}
-          {hasComputerUse && (
+          {check ? <BrowserCheckView key={check.id} check={check} /> : hasComputerUse && (
             <MiniComputer
               activities={computerActivities}
               toolCalls={computerToolCalls}

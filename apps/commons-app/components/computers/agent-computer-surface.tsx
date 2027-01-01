@@ -1,4 +1,6 @@
 "use client";
+import { BrowserCheckView } from "./browser-check-view";
+import { useLatestBrowserCheck } from "@/stores/browser-check-store";
 
 import {
   useCallback,
@@ -100,13 +102,14 @@ function mapTab(tab?: ComputerRuntimeTab): ComputerApp {
   return "code";
 }
 
-export function AgentComputerSurface(props: Parameters<typeof CloudComputerSurface>[0] & { conversationId?: string }) {
+export function AgentComputerSurface(props: Parameters<typeof CloudComputerSurface>[0]) {
   const { mode } = useWorkspaceMode();
   return mode === "private-local" ? <LocalComputerSurface {...props} /> : <CloudComputerSurface {...props} />;
 }
 
 function CloudComputerSurface({
   agentId,
+  conversationId,
   activeTab,
   autoRefresh = false,
   embedded = false,
@@ -114,6 +117,7 @@ function CloudComputerSurface({
   className,
 }: {
   agentId: string;
+  conversationId?: string;
   activeTab?: ComputerRuntimeTab;
   autoRefresh?: boolean;
   embedded?: boolean;
@@ -129,6 +133,10 @@ function CloudComputerSurface({
   const [error, setError] = useState<string | null>(null);
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePrompt | null>(null);
   const [app, setApp] = useState<ComputerApp>(mapTab(activeTab));
+  const check = useLatestBrowserCheck(agentId, conversationId);
+  const [hiddenCheck, setHiddenCheck] = useState<string>();
+  const liveCheck = check?.frames.at(-1)?.state === "running" ? check.id : undefined;
+  const viewingCheck = check && app === "browser" && hiddenCheck !== check.id;
   const [pendingFile, setPendingFile] = useState<string | null>(null);
   const { mode, wallpaper, tokens, codeTheme, appearanceId, setAppearance, setCodeTheme } =
     useComputerTheme();
@@ -178,6 +186,10 @@ function CloudComputerSurface({
   useEffect(() => {
     if (activeTab) setApp(mapTab(activeTab));
   }, [activeTab]);
+
+  useEffect(() => {
+    if (liveCheck) setApp("browser");
+  }, [liveCheck]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -321,6 +333,7 @@ function CloudComputerSurface({
     <div className={cn("flex min-h-0 flex-1 flex-col", tokens.panel)}>
       <TopBar
         app={app}
+        viewingCheck={!!viewingCheck}
         onApp={setApp}
         computer={computer}
         loading={loading}
@@ -347,8 +360,13 @@ function CloudComputerSurface({
         }}
       />
 
+      {check && app === "browser" && <button type="button"
+        className="shrink-0 border-b border-border bg-background px-4 py-2 text-left text-xs font-medium text-foreground hover:bg-muted"
+        onClick={() => setHiddenCheck(current => current === check.id ? undefined : check.id)}>
+        {hiddenCheck === check.id ? "Show browser test" : "Back to computer browser"}
+      </button>}
       <div className="relative min-h-0 flex-1">
-        {app === "overview" ? (
+        {viewingCheck ? <BrowserCheckView key={check.id} panel check={check} /> : app === "overview" ? (
           <ComputerOverview
             computer={computer}
             config={config}
@@ -461,6 +479,7 @@ const APPS: Array<{ id: ComputerApp; label: string; icon: typeof Globe }> = [
 
 function TopBar({
   app,
+  viewingCheck,
   onApp,
   computer,
   loading,
@@ -474,6 +493,7 @@ function TopBar({
   onClose,
 }: {
   app: ComputerApp;
+  viewingCheck: boolean;
   onApp: (app: ComputerApp) => void;
   computer: AgentComputer | null;
   loading: boolean;
@@ -513,7 +533,7 @@ function TopBar({
             {computer?.name ?? "Agent computer"}
           </span>
           <span className={cn("truncate text-[9px] uppercase tracking-wide", tokens.textDim)}>
-            {computer ? humanStatus(computer.status) : "not set up"}
+            {viewingCheck ? "Test browser" : computer ? humanStatus(computer.status) : "not set up"}
           </span>
         </span>
       </button>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { backendAuthHeaders } from "@/lib/api-headers";
 
-export const maxDuration = 30;
+export const maxDuration = 210;
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -24,12 +24,19 @@ export async function POST(request: Request) {
   // Only the provider sideband supplies the utterance. The browser supplies
   // the identifier of work it just received and its current page hints.
   const { id, ...body } = input.data;
+  const streaming = request.headers.get("accept")?.includes("text/event-stream");
   const result = await fetch(`${base}/v1/agents/run/voice/${id}`, {
     method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(22000),
+    headers: { ...headers, "Content-Type": "application/json", Accept: streaming ? "text/event-stream" : "application/json" },
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(streaming ? 185000 : 22000)]),
+    cache: "no-store",
     body: JSON.stringify({ ...body, workspaceId: session.user.workspaceId }),
   });
   if (!result.ok) return new Response(null, { status: result.status });
+  if (streaming && result.headers.get("Content-Type")?.includes("text/event-stream")) {
+    return new Response(result.body, { headers: {
+      "Content-Type": "text/event-stream", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no",
+    } });
+  }
   return NextResponse.json(await result.json(), { headers: { "Cache-Control": "no-store" } });
 }

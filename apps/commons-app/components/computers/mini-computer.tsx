@@ -683,7 +683,9 @@ function scenesFor(
           toolName === "testCodeProject"
             ? result?.passed
               ? "Browser checks passed"
-              : "Testing prototype"
+              : result?.passed === false || status === "failed"
+                ? "Browser checks found issues"
+                : "Testing prototype"
             : "Public prototype",
         screenshot: firstString(result?.screenshotUrl),
         projectId: firstString(result?.projectId, args?.projectId),
