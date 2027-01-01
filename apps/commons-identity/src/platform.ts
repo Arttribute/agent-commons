@@ -88,8 +88,8 @@ export function createPlatformRouter(
         This invitation is for ${escapeHtml(invite.email)} and works for 7 days. If you were not expecting it, you can ignore this email.`,
       url: link,
       action: "Accept invitation",
-    }).then(() => true, (error) => {
-      console.error("Invitation email failed", error instanceof Error ? error.message : error);
+    }).then(() => true, () => {
+      console.error("Invitation email failed");
       return false;
     });
     return { ...invite, link, emailed };

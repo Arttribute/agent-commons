@@ -1,3 +1,4 @@
+import { requiresAuth } from './auth-policy';
 import {
   BadRequestException,
   CanActivate,
@@ -91,7 +92,7 @@ export class OwnerGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly db: DatabaseService,
   ) {
-    this.enforced = process.env.OWNER_AUTH_REQUIRED !== 'false';
+    this.enforced = requiresAuth('OWNER_AUTH_REQUIRED');
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

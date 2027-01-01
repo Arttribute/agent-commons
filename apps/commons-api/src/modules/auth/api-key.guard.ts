@@ -1,3 +1,5 @@
+import { monitorAccess } from './security-event';
+import { requiresAuth } from './auth-policy';
 import {
   CanActivate,
   ExecutionContext,
@@ -46,7 +48,7 @@ export class ApiKeyGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly apiKeyService: ApiKeyService,
   ) {
-    this.enforced = process.env.API_AUTH_REQUIRED !== 'false';
+    this.enforced = requiresAuth('API_AUTH_REQUIRED');
     this.secretKey = process.env.API_SECRET_KEY;
   }
 
@@ -55,6 +57,13 @@ export class ApiKeyGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
+    if (context.getType() === 'http') {
+      const http = context.switchToHttp();
+      monitorAccess(
+        http.getRequest(), http.getResponse(), context.getClass().name,
+        context.getHandler().name, Boolean(isPublic),
+      );
+    }
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest<any>();
@@ -110,9 +119,6 @@ export class ApiKeyGuard implements CanActivate {
       if (process.env.MANAGEMENT_KEY_ENABLED === 'false') {
         throw new UnauthorizedException('Management key auth is disabled');
       }
-      console.warn(
-        `[auth] management-key request: ${request.method} ${request.url}`,
-      );
       request.principal = {
         principalId: 'management-key',
         principalType: 'service',

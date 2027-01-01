@@ -50,6 +50,9 @@ function assert(condition: unknown, message: string): asserts condition {
 const health = await app.request("http://identity.test/health");
 assert(health.ok, "health endpoint failed");
 
+const privateProfile = await app.request("http://identity.test/api/identity/me");
+assert(privateProfile.status === 401, "profile must require a session");
+assert(privateProfile.headers.get("cache-control")?.includes("no-store"), "cacheable profile");
 const discovery = await app.request(
   "http://identity.test/api/auth/.well-known/openid-configuration",
 );

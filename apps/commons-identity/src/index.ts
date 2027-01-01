@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { cors } from "hono/cors";
@@ -222,7 +222,22 @@ const app = new Hono();
 app.use("*", async (c, next) => {
   const start = performance.now();
   await next();
+  const status = c.res.status;
+  const path = c.req.path;
+  // Keep discovery and public signing keys cacheable. Never allow a private
+  // response (including an error or redirect) to enter a shared cache.
+  const discovery = path.startsWith("/.well-known/") || path.startsWith("/api/auth/.well-known/") ||
+    path === "/api/auth/jwks" || path === "/health";
+  if ((!discovery || c.res.headers.has("set-cookie")) && !c.res.headers.get("cache-control")?.includes("no-store")) {
+    c.header("cache-control", "private, no-store");
+  }
+  const securityEvent = status === 401 || status === 403 ? "access_denied"
+    : status === 429 ? "rate_limited" : status >= 500 ? "service_error"
+    : discovery || path.startsWith("/api/platform/internal/") ? undefined
+    : path.startsWith("/api/platform/") ? "platform_access" : "identity_access";
   console.log(JSON.stringify({
+    securityEvent,
+    ...(securityEvent && { at: new Date().toISOString(), eventId: randomUUID() }),
     service: "identity",
     method: c.req.method,
     route: c.req.routePath,
