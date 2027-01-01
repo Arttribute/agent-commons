@@ -1,0 +1,51 @@
+name: Platform containers
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'apps/commons-identity/**'
+      - 'apps/commons-api-gateway/**'
+      - 'apps/commons-api/scripts/postgres-tls.cjs'
+      - '.github/workflows/platform-containers.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.dockerignore'
+      - 'patches/**'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [commons-identity, commons-api-gateway]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the production image
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: docker build --pull -f "apps/$SERVICE/Dockerfile" -t "check-$SERVICE" .
+      - name: Check non-root startup and health without network, writes or production credentials
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges \
+            -e COMMONS_IDENTITY_NO_LISTEN=true -e COMMONS_GATEWAY_NO_LISTEN=true \
+            -e BETTER_AUTH_URL=https://identity.example.invalid \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" -e SERVICE="$SERVICE" \
+            "check-$SERVICE" node --input-type=module -e '
+              import assert from "node:assert/strict";
+              assert.notEqual(process.getuid(), 0);
+              const {default: app} = await import("./dist/index.js");
+              const response = await app.request("http://localhost/health");
+              assert.equal(response.status, 200);
+              const body = await response.json();
+              assert.equal(body.status, "ok");
+              assert.equal(body.service, process.env.SERVICE);
+            '
