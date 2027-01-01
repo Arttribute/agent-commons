@@ -26,7 +26,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: read
 
 concurrency:
@@ -84,8 +84,8 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     env:
-      MAC_SIGNING_ENABLED: ${{ secrets.MAC_CSC_LINK != '' }}
-      WINDOWS_SIGNING_ENABLED: ${{ secrets.WIN_CSC_LINK != '' }}
+      MAC_SIGNING_ENABLED: ${{ github.event_name != 'pull_request' && secrets.MAC_CSC_LINK != '' }}
+      WINDOWS_SIGNING_ENABLED: ${{ github.event_name != 'pull_request' && secrets.WIN_CSC_LINK != '' }}
       FULL_SUITE: ${{ needs.scope.outputs.full }}
     strategy:
       fail-fast: false
@@ -93,11 +93,11 @@ jobs:
         os: ${{ fromJSON(needs.scope.outputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.3
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -166,7 +166,7 @@ jobs:
       # Next.js reuses compiled modules from the last build on this platform,
       # so only changed pages and their imports are rebuilt.
       - name: Restore the web app build cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: apps/commons-app/.next/cache
           key: desktop-next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
@@ -185,7 +185,7 @@ jobs:
         if: runner.os != 'Linux'
         run: pnpm --filter commons-desktop smoke
       - name: Package signed macOS release
-        if: runner.os == 'macOS' && env.MAC_SIGNING_ENABLED == 'true'
+        if: github.event_name != 'pull_request' && runner.os == 'macOS' && env.MAC_SIGNING_ENABLED == 'true'
         run: pnpm --filter commons-desktop exec electron-builder --mac --x64 --arm64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: true
@@ -201,7 +201,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           MAC_ADHOC_SIGN: true
       - name: Package signed Windows release
-        if: runner.os == 'Windows' && env.WINDOWS_SIGNING_ENABLED == 'true'
+        if: github.event_name != 'pull_request' && runner.os == 'Windows' && env.WINDOWS_SIGNING_ENABLED == 'true'
         run: pnpm --filter commons-desktop exec electron-builder --win --publish never
         env:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -270,7 +270,7 @@ jobs:
           desktop_executable="$RUNNER_TEMP/squashfs-root/agent-commons"
           test -x "$desktop_executable"
           COMMONS_DESKTOP_SMOKE_EXECUTABLE="$desktop_executable" xvfb-run -a pnpm --filter commons-desktop smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && env.FULL_SUITE == 'true'
         with:
           name: desktop-${{ runner.os }}
@@ -290,16 +290,16 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.3
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-macOS
           path: desktop-release
@@ -325,7 +325,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-Windows
           path: desktop-release
@@ -366,11 +366,13 @@ jobs:
           'The upgraded Commons app started'
 
   release:
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     needs: [build, smoke-intel-mac, upgrade-windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-artifacts
           merge-multiple: false
@@ -397,7 +399,7 @@ jobs:
           done
           cd publish
           sha256sum * > SHA256SUMS
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: publish/*
           generate_release_notes: true
