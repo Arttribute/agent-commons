@@ -16,6 +16,15 @@ const describeBrowser =
 describeBrowser('generated Commons app browser integration', () => {
   jest.setTimeout(180_000);
 
+  const previousPageHosts = process.env.PROJECT_PAGE_HOST_ORIGINS;
+  beforeAll(() => {
+    process.env.PROJECT_PAGE_HOST_ORIGINS = 'https://project.example.test';
+  });
+  afterAll(() => {
+    if (previousPageHosts === undefined) delete process.env.PROJECT_PAGE_HOST_ORIGINS;
+    else process.env.PROJECT_PAGE_HOST_ORIGINS = previousPageHosts;
+  });
+
   it('clicks controls on a private draft without a network host or saved screenshots', async () => {
     const { html } = await new CodeProjectBuilder().buildInlinePreview({
       name: 'Private counter',
@@ -135,7 +144,7 @@ createRoot(document.getElementById('root')).render(<App />);`,
         "img-src 'self' data: blob:",
         "connect-src 'none'",
         "frame-src 'none'",
-        "frame-ancestors 'self' http://127.0.0.1:41737 http://localhost:* http://127.0.0.1:*",
+        "frame-ancestors 'self' http://127.0.0.1:41737 https://project.example.test http://localhost:* http://127.0.0.1:*",
         "form-action 'none'",
         "base-uri 'none'",
         "object-src 'none'",
@@ -535,7 +544,7 @@ createRoot(document.getElementById('root')).render(<App />);`,
           "script-src 'unsafe-inline'",
           "style-src 'unsafe-inline'",
           `frame-src ${relay.origin}`,
-          `frame-ancestors ${commons.origin}`,
+          `frame-ancestors ${commons.origin} https://project.example.test http://localhost:* http://127.0.0.1:*`,
           "connect-src 'none'",
           "img-src 'none'",
           "font-src 'none'",
