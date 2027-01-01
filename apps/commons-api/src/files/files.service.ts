@@ -1036,6 +1036,28 @@ export class FilesService {
     };
   }
 
+  private async authorizedText(input: {
+    fileId: string; ownerId?: string; sessionId?: string; agentId?: string; workspaceId?: string;
+  }) {
+    const file = await this.getFileOrThrow(input.fileId);
+    await this.assertCanAccess(file, input);
+    const extractedText = (await this.getBlobs(file.itemId)).find((blob) => blob.role === 'extracted_text');
+    const fullText = extractedText
+      ? await this.downloadText(extractedText.storageBucket, extractedText.storagePath)
+      : (file.textPreview ?? '');
+    return { file, fullText };
+  }
+
+  async uniqueTextQuote(input: {
+    fileId: string; ownerId: string; sessionId: string; agentId: string; workspaceId?: string;
+  }, quote: string) {
+    const { fullText } = await this.authorizedText(input);
+    const start = fullText.indexOf(quote);
+    if (start < 0 || start !== fullText.lastIndexOf(quote)) return null;
+    const page = [...fullText.slice(0, start).matchAll(/^--- Page (\d+) ---$/gm)].at(-1)?.[1];
+    return { start, end: start + quote.length, page: page ? Number(page) : undefined };
+  }
+
   /** Search a permitted Library file without loading the whole document into a model prompt. */
   async searchFileForAgent(input: {
     fileId: string;
@@ -1046,12 +1068,7 @@ export class FilesService {
     ownerId?: string;
     workspaceId?: string;
   }) {
-    const file = await this.getFileOrThrow(input.fileId);
-    await this.assertCanAccess(file, input);
-    const extractedText = (await this.getBlobs(file.itemId)).find((blob) => blob.role === 'extracted_text');
-    const fullText = extractedText
-      ? await this.downloadText(extractedText.storageBucket, extractedText.storagePath)
-      : (file.textPreview ?? '');
+    const { file, fullText } = await this.authorizedText(input);
     return {
       fileId: file.itemId,
       name: file.name,

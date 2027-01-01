@@ -13,7 +13,14 @@ import {
 import { sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Observable } from 'rxjs';
+import { filter, lastValueFrom, type Observable } from 'rxjs';
+import { VOICE_TURN } from '~/agent/chat-actions';
+import {
+  actionRequest,
+  pendingRequest,
+  scheduleDecision,
+  type VoiceAnswer,
+} from './voice-actions';
 import { WebSocket } from 'ws';
 import { agentCall } from './agent-call';
 import {
@@ -22,7 +29,12 @@ import {
   elevenSpeech,
   elevenVoices,
 } from '~/audio/eleven-voices';
-import { appendVoice, prepareChat, savedVoice } from './chat-session';
+import {
+  appendVoice,
+  ensureChat,
+  prepareChat,
+  savedVoice,
+} from './chat-session';
 import { AgentService } from '~/agent/agent.service';
 import type { PartnerStreamEvent } from '~/agent/partner-turn';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
@@ -325,6 +337,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
           this.calls.delete(row.id);
           await this.settle(row, progress, reason);
         },
+        delegate:
+          row.config.chat && row.config.handoff === 'app'
+            ? (task, turns) => this.publish(row.id, task, turns)
+            : undefined,
         think:
           row.config.handoff === 'agent' && agentId
             ? (conversation, signal) =>
@@ -340,6 +356,182 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       },
     );
     this.calls.set(row.id, call);
+  }
+
+  private async publish(
+    id: string,
+    task: string,
+    turns: CallProgress['turns'],
+  ) {
+    const pending = pendingRequest(task, turns);
+    const after = pending.turns.at(-1)!.to;
+    // Sideband delivery can be replayed after a provider reconnect. Neither
+    // a duplicate ID nor another delegation for the same words starts work.
+    await this.db.execute(sql`update realtime_call set
+        config=jsonb_set(config, '{pending}', (${JSON.stringify(pending)}::text)::jsonb)
+      where id=${id} and status='live' and ends_at>now()
+        and coalesce(config->'pending'->>'task','')<>${task}
+        and coalesce((config->'pending'->'turns'->-1->>'to')::bigint,-1)<${after}`);
+  }
+
+  async action(owner: Project, id: string, body: unknown) {
+    const parsed = actionRequest.safeParse(body);
+    if (!parsed.success || JSON.stringify(body).length > 16000)
+      throw new BadRequestException('Invalid voice action');
+    const input = parsed.data;
+    // The browser and supervisor receive the same provider event on separate
+    // connections. Wait briefly for the authoritative copy on any replica.
+    const until = Date.now() + 4000;
+    for (;;) {
+      const row = await this.row(owner, id);
+      if (
+        row.principal_id !== owner.principalId ||
+        row.project_id !== 'commons-live:' + owner.principalId ||
+        !row.config.chat ||
+        row.config.handoff !== 'app' ||
+        !row.agent_id
+      )
+        throw new NotFoundException('Call not found');
+      if (
+        row.status !== 'live' ||
+        new Date(row.ends_at).getTime() <= Date.now()
+      )
+        throw new ConflictException('The call has ended');
+      const completed = row.config.answers?.find(
+        (item) => item.task === input.task,
+      );
+      if (completed) return completed;
+      const pending = row.config.pending;
+      if (pending?.task === input.task) {
+        if (pending.running) return { pending: true };
+        if (pending.expires < Date.now()) break;
+        const agentId = row.agent_id;
+        const agent = await this.agents.getAgent({ agentId });
+        if (
+          (agent.ownerUserId || agent.owner) !== owner.principalId ||
+          (agent.runtimeType && agent.runtimeType !== 'native')
+        )
+          throw new NotFoundException('Agent unavailable');
+        const claimed = await this.db.transaction(async (tx) => {
+          const [lock] = await tx.execute(sql`update realtime_call
+            set config=jsonb_set(config, '{pending,running}', 'true'::jsonb)
+            where id=${id} and project_id=${owner.projectId} and status='live' and ends_at>now()
+              and config->'pending'->>'task'=${input.task}
+              and config->'pending'->>'running' is null
+              and not (coalesce(config->'answers', '[]'::jsonb) @> (${JSON.stringify([{ task: input.task }])}::text)::jsonb)
+            returning config`);
+          if (!lock) return;
+          row.config = lock.config as CallConfig;
+          const sessionId = await ensureChat(tx, row);
+          await tx.execute(
+            sql`update realtime_call set config=config #- '{chat,create}' where id=${id}`,
+          );
+          return sessionId;
+        });
+        if (!claimed) continue;
+        // Return quickly during longer tool runs. Polls read the same answer
+        // without re-running the model or a side effect.
+        const job = this.perform(owner, row, agentId, claimed, input);
+        return Promise.race([
+          job,
+          delay(4500, undefined, { ref: false }).then(() => ({
+            pending: true,
+          })),
+        ]);
+      }
+      if (Date.now() >= until) break;
+      await delay(125);
+    }
+    throw new ConflictException('The spoken request is no longer current');
+  }
+
+  private async perform(
+    owner: Project,
+    row: CallRow,
+    agentId: string,
+    sessionId: string,
+    input: import('zod').infer<typeof actionRequest>,
+  ) {
+    const { turns, task } = row.config.pending!;
+    const current = turns.at(-1)!;
+    const decision = scheduleDecision(
+      current,
+      row.config.answers?.at(-1),
+      input.draftId,
+    );
+    const answer: VoiceAnswer = {
+      task,
+      after: current.to,
+      at: Date.now(),
+      text: 'I couldn’t verify the result. Please check before trying again.',
+    };
+    if (decision) {
+      answer.decision = decision;
+      answer.text = decision.accept
+        ? 'I’ll submit that schedule. The card will show when it’s saved.'
+        : 'I’ll dismiss that draft.';
+    } else {
+      try {
+        const event = await lastValueFrom(
+          this.agents
+            .runAgent({
+              agentId,
+              sessionId,
+              initiator: owner.principalId,
+              workspaceId: input.workspaceId,
+              stream: false,
+              [VOICE_TURN]: true,
+              uiContext: { ...input.uiContext, chatActions: true },
+              knowledgeMode: input.knowledgeMode,
+              knowledgeSpaceIds: input.knowledgeSpaceIds,
+              computerRequest: input.computer ? { enabled: true } : undefined,
+              messages: turns.map((t) => ({
+                role: t.who === 'user' ? 'user' : 'assistant',
+                content: t.text,
+              })),
+            })
+            .pipe(filter((e) => e.type === 'final')),
+        );
+        const result = event.payload;
+        if (result.sessionId !== sessionId) throw new Error('Session changed');
+        if (typeof result.content === 'string' && result.content.trim())
+          answer.text = result.content.trim().slice(0, 1800);
+        if (Array.isArray(result.metadata?.toolCalls))
+          answer.toolCalls = result.metadata.toolCalls;
+      } catch (error) {
+        if (error instanceof HttpException && error.getStatus() === 402)
+          answer.text = 'There aren’t enough credits for that action.';
+        this.logger.warn('Hands-free agent run failed for call ' + row.id);
+      }
+    }
+    answer.at = Date.now();
+    const [saved] = await this.db.execute(sql`update realtime_call set
+      config=jsonb_set(config, '{answers}', coalesce(config->'answers','[]'::jsonb) || (${JSON.stringify([answer])}::text)::jsonb)
+      where id=${row.id} and status='live' returning config->'pending'->>'task' as latest`);
+    if (saved?.latest === task) {
+      await this.tell(owner, row.id, {
+        type: 'say',
+        task,
+        text: answer.text,
+      }).catch(() =>
+        this.logger.warn('Could not speak result for call ' + row.id),
+      );
+    } else if (!saved && answer.toolCalls?.length) {
+      // The user may have hung up while an edit was rendering.
+      await appendVoice(
+        this.db,
+        { ...row, config: { ...row.config, answers: [answer] } },
+        [
+          {
+            who: 'agent',
+            text: answer.text,
+            from: answer.after,
+            to: answer.after,
+          },
+        ],
+      );
+    }
+    return answer;
   }
 
   private async *think(
@@ -399,8 +591,16 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     await this.db.transaction(async (tx) => {
-      const [closed] = await tx.execute(sql`${finish} returning id`);
-      if (closed) await appendVoice(tx, row, progress.turns);
+      const [closed] = await tx.execute(sql`${finish} returning config`);
+      if (!closed) return;
+      await appendVoice(
+        tx,
+        { ...row, config: closed.config as CallConfig },
+        progress.turns,
+      );
+      await tx.execute(
+        sql`update realtime_call set config=config - 'answers' - 'pending' where id=${row.id}`,
+      );
     });
   }
 

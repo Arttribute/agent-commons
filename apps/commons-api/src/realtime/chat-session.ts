@@ -1,3 +1,4 @@
+import { withAnswers, type VoiceAnswer } from './voice-actions';
 import { NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
@@ -13,7 +14,11 @@ type Entry = {
   role: 'human' | 'ai';
   content: string;
   timestamp: string;
-  metadata: { source: 'voice'; voiceCallId: string };
+  metadata: {
+    source: 'voice';
+    voiceCallId: string;
+    toolCalls?: VoiceAnswer['toolCalls'];
+  };
 };
 
 // Use the same conversational roles as a typed run. Send only the recent
@@ -90,10 +95,36 @@ export type ChatCall = {
   config: CallConfig;
 };
 
+// Called under the call row lock on the first substantive turn. A tool
+// needs a real session to link files and schedules even before hang-up.
+export async function ensureChat(db: Database, call: ChatCall) {
+  const {
+    config: { chat },
+    principal_id: owner,
+    agent_id: agentId,
+  } = call;
+  if (!chat || !agentId) throw new NotFoundException('Chat not found');
+  if (chat.create) {
+    const [created] = await db.execute(sql`insert into session
+      (session_id, agent_id, initiator, initiator_type, title, project_id, history)
+      select ${chat.sessionId}::uuid, ${agentId}, ${owner.toLowerCase()}, 'web', 'New chat',
+        ${chat.projectId ?? null}::uuid, '[]'::jsonb
+      where ${chat.projectId ? ownedProject(chat.projectId, owner) : sql`true`} returning session_id`);
+    if (!created) throw new NotFoundException('Project not found');
+    delete chat.create;
+  } else {
+    const [owned] = await db.execute(
+      sql`select 1 from session where ${ownedChat(chat.sessionId, owner, agentId)}`,
+    );
+    if (!owned) throw new NotFoundException('Chat not found');
+  }
+  return chat.sessionId;
+}
+
 export function voiceEntries(call: ChatCall, turns: CallTurn[]): Entry[] {
   const start = new Date(call.started_at).getTime();
   let previous = start;
-  return turns
+  return withAnswers(turns, call.config.answers)
     .filter((t) => !t.stopped?.length && t.text.trim())
     .map((t) => {
       // Transcripts can overlap. Keep conversational order when a later
@@ -106,7 +137,11 @@ export function voiceEntries(call: ChatCall, turns: CallTurn[]): Entry[] {
         role: t.who === 'user' ? 'human' : 'ai',
         content: t.text.trim(),
         timestamp: new Date(previous).toISOString(),
-        metadata: { source: 'voice', voiceCallId: call.id },
+        metadata: {
+          source: 'voice',
+          voiceCallId: call.id,
+          ...(t.answer && { toolCalls: t.answer.toolCalls }),
+        },
       };
     });
 }

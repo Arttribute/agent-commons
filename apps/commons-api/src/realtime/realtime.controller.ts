@@ -117,3 +117,22 @@ export class RealtimeController {
     return { data: await this.realtime.end(p, callId(id)) };
   }
 }
+
+// This is an owner-scoped agent run. Keep it outside the public, project-key
+// realtime API. The gateway and the internal route both require agents:run.
+@Controller({ version: '1', path: 'agents/run/voice' })
+export class VoiceActionController {
+  constructor(private readonly realtime: RealtimeService) {}
+
+  @Post(':id')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async run(
+    @Req() req: ProjectRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const owner = callOwner(req.principal, resolveCallerId(req));
+    return { data: await this.realtime.action(owner, callId(id), body) };
+  }
+}
