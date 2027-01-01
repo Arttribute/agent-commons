@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Deny unencrypted requests to one private Agent Commons bucket.
+Parameters:
+  Purpose:
+    Type: String
+    AllowedValues: [files-staging, files, cicd]
+Resources:
+  RequireSecureTransport:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Sub 'agent-commons-${Purpose}-${AWS::AccountId}-${AWS::Region}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::agent-commons-${Purpose}-${AWS::AccountId}-${AWS::Region}'
+              - !Sub 'arn:${AWS::Partition}:s3:::agent-commons-${Purpose}-${AWS::AccountId}-${AWS::Region}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+                # AWS can redact network conditions on service-to-service calls.
+                'aws:PrincipalIsAWSService': 'false'
