@@ -20,9 +20,9 @@ describe('private canvas code edits', () => {
     await expect(drafts.verify(args)).rejects.toThrow('Code project not found');
     expect(builder.buildInlinePreview).not.toHaveBeenCalled();
     await expect(drafts.verify(args, { ownerId: 'owner', itemId: 'file' })).resolves.toEqual({
-      target: 'private-preview', warnings: [], passed: true,
+      target: 'private-preview', warnings: [], passed: true, checkId: expect.any(String),
     });
-    expect(verifier.verify).toHaveBeenCalledWith({ privateHtml: '<main/>' }, undefined, undefined, undefined);
+    expect(verifier.verify).toHaveBeenCalledWith({ privateHtml: '<main/>' }, undefined, undefined, undefined, undefined);
     expect(storage.put).not.toHaveBeenCalled();
   });
   it('only shares draft source for the exact owned item and keeps publishing locked to the original agent', async () => {

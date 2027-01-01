@@ -920,8 +920,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             timestamp: new Date().toISOString(),
           });
         };
+        let watchChecks = false;
         unsubscribeProgress = agentRunProgress.subscribe(traceId, (event) => {
-          if (!stream) return;
+          if (event.stage === 'browser_check' ? !watchChecks : !stream) return;
           subscriber.next({
             ...event,
             sessionId: event.sessionId ?? currentSessionId,
@@ -1120,6 +1121,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           );
           const interactive = props.uiContext?.chatActions === true && !setupGuide &&
             !spaceId && !props.cliContext && (agent.ownerUserId || agent.owner) === initiator;
+          watchChecks = interactive && (stream || !!props[VOICE_TURN]);
           const canvasPrincipal = {
             principalId: initiator,
             principalType: 'user' as const,

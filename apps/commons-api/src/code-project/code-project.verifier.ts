@@ -4,7 +4,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { source as axeSource } from 'axe-core';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Frame, type ElementHandle } from 'playwright';
+import sharp from 'sharp';
 import postcss, { type Declaration, type Rule } from 'postcss';
 import type {
   BrowserCheckAction,
@@ -33,6 +34,53 @@ const DEFAULT_ACTION_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_CONCURRENT_VERIFICATIONS = 2;
 let activeVerifications = 0;
 
+export type BrowserStep = {
+  label: string;
+  state: 'running' | 'passed' | 'failed';
+  viewport?: string;
+  image?: string;
+  pointer?: { x: number; y: number };
+};
+type Watch = (step: BrowserStep) => void;
+
+// Take real, bounded snapshots from the sandbox frame at interaction boundaries.
+// No page HTML, action arguments, form values or URLs enter the progress stream.
+async function observeStep(
+  watch: Watch | undefined,
+  frame: Frame,
+  element: ElementHandle,
+  scenario: VerificationScenario,
+  label: string,
+  action?: BrowserCheckAction,
+) {
+  if (!watch) return;
+  const size = scenario.surface === 'widget' ? 'Widget' : scenario.width < 600 ? 'Mobile' : 'Desktop';
+  const step: BrowserStep = {
+    label, state: 'running',
+    viewport: `${size} · ${scenario.theme} · ${scenario.width} × ${scenario.height}`,
+  };
+  try {
+    if (action?.type === 'click') {
+      const target = action.selector ? frame.locator(action.selector) : action.text ? frame.getByText(action.text) : null;
+      const [bounds, control] = await Promise.all([element.boundingBox(), target?.first().boundingBox({ timeout: 300 })]);
+      if (bounds?.width && bounds.height && control) {
+        const x = (control.x - bounds.x + control.width / 2) / bounds.width;
+        const y = (control.y - bounds.y + control.height / 2) / bounds.height;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) step.pointer = { x, y };
+      }
+    }
+    const shot = await element.screenshot({
+      type: 'jpeg', quality: 80, timeout: 1500, scale: 'css',
+      mask: [frame.locator('input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]')],
+    });
+    const jpg = await sharp(shot).resize(960, 800, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 79 }).toBuffer();
+    if (jpg.length <= 185_000) step.image = 'data:image/jpeg;base64,' + jpg.toString('base64');
+  } catch {
+    // A detached frame or a screenshot timeout must not change the test verdict.
+  }
+  watch(step);
+}
+
 @Injectable()
 export class CodeProjectVerifier {
   async verify(
@@ -40,6 +88,7 @@ export class CodeProjectVerifier {
     actions: BrowserCheckAction[] = [],
     surfaces: BrowserCheckSurface[] = [{ type: 'page' }],
     capabilities: BrowserCheckCapability[] = [],
+    watch?: Watch,
   ) {
     const release = acquireVerificationSlot();
     const timeoutMs = verifierTimeoutMs();
@@ -57,6 +106,7 @@ export class CodeProjectVerifier {
         if (timedOut) void launchedBrowser.close().catch(() => undefined);
       },
       timeoutMs,
+      watch,
     ).finally(release);
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -86,6 +136,7 @@ export class CodeProjectVerifier {
     capabilities: BrowserCheckCapability[],
     registerBrowser: (browser: Browser) => void,
     timeoutMs: number,
+    watch?: Watch,
   ) {
     const draft = typeof target !== 'string';
     const url = draft ? 'https://draft.invalid/preview/' : target;
@@ -294,12 +345,21 @@ export class CodeProjectVerifier {
           })
           .catch(() => undefined);
         await page.waitForTimeout(500);
+        await observeStep(watch, appFrame, frameElement, scenario, 'Opened the preview');
 
         if (!actionsRun && actions.length) {
           for (const action of actions.slice(0, 16)) {
+            const checking = action.type === 'expectText';
+            if (action.type === 'click') {
+              await observeStep(watch, appFrame, frameElement, scenario, 'Clicking the highlighted control', action);
+            }
             try {
               await runAction(appFrame, action);
+              const label = checking ? 'Found the expected text' : action.type === 'click'
+                ? 'Clicked the control' : action.type === 'fill' ? 'Filled in a field' : 'Pressed a key';
+              await observeStep(watch, appFrame, frameElement, scenario, label);
             } catch (error: any) {
+              await observeStep(watch, appFrame, frameElement, scenario, checking ? 'Expected text missing' : 'Interaction failed');
               actionErrors.push(
                 `${scenario.name}: ${error?.message || String(error)}`,
               );
@@ -456,6 +516,8 @@ export class CodeProjectVerifier {
           clippedContainers: visual.clippedContainers,
           bridgeCalls,
         });
+        await observeStep(watch, appFrame, frameElement, scenario,
+          scenarioPassed ? 'Checked layout and accessibility' : 'Found a problem in this view');
         if (!draft) screenshots.push({
           name: scenario.name,
           content: await frameElement.screenshot({

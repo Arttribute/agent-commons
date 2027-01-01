@@ -26,6 +26,18 @@ describe('RunStreamRegistry', () => {
     registry.onModuleDestroy();
   });
 
+  it('delivers test screens live without retaining them in the replay buffer', () => {
+    const live = collect(registry.start('test', source, { agentId: 'agent', initiator: 'owner' }));
+    source.next({ type: 'toolProgress', stage: 'browser_check', payload: { browserCheck: { image: 'private' } } });
+    source.next({ type: 'final' });
+    source.complete();
+    expect(live.received.map(e => e.type)).toEqual(['run_started', 'toolProgress', 'final']);
+    expect(registry.attach('test', 0, 'other')).toBeUndefined();
+    const history = collect(registry.attach('test', 0, 'owner')!);
+    expect(history.received.map(e => e.type)).toEqual(['run_started', 'final']);
+    expect(history.isCompleted()).toBe(true);
+  });
+
   it('emits run_started first and tags every event with runId and increasing seq', () => {
     const { received } = collect(registry.start('run-1', source));
 

@@ -2,6 +2,7 @@
 
 import { PrivateInput } from "@/components/ui/private-input";
 import type { VoiceContext } from "@/lib/chat-controls";
+import { receiveBrowserFrame } from "@/stores/browser-check-store";
 import { createPortal } from "react-dom";
 import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
@@ -619,6 +620,14 @@ export default function ChatInputBox({
       }
     },
     onToolProgress: (event) => {
+      if (event.stage === "browser_check") {
+        const frame = receiveBrowserFrame(event.payload?.browserCheck, agentId, activeRunSessionRef.current);
+        if (frame) upsertStreamingActivity({
+          id: `browser:${frame.checkId}`, kind: "tool", stage: "browser_check", title: frame.label,
+          status: frame.state === "passed" ? "completed" : frame.state, payload: { checkId: frame.checkId },
+        }, activeRunSessionRef.current);
+        return;
+      }
       const toolName =
         event.toolName ??
         event.tool ??

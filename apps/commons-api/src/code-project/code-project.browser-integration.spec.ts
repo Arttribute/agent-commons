@@ -39,9 +39,16 @@ describeBrowser('generated Commons app browser integration', () => {
         { path: 'app/globals.css', content: 'body{background:white;color:black;font:20px system-ui}button{color:white;background:#006760}' },
       ],
     });
+    const watch = jest.fn();
     const result = await new CodeProjectVerifier().verify({ privateHtml: html }, [
       { type: 'click', selector: 'button' }, { type: 'expectText', text: 'Count 5' },
-    ]);
+    ], undefined, undefined, watch);
+    const steps = watch.mock.calls.map(([step]) => step);
+    expect(steps[1]).toMatchObject({ pointer: { x: expect.any(Number), y: expect.any(Number) } });
+    expect(steps[1].image).toMatch(/^data:image\/jpeg;base64,/);
+    expect(steps[2].image).not.toEqual(steps[1].image);
+    expect(steps[3].label).toBe('Found the expected text');
+    expect(steps.some(step => step.viewport.startsWith('Mobile'))).toBe(true);
     expect(result.requestFailures).toEqual([]);
     expect(result.pageErrors).toEqual([]);
     expect(result.actionErrors).toEqual([]);
