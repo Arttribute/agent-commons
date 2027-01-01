@@ -22,6 +22,7 @@
  */
 
 import postgres from 'postgres';
+import { postgresConnection, postgresTls } from './postgres-tls.cjs';
 import dotenv from 'dotenv';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -36,13 +37,11 @@ const statusOnly = process.argv.includes('--status');
 const dryRun = process.argv.includes('--dry-run');
 
 function connectionOptions() {
-  const ssl =
-    process.env.POSTGRES_SSL === 'require'
-      ? { rejectUnauthorized: false }
-      : undefined;
   if (process.env.DATABASE_URL) {
-    return [process.env.DATABASE_URL, { ssl, max: 1, onnotice: () => {} }];
+    const { connectionString, ssl } = postgresConnection(process.env.DATABASE_URL, process.env.POSTGRES_SSL);
+    return [connectionString, { ssl, max: 1, onnotice: () => {} }];
   }
+  const ssl = postgresTls(process.env.POSTGRES_HOST, process.env.POSTGRES_SSL);
   return [
     {
       host: process.env.POSTGRES_HOST,

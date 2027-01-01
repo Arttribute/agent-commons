@@ -1,3 +1,4 @@
+import { postgresTls } from './scripts/postgres-tls.cjs';
 import { config } from 'dotenv';
 config();
 
@@ -13,9 +14,6 @@ export default defineConfig({
     database: process.env.POSTGRES_DATABASE || '',
     user: process.env.POSTGRES_USER || '',
     password: process.env.POSTGRES_PASSWORD || '',
-    ssl:
-      process.env.POSTGRES_SSL === 'require'
-        ? { rejectUnauthorized: false }
-        : false,
+    ssl: postgresTls(process.env.POSTGRES_HOST, process.env.POSTGRES_SSL),
   },
 });

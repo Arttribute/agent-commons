@@ -25,6 +25,7 @@ export const targets = {
   },
   platform: {
     inputs: [
+      'apps/commons-api/scripts/postgres-tls.cjs',
       'apps/commons-identity', 'apps/commons-api-gateway', 'buildspec.api-platform.yml',
       'infra/aws/api-platform-services.yml', 'infra/aws/set-express-alarm-threshold.sh',
     ],
