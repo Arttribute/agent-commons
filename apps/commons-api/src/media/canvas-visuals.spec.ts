@@ -2,6 +2,25 @@ import sharp from 'sharp';
 import { CanvasVisualsService } from './canvas-visuals.service';
 
 describe('CanvasVisualsService pictures', () => {
+  it('reads the viewed video frame without a note and never falls back to a different version', async () => {
+    const frame = await sharp({ create: { width: 80, height: 48, channels: 3, background: '#26a' } }).png().toBuffer();
+    const files = { loadOriginalForProcessing: jest.fn().mockResolvedValue({ buffer: Buffer.from('clip'), mimeType: 'video/mp4' }) };
+    const media = { frame: jest.fn().mockResolvedValue(frame) };
+    const canvas = { requireProject: jest.fn().mockResolvedValue({ projectId: 'canvas', activeItemId: 'different' }) };
+    const db = { query: {
+      canvasRevision: { findMany: jest.fn().mockResolvedValue([{ revisionId: 'version', itemId: 'clip' }]) },
+      libraryItem: { findFirst: jest.fn().mockResolvedValue({ mimeType: 'video/mp4', sizeBytes: 20 }) },
+    } };
+    const target = new CanvasVisualsService(db as any, files as any, canvas as any, media as any);
+    const req = { projectId: 'canvas', revisionId: 'version', viewer: { timeMs: 2500 }, annotationIds: [] };
+    const user = { principalId: 'owner', principalType: 'user' as const };
+    expect((await target.build(req, user))[0].label).toContain('2500 ms');
+    expect(files.loadOriginalForProcessing).toHaveBeenCalledWith(expect.objectContaining({ fileId: 'clip', ownerId: 'owner' }));
+    expect(media.frame).toHaveBeenCalledWith(expect.objectContaining({ atMs: 2500 }));
+    expect(await target.build({ ...req, revisionId: 'gone' }, user)).toEqual([]);
+    expect(media.frame).toHaveBeenCalledTimes(1);
+  });
+
   const service = new CanvasVisualsService(null as any, null as any, null as any, null as any);
   const outlined = (buffer: Buffer, box: object) =>
     (service as any).outlined(buffer, box, 'Note 1') as Promise<Array<{ label: string; url: string }>>;

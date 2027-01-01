@@ -1118,12 +1118,25 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           const latestUserMsg = this.contentToText(
             props.messages?.findLast((m) => m.role === 'user')?.content,
           );
-          const canvasRequest = canvasContextRequest(props.uiContext);
+          const interactive = props.uiContext?.chatActions === true && !setupGuide &&
+            !spaceId && !props.cliContext && (agent.ownerUserId || agent.owner) === initiator;
           const canvasPrincipal = {
             principalId: initiator,
             principalType: 'user' as const,
-            workspaceId: null,
+            workspaceId: interactive && props.workspaceId === agent.workspaceId ? props.workspaceId : null,
           };
+          if (interactive && props.uiContext?.routeName === 'Library preview' && props.uiContext.activeLibraryItemId && this.canvas) {
+            // An in-chat preview has no canvas route. Resolve the exact item
+            // the owner opened, even if another version is currently active.
+            const fileId = props.uiContext.activeLibraryItemId;
+            const bundle = await this.canvas.openArtifact(fileId, canvasPrincipal).catch(() => null);
+            const viewed = bundle?.revisions.find((r) => r.itemId === fileId);
+            if (bundle && viewed) props.uiContext = {
+              ...props.uiContext, resourceType: 'canvas', resourceId: bundle.project.projectId,
+              canvasRevisionId: viewed.revisionId, annotationIds: [],
+            };
+          }
+          const canvasRequest = canvasContextRequest(props.uiContext);
           const startLookups = () => {
             const work = {
               tools: this.loadRunTools(agent, agentId, spaceId),
@@ -1806,8 +1819,6 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             : '';
           const managedArtifactTask = toolDefs.some((entry) => entry.function.name === 'runPythonAnalysis')
             && preferManagedArtifactTools(requestText, Boolean(props.cliContext));
-          const interactive = props.uiContext?.chatActions === true && !setupGuide &&
-            !spaceId && !props.cliContext && (agent.ownerUserId || agent.owner) === initiator;
           const chatTools = interactive
             ? [chatControl, ...toolDefs.filter((t) => !['createTask', 'proposeWorkflowChange'].includes(t.function.name))]
             : toolDefs;
@@ -1818,6 +1829,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             cliToolSchemas,
             requestText,
             effectiveModel.provider === 'hosted-free' ? HOSTED_FREE_MAX_TOOLS : undefined,
+            interactive && !!canvasRequest && !!props.uiContext?.activeLibraryItemId,
           );
           if (selectedTools.omitted) {
             this.logger.warn(
@@ -1894,8 +1906,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                               ) ?? [],
                             knowledgeMode,
                             knowledgeSpaceIds,
-                            canvasProjectId: canvasContextRequest(props.uiContext)?.projectId,
-                            canvasRevisionId: canvasContextRequest(props.uiContext)?.revisionId,
+                            canvasProjectId: canvasRequest?.projectId,
+                            canvasRevisionId: canvasRequest?.revisionId,
+                            canvasItemId: interactive && canvasContext ? props.uiContext?.activeLibraryItemId : undefined,
                             canvasContextSnapshot: canvasContext ?? undefined,
                             spaceId,
                             runId: traceId,
@@ -2514,7 +2527,8 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           // Show vision models exactly what attached notes mark.
           if (
             canvasContext &&
-            canvasRequest?.annotationIds.length &&
+            canvasRequest && (canvasRequest.annotationIds.length ||
+              (interactive && (canvasRequest.viewer.timeMs !== undefined || canvasRequest.viewer.page !== undefined))) &&
             this.supportsImageInputs(effectiveModel.provider, effectiveModel.modelId)
           ) {
             const visuals =

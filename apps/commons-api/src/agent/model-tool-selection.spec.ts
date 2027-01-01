@@ -15,6 +15,16 @@ function tool(name: string, category = 'platform') {
 }
 
 describe('model tool selection', () => {
+  it('retains revision tools when a canvas user says what to change without naming a file format', () => {
+    const names = ['readCodeProject', 'writeCodeProjectFiles', 'addCanvasVersion',
+      'createTextFile', 'createDocumentFile', 'editMedia', 'generateMedia', 'showInChat'];
+    const tools = [...Array.from({ length: 15 }, (_, i) => tool('custom' + i, 'dynamic')), ...names.map(n => tool(n))];
+    const edit = selectModelTools(tools, [], 'Change the second heading to Review', names.length, true);
+    expect(edit.tools.map(t => t.function.name).sort()).toEqual([...names].sort());
+    const read = selectModelTools(tools, [], 'Remember this and give the chat a title', 8, true);
+    expect(read.tools.map(t => t.function.name)).toEqual(['readCodeProject']);
+  });
+
   it('keeps chat retrieval available when configured tools fill the model budget', () => {
     const selected = selectModelTools([
       ...Array.from({ length: 140 }, (_, index) => tool(`customTool${index}`, 'dynamic')),

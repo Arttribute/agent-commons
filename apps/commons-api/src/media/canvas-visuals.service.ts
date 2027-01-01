@@ -35,17 +35,17 @@ export class CanvasVisualsService {
     principal: MediaPrincipal,
     limit = 4,
   ): Promise<CanvasVisual[]> {
-    if (!request.annotationIds.length) return [];
+    const { timeMs, page } = request.viewer;
+    if (!request.annotationIds.length && timeMs == null && !page) return [];
     const project = await this.canvas.requireProject(request.projectId, principal, 'read');
-    const notes = await this.db.query.canvasAnnotation.findMany({
+    const notes = request.annotationIds.length ? await this.db.query.canvasAnnotation.findMany({
       where: (table) =>
         and(
           eq(table.projectId, project.projectId),
           inArray(table.annotationId, request.annotationIds),
           isNull(table.deletedAt),
         ),
-    });
-    if (!notes.length) return [];
+    }) : [];
     const revisions = await this.db.query.canvasRevision.findMany({
       where: (table) => eq(table.projectId, project.projectId),
     });
@@ -68,6 +68,31 @@ export class CanvasVisualsService {
     };
 
     const visuals: CanvasVisual[] = [];
+    // The playhead and page belong to the viewed revision. Don't substitute a
+    // different version's picture if it changed while the user was speaking.
+    const viewed = request.revisionId
+      ? revisions.find((r) => r.revisionId === request.revisionId)?.itemId
+      : project.activeItemId;
+    if (viewed && (timeMs != null || page)) {
+      try {
+        const item = await this.db.query.libraryItem.findFirst({
+          where: (t) => eq(t.itemId, viewed),
+          columns: { mimeType: true, sizeBytes: true },
+        });
+        if (timeMs != null && item?.mimeType.startsWith('video/') && item.sizeBytes <= 64 * 1024 * 1024) {
+          const file = await original(viewed);
+          if (file?.mimeType.startsWith('video/')) {
+            const frame = await this.mediaEdit.frame({ ...file, atMs: timeMs });
+            visuals.push({ label: `Viewed video frame at ${timeMs} ms`, url: await jpeg(sharp(frame)) });
+          }
+        } else if (page && item) {
+          const buffer = await this.pageImage(viewed, page, owner);
+          if (buffer) visuals.push({ label: `Viewed page ${page}`, url: await jpeg(sharp(buffer)) });
+        }
+      } catch {
+        this.logger.warn('Could not prepare the viewed page or frame');
+      }
+    }
     const ordered = request.annotationIds
       .map((id) => notes.find((note) => note.annotationId === id))
       .filter((note): note is (typeof notes)[number] => Boolean(note));

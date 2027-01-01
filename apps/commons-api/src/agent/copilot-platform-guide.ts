@@ -14,6 +14,9 @@ export type CopilotUiContext = {
   resourceType?: 'agent' | 'workflow' | 'task' | 'tool' | 'skill' | 'canvas';
   resourceId?: string;
   annotationId?: string;
+  annotationIds?: string[];
+  canvasRevisionId?: string | null;
+  canvasViewer?: Record<string, unknown> | null;
   resource?: Record<string, unknown>;
   timeZone?: string;
   locale?: string;
