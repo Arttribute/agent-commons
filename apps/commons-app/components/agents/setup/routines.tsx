@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 import { taskSchedule, type Cadence } from "@/lib/agent-setup";
 import { routineLabel, type RoutineDraft } from "@/lib/setup-drafts";
+import type { RegisterDraft } from "@/lib/chat-controls";
 import type { SetupQuestionProps } from "./agent-setup-chat";
 import { SetupActions } from "./actions";
 
@@ -15,24 +16,47 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const selectStyle = "mt-1 h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm";
 type SavedTask = {
   agentId: string; sessionId: string; taskId: string; title: string; status: string;
-  nextRunAt?: string; scheduledFor?: string; context?: { setupDraft?: string };
+  isRecurring?: boolean; nextRunAt?: string; scheduledFor?: string; context?: { setupDraft?: string };
 };
 
-function DraftTask({ initial, local, busy, onAccept, onReject }: {
+function DraftTask({ initial, local, busy, onAccept, onReject, register }: {
+  register?: RegisterDraft;
   initial: RoutineDraft; local: boolean; busy: boolean;
   onAccept: (draft: RoutineDraft) => void; onReject: () => void;
 }) {
   const [draft, change] = useState(initial);
   const [open, expand] = useState(!initial.title);
   const label = routineLabel(draft, local);
+  const handlers = useRef({ onAccept, onReject });
+  handlers.current = { onAccept, onReject };
+  const [edited, setEdited] = useState(false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!register) return;
+    const timer = setTimeout(() => setExpired(true), 60000);
+    return () => clearTimeout(timer);
+  }, [register]);
+  const card = useRef<HTMLElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!register || !card.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.intersectionRatio >= 0.95), { threshold: 0.95 });
+    observer.observe(card.current);
+    return () => observer.disconnect();
+  }, [register]);
+  const canSpeak = !!register && visible && !busy && !open && !!label && !edited && !expired;
+  useEffect(() => {
+    if (!canSpeak) return;
+    return register?.(draft.id, accept => accept ? handlers.current.onAccept(draft) : handlers.current.onReject());
+  }, [canSpeak, register, draft]);
   const name = initial.title || "New task";
   return (
-    <article className="space-y-2 rounded-xl border bg-card p-3" aria-label={name}>
+    <article ref={card} className="space-y-2 rounded-xl border bg-card p-3" aria-label={name}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="break-words text-sm font-medium">{draft.title || name}</p>
           {!open && draft.description !== draft.title && (
-            <p className="mt-0.5 line-clamp-2 break-words text-xs leading-4 text-muted-foreground">{draft.description}</p>
+            <p className={`mt-0.5 break-words text-xs leading-4 text-muted-foreground ${register ? "" : "line-clamp-2"}`}>{draft.description}</p>
           )}
           <p className="mt-1 text-xs leading-4 text-muted-foreground">{label || "Needs a schedule"}</p>
         </div>
@@ -40,7 +64,7 @@ function DraftTask({ initial, local, busy, onAccept, onReject }: {
           aria-label={`Reject ${name}`} disabled={busy} onClick={onReject}><X className="size-4" /></button>
       </div>
       {open && (
-        <fieldset disabled={busy} className="min-w-0 space-y-3 py-1">
+        <fieldset onChange={() => setEdited(true)} disabled={busy} className="min-w-0 space-y-3 py-1">
           <label className="block text-xs font-medium">Task name
             <Input value={draft.title} maxLength={96} className="mt-1 font-normal" onChange={(e) => change({ ...draft, title: e.target.value })} />
           </label>
@@ -74,6 +98,9 @@ function DraftTask({ initial, local, busy, onAccept, onReject }: {
           </div>
         </fieldset>
       )}
+      {register && !edited && !expired && !open && <p className="min-h-4 text-xs text-muted-foreground">
+        {canSpeak ? "Say “confirm schedule” or “cancel schedule”." : "Review the full draft to confirm by voice."}
+      </p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" className="rounded-full" type="button"
           disabled={busy || !label || !draft.title.trim() || !draft.description.trim()}
@@ -87,7 +114,9 @@ function DraftTask({ initial, local, busy, onAccept, onReject }: {
   );
 }
 
-export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone, suggestions = [] }: SetupQuestionProps) {
+export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone, suggestions = [], inline, register }: SetupQuestionProps & {
+  inline?: "tasks" | "schedule"; register?: RegisterDraft;
+}) {
   const [tasks, setTasks] = useState<SavedTask[]>([]);
   const [adding, setAdding] = useState<RoutineDraft>();
   const [loading, setLoading] = useState(true);
@@ -113,17 +142,19 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone,
     let active = true;
     setLoading(true);
     setError("");
-    desktopApiFetch(`/api/tasks?sessionId=${encodeURIComponent(sessionId)}`, { signal: AbortSignal.timeout(15000) })
+    const filter = inline === "tasks" ? `agentId=${encodeURIComponent(agentId)}` : `sessionId=${encodeURIComponent(sessionId)}`;
+    desktopApiFetch(`/api/tasks?${filter}`, { signal: AbortSignal.timeout(15000) })
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok || !Array.isArray(payload.data)) throw new Error();
         if (active) setTasks(payload.data.filter((t: SavedTask) =>
-          t.sessionId === sessionId && t.agentId === agentId && t.status !== "cancelled"));
+          (inline === "tasks" ? !!(t.nextRunAt || t.scheduledFor || t.isRecurring) : t.sessionId === sessionId) &&
+          t.agentId === agentId && t.status !== "cancelled"));
       })
       .catch(() => { if (active) setError("Couldn’t check existing schedules."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [sessionId, agentId, retry]);
+  }, [sessionId, agentId, retry, inline]);
 
   async function save(draft: RoutineDraft) {
     if (savingRef.current || !draft.cadence || !draft.title.trim() || !draft.description.trim()) return;
@@ -156,8 +187,9 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone,
     }
   }
 
+  const visible = inline === "schedule" ? tasks.filter(t => suggestions.some(d => d.id === t.context?.setupDraft)) : tasks;
   const proposed = suggestions.filter((draft) => !tasks.some((t) =>
-    t.context?.setupDraft ? t.context.setupDraft === draft.id : t.title === draft.title));
+    t.context?.setupDraft ? t.context.setupDraft === draft.id : !inline && t.title === draft.title));
   const drafts = proposed.filter((draft) => !rejected.includes(draft.id));
   if (adding) drafts.push(adding);
   const dismissed = proposed.filter((d) => rejected.includes(d.id));
@@ -167,7 +199,8 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone,
   return (
     <>
       <div className="max-w-xl space-y-2.5">
-        {tasks.map((task) => {
+        {inline === "tasks" && <h4 className="text-sm font-medium">Scheduled tasks</h4>}
+        {visible.map((task) => {
           const next = task.nextRunAt || task.scheduledFor;
           return (
             <div key={task.taskId} className="flex items-start gap-2 rounded-xl bg-muted/50 p-3">
@@ -188,17 +221,17 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone,
                 {zone} · {local ? "Desktop must be running." : "Accept to schedule. Runs use credits."}
                 {!local && changesOffset && " Repeats use fixed UTC times and may shift with daylight saving."}
               </p>
-            ) : !tasks.length && !dismissed.length && (
-              <p className="text-sm leading-5 text-muted-foreground">Describe it in chat. I’ll draft a schedule for you to check.</p>
+            ) : !visible.length && !dismissed.length && !error && (
+              <p className="text-sm leading-5 text-muted-foreground">{inline ? "No schedules yet. Tell me what to do and when." : "Describe it in chat. I’ll draft a schedule for you to check."}</p>
             )}
             {drafts.map((draft) => (
-              <DraftTask key={JSON.stringify(draft)} initial={draft} local={local} busy={saving || !!error}
+              <DraftTask register={draft === adding ? undefined : register} key={JSON.stringify(draft)} initial={draft} local={local} busy={saving || !!error}
                 onAccept={(item) => void save(item)}
                 onReject={() => draft === adding ? setAdding(undefined) : reject([...rejected, draft.id])} />
             ))}
             {saving && <p role="status" className="flex items-center gap-2 text-xs"><Loader2 className="size-4 animate-spin" />Scheduling…</p>}
             <div className="flex flex-wrap gap-3 text-xs">
-              {!adding && <button type="button" className="inline-flex items-center gap-1 py-1 hover:underline" disabled={saving || !!error}
+              {!adding && inline !== "schedule" && <button type="button" className="inline-flex items-center gap-1 py-1 hover:underline" disabled={saving || !!error}
                 onClick={() => setAdding({ id: crypto.randomUUID(), title: "", description: "", cadence: "daily" })}>
                 <Plus className="size-3.5" />Add manually
               </button>}
@@ -211,9 +244,9 @@ export function SetupRoutines({ agentId, sessionId, local, onAnswer, standalone,
           {error} <button type="button" className="underline" onClick={() => setRetry((n) => n + 1)}>Check saved tasks</button>
         </p>}
       </div>
-      <SetupActions onAnswer={onAnswer} loading={loading} disabled={saving || loading}
+      {!inline && <SetupActions onAnswer={onAnswer} loading={loading} disabled={saving || loading}
         answer={tasks.length ? `I’ve scheduled ${tasks.length === 1 ? tasks[0].title : `${tasks.length} tasks`}.${drafts.length ? " Skip the other drafts." : ""}`.slice(0, 230)
-          : dismissed.length && !drafts.length ? "Skip these routines." : undefined} />
+          : dismissed.length && !drafts.length ? "Skip these routines." : undefined} />}
     </>
   );
 }

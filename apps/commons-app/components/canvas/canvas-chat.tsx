@@ -28,6 +28,7 @@ import ChatInputBox, { type ComposerLaunch } from "@/components/sessions/chat/ch
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
+import { createdAnnotation } from "@/lib/chat-controls";
 import { useCanvasStore } from "@/stores/canvas-store";
 import { cn } from "@/lib/utils";
 import { ChromeButton } from "./canvas-chrome";
@@ -189,10 +190,11 @@ function CanvasChatInner() {
   // An agent finishing a turn may have changed the artifact.
   const streaming = Boolean(messages.at(-1)?.isStreaming);
   const wasStreaming = useRef(false);
+  const note = createdAnnotation(messages.at(-1)?.metadata?.toolCalls);
   useEffect(() => {
-    if (wasStreaming.current && !streaming) bumpRevision();
+    if (wasStreaming.current && !streaming) bumpRevision(note);
     wasStreaming.current = streaming;
-  }, [bumpRevision, streaming]);
+  }, [bumpRevision, streaming, note]);
 
   /* ------------------------------------------------------ sending */
 
@@ -353,6 +355,7 @@ function CanvasChatInner() {
           </div>
         </div>
         <ChatInputBox
+          uiContext={uiContext}
           voiceAgent={agent}
           voiceSessionId={sessionId}
           projectId={projectId ?? undefined}

@@ -730,10 +730,16 @@ export default function ChatInputBox({
   const uploadedAttachments = attachments.filter(
     (attachment) => attachment.status === "uploaded" && attachment.fileId,
   );
+  // The start button unmounts as soon as the controls move into the dock.
+  // Keep the live page and selection on the composer, which stays mounted.
+  const currentVoiceContext = { uiContext, knowledgeMode, knowledgeSpaceIds, computer: canUseComputer && computerEnabled };
+  const voiceContextRef = useRef(currentVoiceContext);
+  voiceContextRef.current = currentVoiceContext;
   const handsFreeAgent = !local && agentId ? voiceAgent : null;
   const showSend = !handsFreeAgent || Boolean(inputText.trim() || attachments.length || isLoading);
   const handsFree = handsFreeAgent && (
     <HandsFreeButton agent={handsFreeAgent} agentId={agentId} sessionId={voiceSessionId ?? sessionId}
+      readContext={() => voiceContextRef.current}
       projectId={projectId} onSaved={sessionId ? undefined : onSessionCreated}
       primary={!showSend} disabled={!!isLoading || isUploading || outOfCredits} />
   );
@@ -930,9 +936,11 @@ export default function ChatInputBox({
       await stream({
         agentId,
         sessionId: runSessionId,
-        uiContext: !local && window.agentCommonsDesktop
-          ? { ...uiContext, desktopMode: "cloud" }
-          : uiContext,
+        uiContext: local ? uiContext : {
+          pathname: window.location.pathname, pageTitle: document.title,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, locale: navigator.language,
+          ...uiContext, ...(window.agentCommonsDesktop ? { desktopMode: "cloud" as const } : {}),
+        },
         messages: [{
           role: "user",
           content: local && localContext ? `${userMessage}\n\n${localContext}` : userMessage,

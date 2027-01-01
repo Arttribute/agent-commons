@@ -26,7 +26,7 @@ export function customizeToolsUrl(search: string): string {
     : path;
 }
 
-export type Setup = { catalogId: keyof typeof setupNames; agentId?: string };
+export type Setup = { catalogId: keyof typeof setupNames; agentId?: string; inboxReadPending?: boolean };
 
 export function connectorSetups(results: unknown[]): Setup[] {
   const forms = new Map<string, Setup>();
@@ -40,7 +40,9 @@ export function connectorSetups(results: unknown[]): Setup[] {
           const { catalogId, agentId } = row.connectorSetup as Setup;
           if (typeof catalogId !== "string" || !Object.hasOwn(setupNames, catalogId)) break;
           if (agentId !== undefined && (typeof agentId !== "string" || !/^[a-f0-9-]{36}$/i.test(agentId))) break;
-          forms.set(catalogId + agentId, { catalogId, agentId });
+          const inboxReadPending = catalogId === "google:gmail" && Array.isArray(row.pendingPermissions)
+            && row.pendingPermissions.includes("https://www.googleapis.com/auth/gmail.readonly");
+          forms.set(catalogId + agentId, { catalogId, agentId, ...(inboxReadPending && { inboxReadPending: true }) });
           break;
         }
         value = row.toolData ?? row.output ?? row.data;
