@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { messageTime } from "@/lib/short-time";
 import { messageText } from "@/lib/message-text";
+import { displayActivity } from "@/lib/artifact-activity";
 import { chatControls, type RegisterDraft } from "@/lib/chat-controls";
 import { SetupRoutines } from "@/components/agents/setup/routines";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
@@ -150,7 +151,7 @@ export default function AgentOutput({
   const activities = normalizeActivities(
     metadata?.activity?.filter(a => a.toolName !== "showInChat" || a.status !== "completed"),
     metadata?.toolCalls?.filter(call => call.name !== "showInChat" || call.status === "error"),
-  );
+  ).map(displayActivity);
   const computerActivities = activities.filter(
     (activity) => activity.kind === "computer",
   );
