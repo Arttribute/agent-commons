@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ChevronRight,
@@ -485,7 +486,7 @@ function ToolDetailsDialog({
 
 /** The same Studio dialogs are mounted only after a person opens the card.
  * No account details, credentials or decisions flow back to the chat. */
-export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
+export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending }: Setup) {
   const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -512,7 +513,12 @@ export function ConnectorSetupCard({ catalogId, agentId }: Setup) {
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Icon size={18} />}
         Set up {setupNames[catalogId]} <ChevronRight className="size-4 text-muted-foreground" />
       </Button>
-      {failed && <p role="alert" className="mt-1 text-xs">Check the agent and your access in <a className="underline" href="/studio/tools">Studio Tools</a>.</p>}
+      {inboxReadPending && (
+        <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+          Gmail inbox access is awaiting Google verification. Your agent can’t read or summarize emails yet, even with a schedule.
+        </p>
+      )}
+      {failed && <p role="alert" className="mt-1 text-xs">Check the agent and your access in <Link className="underline" href="/studio/customize/tools">Studio Tools</Link>.</p>}
       {state && (state.item.mcpTemplate
         ? <section className="mt-2 max-w-xl space-y-2 rounded-2xl border bg-background p-3 text-sm">
             <div className="flex items-center justify-between gap-3">
