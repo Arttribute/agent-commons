@@ -2,7 +2,6 @@ import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { END, MessagesAnnotation, START, StateGraph } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { tool } from '@langchain/core/tools';
-import { z } from 'zod';
 import { missingComputedArtifacts } from './computed-artifact-completion';
 import { LiveTurnSteering, requestsRunStop } from './live-turn-steering';
 
@@ -25,7 +24,7 @@ describe('live steering at safe model boundaries', () => {
       effects.push('current tool finished');
       pending.push('Stop this disposable runtime diagnostic after the current tool returns.');
       return 'Actual completed tool result';
-    }, { name: 'run_command', description: 'Controlled finite command', schema: z.object({}) });
+    }, { name: 'run_command', description: 'Controlled finite command', schema: { type: 'object', properties: {} } });
     const graph = new StateGraph(MessagesAnnotation)
       .addNode('model', async state => {
         const additions = await steering.beforeModel(() => pending.splice(0));
