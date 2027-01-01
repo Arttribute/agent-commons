@@ -14,6 +14,7 @@ type Options = {
   agentId?: string;
   connect: (offer: { sdp: string; channel: number }) => Promise<LiveCallTicket>;
   close: (id: string) => Promise<unknown>;
+  task?: (callId: string, task: string, signal: AbortSignal) => void;
 };
 type Attempt = { controller: AbortController; release: () => void; live?: LiveCall };
 
@@ -117,6 +118,10 @@ export function useLiveCall(options?: Options) {
         if (current.current === attempt) setTurns(live.turns.filter((turn) => !turn.stopped).map((turn) => ({ ...turn })));
       };
       live.on("state", (next) => { if (current.current === attempt) setState(next); });
+      live.on("task", ({ id }) => {
+        if (current.current === attempt && ticketId && !controller.signal.aborted)
+          target.task?.(ticketId, id, controller.signal);
+      });
       live.on("caption", captions);
       live.on("blocked", captions);
       live.on("interrupted", captions);

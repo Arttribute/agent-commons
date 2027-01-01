@@ -24,6 +24,18 @@ describe('computed Python output boundary', () => {
     service.files = { createDownloadUrl: jest.fn().mockResolvedValue({ itemId: 'input', name: 'heart_rate.csv', url: 'https://private.example/signed' }), createGeneratedFile: jest.fn().mockResolvedValue({ fileId: 'computed', name: 'means.json' }) };
     return service;
   };
+  it('only grants source access for a verified common owner and the exact viewed revision', async () => {
+    const service = setup();
+    service.canvas = { getProjectForAgent: jest.fn().mockResolvedValue({ project: { ownerUserId: 'owner', activeItemId: 'file' } }) };
+    service.codeProjects = { get: jest.fn().mockResolvedValue({ files: [] }), writeFiles: jest.fn().mockResolvedValue({ files: [] }) };
+    const context = { agentId: 'helper', ownerId: 'owner', canvasProjectId: 'canvas', canvasRevisionId: 'revision', canvasItemId: 'file' };
+    await service.readCodeProject({ projectId: 'code' }, context);
+    expect(service.codeProjects.get).toHaveBeenLastCalledWith('helper', 'code', { ownerId: 'owner', itemId: 'file' });
+    await service.readCodeProject({ projectId: 'code' }, { ...context, ownerId: 'another' });
+    expect(service.codeProjects.get).toHaveBeenLastCalledWith('helper', 'code', undefined);
+    await service.writeCodeProjectFiles({ projectId: 'code', files: [], viewed: { ownerId: 'owner', itemId: 'file' } }, { ...context, canvasItemId: 'other' });
+    expect(service.codeProjects.writeFiles).toHaveBeenLastCalledWith(expect.not.objectContaining({ viewed: expect.anything() }), undefined);
+  });
   it('binds canvas tool context to the authenticated viewer and captured revision', async () => {
     const service = setup();
     service.canvas = { getProjectForAgent: jest.fn().mockResolvedValue({ project: { activeItemId: 'viewed-file' } }) };

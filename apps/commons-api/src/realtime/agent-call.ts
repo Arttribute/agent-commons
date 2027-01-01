@@ -46,6 +46,7 @@ const offer = z
     // deliberately does not expose a way to attach to a user's session.
     chat: z
       .object({
+        actions: z.boolean().optional(),
         sessionId: z.string().uuid().optional(),
         projectId: z.string().uuid().optional(),
       })
@@ -75,6 +76,7 @@ export function agentCall(
     instructions?: string | null;
     isSystemManaged?: boolean;
     isDefault?: boolean;
+    runtimeType?: string | null;
     ttsProvider?: string | null;
     ttsVoice?: string | null;
   },
@@ -85,6 +87,9 @@ export function agentCall(
   const input = offer.safeParse(body);
   if (!input.success)
     throw new BadRequestException('Invalid call offer or history');
+  const actions =
+    input.data.chat?.actions &&
+    (!agent.runtimeType || agent.runtimeType === 'native');
   const copilot = agent.isSystemManaged && agent.isDefault;
   const voice =
     agent.ttsProvider === 'elevenlabs' && agent.ttsVoice
@@ -96,15 +101,25 @@ export function agentCall(
     seconds: 600,
     standbyAfter: 15,
     voice: voice || (copilot ? 'meridian' : 'marin'),
+    ...(actions && {
+      handoff: {
+        to: 'app' as const,
+        when: 'Every substantive user request, question, follow-up, correction or decision, including “do it”, “confirm schedule”, “cancel schedule”, anything about this page, what is on screen, notes, files, email, tools, tasks, creation and edits. Only handle greetings, small talk and backchannels yourself.',
+      },
+    }),
     instructions: [
       `You are ${agent.name}. You are in a live voice conversation.`,
+      actions &&
+        'You are in the same Agent Commons chat with real tools, account and current page context via delegation. Always delegate before answering questions or acting. Never guess, direct the person to text chat, recommend workflows, ask for secrets or claim an action without a verified result. Account permissions require the secure controls.',
       agent.persona,
       agent.isSystemManaged
         ? 'Help the user work with Agent Commons.'
         : agent.instructions,
       copilot &&
         'Speak in a relaxed, warm, conversational tone at an easy pace. Leave short natural pauses. Keep the energy low-key.',
-      'Use concise spoken replies. You have no access to tools or files in this call. Never claim to take actions. Suggest using text chat for those requests.',
+      actions
+        ? 'Use concise spoken replies.'
+        : 'Use concise spoken replies. Do not claim access to tools or files in this standalone conversation.',
     ]
       .filter(Boolean)
       .join('\n')

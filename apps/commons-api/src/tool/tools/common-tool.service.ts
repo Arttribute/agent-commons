@@ -73,6 +73,7 @@ type ToolExecutionMetadata = {
   knowledgeSpaceIds?: string[];
   canvasProjectId?: string;
   canvasRevisionId?: string;
+  canvasItemId?: string;
   canvasContextSnapshot?: string;
   runId?: string;
   toolCallId?: string;
@@ -2884,6 +2885,18 @@ export class CommonToolService {
     });
   }
 
+  private async viewedCodeAccess(agentId: string, metadata?: ToolExecutionMetadata) {
+    if (!metadata?.canvasItemId || !metadata.canvasProjectId || !metadata.canvasRevisionId ||
+        !metadata.ownerId || metadata.agentId !== agentId) return;
+    const owner = await this.capabilityOwner(agentId);
+    if (owner.principalId !== metadata.ownerId) return;
+    const { project } = await this.canvas.getProjectForAgent(metadata.canvasProjectId, {
+      principalId: owner.principalId, principalType: 'user', workspaceId: owner.workspaceId, actorId: agentId,
+    }, metadata.canvasRevisionId);
+    if (project.ownerUserId !== owner.principalId || project.activeItemId !== metadata.canvasItemId) return;
+    return { ownerId: owner.principalId, itemId: project.activeItemId };
+  }
+
   async writeCodeProjectFiles(
     props: {
       agentId?: string;
@@ -2895,11 +2908,13 @@ export class CommonToolService {
   ) {
     const agentId = this.requireToolAgentId(props.agentId, metadata);
     const project = await this.codeProjects.writeFiles({
-      ...props,
+      projectId: props.projectId,
+      files: props.files,
+      replace: props.replace,
       agentId,
       runId: metadata?.runId,
       toolCallId: metadata?.toolCallId,
-    });
+    }, await this.viewedCodeAccess(agentId, metadata));
     return {
       ...project,
       files: project.files.map(file => file.content.startsWith('base64:')
@@ -2913,7 +2928,7 @@ export class CommonToolService {
     metadata?: ToolExecutionMetadata,
   ) {
     const agentId = this.requireToolAgentId(props.agentId, metadata);
-    const project = await this.codeProjects.get(agentId, props.projectId);
+    const project = await this.codeProjects.get(agentId, props.projectId, await this.viewedCodeAccess(agentId, metadata));
     return {
       ...project,
       files: project.files.map(file => file.content.startsWith('base64:')
@@ -3150,7 +3165,7 @@ export class CommonToolService {
       capabilities: props.capabilities,
       runId: metadata?.runId,
       toolCallId: metadata?.toolCallId,
-    });
+    }, await this.viewedCodeAccess(agentId, metadata));
   }
 
   async exportCodeProjectToComputer(

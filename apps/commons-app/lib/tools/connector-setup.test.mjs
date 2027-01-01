@@ -14,6 +14,14 @@ test("Copilot can open only built-in catalog forms and cannot prefill secrets or
   for (const key of Object.keys(setupNames)) assert.ok(catalog.some(item => item.id === key), key);
 });
 
+test("the Gmail card explains pending inbox access only when that permission is blocked", () => {
+  const gmail = { connectorSetup: { catalogId: "google:gmail" } };
+  const pendingPermissions = ["https://www.googleapis.com/auth/gmail.readonly"];
+  assert.equal(connectorSetups([{ toolData: JSON.stringify({ ...gmail, pendingPermissions }) }])[0].inboxReadPending, true);
+  assert.equal(connectorSetups([{ ...gmail, pendingPermissions: ["https://www.googleapis.com/auth/gmail.send"] }])[0].inboxReadPending, undefined);
+  assert.equal(connectorSetups([{ connectorSetup: { catalogId: "google:calendar" }, pendingPermissions }])[0].inboxReadPending, undefined);
+});
+
 test("Studio redirects keep one supported setup and discard unrelated OAuth parameters", () => {
   const tools = "/studio/customize/tools";
   for (const id of Object.keys(setupNames)) {

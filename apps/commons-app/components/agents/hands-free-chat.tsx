@@ -1,6 +1,10 @@
 "use client";
 
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useVoiceActions } from "@/hooks/use-voice-actions";
+import { cardsByTurn, chatControls, type VoiceContext } from "@/lib/chat-controls";
+import AgentOutput from "@/components/sessions/chat/agent-output";
+import { ArtifactSurface } from "@/components/artifacts/artifact-surface";
 import { usePathname } from "next/navigation";
 import { ArrowDown, AudioLines, Loader2, Mic, MicOff, X } from "lucide-react";
 import { useAgentContext } from "@/context/AgentContext";
@@ -20,6 +24,7 @@ type Target = {
   agentId: string;
   sessionId: string;
   projectId?: string;
+  readContext?: () => VoiceContext | undefined;
   onSaved?: (id: string, title?: string) => void;
 };
 type Conversation = Target & { history: VoiceLine[] };
@@ -54,6 +59,7 @@ export function HandsFreeChat({ children, scope, className }: {
   const { getSessionMessages, setSessionHistory, activateSession } = useAgentContext();
   const voice = useLiveCall();
   const { stop } = voice;
+  const actions = useVoiceActions(voice.on, voice.muted);
   const [active, setActive] = useState<Conversation>();
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
@@ -89,6 +95,7 @@ export function HandsFreeChat({ children, scope, className }: {
     const { agentId, sessionId, projectId } = target;
     const attempt: Attempt = { leaving: false };
     current.current = attempt;
+    actions.reset();
     setActive({ ...target, history: chatLines(getSessionMessages(sessionId) ?? []) });
     setSaving(false);
     setSaveError(false);
@@ -99,6 +106,7 @@ export function HandsFreeChat({ children, scope, className }: {
         if (!result.ticket) throw new Error(result.error);
         return result.ticket;
       },
+      task: (id, task, signal) => void actions.task(id, task, signal, target.readContext?.()),
       close: (id) => {
         const result = sync(id, sessionId);
         attempt.closing = { id, result };
@@ -159,7 +167,7 @@ export function HandsFreeChat({ children, scope, className }: {
     <HandsFree.Provider value={{ begin, trigger, dock }}>
       <div className={active ? "hidden" : "contents"}>{children}</div>
       {active && (
-        <VoiceSession conversation={active} voice={voice} leave={exit} saving={saving} saveError={saveError}
+        <VoiceSession actions={actions} conversation={active} voice={voice} leave={exit} saving={saving} saveError={saveError}
           className={className} dockRef={setNode} />
       )}
     </HandsFree.Provider>
@@ -221,7 +229,8 @@ function VoiceControls({ voice, leave, retry, saving, saveError }: {
   );
 }
 
-function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, className }: {
+function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, className, actions }: {
+  actions: ReturnType<typeof useVoiceActions>;
   saving: boolean; saveError: boolean;
   conversation: Conversation; voice: Voice; leave: () => void; dockRef: (node: HTMLDivElement | null) => void; className?: string;
 }) {
@@ -232,6 +241,12 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
   const follow = useRef(true);
   const [away, setAway] = useState(false);
   const live = useMemo(() => voiceLines(voice.turns), [voice.turns]);
+  const { answers, waiting, error, preview, showPreview } = actions;
+  const cards = useMemo(() => cardsByTurn(voice.turns, answers), [answers, voice.turns]);
+  const hasCards = cards.size > 0;
+  const latestAnswer = answers.at(-1);
+  const draftCount = chatControls(latestAnswer?.toolCalls ?? [], agentId, conversation.sessionId)
+    .filter(c => c.draft).length;
   const status = saving ? "Saving chat" : saveError ? "Couldn’t save" : voice.muted ? "Microphone muted" : voice.state ? callLabels[voice.state] : "Voice paused";
 
   function latest() {
@@ -242,20 +257,21 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
   }
   useEffect(() => {
     if (follow.current) latest();
-  }, [live, saveError, voice.error]);
+  }, [live, saveError, voice.error, answers, waiting, error]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const resize = new ResizeObserver(() => { if (follow.current) latest(); });
     resize.observe(node);
+    if (node.firstElementChild) resize.observe(node.firstElementChild);
     return () => resize.disconnect();
   }, []);
 
   return (
     <section aria-label={`Hands-free chat with ${agent.name}`}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); leave(); } }}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (preview) showPreview(); else leave(); } }}
       className={cn("relative flex min-h-0 w-full min-w-0 flex-1 flex-col items-center overflow-hidden px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-foreground", className)}>
-      <div className="flex h-[51%] min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3">
+      <div className={cn("flex min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3", hasCards ? "h-[23%]" : "h-[51%]")}>
         <div className="flex h-[66%] max-h-[14.5rem] w-full max-w-[18rem] items-center justify-center">
           {photo ? <AgentAvatar agentId={agentId} name={agent.name} src={photo} size={130} className="!h-auto max-h-full max-w-full aspect-square" />
             : <CharacterCanvas look={look} stage={voice.stage} voice />}
@@ -271,8 +287,24 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
         <div ref={transcript} tabIndex={0} role="log" aria-label="Conversation" aria-live="polite"
           onScroll={(event) => { follow.current = nearLatest(event.currentTarget); setAway(!follow.current); }}
           className="h-full space-y-4 overflow-y-auto overscroll-contain px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
-          <Lines lines={history} name={agent.name} />
-          <Lines lines={live} name={agent.name} />
+          <div className="space-y-4">
+            <Lines lines={history} name={agent.name} />
+            {live.flatMap((line, index) => {
+              const here = cards.get(index) ?? [];
+              return [
+                <Lines key={index} lines={[line]} name={agent.name} />,
+                ...here.map(answer => (
+                  <AgentOutput key={answer.task} content="" agentId={agentId} sessionId={conversation.sessionId}
+                    metadata={{ toolCalls: answer.toolCalls }} onOpenArtifact={showPreview}
+                    registerDraft={answer === latestAnswer && draftCount === 1 && voice.on && !voice.muted && !saving && !preview ? actions.register : undefined} />
+                )),
+              ];
+            })}
+            {waiting > 0 && voice.on && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" />Working on it…
+            </p>}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          </div>
           {saveError ? <p role="alert" className="text-center text-sm text-destructive">
             Couldn’t confirm that your voice messages were saved. Retry or return to chat with your draft.
           </p> : voice.error ? <p role="alert" className="text-center text-sm text-destructive">{voice.error.message}</p>
@@ -286,10 +318,13 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
         </button>}
       </div>
 
+      {preview && <div className="absolute inset-x-0 top-0 bottom-28 z-10 flex justify-center overflow-hidden bg-background [&>aside]:w-full [&>aside]:min-w-0">
+        <ArtifactSurface key={`${preview.fileId}:${preview.refresh ?? 0}`} artifact={preview} onClose={() => showPreview()} />
+      </div>}
       <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
         <div ref={dockRef} />
         <p className="text-center text-xs tabular-nums text-muted-foreground">
-          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · {voice.externalVoice ? "Uses Realtime and speech credits" : "Uses credits"}{!saveError && " · Saves to this chat"}
+          {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · {voice.externalVoice ? "Voice, speech and actions use credits" : "Voice and actions use credits"}{!saveError && " · Saves to this chat"}
         </p>
       </div>
     </section>

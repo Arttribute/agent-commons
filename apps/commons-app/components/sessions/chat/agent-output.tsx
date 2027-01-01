@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { messageTime } from "@/lib/short-time";
 import { messageText } from "@/lib/message-text";
+import { displayActivity } from "@/lib/artifact-activity";
+import { chatControls, type RegisterDraft } from "@/lib/chat-controls";
+import { SetupRoutines } from "@/components/agents/setup/routines";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import type { StreamActivity } from "@/context/AgentContext";
 import {
@@ -121,6 +124,7 @@ interface AgentOutputProps {
   /** Receives a response from a Commons app an agent showed in this turn. */
   onAppRespond?: (response: AppChatResponse) => void;
   onResourcesApproved?: () => void;
+  registerDraft?: RegisterDraft;
 }
 
 export default function AgentOutput({
@@ -139,37 +143,39 @@ export default function AgentOutput({
   sessionId,
   onAppRespond,
   onResourcesApproved,
+  registerDraft,
 }: AgentOutputProps) {
   // Replies may arrive as content blocks; render their text, never crash.
   const content = messageText(rawContent);
   const computerToolCalls = getComputerToolCalls(metadata?.toolCalls ?? []);
   const activities = normalizeActivities(
-    metadata?.activity,
-    metadata?.toolCalls,
-  );
+    metadata?.activity?.filter(a => a.toolName !== "showInChat" || a.status !== "completed"),
+    metadata?.toolCalls?.filter(call => call.name !== "showInChat" || call.status === "error"),
+  ).map(displayActivity);
   const computerActivities = activities.filter(
     (activity) => activity.kind === "computer",
   );
   const hasComputerUse =
     computerActivities.length > 0 || computerToolCalls.length > 0;
   const durationMs = metadata?.durationMs;
+  const completed = useMemo(() => [
+    ...(metadata?.toolCalls ?? []),
+    ...(metadata?.activity ?? []).filter(a => a.status === "completed" && a.toolName)
+      .map(a => ({ name: a.toolName!, result: a.payload?.output ?? a.payload?.result ?? ("result" in a ? a.result : undefined), status: "success" })),
+  ], [metadata?.activity, metadata?.toolCalls]);
+  const controls = chatControls(completed, agentId, sessionId);
   const generatedArtifacts = useMemo(
     () =>
       [...(artifacts ?? []), ...(metadata?.artifacts ?? []), ...collectArtifactRefs(
-        (metadata?.toolCalls ?? [])
-          .filter((call) => isArtifactCreationTool(call.name))
+        completed.filter(call => call.status !== "error" && (isArtifactCreationTool(call.name) || call.name === "searchLibraryArtifacts"))
           .map((call) => call.result),
       )].filter((artifact, index, all) => all.findIndex((candidate) => candidate.fileId === artifact.fileId) === index),
-    [artifacts, metadata?.artifacts, metadata?.toolCalls],
+    [artifacts, metadata?.artifacts, completed],
   );
 
   const router = useRouter();
   const { mode } = useWorkspaceMode();
-  const setups = connectorSetups([
-    ...(metadata?.toolCalls ?? []).filter(c => c.name === "prepareConnector" && c.status !== "error").map(c => c.result),
-    ...(metadata?.activity ?? []).filter(a => a.toolName === "prepareConnector" && a.status === "completed")
-      .map(a => a.payload?.output ?? a.payload?.result ?? (a as any).result),
-  ]);
+  const setups = connectorSetups(completed.filter(c => (c.name === "prepareConnector" || c.name === "showInChat") && c.status !== "error").map(c => c.result));
   const connectorReviews = reviewIds([
     ...(metadata?.toolCalls ?? []).map((call) => call.result),
     ...(metadata?.activity ?? []).map((activity) => activity.payload?.output ?? activity.payload?.result ?? (activity as any).result),
@@ -228,7 +234,7 @@ export default function AgentOutput({
     generatedArtifacts.length === 0 &&
     calendarItems.length === 0 &&
     entities.length === 0
-    && setups.length === 0 && connectorReviews.length === 0
+    && controls.length === 0 && setups.length === 0 && connectorReviews.length === 0
     && resourceApprovals.length === 0
   ) {
     return (
@@ -412,6 +418,12 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {mode !== "private-local" && !isStreaming && controls.map(({ view, draft, agentId, sessionId }) => (
+            <div className="not-prose my-2 text-left" key={draft?.id ?? view}>
+              <SetupRoutines inline={view} agentId={agentId} sessionId={sessionId} local={false}
+                onAnswer={() => {}} suggestions={draft ? [draft] : []} register={registerDraft} />
+            </div>
+          ))}
           {mode !== "private-local" && !isStreaming && setups.map(setup => (
             <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} />
           ))}

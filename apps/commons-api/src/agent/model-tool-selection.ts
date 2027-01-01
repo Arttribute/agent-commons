@@ -68,6 +68,13 @@ const FILE_ARTIFACT_TOOLS = new Set([
   'createSpreadsheetFile',
 ]);
 
+const CANVAS_TOOLS = new Set([
+  ...FILE_ARTIFACT_TOOLS, 'showInChat', 'readUploadedFile', 'searchUploadedFile',
+  'getCanvasProject', 'addCanvasVersion', 'updateCanvasNotes', 'annotateCanvas',
+  'readCodeProject', 'writeCodeProjectFiles', 'testCodeProject', 'analyzeMedia', 'editMedia',
+  'listMediaModels', 'generateMedia',
+]);
+
 function isConversationOnlyRequest(requestText: string): boolean {
   const asksForMemory = /\b(?:remember|keep in mind|note that)\b/i.test(
     requestText,
@@ -95,6 +102,7 @@ export function selectModelTools<T extends NamedTool>(
   local: ChatCompletionTool[],
   requestText: string,
   limit = MAX_MODEL_TOOLS,
+  viewingArtifact = false,
 ): { tools: T[]; localTools: ChatCompletionTool[]; omitted: number } {
   if (local.length > limit) {
     throw new Error(
@@ -130,7 +138,9 @@ export function selectModelTools<T extends NamedTool>(
     if (conversationOnly && !isReadOnlyToolName(name)) return false;
     // Built-in actions may be registered under different tool categories.
     // Gate their stable function names before ranking the model catalog.
-    if (FILE_ARTIFACT_TOOLS.has(name) && !allowFileArtifact) return false;
+    // An edit like "change the second heading" needs a complete revised file,
+    // even when the user didn't explicitly request a new file by name.
+    if (FILE_ARTIFACT_TOOLS.has(name) && !allowFileArtifact && !viewingArtifact) return false;
     // An informational request must not expose a state-changing goal tool.
     // Model instructions alone did not prevent a title request from invoking it.
     if (name === 'createGoal' && !allowGoalCreation) return false;
@@ -162,6 +172,8 @@ export function selectModelTools<T extends NamedTool>(
     .map((tool, index) => ({ tool, index, history: historyRequest && ['readUserChat', 'listUserChats'].includes(tool.function.name), score: relevance(tool, request) }))
     .sort(
       (a, b) =>
+        Number(viewingArtifact && CANVAS_TOOLS.has(b.tool.function.name)) -
+          Number(viewingArtifact && CANVAS_TOOLS.has(a.tool.function.name)) ||
         Number(b.history) - Number(a.history) ||
         // Account, agent, space, and MCP tools are configured for this agent;
         // the platform catalog is shared by every agent and can be trimmed.
