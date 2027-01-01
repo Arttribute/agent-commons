@@ -11,8 +11,11 @@ RUN pnpm --filter commons-api-gateway build \
  && cp -r apps/commons-api-gateway/dist /deploy/dist
 
 FROM public.ecr.aws/docker/library/node:22-alpine
+# Refresh security fixes in the image's own stable Alpine release.
+RUN apk upgrade --no-cache
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=build /deploy ./
+USER node
 EXPOSE 8080
 CMD ["node", "dist/index.js"]
