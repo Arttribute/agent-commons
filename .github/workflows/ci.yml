@@ -173,6 +173,18 @@ jobs:
           NODE_OPTIONS=--experimental-vm-modules pnpm --filter commons-api exec jest --runInBand --globals='{"ts-jest":{"isolatedModules":true}}' --runTestsByPath src/project-page/static-import.spec.ts src/project-page/project-page.service.spec.ts src/project-page/templates.spec.ts src/code-project/code-project.builder.spec.ts src/code-project/code-project.service.spec.ts
           node --experimental-strip-types --test packages/ui/src/page-bridge.test.mts
 
+      # These services only deploy to production. Verify the actual bundles
+      # alongside the source-based authentication and authorization tests.
+      - name: Typecheck and package Identity and the gateway
+        run: |
+          pnpm --filter commons-api-gateway exec tsc --noEmit
+          pnpm --filter commons-api-gateway build
+          pnpm --filter commons-identity exec tsc --noEmit
+          pnpm --filter commons-identity build
+          grep -q 'BEGIN CERTIFICATE' apps/commons-identity/dist/index.js
+          node --check apps/commons-api-gateway/dist/index.js
+          node --check apps/commons-identity/dist/index.js
+
       - name: Test API gateway
         run: pnpm --filter commons-api-gateway run test
 
