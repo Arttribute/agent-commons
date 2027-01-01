@@ -1,0 +1,73 @@
+name: Security maintenance
+on:
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Refresh the repository inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > "$RUNNER_TEMP/sbom.spdx.json"
+          jq -e '.spdxVersion and (.packages | length > 0)' "$RUNNER_TEMP/sbom.spdx.json"
+      - name: Save the public dependency inventory
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dependencies-${{ github.sha }}
+          path: ${{ runner.temp }}/sbom.spdx.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Check production packages without installing or executing them
+        if: success() || failure()
+        run: |
+          rc=0
+          pnpm audit --prod --json > "$RUNNER_TEMP/audit.json" || rc=$?
+          counts=$(jq -ce '.metadata.vulnerabilities | select((.critical | type) == "number" and (.high | type) == "number")' "$RUNNER_TEMP/audit.json")
+          echo "Production advisory counts for $GITHUB_SHA: $counts" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.critical > 0' <<< "$counts"; then
+            echo "::error::Critical production advisory. Review Dependabot and update through staging."
+            exit 1
+          fi
+          if jq -e '.high > 0' <<< "$counts"; then
+            echo "::warning::High production advisories require review in Dependabot."
+          fi
+          if [[ "$rc" != 0 && "$rc" != 1 ]]; then exit "$rc"; fi
+
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: local-drill-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify a fresh synthetic identity restore
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/security/restore-drill.sh "$POSTGRES_CONTAINER"
