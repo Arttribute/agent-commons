@@ -1,6 +1,7 @@
 "use client";
 
 import { PrivateInput } from "@/components/ui/private-input";
+import type { VoiceContext } from "@/lib/chat-controls";
 import { createPortal } from "react-dom";
 import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
@@ -157,6 +158,7 @@ export default function ChatInputBox({
   placeholder = "Ask me something...",
   allowComputer = true,
   uiContext,
+  onPreviewEdit,
   externalPrompt,
   initialLaunch,
   onInitialLaunchSent,
@@ -198,6 +200,7 @@ export default function ChatInputBox({
   placeholder?: string;
   allowComputer?: boolean;
   uiContext?: Record<string, unknown>;
+  onPreviewEdit?: VoiceContext["onPreviewEdit"];
   externalPrompt?: ExternalComposerPrompt | null;
   /** Context chips rendered above the message field (e.g. attached notes). */
   headerSlot?: React.ReactNode;
@@ -467,6 +470,7 @@ export default function ChatInputBox({
   const sessionRunning = useSessionRunStore((state) => Boolean(sessionId && state.running[sessionId]));
   const activeCloudRunId = useSessionRunStore((state) => sessionId ? state.runIds[sessionId] : undefined);
   const activeRunSessionRef = useRef<string>("");
+  const previewAtSend = useRef<VoiceContext["onPreviewEdit"]>(undefined);
   // React state updates are asynchronous, so two clicks in the same frame can
   // both observe `streaming === false`. This synchronous lock guarantees only
   // one request can create/adopt a session at a time.
@@ -506,6 +510,8 @@ export default function ChatInputBox({
       const content =
         payload?.content ?? payload?.data?.content ?? accumulatedRef.current;
       finalizeStreamingMessage(content, payload?.metadata, activeRunSessionRef.current);
+      previewAtSend.current?.(payload?.metadata?.toolCalls);
+      previewAtSend.current = undefined;
       markCompleted(payload?.sessionId ?? activeRunSessionRef.current);
       notifySessionsChanged({ sessionId: payload?.sessionId ?? activeRunSessionRef.current, title: payload?.title });
       if (payload?.sessionId && payload.sessionId !== sessionId) {
@@ -732,7 +738,7 @@ export default function ChatInputBox({
   );
   // The start button unmounts as soon as the controls move into the dock.
   // Keep the live page and selection on the composer, which stays mounted.
-  const currentVoiceContext = { uiContext, knowledgeMode, knowledgeSpaceIds, computer: canUseComputer && computerEnabled };
+  const currentVoiceContext = { uiContext, onPreviewEdit, knowledgeMode, knowledgeSpaceIds, computer: canUseComputer && computerEnabled };
   const voiceContextRef = useRef(currentVoiceContext);
   voiceContextRef.current = currentVoiceContext;
   const handsFreeAgent = !local && agentId ? voiceAgent : null;
@@ -903,6 +909,7 @@ export default function ChatInputBox({
     activityArgsRef.current.clear();
     if (runSessionId && !sessionId) onSessionCreated?.(runSessionId);
     activeRunSessionRef.current = runSessionId;
+    previewAtSend.current = onPreviewEdit;
     markRunning(runSessionId);
     onSent?.();
 
@@ -1983,9 +1990,8 @@ function humanizeToolName(toolName: string) {
 }
 
 function summarizeToolInput(input: unknown) {
-  if (!input) return undefined;
-  const text = typeof input === "string" ? input : JSON.stringify(input);
-  return truncateSingleLine(text, 180);
+  if (typeof input !== "string" || !input.trim() || /^\s*[\[{]/.test(input)) return undefined;
+  return truncateSingleLine(input, 180);
 }
 
 /**
@@ -2040,7 +2046,7 @@ function summarizeToolResult(result: unknown) {
 /**
  * Detail line for a finished tool step: prefer what the tool actually did
  * (the command / path / url it was called with), then a meaningful result
- * summary, then the raw input as a last resort.
+ * summary, then a plain-text input if available.
  */
 function describeToolActivityDetail(
   toolName: string,

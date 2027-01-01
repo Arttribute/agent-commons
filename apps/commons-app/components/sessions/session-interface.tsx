@@ -34,7 +34,7 @@ import { normalizeConversationStarters } from "@/lib/conversation-starters";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { useAgentContext } from "@/context/AgentContext";
 import { ArtifactSurface } from "@/components/artifacts/artifact-surface";
-import type { ArtifactRef } from "@/lib/artifacts";
+import { editedPreview, type ChatPreview } from "@/lib/chat-controls";
 import { TrajectoryView } from "@/components/provenance/trajectory-view";
 import { useWorkspaceMode } from "@/context/WorkspaceModeContext";
 import { InlineApprovals } from "@/components/desktop/approval-widgets";
@@ -221,7 +221,7 @@ export default function SessionInterfaceImproved({
   const [computerRuntimeTab, setComputerRuntimeTab] =
     useState<ComputerRuntimeTab>("files");
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
-  const [openArtifact, setOpenArtifact] = useState<ArtifactRef | null>(null);
+  const [openArtifact, setOpenArtifact] = useState<ChatPreview | null>(null);
 
   // Surface width drives the empty-state layout: wide surfaces center the
   // composer with one starter row; narrow ones (phones, the copilot panel)
@@ -564,6 +564,11 @@ export default function SessionInterfaceImproved({
         pageTitle: openArtifact.name,
         routeName: "Library preview",
       } : uiContext}
+      onPreviewEdit={openArtifact && !setupStep && mode !== "private-local" ? calls => {
+        void editedPreview(openArtifact, calls).then(next => {
+          if (next) setOpenArtifact(current => current === openArtifact ? next : current);
+        });
+      } : undefined}
       externalPrompt={composerPrompt?.setupOnly && !setupStep ? null : composerPrompt}
       headerSlot={composerHeader}
       onSent={() => {
@@ -888,6 +893,7 @@ export default function SessionInterfaceImproved({
       )}
       {openArtifact && (
         <ArtifactSurface
+          key={`${openArtifact.fileId}:${openArtifact.refresh ?? 0}`}
           artifact={openArtifact}
           onClose={() => setOpenArtifact(null)}
           onRevise={(artifact) => {

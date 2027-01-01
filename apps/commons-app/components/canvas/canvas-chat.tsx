@@ -28,7 +28,7 @@ import ChatInputBox, { type ComposerLaunch } from "@/components/sessions/chat/ch
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { createdAnnotation } from "@/lib/chat-controls";
+import { changedCanvas, createdAnnotation } from "@/lib/chat-controls";
 import { useCanvasStore } from "@/stores/canvas-store";
 import { cn } from "@/lib/utils";
 import { ChromeButton } from "./canvas-chrome";
@@ -190,11 +190,17 @@ function CanvasChatInner() {
   // An agent finishing a turn may have changed the artifact.
   const streaming = Boolean(messages.at(-1)?.isStreaming);
   const wasStreaming = useRef(false);
-  const note = createdAnnotation(messages.at(-1)?.metadata?.toolCalls);
+  const calls = messages.at(-1)?.metadata?.toolCalls;
+  const viewedAtSend = useRef<string | undefined>(undefined);
+  const viewed = context?.artifact.itemId;
   useEffect(() => {
-    if (wasStreaming.current && !streaming) bumpRevision(note);
+    if (streaming && !wasStreaming.current) viewedAtSend.current = viewed;
+    if (wasStreaming.current && !streaming && viewedAtSend.current === viewed &&
+        (local || !Array.isArray(calls) || changedCanvas(calls))) {
+      bumpRevision(createdAnnotation(calls));
+    }
     wasStreaming.current = streaming;
-  }, [bumpRevision, streaming, note]);
+  }, [bumpRevision, streaming, calls, viewed, local]);
 
   /* ------------------------------------------------------ sending */
 

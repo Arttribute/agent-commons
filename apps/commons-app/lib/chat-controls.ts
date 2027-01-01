@@ -1,4 +1,6 @@
 import type { RoutineDraft } from "./setup-drafts";
+import type { ArtifactRef } from "./artifacts";
+import type { CanvasProjectBundle } from "./canvas";
 
 export type ChatControl = {
   view: "tasks" | "schedule";
@@ -43,6 +45,7 @@ export function chatControls(calls: Call[], agentId?: string, sessionId?: string
 
 export type VoiceContext = {
   uiContext?: Record<string, unknown>;
+  onPreviewEdit?: (calls?: Call[]) => void;
   knowledgeMode?: "auto" | "off" | "selected";
   knowledgeSpaceIds?: string[];
   computer?: boolean;
@@ -51,7 +54,7 @@ export type VoiceContext = {
 // Send the changing viewer position and attached note IDs, never selected text,
 // browser query strings, credentials or document contents.
 export function voiceContext(context: VoiceContext = {}, preview?: {fileId: string; name?: string}) {
-  const { uiContext: page = {}, ...choices } = context;
+  const { uiContext: page = {}, knowledgeMode, knowledgeSpaceIds, computer } = context;
   const uiContext: Record<string, unknown> = {
     pathname: window.location.pathname,
     pageTitle: document.title.slice(0, 500),
@@ -68,7 +71,55 @@ export function voiceContext(context: VoiceContext = {}, preview?: {fileId: stri
     uiContext.pageTitle = preview.name || "Library preview";
     uiContext.routeName = "Library preview";
   }
-  return { ...choices, uiContext };
+  return { knowledgeMode, knowledgeSpaceIds, computer, uiContext };
+}
+
+export type ChatPreview = ArtifactRef & { refresh?: number };
+
+// Re-fetching a media URL restarts playback. Questions about the frame or
+// page should leave the viewer where the user paused it.
+const canvasWrites = new Set(["addCanvasVersion", "annotateCanvas", "updateCanvasNotes",
+  "generateMedia", "editMedia", "generateImage", "writeCodeProjectFiles"]);
+export function changedCanvas(calls: Call[] = []) {
+  return Array.isArray(calls) && calls.some(c => c.status !== "error" && c.status !== "failed" &&
+    !(record(c.result) && c.result.error) && (canvasWrites.has(c.name ?? "") || !!createdAnnotation([c])));
+}
+
+// A version must be a successful native write and still belong to the
+// original file's canvas. Never navigate based on file links in model prose.
+export async function editedPreview(previous: ChatPreview, calls: Call[] = []): Promise<ChatPreview | undefined> {
+  if (!validId(previous.fileId) || !Array.isArray(calls)) return;
+  const changes = new Set<string>();
+  for (const call of calls) {
+    const result = call?.result;
+    if (call?.status === "error" || call?.status === "failed" || !record(result) || result.error) continue;
+    if (call.name === "writeCodeProjectFiles" && result.libraryItemId === previous.fileId) {
+      return { ...previous, refresh: (previous.refresh ?? 0) + 1 };
+    }
+    if (call.name === "generateMedia" && record(result.artifact) && validId(result.artifact.itemId)) {
+      changes.add(result.artifact.itemId);
+    } else if ((call.name === "editMedia" || call.name === "addCanvasVersion") &&
+        validId(result.fileId) && validId(result.revisionId)) {
+      changes.add(result.fileId);
+    }
+  }
+  if (!changes.size) return;
+  try {
+    const response = await fetch("/api/canvas/projects/open", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artifactId: previous.fileId }),
+    });
+    if (!response.ok) return;
+    const payload = await response.json();
+    const { project, revisions }: CanvasProjectBundle = payload.data ?? payload;
+    if (!revisions.some(r => r.itemId === previous.fileId) || !changes.has(project.activeItemId)) return;
+    const updated = revisions.find(r => r.itemId === project.activeItemId);
+    if (!updated) return;
+    return { fileId: updated.itemId, name: updated.artifact?.name, mimeType: updated.artifact?.mimeType };
+  } catch {
+    // Keep the last loaded version available if the refresh could not be verified.
+    return;
+  }
 }
 
 /** Only jump to a note after the viewer reloads it from the current canvas. */

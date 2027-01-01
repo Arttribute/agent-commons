@@ -319,7 +319,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
       </div>
 
       {preview && <div className="absolute inset-x-0 top-0 bottom-28 z-10 flex justify-center overflow-hidden bg-background [&>aside]:w-full [&>aside]:min-w-0">
-        <ArtifactSurface key={preview.fileId} artifact={preview} onClose={() => showPreview()} />
+        <ArtifactSurface key={`${preview.fileId}:${preview.refresh ?? 0}`} artifact={preview} onClose={() => showPreview()} />
       </div>}
       <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
         <div ref={dockRef} />

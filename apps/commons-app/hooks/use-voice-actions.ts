@@ -2,8 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useCanvasStore } from "@/stores/canvas-store";
-import { createdAnnotation, voiceContext, type RegisterDraft, type VoiceContext } from "@/lib/chat-controls";
-import type { ArtifactRef } from "@/lib/artifacts";
+import { changedCanvas, createdAnnotation, editedPreview, voiceContext, type ChatPreview, type RegisterDraft, type VoiceContext } from "@/lib/chat-controls";
 
 type Result = {
   task: string;
@@ -34,8 +33,8 @@ export function useVoiceActions(on: boolean, muted: boolean) {
   const [answers, setAnswers] = useState<Result[]>([]);
   const [waiting, setWaiting] = useState(0);
   const [error, setError] = useState("");
-  const [preview, show] = useState<ArtifactRef>();
-  const open = useRef<ArtifactRef | undefined>(undefined);
+  const [preview, show] = useState<ChatPreview>();
+  const open = useRef<ChatPreview | undefined>(undefined);
   const seen = useRef(new Set<string>());
   const draft = useRef<Draft | undefined>(undefined);
   const allowed = useRef(false);
@@ -47,7 +46,7 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     return () => { if (draft.current === current) draft.current = undefined; };
   }, []);
 
-  const showPreview = useCallback((file?: ArtifactRef) => {
+  const showPreview = useCallback((file?: ChatPreview) => {
     open.current = file;
     show(file);
   }, []);
@@ -66,7 +65,8 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     seen.current.add(key);
     const active = allowed.current && !document.hidden ? draft.current : undefined;
     const draftId = active && active.until > Date.now() ? active.id : undefined;
-    const input = { id, task: key, draftId, ...voiceContext(context, open.current) };
+    const viewed = open.current;
+    const input = { id, task: key, draftId, ...voiceContext(context, viewed) };
     setError("");
     setWaiting(n => n + 1);
     try {
@@ -81,8 +81,14 @@ export function useVoiceActions(on: boolean, muted: boolean) {
           active.decide(answer.decision.accept);
         }
       }
-      if (input.uiContext.resourceType === "canvas" && answer.toolCalls?.some(c =>
-        /Canvas|Media|generateImage|CodeProject/.test(c.name) || createdAnnotation([c]))) {
+      if (viewed) {
+        void editedPreview(viewed, answer.toolCalls).then(next => {
+          if (next && !signal.aborted && open.current === viewed) showPreview(next);
+        });
+      } else if (input.uiContext.routeName === "Library preview") {
+        context?.onPreviewEdit?.(answer.toolCalls);
+      } else if (input.uiContext.resourceType === "canvas" && changedCanvas(answer.toolCalls) &&
+          useCanvasStore.getState().context?.artifact.itemId === input.uiContext.activeLibraryItemId) {
         useCanvasStore.getState().bumpRevision(createdAnnotation(answer.toolCalls));
       }
       setAnswers(old => [...old, answer].sort((a, b) => a.after - b.after));
