@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Count access denials and service failures in one Agent Commons ECS service.
+Parameters:
+  Service:
+    Type: String
+    AllowedValues:
+      - agent-commons-api-staging
+      - agent-commons-api-production
+      - commons-identity-production
+      - commons-api-gateway-production
+  LogGroup:
+    Type: String
+    AllowedPattern: '/aws/ecs/default/[a-z0-9-]+'
+  AlarmTopicArn:
+    Type: String
+    Default: ""
+    AllowedPattern: '(^$|^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:agent-commons-prod-alerts$)'
+Conditions:
+  Notify: !Not [!Equals [!Ref AlarmTopicArn, ""]]
+Resources:
+  Denied:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '{ ($.securityEvent = "access_denied") || ($.securityEvent = "rate_limited") }'
+      MetricTransformations:
+        - MetricNamespace: AgentCommons/Security
+          MetricName: !Sub '${Service}-denied'
+          MetricValue: "1"
+          DefaultValue: 0
+  Failures:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '{ $.securityEvent = "service_error" }'
+      MetricTransformations:
+        - MetricNamespace: AgentCommons/Security
+          MetricName: !Sub '${Service}-failures'
+          MetricValue: "1"
+          DefaultValue: 0
+  SustainedDenials:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Service}-sustained-denials'
+      AlarmDescription: Check authentication and throttling by service and route. See docs/operations/security-controls.md.
+      AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      Namespace: AgentCommons/Security
+      MetricName: !Sub '${Service}-denied'
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 30
+      Period: 300
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Statistic: Sum
+      TreatMissingData: notBreaching
+  SustainedFailures:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Service}-sustained-failures'
+      AlarmDescription: Check service health and recent deployments. See docs/operations/security-controls.md.
+      AlarmActions: !If [Notify, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      Namespace: AgentCommons/Security
+      MetricName: !Sub '${Service}-failures'
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 5
+      Period: 300
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Statistic: Sum
+      TreatMissingData: notBreaching
