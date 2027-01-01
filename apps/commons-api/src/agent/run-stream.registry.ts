@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import { Observable, ReplaySubject, Subscription } from 'rxjs';
+import { merge, Observable, ReplaySubject, Subject, Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { sql } from 'drizzle-orm';
 import { DatabaseService } from '~/modules/database/database.service';
@@ -42,6 +42,7 @@ export interface RunSummary {
 
 interface RunStreamEntry {
   events: ReplaySubject<RunStreamEvent>;
+  screens: Subject<RunStreamEvent>;
   seq: number;
   done: boolean;
   terminal: boolean;
@@ -116,6 +117,7 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
   ): Observable<RunStreamEvent> {
     const entry: RunStreamEntry = {
       events: new ReplaySubject<RunStreamEvent>(this.db ? 1_000 : Infinity),
+      screens: new Subject<RunStreamEvent>(),
       seq: 0,
       done: false,
       terminal: false,
@@ -180,8 +182,7 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
   ): Observable<RunStreamEvent> | undefined {
     const entry = this.runs.get(runId);
     if (!entry || (initiator && entry.meta?.initiator !== initiator.toLowerCase())) return undefined;
-    return entry.events
-      .asObservable()
+    return merge(entry.events, entry.screens)
       .pipe(filter((event) => event.seq > afterSeq));
   }
 
@@ -500,6 +501,12 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
     if (['final', 'completed', 'failed', 'cancelled', 'error'].includes(String(event.type))) entry.terminal = true;
     entry.seq += 1;
     const emitted = { ...event, runId, seq: entry.seq } as RunStreamEvent;
+    // Screens are only for currently connected owners. Keep them out of
+    // the replay buffer, durable event log and resumed conversations.
+    if (event.stage === 'browser_check') {
+      entry.screens.next(emitted);
+      return;
+    }
     entry.events.next(emitted);
     if (entry.persistQueue) {
       entry.pendingEvents.push(emitted);
@@ -552,6 +559,7 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
       entry.meta.updatedAt = Date.now();
     }
     entry.events.complete();
+    entry.screens.complete();
     const completed = this.flush(runId, entry).then(() => entry.persistQueue).then(async () => {
       if (this.db && entry.meta) await this.db.execute(sql`
         UPDATE agent_run_stream SET done = true, state = ${entry.meta.state}, updated_at = now(),

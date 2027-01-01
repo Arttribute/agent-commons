@@ -18,7 +18,7 @@ import type {
   BrowserCheckSurface,
   CodeProjectFileInput,
 } from './code-project.types';
-import { CodeProjectVerifier } from './code-project.verifier';
+import { CodeProjectVerifier, type BrowserStep } from './code-project.verifier';
 import { OAuthTokenInjectionService } from '~/oauth/oauth-token-injection.service';
 import { isBinarySiteFile, decodeSiteFile } from './site-files';
 import { verificationCoversManifest } from '~/ui-plugin/ui-plugin.policy';
@@ -589,6 +589,30 @@ export class CodeProjectService {
     toolCallId?: string;
   }, viewed?: ViewedCode) {
     const project = await this.assertProject(args.agentId, args.projectId, viewed);
+    const checkId = uuidv4();
+    let index = 0;
+    const watch = args.runId ? (step: BrowserStep) => {
+      agentRunProgress.emit(args.runId, {
+        type: 'toolProgress', toolName: 'testCodeProject', stage: 'browser_check',
+        status: step.state === 'passed' ? 'completed' : step.state,
+        message: step.label,
+        payload: { toolCallId: args.toolCallId, browserCheck: {
+          ...step, checkId, index: index++, agentId: args.agentId, name: project.name.slice(0, 100),
+        } },
+      });
+    } : undefined;
+    const verify = async (target: string | { privateHtml: string }) => {
+      watch?.({ label: 'Opening the test browser', state: 'running' });
+      try {
+        const result = await this.verifier.verify(target, args.actions, args.surfaces, args.capabilities, watch);
+        watch?.(result.passed ? { label: 'Browser checks passed', state: 'passed' }
+          : { label: 'Browser checks found issues', state: 'failed' });
+        return result;
+      } catch (error) {
+        watch?.({ label: 'Browser check interrupted', state: 'failed' });
+        throw error;
+      }
+    };
     // A Library turn is about the draft on screen, which can differ from
     // the last public deployment. A draft check cannot qualify a release.
     if (viewed && project.libraryItemId === viewed.itemId && project.ownerUserId === viewed.ownerId) {
@@ -602,12 +626,10 @@ export class CodeProjectService {
       const preview = await this.builder.buildInlinePreview({
         name: project.name, entryFile: project.entryFile, files,
       });
-      const { url: _url, screenshots: _screenshots, ...checks } = await this.verifier.verify(
-        { privateHtml: preview.html }, args.actions, args.surfaces, args.capabilities,
-      );
+      const { url: _url, screenshots: _screenshots, ...checks } = await verify({ privateHtml: preview.html });
       this.emit(args.runId, checks.passed ? 'completed' : 'failed',
         checks.passed ? 'Private preview passed' : 'Private preview needs attention', progress, 'testCodeProject');
-      return { ...checks, target: 'private-preview', warnings: preview.warnings };
+      return { ...checks, checkId, target: 'private-preview', warnings: preview.warnings };
     }
     if (!project.latestDeploymentId) {
       throw new BadRequestException('Publish the project before testing it');
@@ -630,12 +652,7 @@ export class CodeProjectService {
       },
       'testCodeProject',
     );
-    const result = await this.verifier.verify(
-      deployment.publicUrl,
-      args.actions ?? [],
-      args.surfaces ?? [{ type: 'page' }],
-      args.capabilities ?? [],
-    );
+    const result = await verify(deployment.publicUrl);
     const screenshotUrls: Array<{ name: string; url: string }> = [];
     const verificationRunId = uuidv4();
     for (const screenshot of result.screenshots) {
@@ -670,7 +687,7 @@ export class CodeProjectService {
       },
       'testCodeProject',
     );
-    return verification;
+    return { ...verification, checkId };
   }
 
   private async persistVerification(

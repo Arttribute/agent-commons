@@ -131,8 +131,41 @@ export class VoiceActionController {
     @Req() req: ProjectRequest,
     @Param('id') id: string,
     @Body() body: unknown,
+    @Res() res: Response,
   ) {
     const owner = callOwner(req.principal, resolveCallerId(req));
-    return { data: await this.realtime.action(owner, callId(id), body) };
+    const verifiedId = callId(id);
+    res.setHeader('Cache-Control', 'private, no-store, no-transform');
+    if (!req.headers.accept?.includes('text/event-stream')) {
+      return res.status(200).json({ data: await this.realtime.action(owner, verifiedId, body) });
+    }
+    // Only the request that claimed the utterance receives its live browser.
+    // A reconnect can collect the original answer without replaying the action.
+    let heartbeat: NodeJS.Timeout | undefined;
+    const write = (payload: unknown) => {
+      if (res.destroyed || res.writableEnded) return;
+      if (!res.headersSent) {
+        res.status(200).set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
+      }
+      res.write('data: ' + JSON.stringify(payload) + '\n\n');
+    };
+    try {
+      const data = await this.realtime.action(owner, verifiedId, body, (screen) => {
+        if (!screen) {
+          write({ pending: true });
+          heartbeat = setInterval(() => write({ pending: true }), 12_000);
+          return;
+        }
+        if (!res.writableNeedDrain) write({ browserCheck: screen });
+      });
+      write({ data });
+      res.end();
+    } catch (error) {
+      if (!res.headersSent) throw error;
+      write({ error: true });
+      res.end();
+    } finally {
+      if (heartbeat) clearInterval(heartbeat);
+    }
   }
 }
