@@ -2,6 +2,8 @@
 
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useVoiceActions } from "@/hooks/use-voice-actions";
+import { BrowserCheckView, BrowserTestReview } from "@/components/computers/browser-check-view";
+import { useBrowserCheck } from "@/stores/browser-check-store";
 import { cardsByTurn, chatControls, type VoiceContext } from "@/lib/chat-controls";
 import AgentOutput from "@/components/sessions/chat/agent-output";
 import { ArtifactSurface } from "@/components/artifacts/artifact-surface";
@@ -106,7 +108,7 @@ export function HandsFreeChat({ children, scope, className }: {
         if (!result.ticket) throw new Error(result.error);
         return result.ticket;
       },
-      task: (id, task, signal) => void actions.task(id, task, signal, target.readContext?.()),
+      task: (id, task, signal) => void actions.task(id, task, signal, agentId, sessionId, target.readContext?.()),
       close: (id) => {
         const result = sync(id, sessionId);
         attempt.closing = { id, result };
@@ -164,6 +166,7 @@ export function HandsFreeChat({ children, scope, className }: {
   } : null;
 
   return (
+    <BrowserTestReview scope={`${pathname}:${mode}:${scope}`}>
     <HandsFree.Provider value={{ begin, trigger, dock }}>
       <div className={active ? "hidden" : "contents"}>{children}</div>
       {active && (
@@ -171,6 +174,7 @@ export function HandsFreeChat({ children, scope, className }: {
           className={className} dockRef={setNode} />
       )}
     </HandsFree.Provider>
+    </BrowserTestReview>
   );
 }
 
@@ -242,8 +246,9 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
   const [away, setAway] = useState(false);
   const live = useMemo(() => voiceLines(voice.turns), [voice.turns]);
   const { answers, waiting, error, preview, showPreview } = actions;
+  const check = useBrowserCheck(agentId, actions.watching?.id);
   const cards = useMemo(() => cardsByTurn(voice.turns, answers), [answers, voice.turns]);
-  const hasCards = cards.size > 0;
+  const hasCards = cards.size > 0 || !!check;
   const latestAnswer = answers.at(-1);
   const draftCount = chatControls(latestAnswer?.toolCalls ?? [], agentId, conversation.sessionId)
     .filter(c => c.draft).length;
@@ -269,7 +274,11 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
 
   return (
     <section aria-label={`Hands-free chat with ${agent.name}`}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (preview) showPreview(); else leave(); } }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+        event.stopPropagation();
+        if (preview) showPreview(); else leave();
+      }}
       className={cn("relative flex min-h-0 w-full min-w-0 flex-1 flex-col items-center overflow-hidden px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-foreground", className)}>
       <div className={cn("flex min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3", hasCards ? "h-[23%]" : "h-[51%]")}>
         <div className="flex h-[66%] max-h-[14.5rem] w-full max-w-[18rem] items-center justify-center">
@@ -300,7 +309,8 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
                 )),
               ];
             })}
-            {waiting > 0 && voice.on && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            {check && <BrowserCheckView key={check.id} check={check} />}
+            {!check && waiting > 0 && voice.on && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" />Working on it…
             </p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -318,7 +328,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
         </button>}
       </div>
 
-      {preview && <div className="absolute inset-x-0 top-0 bottom-28 z-10 flex justify-center overflow-hidden bg-background [&>aside]:w-full [&>aside]:min-w-0">
+      {preview && !check && <div className="absolute inset-x-0 top-0 bottom-28 z-10 flex justify-center overflow-hidden bg-background [&>aside]:w-full [&>aside]:min-w-0">
         <ArtifactSurface key={`${preview.fileId}:${preview.refresh ?? 0}`} artifact={preview} onClose={() => showPreview()} />
       </div>}
       <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">

@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useCanvasStore } from "@/stores/canvas-store";
+import { receiveBrowserFrame } from "@/stores/browser-check-store";
+import { voiceResult } from "@/lib/browser-checks";
 import { changedCanvas, createdAnnotation, editedPreview, voiceContext, type ChatPreview, type RegisterDraft, type VoiceContext } from "@/lib/chat-controls";
 
 type Result = {
@@ -13,15 +15,23 @@ type Result = {
 };
 type Draft = { id: string; decide: (accept: boolean) => void; until: number };
 
-async function run(body: string, task: string, signal: AbortSignal): Promise<Result> {
+async function run(body: string, task: string, signal: AbortSignal, watch: (value: unknown) => void): Promise<Result> {
   let delay = 600;
+  let stream = true;
   for (;;) {
     signal.throwIfAborted();
     const response = await fetch("/api/agents/run/voice", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body, signal,
-    });
+      method: "POST", headers: { "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json" }, body, signal,
+    }).catch(() => null);
+    // If the connection is interrupted, collect the same task by ID. The
+    // server's atomic claim ensures that a retry cannot repeat the action.
+    if (stream && (!response || response.status >= 500)) { stream = false; continue; }
+    if (!response) throw new Error("No response");
     if (!response.ok) throw new Error("Couldn’t check the result. Check before trying again.");
-    const { data } = await response.json();
+    const result = await voiceResult(response, watch).catch(() => null);
+    if (stream && !result) { stream = false; continue; }
+    const data = result?.data;
+    stream = false;
     if (data?.task === task) return data;
     if (!data?.pending) throw new Error("Missing result");
     await new Promise(resolve => setTimeout(resolve, delay));
@@ -32,6 +42,7 @@ async function run(body: string, task: string, signal: AbortSignal): Promise<Res
 export function useVoiceActions(on: boolean, muted: boolean) {
   const [answers, setAnswers] = useState<Result[]>([]);
   const [waiting, setWaiting] = useState(0);
+  const [watching, setWatching] = useState<{ task: string; id: string }>();
   const [error, setError] = useState("");
   const [preview, show] = useState<ChatPreview>();
   const open = useRef<ChatPreview | undefined>(undefined);
@@ -56,11 +67,12 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     seen.current = new Set();
     setAnswers([]);
     setWaiting(0);
+    setWatching(undefined);
     setError("");
     showPreview();
   }
 
-  async function task(id: string, key: string, signal: AbortSignal, context?: VoiceContext) {
+  async function task(id: string, key: string, signal: AbortSignal, agentId: string, sessionId: string, context?: VoiceContext) {
     if (seen.current.has(key) || signal.aborted) return;
     seen.current.add(key);
     const active = allowed.current && !document.hidden ? draft.current : undefined;
@@ -70,7 +82,11 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     setError("");
     setWaiting(n => n + 1);
     try {
-      const answer = await run(JSON.stringify(input), key, signal);
+      const answer = await run(JSON.stringify(input), key, signal, value => {
+        if (signal.aborted) return;
+        const frame = receiveBrowserFrame(value, agentId, sessionId);
+        if (frame) setWatching({ task: key, id: frame.checkId });
+      });
       if (signal.aborted) return;
       if (answer.decision) {
         if (!active || !allowed.current || document.hidden || active !== draft.current ||
@@ -95,9 +111,12 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     } catch {
       if (!signal.aborted) setError("I couldn’t verify the result. Check the chat before trying again.");
     } finally {
-      if (!signal.aborted) setWaiting(n => n - 1);
+      if (!signal.aborted) {
+        setWaiting(n => n - 1);
+        setWatching(check => check?.task === key ? undefined : check);
+      }
     }
   }
 
-  return { answers, waiting, error, reset, register, task, preview, showPreview };
+  return { answers, waiting, watching, error, reset, register, task, preview, showPreview };
 }
