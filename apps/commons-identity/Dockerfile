@@ -7,6 +7,7 @@ COPY patches patches
 COPY apps/commons-identity/package.json apps/commons-identity/package.json
 RUN pnpm install --frozen-lockfile --filter commons-identity...
 
+COPY apps/commons-api/scripts/postgres-tls.cjs apps/commons-api/scripts/postgres-tls.cjs
 COPY apps/commons-identity apps/commons-identity
 RUN pnpm --filter commons-identity build
 RUN pnpm --filter commons-identity deploy --prod /out

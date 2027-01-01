@@ -1,3 +1,4 @@
+import { postgresTls } from '../../../scripts/postgres-tls.cjs';
 import * as schema from '#/models/schema';
 import { FactoryProvider, Injectable } from '@nestjs/common';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -27,13 +28,7 @@ export const DatabaseServiceProvider: FactoryProvider<
       database: process.env.POSTGRES_DATABASE || '',
       user: process.env.POSTGRES_USER || '',
       password: process.env.POSTGRES_PASSWORD || '',
-      // Managed Postgres (e.g. a dedicated staging/prod instance not behind the
-      // Supabase pooler) may require TLS. POSTGRES_SSL=require opts in without
-      // pinning a CA, matching the pooler's behavior.
-      ssl:
-        process.env.POSTGRES_SSL === 'require'
-          ? { rejectUnauthorized: false }
-          : false,
+      ssl: postgresTls(process.env.POSTGRES_HOST, process.env.POSTGRES_SSL),
       prepare: isLambda ? false : undefined,
       connection: {
         search_path: 'public',
