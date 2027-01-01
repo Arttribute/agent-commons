@@ -840,7 +840,7 @@ const CourseSchema = new Schema<ICourse>(
   { timestamps: true },
 );
 
-CourseSchema.pre("validate", function normalizeCourseDefaults(next) {
+CourseSchema.pre("validate", function normalizeCourseDefaults() {
   this.agents = normalizeCourseAgents(this.agents);
   // Legacy imports used 1 to represent a disabled payment plan. Keep disabled
   // plans valid so unrelated edits, such as collaborator invites, can save.
@@ -852,7 +852,6 @@ CourseSchema.pre("validate", function normalizeCourseDefaults(next) {
   ) {
     this.installmentPlan.installmentCount = 4;
   }
-  next();
 });
 
 CourseSchema.index({ "agents.id": 1 });

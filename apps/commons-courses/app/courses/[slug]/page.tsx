@@ -1,3 +1,4 @@
+import type { Types } from "mongoose";
 import Link from "next/link";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
@@ -61,7 +62,7 @@ interface ModuleData {
 }
 
 interface CourseDetailData {
-  _id: unknown;
+  _id: Types.ObjectId;
   title: string;
   slug: string;
   tagline: string;
@@ -411,9 +412,9 @@ export default async function CoursePage({ params, searchParams }: Props) {
     .select("_id isFreePreview publishedRevisionId")
     .sort({ publishedAt: -1 })
     .lean()) as Array<{
-    _id: unknown;
+    _id: Types.ObjectId;
     isFreePreview: boolean;
-    publishedRevisionId: unknown;
+    publishedRevisionId: Types.ObjectId;
   }>;
   const experienceRevisions = (await ExperienceRevision.find({
     _id: {
@@ -423,7 +424,7 @@ export default async function CoursePage({ params, searchParams }: Props) {
     },
   })
     .select("_id document")
-    .lean()) as Array<{ _id: unknown; document: ExperienceDocument }>;
+    .lean()) as Array<{ _id: Types.ObjectId; document: ExperienceDocument }>;
   const experienceRevisionById = new Map(
     experienceRevisions.map((revision) => [
       String(revision._id),
