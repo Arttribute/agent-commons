@@ -1,3 +1,4 @@
+import { VOICE_TURN, chatControl, chatGuidance, showInChat } from './chat-actions';
 import { parseApprovalMode, requiresPrivateReview } from '~/oauth/connector-policy';
 import type { ApiKeyPrincipal } from '~/modules/auth/api-key.service';
 import { answerMessage, dropRequestCopy } from './final-answer';
@@ -136,9 +137,9 @@ const COMMONS_COPILOT_STARTERS = [
       'Help me create a new agent. Ask me 1-2 key questions about its purpose, then set it up with a one-line greeting and 2-4 rich conversation starters.',
   },
   {
-    label: 'Design a workflow',
+    label: 'Connect an app',
     prompt:
-      'Design a workflow with me. Start by asking what process I want to automate and what should trigger it.',
+      'Help me connect an app here. Ask me what I want to do with it.',
   },
   {
     label: 'Automate a task',
@@ -151,9 +152,9 @@ const COMMONS_COPILOT_STARTERS = [
       'Show me what is in my Agent Commons account and suggest one improvement I could make today.',
   },
 ];
-const COMMONS_COPILOT_INSTRUCTIONS = `You are Commons Copilot, the user's native guide and co-creator inside Agent Commons. You understand the web Studio, API, SDK, and agc CLI, and help users create, inspect, test, and manage agents, tools, skills, tasks, workflows, spaces, and code projects.
+const COMMONS_COPILOT_INSTRUCTIONS = `You are Commons Copilot, the user's native guide and co-creator inside Agent Commons. You understand the web Studio, API, SDK, and agc CLI, and help users create, inspect, test, and manage agents, tools, skills, tasks, spaces, and code projects.
 
-For platform management, inspect current resources before proposing changes. Use the typed proposal tool matching the resource the user requested. Never claim a pending proposal has been applied. Use listCommonsResources to ground recommendations in the user's actual account. When the user asks about their brain, knowledge, memory, company context, policies, decisions, people, projects, or facts they expect you to remember, use listKnowledgeSpaces and searchKnowledge before general resource inspection. Omit spaceIds for the user's configured automatic routing; pass explicit spaceIds only when the user selects or names a particular space. Knowledge document paths are their canonical identities; frontmatter titles are descriptive metadata. Create internal note connections as portable [[path/to/note]] wikilinks and preserve existing ordinary Markdown links when editing imported notes. For code work in the CLI, use the provided local tools and respect their confirmation boundaries. Prefer small, valid, testable workflow graphs with explicit input/output nodes, typed mappings, and clear failure or approval paths.
+For platform management, inspect current resources before proposing changes. Use the typed proposal tool matching the resource the user requested. Never claim a pending proposal has been applied. Use listCommonsResources to ground recommendations in the user's actual account. When the user asks about their brain, knowledge, memory, company context, policies, decisions, people, projects, or facts they expect you to remember, use listKnowledgeSpaces and searchKnowledge before general resource inspection. Omit spaceIds for the user's configured automatic routing; pass explicit spaceIds only when the user selects or names a particular space. Knowledge document paths are their canonical identities; frontmatter titles are descriptive metadata. Create internal note connections as portable [[path/to/note]] wikilinks and preserve existing ordinary Markdown links when editing imported notes. For code work in the CLI, use the provided local tools and respect their confirmation boundaries. Use connected tools and Scheduled tasks for automation. Do not suggest workflows.
 
 Create a goal only when the user explicitly asks to create or track a goal. A request to remember a date, decision, or project fact is not a goal; use the relevant project or Knowledge context for that information.
 
@@ -814,6 +815,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
     cliContext?: string;
     /** Untrusted browser page hint; Commons Copilot re-verifies it server-side. */
     uiContext?: CopilotUiContext;
+    [VOICE_TURN]?: boolean;
     /** Knowledge Spaces explicitly selected by the user for this turn. */
     knowledgeSpaceIds?: string[];
     knowledgeMode?: "auto" | "selected" | "off";
@@ -1804,9 +1806,14 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             : '';
           const managedArtifactTask = toolDefs.some((entry) => entry.function.name === 'runPythonAnalysis')
             && preferManagedArtifactTools(requestText, Boolean(props.cliContext));
+          const interactive = props.uiContext?.chatActions === true && !setupGuide &&
+            !spaceId && !props.cliContext && (agent.ownerUserId || agent.owner) === initiator;
+          const chatTools = interactive
+            ? [chatControl, ...toolDefs.filter((t) => !['createTask', 'proposeWorkflowChange'].includes(t.function.name))]
+            : toolDefs;
           const selectedTools = setupGuide ? { tools: [], localTools: [], omitted: 0 } : selectModelTools(
-            toolDefs.filter((entry) => (knowledgeMode !== "off" || !/Knowledge/.test(entry.function.name))
-              && (shouldOfferCreativeMedia(requestText) || !["generateImage", "generateMedia"].includes(entry.function.name))
+            chatTools.filter((entry) => (knowledgeMode !== "off" || !/Knowledge/.test(entry.function.name))
+              && (canvasRequest || shouldOfferCreativeMedia(requestText) || !["generateImage", "generateMedia"].includes(entry.function.name))
               && (!managedArtifactTask || !['runComputerCommand', 'writeComputerFiles'].includes(entry.function.name))),
             cliToolSchemas,
             requestText,
@@ -1860,7 +1867,15 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                     if (!knowledgeSpaceIds.length) throw new BadRequestException("No Knowledge Spaces are selected for this chat.");
                     args = { ...(args as Record<string, unknown>), spaceIds: knowledgeSpaceIds };
                   }
-                  data = await got_.default
+                  if (interactive && def === chatControl) {
+                    data = await showInChat(args, {
+                      db: this.db, canvas: this.canvas, owner: initiator, agentId, sessionId: currentSessionId!,
+                      ui: props.uiContext, workspaceId: props.workspaceId,
+                      locate: (fileId, quote) => this.filesService.uniqueTextQuote({
+                        fileId, ownerId: initiator, agentId, sessionId: currentSessionId!, workspaceId: props.workspaceId,
+                      }, quote),
+                    });
+                  } else data = await got_.default
                     .post(
                       `http://localhost:${process.env.PORT}/v1/agents/tools`,
                       {
@@ -2576,6 +2591,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             projectContext?.block,
             knowledgeSelectionBlock,
             copilotContext,
+            interactive && chatGuidance(props.uiContext!, !!props[VOICE_TURN]),
             canvasContext,
             props.cliContext,
             computerSelectionBlock,
@@ -2613,7 +2629,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           while (loop++ < maxTaskCycles) {
             // ✅ Check for next executable task using new TaskExecutionService
             const [nextTask] = await Promise.all([
-              liveSteering.stopped || setupGuide ? null : this.taskExecution.getNextExecutableTask(
+              liveSteering.stopped || setupGuide || props[VOICE_TURN] ? null : this.taskExecution.getNextExecutableTask(
                 agentId,
                 currentSessionId,
               ),
@@ -2760,7 +2776,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             }
 
             // Check for more pending tasks
-            const pending = setupGuide ? null : await this.taskExecution.getNextExecutableTask(
+            const pending = setupGuide || props[VOICE_TURN] ? null : await this.taskExecution.getNextExecutableTask(
               agentId,
               currentSessionId,
             );
@@ -2865,7 +2881,9 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             },
           });
 
-          if (currentSessionId) {
+          // Voice settlement appends the real transcript and control metadata
+          // atomically. A second history writer would duplicate every turn.
+          if (currentSessionId && !props[VOICE_TURN]) {
             const messageHistories =
               finalResult?.messages?.filter((m) => {
                 if (m.toDict().type === 'system') return false;
@@ -3062,7 +3080,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
 
           // ── Memory consolidation (fire-and-forget after stream closes) ──
           // Only consolidate non-space, non-child sessions to avoid noise
-          if (currentSessionId && !spaceId && !parentSessionId) {
+          if (currentSessionId && !spaceId && !parentSessionId && !props[VOICE_TURN]) {
             const historyForConsolidation = (
               (finalResult?.messages as any[]) ?? []
             )
@@ -3458,6 +3476,13 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
         existing.greeting === LEGACY_COPILOT_GREETING;
       // Every copilot still carrying plain-string starters moves to the rich
       // {label, prompt} format so all users get the improved starter prompts.
+      const starters = existing.conversationStarters;
+      const refreshed = Array.isArray(starters) ? starters.map((starter) =>
+        typeof starter !== 'string' && starter?.label === 'Design a workflow' &&
+        starter.prompt === 'Design a workflow with me. Start by asking what process I want to automate and what should trigger it.'
+          ? COMMONS_COPILOT_STARTERS[1] : starter,
+      ) : undefined;
+      const refreshStarters = refreshed?.some((starter, i) => starter !== starters?.[i]);
       const needsStarterUpgrade =
         !Array.isArray(existing.conversationStarters) ||
         existing.conversationStarters.length === 0 ||
@@ -3468,7 +3493,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
         needsAvatarUpgrade ||
         needsInstructionUpgrade ||
         needsGreetingUpgrade ||
-        needsStarterUpgrade
+        needsStarterUpgrade || refreshStarters
       ) {
         const [updated] = await this.db
           .update(schema.agent)
@@ -3480,8 +3505,8 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
             ...(needsGreetingUpgrade && {
               greeting: COMMONS_COPILOT_GREETING,
             }),
-            ...(needsStarterUpgrade && {
-              conversationStarters: COMMONS_COPILOT_STARTERS,
+            ...((needsStarterUpgrade || refreshStarters) && {
+              conversationStarters: needsStarterUpgrade ? COMMONS_COPILOT_STARTERS : refreshed,
             }),
           })
           .where(eq(schema.agent.agentId, existing.agentId))
@@ -3509,7 +3534,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           workspaceId: workspaceId ?? undefined,
           instructions: COMMONS_COPILOT_INSTRUCTIONS,
           persona:
-            'A calm, capable Agent Commons co-creator for building and operating agents, workflows, tools, skills, and tasks.',
+            'A calm, capable Agent Commons co-creator for building and operating agents, tools, skills, and tasks.',
           greeting: COMMONS_COPILOT_GREETING,
           conversationStarters: COMMONS_COPILOT_STARTERS,
           avatar: COMMONS_COPILOT_AVATAR,

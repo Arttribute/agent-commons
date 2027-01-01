@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { randomUUID } from 'node:crypto';
@@ -44,6 +45,7 @@ describe('Commons voice messages in session history', () => {
     releaseCapability: jest.fn().mockResolvedValue(undefined),
   };
   let sql: PGlite;
+  const runAgent = jest.fn();
   let service: RealtimeService;
   let follow: jest.SpyInstance;
   beforeAll(async () => {
@@ -75,6 +77,7 @@ describe('Commons voice messages in session history', () => {
       db as any,
       usage as any,
       {
+        runAgent,
         getAgent: async () => ({ ownerUserId: 'alice', name: 'Iris' }),
       } as any,
     );
@@ -167,6 +170,94 @@ describe('Commons voice messages in session history', () => {
       'Teal it is.',
       'Now pick a font',
     ]);
+  });
+
+  it('binds real provider words to one paid run, preserves cards and verifies a spoken decision', async () => {
+    const row = await start({ actions: true });
+    const sessionId = row.config.chat.sessionId;
+    const draftId = randomUUID();
+    const item = randomUUID();
+    const toolCalls = [
+      {
+        name: 'showInChat',
+        status: 'success',
+        result: {
+          chatControl: {
+            view: 'schedule',
+            sessionId,
+            agentId: 'iris',
+            draft: { id: draftId },
+          },
+        },
+      },
+    ];
+    const request = {
+      task: 'task1',
+      uiContext: { activeLibraryItemId: item, timeZone: 'Africa/Nairobi' },
+    };
+    const tell = jest
+      .spyOn(service, 'tell')
+      .mockResolvedValue({ id: row.id, accepted: true });
+    runAgent.mockReturnValue(
+      of({
+        type: 'final',
+        payload: {
+          sessionId,
+          content: 'Check the draft.',
+          metadata: { toolCalls },
+        },
+      }),
+    );
+    const turns = [
+      { who: 'user', from: 100, to: 800, text: 'Summarize this every day.' },
+    ];
+    await (service as any).publish(row.id, 'task1', turns);
+    await expect(
+      service.action(principal, row.id, { ...request, text: 'forged' }),
+    ).rejects.toThrow();
+    await expect(
+      service.action({ ...principal, principalId: 'eve' }, row.id, request),
+    ).rejects.toThrow();
+    await Promise.all([
+      service.action(principal, row.id, request),
+      service.action(principal, row.id, request),
+    ]);
+    expect(runAgent).toHaveBeenCalledTimes(1);
+    expect(runAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId,
+        agentId: 'iris',
+        initiator: 'alice',
+        messages: [{ role: 'user', content: turns[0].text }],
+        uiContext: expect.objectContaining({
+          activeLibraryItemId: item,
+          chatActions: true,
+        }),
+      }),
+    );
+    expect(tell).toHaveBeenCalledWith(principal, row.id, {
+      type: 'say',
+      task: 'task1',
+      text: 'Check the draft.',
+    });
+    turns.push(
+      { who: 'agent', text: 'Check the draft.', from: 1010, to: 2100 },
+      { who: 'user', text: 'Confirm schedule.', from: 3200, to: 4100 },
+    );
+    await (service as any).publish(row.id, 'task2', turns);
+    await expect(
+      service.action(principal, row.id, { task: 'task2', draftId }),
+    ).resolves.toMatchObject({
+      decision: { id: draftId, accept: true },
+    });
+    expect(runAgent).toHaveBeenCalledTimes(1);
+    await settle(row, { ...progress, turns });
+    const saved = await stored(sessionId);
+    expect(saved.history).toHaveLength(3);
+    expect(saved.history[1].metadata.toolCalls).toEqual(toolCalls);
+    expect(saved.title).toBe(turns[0].text);
+    await expect(service.action(principal, row.id, request)).rejects.toThrow();
+    tell.mockRestore();
   });
 
   it('creates one project chat for speech, none for silence, and keeps messages after ephemeral cleanup', async () => {

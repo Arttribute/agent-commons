@@ -35,6 +35,8 @@ export type SupervisorDeps = {
   finish(progress: CallProgress, reason: string): Promise<void>;
   /** Runs the call's agent. Yields text that has not been spoken yet. */
   think?(conversation: string, signal: AbortSignal): AsyncIterable<string>;
+  // Only signed-in Commons chats publish work for their browser to claim.
+  delegate?(id: string, turns: CallTurn[]): Promise<void>;
   checksPerMillion: number;
   now?: () => number;
 };
@@ -339,7 +341,20 @@ export class CallSupervisor {
   }
 
   private async handoff(task: string) {
-    if (this.config.handoff === 'app') return;
+    if (this.config.handoff === 'app') {
+      if (this.deps.delegate) {
+        try {
+          await this.deps.delegate(task, this.progress.turns);
+        } catch {
+          this.message({
+            type: 'say',
+            task,
+            text: 'I couldn’t pick that up. Could you repeat the request?',
+          });
+        }
+      }
+      return;
+    }
     if (this.config.handoff !== 'agent' || !this.deps.think)
       // Clears the automatic "one moment" line for work nobody will do.
       return void this.send({

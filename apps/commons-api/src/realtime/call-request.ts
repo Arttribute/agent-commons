@@ -133,6 +133,8 @@ export type CallRequest = z.infer<typeof callRequest>;
 export type CallConfig = Pick<CallRequest, 'guard' | 'seconds'> & {
   elevenVoice?: string;
   handoff?: 'agent' | 'app';
+  pending?: import('./voice-actions').Pending;
+  answers?: import('./voice-actions').VoiceAnswer[];
   chat?: { sessionId: string; create?: boolean; projectId?: string };
 };
 
