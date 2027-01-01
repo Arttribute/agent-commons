@@ -36,7 +36,7 @@ let activeVerifications = 0;
 @Injectable()
 export class CodeProjectVerifier {
   async verify(
-    url: string,
+    target: string | { privateHtml: string },
     actions: BrowserCheckAction[] = [],
     surfaces: BrowserCheckSurface[] = [{ type: 'page' }],
     capabilities: BrowserCheckCapability[] = [],
@@ -48,7 +48,7 @@ export class CodeProjectVerifier {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const operation = this.verifyInBrowser(
-      url,
+      target,
       actions,
       surfaces,
       capabilities,
@@ -80,13 +80,15 @@ export class CodeProjectVerifier {
   }
 
   private async verifyInBrowser(
-    url: string,
+    target: string | { privateHtml: string },
     actions: BrowserCheckAction[],
     surfaces: BrowserCheckSurface[],
     capabilities: BrowserCheckCapability[],
     registerBrowser: (browser: Browser) => void,
     timeoutMs: number,
   ) {
+    const draft = typeof target !== 'string';
+    const url = draft ? 'https://draft.invalid/preview/' : target;
     const grantedCapabilities = normalizeBrowserCheckCapabilities(capabilities);
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
@@ -153,6 +155,7 @@ export class CodeProjectVerifier {
       let actionsRun = false;
       for (const scenario of verificationScenarios(surfaces)) {
         const context = await browser.newContext({
+          offline: draft,
           viewport: { width: scenario.width, height: scenario.height },
           colorScheme: scenario.theme,
           reducedMotion: 'reduce',
@@ -194,20 +197,27 @@ export class CodeProjectVerifier {
         const statusUrl = scenarioUrl(url, scenario);
         let status: number | null = null;
         let responseHeaders: Record<string, string> = {};
-        try {
-          const previewResponse = await context.request.get(statusUrl, {
-            timeout: DEFAULT_NAVIGATION_TIMEOUT_MS,
-            maxRedirects: 0,
-          });
-          status = previewResponse.status();
-          responseHeaders = previewResponse.headers();
-          await previewResponse.dispose();
-        } catch (error: any) {
-          requestFailures.push(
-            `${scenario.name}: GET ${statusUrl}: ${error?.message || String(error)}`,
-          );
+        if (draft) {
+          // The draft is served in memory. Never fetch the synthetic URL.
+          status = 200;
+        } else {
+          try {
+            const previewResponse = await context.request.get(statusUrl, {
+              timeout: DEFAULT_NAVIGATION_TIMEOUT_MS,
+              maxRedirects: 0,
+            });
+            status = previewResponse.status();
+            responseHeaders = previewResponse.headers();
+            await previewResponse.dispose();
+          } catch (error: any) {
+            requestFailures.push(
+              `${scenario.name}: GET ${statusUrl}: ${error?.message || String(error)}`,
+            );
+          }
         }
-        const embeddingError = getEmbeddingError(responseHeaders);
+        // Inline builds have no external ES modules or deployment headers.
+        // The sandboxed frame below still has to render and pass every check.
+        const embeddingError = draft ? undefined : getEmbeddingError(responseHeaders);
         if (embeddingError) {
           embeddingErrors.push(`${scenario.name}: ${embeddingError}`);
         }
@@ -238,6 +248,20 @@ export class CodeProjectVerifier {
                 scenario,
                 capabilities: grantedCapabilities,
               }),
+            });
+          }
+          if (draft) {
+            if (request.url() !== appUrl || request.method() !== 'GET' || request.resourceType() !== 'document') {
+              return route.abort('blockedbyclient');
+            }
+            return route.fulfill({
+              status: 200,
+              contentType: 'text/html; charset=utf-8',
+              headers: {
+                'Cache-Control': 'no-store',
+                'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; worker-src 'none'; form-action 'none'; base-uri 'none'",
+              },
+              body: target.privateHtml,
             });
           }
           if (isAllowedPreviewRequest(request.url(), url)) {
@@ -432,7 +456,7 @@ export class CodeProjectVerifier {
           clippedContainers: visual.clippedContainers,
           bridgeCalls,
         });
-        screenshots.push({
+        if (!draft) screenshots.push({
           name: scenario.name,
           content: await frameElement.screenshot({
             type: 'png',
