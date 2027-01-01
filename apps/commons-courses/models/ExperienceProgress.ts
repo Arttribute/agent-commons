@@ -1,6 +1,6 @@
-import mongoose, { Document, Schema } from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
-export interface IExperienceProgress extends Document {
+export interface IExperienceProgress {
   userId: mongoose.Types.ObjectId;
   courseId: mongoose.Types.ObjectId;
   projectId: mongoose.Types.ObjectId;
