@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
-import { AgentAvatar } from "@/components/agents/agent-avatar";
+import AgentAvatarUploader from "@/components/agents/agent-avatar-uploader";
 import { newAgentAvatar } from "@agent-commons/agent-core/avatar";
 import { PageTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export default function CreateAgentPage() {
     modelId: "",
     modelApiKey: "",
   });
-  const avatar = newAgentAvatar();
+  const [avatar, setAvatar] = useState(() => newAgentAvatar());
   const [savedId, setSavedId] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,7 +211,16 @@ export default function CreateAgentPage() {
           )}
 
           <div className="flex items-center gap-5">
-            <AgentAvatar name={form.name} src={avatar} size={80} />
+            <AgentAvatarUploader
+              name={form.name}
+              avatarUrl={avatar}
+              size={80}
+              disabled={creating}
+              onApply={(url, name) => {
+                setAvatar(url);
+                setForm((current) => ({ ...current, name }));
+              }}
+            />
             <div className="grid flex-1 gap-1.5">
               <Label htmlFor="agent-name">Name</Label>
               <Input
@@ -267,7 +276,7 @@ export default function CreateAgentPage() {
           )}
 
           <p className="break-words text-sm leading-5 text-muted-foreground">
-            You’ll set up {form.name.trim() || "your agent"} in chat. Describe the work, choose a look, then set up apps, schedules and computer access.
+            In chat, you’ll describe what {form.name.trim() || "your agent"} should do, fine-tune the look and set up apps, schedules and computer access.
           </p>
           <Button
             type="submit"
