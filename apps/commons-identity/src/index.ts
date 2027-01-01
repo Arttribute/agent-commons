@@ -5,7 +5,7 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { auth } from "../lib/auth.js";
-import { appEmailBrand, sendIdentityEmail } from "../lib/auth-config.js";
+import { appEmailBrand, deviceClientName, sendIdentityEmail } from "../lib/auth-config.js";
 import { CLIENT_IP_HEADER, resolveClientIp, withClientIp } from "../lib/client-ip.js";
 import { pool } from "../lib/db.js";
 import { createCommonsId } from "../lib/ids.js";
@@ -724,11 +724,20 @@ app.get("/device/approve", async (c) => {
     );
   }
   const status = await claimDeviceCode(authService, code, c.req.raw.headers);
-  if (status !== "pending") {
+  // Use only the pending request claimed by this signed-in account.
+  // The browser cannot supply its own app name or permissions.
+  const request = status === "pending" ? (await database.query<{ clientId: string | null; scope: string | null }>(
+    `SELECT "clientId", scope FROM "deviceCode"
+     WHERE "userCode" = $1 AND "userId" = $2 AND status = 'pending' AND "expiresAt" > now()
+     LIMIT 1`,
+    [code, session.user.id],
+  )).rows[0] : undefined;
+  const name = deviceClientName(request?.clientId ?? null);
+  if (!request || !name) {
     return c.html(
       page(
         "Connect a device",
-        `<h1>This device can't be connected</h1><p>${escapeHtml(deviceErrorMessage(status))}</p>`,
+        `<h1>This device can't be connected</h1><p>${escapeHtml(deviceErrorMessage(status === "pending" ? "access_denied" : status))}</p>`,
       ),
     );
   }
@@ -736,10 +745,12 @@ app.get("/device/approve", async (c) => {
     page(
       "Approve device",
       `<h1>Connect this device?</h1>
-       <p>Check that this code matches the one on your device.</p>
+       <p>Only connect if you started signing in to <strong>${escapeHtml(name)}</strong> and see this same code on your device right now.</p>
        <span class="code">${escapeHtml(code)}</span>
        <div class="account"><span class="avatar">${escapeHtml(session.user.email.slice(0, 1).toUpperCase())}</span><span>${escapeHtml(session.user.email)}</span></div>
-       <p>It can use Agent Commons as you, which includes projects, API keys, agents and logs. Connect it only if you started this.</p>
+       <p>Connecting signs the device into your account. It can access your projects, API keys, agents and logs as you.</p>
+       ${request.scope?.trim() ? `<p>Requested permissions</p><p style="overflow-wrap:anywhere"><code>${escapeHtml(request.scope)}</code></p>` : ""}
+       <p>If someone sent you this code or link, choose Deny.</p>
        <div class="row"><button class="secondary" id="deny">Deny</button><button id="approve">Connect</button></div>
        <p id="message"></p>`,
       `
