@@ -231,7 +231,14 @@ export function CanvasViewer({
   useEffect(() => {
     if (lastRevision.current === revision) return;
     lastRevision.current = revision;
+    const { focusAfterRefresh } = useCanvasStore.getState();
     void loadBundle().then((next) => {
+      if (!next) return;
+      if (focusAfterRefresh && next.annotations.some(note => note.annotationId === focusAfterRefresh)) {
+        setFocusedNoteId(focusAfterRefresh);
+        // Reloading the media URL here would reset a newly focused playhead.
+        return;
+      }
       const id = next?.project.activeItemId ?? itemId;
       void loadPreview(id);
     });

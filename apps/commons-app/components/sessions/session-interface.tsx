@@ -559,6 +559,10 @@ export default function SessionInterfaceImproved({
         routeName: "Agent setup",
         resource: { setupStep, setupStyle: "guided" },
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      } : openArtifact && mode !== "private-local" ? {
+        activeLibraryItemId: openArtifact.fileId,
+        pageTitle: openArtifact.name,
+        routeName: "Library preview",
       } : uiContext}
       externalPrompt={composerPrompt?.setupOnly && !setupStep ? null : composerPrompt}
       headerSlot={composerHeader}

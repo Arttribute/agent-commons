@@ -24,8 +24,14 @@ export async function startAgentCall({ agentId, sdp, channel, sessionId, project
     // This opt-in belongs to the signed-in app. The API resolves the saved
     // chat and its context before it opens a metered connection.
     const request = { agentId, sdp, channel, chat: sessionId ? { sessionId } : { projectId } };
-    const { data } = await api.calls.start(request, {
-      headers: api.headers, signal: AbortSignal.timeout(20000),
+    const options = { headers: api.headers, signal: AbortSignal.timeout(20000) };
+    const interactive = { ...request, chat: { ...request.chat, actions: true } };
+    const { data } = await api.calls.start(interactive, options).catch(error => {
+      // During a rolling deployment an old API replica can reject the new
+      // field before opening a call. Never retry a possibly metered offer.
+      if (error instanceof CommonsError && error.status === 400 && error.message.includes("Invalid call offer"))
+        return api.calls.start(request, options);
+      throw error;
     });
     return { ticket: data };
   } catch (error) {
@@ -47,7 +53,7 @@ const savedChat = z.object({
     role: z.enum(["human", "ai"]),
     content: z.string(),
     timestamp: z.string(),
-    metadata: z.object({ source: z.literal("voice"), voiceCallId: z.string().uuid() }),
+    metadata: z.object({ source: z.literal("voice"), voiceCallId: z.string().uuid() }).passthrough(),
   })).min(1),
 }).nullable();
 

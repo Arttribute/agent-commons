@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const ownedBody = {
     ...body,
+    uiContext: { ...body.uiContext, chatActions: true },
     initiator: user.userId,
     initiatorId: user.userId,
     workspaceId: user.workspaceId,

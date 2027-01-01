@@ -62,7 +62,8 @@ type CanvasState = {
 
   /** Bumped when an agent may have changed the artifact. */
   revision: number;
-  bumpRevision: () => void;
+  focusAfterRefresh?: string;
+  bumpRevision: (focusAfterRefresh?: string) => void;
 };
 
 export const useCanvasStore = create<CanvasState>((set) => ({
@@ -109,5 +110,5 @@ export const useCanvasStore = create<CanvasState>((set) => ({
   setDockInset: (dockInset) => set({ dockInset }),
 
   revision: 0,
-  bumpRevision: () => set((state) => ({ revision: state.revision + 1 })),
+  bumpRevision: (focusAfterRefresh) => set((state) => ({ revision: state.revision + 1, focusAfterRefresh })),
 }));
