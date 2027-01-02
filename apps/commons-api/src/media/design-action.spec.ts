@@ -584,6 +584,35 @@ test('engineering studies compute without writing, and attach only when saving',
     parseDesign((files.createTextFile.mock.calls as any)[0][0].content),
   ).toMatchObject({ kind: 'model', study: { kind: 'aero' } });
 });
+test.each([
+  ['rc-bench', 5, 4],
+  ['pi-camera', 4, 6],
+  ['serial-servo', 5, 4],
+  ['ember', 5, 4],
+] as const)(
+  'chat creates %s with the catalog terminals and cables',
+  async (template, devices, links) => {
+    const { action, files } = stub();
+    const name = 'Test ' + template;
+    expect(designTool.function.parameters.properties.template.enum).toContain(
+      template,
+    );
+    await action({ action: 'create', template, name });
+    const model = parseDesign(
+      (files.createTextFile.mock.calls as any)[0][0].content,
+    );
+    if (model.kind !== 'model') throw Error('Expected editable hardware');
+    expect(model.name).toBe(name);
+    expect(model.items.filter((p) => p.device)).toHaveLength(devices);
+    expect(model.links).toHaveLength(links);
+    if (template === 'ember') {
+      expect(
+        model.items.some((p) => p.hinge?.id === 2 && p.hinge?.limit === 22),
+      ).toBe(true);
+      expect(model.items.some((p) => p.motion?.drive)).toBe(true);
+    }
+  },
+);
 test('controller bench saves editable ports, supply ratings and channel mapping', async () => {
   const { action, files } = stub();
   await action({ action: 'create', template: 'servo-bench' });

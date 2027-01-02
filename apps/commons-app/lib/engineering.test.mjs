@@ -392,7 +392,10 @@ test("Walking reads real link lengths, limits and sole geometry. Alterations can
 });
 
 import { flightWiring, resolveParts, traceElectronics } from "./electronics.ts";
-import { makeServoBench } from "../../commons-api/src/media/electronic-parts.ts";
+import {
+  makeServoBench,
+  radioBench,
+} from "../../commons-api/src/media/electronic-parts.ts";
 
 test("aircraft propulsion and surfaces actually depend on the cable graph", () => {
   const m = makeKestrel(),
@@ -640,10 +643,25 @@ test("serial bus requires a single live host and distinct addresses, validates a
   assert.equal(traceElectronics(chain).active.size, 6);
   assert.equal(traceElectronics(wireModel(chain, lead, true)).active.size, 4);
 });
-import { rcChassis } from "./rc-chassis.ts";
+import { rcChassis } from "../../commons-api/src/media/rc-chassis.ts";
+test("Vento moves from lock to lock as the wheels spin without snagging suspension, tray or endplates", () => {
+  const m = designSchema.parse(makeVento());
+  const sweep = contactSweep(m.items);
+  const turn = (side) =>
+    m.items.map((p) =>
+      p.hinge?.id === 2
+        ? (side * p.hinge.limit * Math.PI) / 180
+        : p.motion?.drive
+          ? side * Math.PI
+          : 0,
+    );
+  assert.equal(sweep([], turn(-1)), undefined);
+  assert.equal(sweep(turn(-1), turn(1)), undefined);
+  assert.equal(sweep(turn(1), turn(-1)), undefined);
+});
 import { driveLimits } from "../../commons-courses/components/code-lab/model-drive.ts";
 test("RC signal loss interlocks the correct channel and steering obeys the hardware stop in manual and assist modes", () => {
-  const m = designSchema.parse(rcChassis());
+  const m = designSchema.parse(rcChassis(radioBench));
   const sweep = contactSweep(m.items);
   for (const s of [1, -1])
     assert.equal(

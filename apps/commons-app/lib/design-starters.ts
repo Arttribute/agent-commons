@@ -120,8 +120,13 @@ export async function starter(start: Start, title?: string): Promise<Design> {
         sketch: boardItems(start),
       });
     case "ember": {
-      const { rcChassis } = await import("./rc-chassis.ts");
-      return parseStarter(rcChassis(name));
+      const { rcChassis } = await import(
+        "../../commons-api/src/media/rc-chassis.ts"
+      );
+      const { radioBench } = await import(
+        "../../commons-api/src/media/electronic-parts.ts"
+      );
+      return parseStarter(rcChassis(radioBench, name));
     }
     case "vento": {
       const { makeVento } = await import(
