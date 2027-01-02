@@ -1,3 +1,4 @@
+import { canRequestInboxSummary } from "./agent-setup";
 import { connectOAuth } from "./connect-oauth";
 import { setupItem, type ToolCatalogItem } from "./tools/catalog";
 import { setupNames, type Setup } from "./tools/connector-setup";
@@ -104,6 +105,8 @@ export async function connectionMessage(id: Setup["catalogId"], agentId: string 
     if (!response.ok) throw new Error();
     const item = setupItem((await response.json()).items, id);
     if (!item || (!item.oauthConnectionId && item.status !== "connected")) throw new Error();
+    if (id === "google:gmail" && item.pendingScopes?.includes("https://www.googleapis.com/auth/gmail.readonly"))
+      return "Google is linked. Reading your inbox is still waiting for Google verification.";
     const scopes = new Set([...(item.grantedScopes ?? []), ...(item.coveredScopes ?? [])]);
     if (id === "google:gmail" && (!scopes.has("https://www.googleapis.com/auth/gmail.readonly") ||
       item.disabledScopes?.includes("https://www.googleapis.com/auth/gmail.readonly")))
@@ -113,6 +116,9 @@ export async function connectionMessage(id: Setup["catalogId"], agentId: string 
     const check = await fetch("/api/agents/" + encodeURIComponent(agentId) + "/tools", { cache: "no-store" });
     if (!check.ok) return connected;
     const assigned: { toolId: string; isEnabled: boolean }[] = (await check.json()).data;
+    if (id === "google:gmail") return canRequestInboxSummary(item, assigned ?? [])
+      ? "Gmail is connected. I’ll ask you to review each search and each message I read."
+      : "Google is linked. Check the search and read actions in Agent approvals before requesting an inbox summary.";
     const active = item.tools.some(tool => assigned?.some(row => row.toolId === tool.toolId && row.isEnabled === true));
     return active ? `${name} is connected. I’m ready to use the actions you’ve enabled.` : connected;
   } catch { return `I couldn’t verify access to ${name} yet. Check the connection here.`; }
