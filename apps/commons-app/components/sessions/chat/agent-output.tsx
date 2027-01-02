@@ -11,6 +11,7 @@ import rehypeRaw from "rehype-raw";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { messageTime } from "@/lib/short-time";
+import { spokenReply } from "@/lib/voice-transcript";
 import { messageText } from "@/lib/message-text";
 import { displayActivity } from "@/lib/artifact-activity";
 import { ChatSources } from "./chat-sources";
@@ -98,6 +99,7 @@ interface AgentCall {
 interface AgentOutputProps {
   content: string;
   metadata?: {
+    voiceCallId?: string;
     activity?: StreamActivity[];
     durationMs?: number;
     toolCalls?: ToolCall[];
@@ -149,7 +151,8 @@ export default function AgentOutput({
   registerDraft,
 }: AgentOutputProps) {
   // Replies may arrive as content blocks; render their text, never crash.
-  const content = messageText(rawContent);
+  const text = messageText(rawContent);
+  const content = metadata?.voiceCallId ? spokenReply(text) : text;
   const checkId = metadata?.activity?.findLast(a => a.stage === "browser_check")?.payload?.checkId ??
     metadata?.toolCalls?.findLast(c => c.name === "testCodeProject")?.result?.checkId;
   const check = useBrowserCheck(agentId, checkId);
