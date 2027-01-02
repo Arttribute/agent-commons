@@ -9,7 +9,7 @@ import {
 } from "./designs.ts";
 import { boardItems } from "./design-starters.ts";
 import { drawio, selectionContext } from "./sketch-design.ts";
-import { designKind, artifactKind, artifactLabel } from "./artifacts.ts";
+import { designKind, artifactKind, artifactLabel, artifactTitle } from "./artifacts.ts";
 import { bounds, dxf, move, strokes, vectorDrawing } from "./drawing.ts";
 import {
   circuitProject,
@@ -27,6 +27,7 @@ test("all library starters open editable in the API and CommonLab formats", asyn
     const d = await starter(k);
     const name = designName(d);
     assert.equal(designKind(name), d.kind);
+    assert.equal(artifactTitle(name), d.name);
     assert.equal(artifactKind({ name, kind: "code" }), d.kind);
     assert.notEqual(
       artifactLabel({ name, mimeType: "application/json" }),
@@ -46,6 +47,8 @@ test("all library starters open editable in the API and CommonLab formats", asyn
     undefined,
   );
   assert.equal(designKind("other.json"), undefined);
+  assert.equal(artifactTitle("release.1.json"), "release.1.json");
+  assert.equal(artifactTitle("release.1.model.json"), "release.1");
 });
 test("controller simulation and exported BOM/netlist preserve wires and resistor isolation", async () => {
   const d = await starter("blink");

@@ -13,7 +13,6 @@ import {
 } from "../../../commons-courses/components/code-lab/sketch-board";
 import { nextId } from "../../../commons-courses/lib/code-lab/sketch";
 import { useCanvasStore } from "@/stores/canvas-store";
-import { insideWorkspace } from "@/lib/commons-screen";
 import type { SketchDesign } from "@/lib/designs";
 import { table } from "@/lib/design-starters";
 import type { SheetReview } from "./design-notes";
@@ -76,41 +75,39 @@ export function SketchEditor({
             Ask your agent about this selection by text or voice.
           </span>
         )}
-        {!insideWorkspace() && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className="ml-auto"
-                disabled={!count}
-                title="Select shapes or strokes to build from them"
-              >
-                <Sparkles size={15} /> Build from selection{" "}
-                <ChevronDown size={13} />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {[
-                "an editable 3D model",
-                "a measured CAD drawing",
-                "a wired circuit and matching controller program",
-                "a working assembly with a model, circuit and controller program",
-                "an editable relationship diagram",
-              ].map((kind, i) => (
-                <DropdownMenuItem key={kind} onSelect={() => build(kind)}>
-                  {
-                    [
-                      "3D model",
-                      "CAD drawing",
-                      "Circuit and program",
-                      "Combined device",
-                      "Entity relationship diagram",
-                    ][i]
-                  }
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="ml-auto"
+              disabled={!count}
+              title="Select shapes or strokes to build from them"
+            >
+              <Sparkles size={15} /> Build from selection{" "}
+              <ChevronDown size={13} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {[
+              "an editable 3D model",
+              "a measured CAD drawing",
+              "a wired circuit and matching controller program",
+              "a working assembly with a model, circuit and controller program",
+              "an editable relationship diagram",
+            ].map((kind, i) => (
+              <DropdownMenuItem key={kind} onSelect={() => build(kind)}>
+                {
+                  [
+                    "3D model",
+                    "CAD drawing",
+                    "Circuit and program",
+                    "Combined device",
+                    "Entity relationship diagram",
+                  ][i]
+                }
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div className="min-h-0 flex-1 relative">
         <SketchBoard

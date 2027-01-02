@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CodeView } from "@/components/code/code-view";
 import { useAppearance } from '@/context/AppearanceContext';
-import { designKind } from "@/lib/artifacts";
+import { designKind, artifactTitle } from "@/lib/artifacts";
 import { RenderedThumbnail } from "./rendered-thumbnail";
 import { ArtifactIcon } from "./artifact-icon";
 import {
@@ -182,7 +182,7 @@ export function ArtifactSurface({
         <ArtifactIcon artifact={resolved} className="ml-1 h-4 w-4 shrink-0 text-stone-500" strokeWidth={1.75} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-stone-900">
-            {resolved.name || "Artifact"}
+            {artifactTitle(resolved.name || "Artifact")}
           </p>
           <p className="truncate text-xs text-stone-500">
             {[artifactLabel(resolved), resolved.sizeBytes ? prettyBytes(resolved.sizeBytes) : null]

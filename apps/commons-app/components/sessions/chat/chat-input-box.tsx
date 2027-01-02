@@ -1007,6 +1007,18 @@ export default function ChatInputBox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt, initialLaunch]);
 
+  const onPaneDraft = screen?.onDraft;
+  useEffect(() => onPaneDraft?.((text) => {
+    const input = composerInputRef.current;
+    if (!input?.getClientRects().length) return;
+    setInputText((current) => {
+      const content = current.trimEnd();
+      if (!content) return text;
+      return content.endsWith(text) ? content : content + "\n\n" + text;
+    });
+    requestAnimationFrame(() => input.focus({ preventScroll: true }));
+  }), [onPaneDraft, setInputText]);
+
   const externalPromptIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (

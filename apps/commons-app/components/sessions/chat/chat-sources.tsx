@@ -7,6 +7,7 @@ import { ArtifactIcon } from "@/components/artifacts/artifact-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { artifactTitle } from "@/lib/artifacts";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 
@@ -130,7 +131,7 @@ export function ChatSourcesDialog({ agentId, onClose }: { agentId: string; onClo
                           {item.artifacts.map((file, index) =>
                             <span key={index} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                               <ArtifactIcon artifact={file} className="size-3.5 shrink-0" />
-                              <span className="truncate" title={file.name}>{file.name}</span>
+                              <span className="truncate" title={file.name}>{artifactTitle(file.name)}</span>
                             </span>)}
                         </span>
                       ) : <span className="block text-xs text-muted-foreground">No recent artifacts</span>}

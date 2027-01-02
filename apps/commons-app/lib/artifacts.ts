@@ -92,6 +92,11 @@ export function designKind(name?: string) {
   return name?.match(/\.(model|circuit|cad|sketch|firmware)\.json$/i)?.[1]?.toLowerCase();
 }
 
+/** Keep the storage suffix on the file and in downloads, out of design titles. */
+export function artifactTitle(name: string) {
+  return designKind(name) ? name.replace(/\.[a-z]+\.json$/i, "") || name : name;
+}
+
 export function artifactLabel(
   artifact: Pick<ArtifactRef, "name" | "mimeType" | "kind">,
 ) {
