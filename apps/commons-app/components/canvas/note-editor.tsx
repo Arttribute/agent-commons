@@ -13,8 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ChromeButton } from "./canvas-chrome";
-
-const WIDTH = 320;
+import { NOTE_WIDTH } from "@/lib/canvas-outline";
 
 /**
  * A small floating card for writing or editing a note at the place it refers
@@ -66,7 +65,7 @@ export function NoteEditor({
   const onScreen = (point: { x: number; y: number }) => {
     const height = card.current?.offsetHeight ?? 180;
     return {
-      x: Math.max(12, Math.min(point.x, window.innerWidth - WIDTH - 12)),
+      x: Math.max(12, Math.min(point.x, window.innerWidth - NOTE_WIDTH - 12)),
       y: Math.max(12, Math.min(point.y, window.innerHeight - height - 12)),
     };
   };
@@ -97,7 +96,7 @@ export function NoteEditor({
       role="dialog"
       aria-label={existing ? `Note ${number}` : "New note"}
       className="fixed z-50 rounded-2xl border border-stone-200 bg-white shadow-floating"
-      style={{ left: position.x, top: position.y, width: WIDTH }}
+      style={{ left: position.x, top: position.y, width: NOTE_WIDTH, maxWidth: "calc(100vw - 24px)" }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
