@@ -11,7 +11,9 @@ export function assistanceEndpoint(endpoint: "chat-sources" | "screen-receipt") 
     if (!/^[a-zA-Z0-9_-]{1,160}$/.test(agentId)) return new Response(null, { status: 400 });
     const body = request.method === "GET" ? undefined : await request.text();
     if (body && body.length > 40000) return new Response(null, { status: 413 });
-    const result = await fetch(`${base}/v1/agents/${agentId}/${endpoint}`, {
+    const url = new URL(`${base}/v1/agents/${agentId}/${endpoint}`);
+    if (endpoint === "chat-sources" && user.workspaceId) url.searchParams.set("workspaceId", user.workspaceId);
+    const result = await fetch(url, {
       method: request.method, cache: "no-store", body, signal: request.signal,
       headers: { ...await backendAuthHeaders(), "x-initiator": user.userId, "Content-Type": "application/json" },
     });
