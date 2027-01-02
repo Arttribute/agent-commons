@@ -85,13 +85,20 @@ function fit(svg: SVGSVGElement, items: Sketch): View {
   const b = bounds(items);
   const w = svg.clientWidth,
     h = svg.clientHeight;
-  if (!b) return { scale: 1, x: w / 2, y: h / 2 };
+  // The tool strip docks on the left in the narrow container layout.
+  const strip = w <= 620 ? 52 : 0;
+  const center = (w + strip) / 2;
+  if (!b) return { scale: 1, x: center, y: h / 2 };
   const scale = within(
-    Math.min(1.25, Math.max(60, w - 72) / b.w, Math.max(60, h - 160) / b.h),
+    Math.min(
+      1.25,
+      Math.max(60, w - (strip ? strip + 30 : 72)) / b.w,
+      Math.max(60, h - 160) / b.h,
+    ),
   );
   return {
     scale,
-    x: w / 2 - (b.x + b.w / 2) * scale,
+    x: center - (b.x + b.w / 2) * scale,
     y: h / 2 - (b.y + b.h / 2) * scale,
   };
 }

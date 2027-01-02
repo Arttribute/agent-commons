@@ -289,6 +289,7 @@ export function Circuit({
   toggleFocus,
   controls,
   review,
+  toolbar,
   mode,
   setMode,
   frozen,
@@ -306,6 +307,7 @@ export function Circuit({
   add: (k: Kind, p?: Point, definition?: PartDefinition) => void;
   focus: boolean;
   controls: React.Ref<ModelControls>;
+  toolbar?: React.ReactNode;
   review?: (
     target: {
       svg: SVGSVGElement;
@@ -701,39 +703,57 @@ export function Circuit({
       <svg aria-hidden width={0} height={0} className="absolute">
         <HardwareDefs />
       </svg>
-      <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 p-2">
-        {(review
-          ? ["Circuit", "Schematic", "Parts list"]
-          : ["Circuit", "3D", "Schematic", "Parts list"]
-        ).map((m) => (
-          <button
-            key={m}
-            aria-pressed={m === mode}
-            className={
-              "rounded-md px-2 py-1.5 font-medium " +
-              (m === mode
-                ? "bg-stone-900 text-white"
-                : "text-stone-600 hover:bg-stone-100")
-            }
-            onClick={() => {
+      {toolbar ? (
+        <div className="design-bar border-b border-stone-200">
+          <select
+            aria-label="Circuit view"
+            value={mode}
+            onChange={(event) => {
               deselect();
-              setMode(m);
+              setMode(event.target.value);
             }}
           >
-            {m}
-          </button>
-        ))}
-        {!review && (
-          <button
-            title={focus ? "Restore panels" : "Expand canvas"}
-            aria-label={focus ? "Restore panels" : "Expand canvas"}
-            className="lab-tool ml-auto hidden lg:block"
-            onClick={toggleFocus}
-          >
-            {focus ? <Minimize size={15} /> : <Maximize size={15} />}
-          </button>
-        )}
-      </div>
+            <option>Circuit</option>
+            <option>Schematic</option>
+            <option>Parts list</option>
+          </select>
+          {toolbar}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 p-2">
+          {(review
+            ? ["Circuit", "Schematic", "Parts list"]
+            : ["Circuit", "3D", "Schematic", "Parts list"]
+          ).map((m) => (
+            <button
+              key={m}
+              aria-pressed={m === mode}
+              className={
+                "rounded-md px-2 py-1.5 font-medium " +
+                (m === mode
+                  ? "bg-stone-900 text-white"
+                  : "text-stone-600 hover:bg-stone-100")
+              }
+              onClick={() => {
+                deselect();
+                setMode(m);
+              }}
+            >
+              {m}
+            </button>
+          ))}
+          {!review && (
+            <button
+              title={focus ? "Restore panels" : "Expand canvas"}
+              aria-label={focus ? "Restore panels" : "Expand canvas"}
+              className="lab-tool ml-auto hidden lg:block"
+              onClick={toggleFocus}
+            >
+              {focus ? <Minimize size={15} /> : <Maximize size={15} />}
+            </button>
+          )}
+        </div>
+      )}
       {mode === "3D" ? (
         <ModelStudio
           controls={controls}

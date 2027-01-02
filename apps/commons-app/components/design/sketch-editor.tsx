@@ -71,11 +71,11 @@ export function SketchEditor({
           <Table2 size={15} /> Table
         </button>
         {count > 0 && <span className="text-stone-600">{count} selected</span>}
-        <span className="design-wide truncate text-stone-500">
-          {count
-            ? "Ask your agent about this selection by text or voice."
-            : "Drag to select an idea. Double-click a shape to edit its label."}
-        </span>
+        {count > 0 && (
+          <span className="design-wide truncate text-stone-500">
+            Ask your agent about this selection by text or voice.
+          </span>
+        )}
         {!insideWorkspace() && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

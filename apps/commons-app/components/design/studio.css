@@ -100,6 +100,10 @@
     gap: 3px;
     padding: 4px;
   }
+  .design-studio .design-bar select {
+    max-width: 30%;
+    padding-inline: 3px;
+  }
   .design-studio .design-bar button {
     padding: 5px;
   }
