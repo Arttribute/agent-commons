@@ -161,6 +161,16 @@ export function canUseAction(item: ToolCatalogItem, tool: Tool) {
   return Boolean(tool.apiSpec?.oauthScopes?.length && tool.apiSpec.oauthScopes.every((scope) => granted.has(scope)));
 }
 
+/** Both actions are needed for an inbox summary, even on a linked account. */
+export function canRequestInboxSummary(
+  item: ToolCatalogItem,
+  assigned: ReadonlyArray<{ toolId: string; isEnabled: boolean }>,
+) {
+  return item.id === "google:gmail" && ["google_gmail_search_messages", "google_gmail_get_message"].every(name =>
+    item.tools?.some(tool => tool.name === name && canUseAction(item, tool) &&
+      assigned.some(row => row.toolId === tool.toolId && row.isEnabled === true)));
+}
+
 export type Cadence = "once" | "daily" | "weekdays" | "weekly";
 
 /** The cloud scheduler interprets cron in UTC. Shift weekdays along with

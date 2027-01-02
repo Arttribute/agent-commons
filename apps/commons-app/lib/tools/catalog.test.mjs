@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildToolCatalog, setupItem } from "./catalog.ts";
-import { canUseAction } from "../agent-setup.ts";
+import { canRequestInboxSummary, canUseAction } from "../agent-setup.ts";
 
 const google = "https://www.googleapis.com/auth/";
 const connection = (scope, connectionId = "first") => ({
@@ -21,6 +21,19 @@ test("a send-only account cannot read messages or grant access to other Google p
   assert.equal(canUseAction(gmail, { name: "google_gmail_search_messages" }), false);
   assert.equal(canUseAction(gmail, { name: "google_gmail_send_message" }), true);
   assert.equal(items.find((item) => item.id === "google:drive").status, "available");
+});
+
+test("returning to chat requires both enabled inbox actions before offering summaries", () => {
+  const gmail = catalog(connection("gmail.readonly")).find(item => item.id === "google:gmail");
+  const names = ["google_gmail_search_messages", "google_gmail_get_message", "google_gmail_send_message"];
+  gmail.tools = names.map(name => ({ toolId: name, name }));
+  const assignments = names.map(toolId => ({ toolId, isEnabled: true }));
+  assert.equal(canRequestInboxSummary(gmail, assignments), true);
+  assert.equal(canRequestInboxSummary(gmail, assignments.slice(1)), false);
+  assignments[1].isEnabled = false;
+  assert.equal(canRequestInboxSummary(gmail, assignments), false);
+  assignments[1].isEnabled = true;
+  assert.equal(canRequestInboxSummary({ ...gmail, pendingScopes: [google + "gmail.readonly"] }, assignments), false);
 });
 
 test("permissions follow one account and exclude revoked access", () => {

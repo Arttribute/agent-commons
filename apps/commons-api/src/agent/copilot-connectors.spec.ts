@@ -28,7 +28,40 @@ describe('Copilot connector setup cards', () => {
       process.env.APP_ORIGIN = 'https://www.agentcommons.io';
       await expect(prepareConnectorSetup(db as any, 'owner', 'gmail')).resolves.toMatchObject({
         pendingPermissions: [scope], accountLinked: true,
+        gmailAccess: expect.objectContaining({ read: 'awaiting Google verification' }),
       });
+    } finally {
+      if (old === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = old;
+    }
+  });
+  it('checks Gmail account, assignment and per-action review without exposing account details', async () => {
+    const old = process.env.APP_ORIGIN;
+    const read = 'https://www.googleapis.com/auth/gmail.readonly';
+    const send = 'https://www.googleapis.com/auth/gmail.send';
+    const db = fixture();
+    const execute = jest.fn().mockResolvedValue([{ scope: send }]);
+    const findMany = jest.fn().mockResolvedValue([{
+      isEnabled: true, approvalMode: 'request',
+      tool: { ownerType: 'platform', visibility: 'platform', name: 'google_gmail_search_messages',
+        apiSpec: { oauthProviderKey: 'google_workspace', authType: 'oauth2', oauthScopes: [read] } },
+    }]);
+    const request = () => prepareConnectorSetup({ execute, query: {
+      ...db.query, agentTool: { findMany },
+    } } as any, 'owner', 'gmail', id);
+    try {
+      process.env.APP_ORIGIN = 'https://staging.agentcommons.io';
+      db.query.oauthConnection.findFirst.mockResolvedValue({ scopes: ['https://mail.google.com/'], email: 'address@example.org' });
+      const result = await request();
+      expect(result.gmailAccess).toEqual({
+        search: 'requires private approval for each request',
+        read: 'not enabled for this agent', send: 'turned off in Account access',
+      });
+      expect(JSON.stringify(result)).not.toMatch(/address@example|mail\.google\.com/);
+      db.query.oauthConnection.findFirst.mockResolvedValue({ scopes: [send] });
+      expect((await request()).gmailAccess?.read).toBe('Google permission required');
+      db.query.oauthConnection.findFirst.mockResolvedValue(undefined);
+      expect((await request()).gmailAccess?.read).toBe('connect Google first');
     } finally {
       if (old === undefined) delete process.env.APP_ORIGIN;
       else process.env.APP_ORIGIN = old;
