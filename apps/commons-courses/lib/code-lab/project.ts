@@ -102,6 +102,11 @@ export const parts = {
     ports: ["TRIG", "ECHO"],
     help: "Pulse TRIG, then measure ECHO. The round trip takes about 58 µs per cm.",
   },
+  supply: {
+    name: "5 V supply",
+    ports: [],
+    help: "Separate regulated power for servos. Join grounds. Keep positive rails isolated.",
+  },
   servo: {
     name: "Servo",
     ports: ["SIGNAL"],
@@ -123,7 +128,9 @@ const component = z
       "buzzer",
       "sonar",
       "servo",
+      "supply",
     ]),
+    servoProfile: z.literal("fs90").optional(),
     x: z.number().min(0).max(1).optional(),
     y: z.number().min(0).max(1).optional(),
     rotation: z
@@ -247,6 +254,7 @@ export const terminals = {
   buzzer: ["+", "-"],
   sonar: ["VCC", "TRIG", "ECHO", "GND"],
   servo: ["GND", "VCC", "SIG"],
+  supply: ["VCC", "GND"],
 } as const;
 export function terminalIds(c: Component): readonly string[] {
   return c.definition?.terminals.map((t) => t.id) ?? terminals[c.kind];

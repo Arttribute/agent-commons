@@ -7,6 +7,7 @@ export const starts = {
   model: ["3D model", "Build on a workplane"],
   rover: ["Rover assembly", "Explore a 14-part model"],
   circuit: ["Circuit", "Arduino Uno or Pico"],
+  striker: ["Striker robot", "Four servos, range, gripper and build plans"],
   blink: ["Working LED", "Wiring, program and 3D preview"],
   cad: ["CAD drawing", "Draft in millimetres"],
   plate: ["Mounting plate", "Measured drawing with four holes"],
@@ -111,9 +112,8 @@ export async function starter(start: Start, title?: string): Promise<Design> {
       });
     case "model":
     case "rover": {
-      const { template } = await import(
-        "../../commons-courses/lib/code-lab/model.ts"
-      );
+      const { template } =
+        await import("../../commons-courses/lib/code-lab/model.ts");
       return designSchema.parse({
         kind: "model",
         ...template(start === "rover" ? "rover" : "blank"),
@@ -180,6 +180,11 @@ export async function starter(start: Start, title?: string): Promise<Design> {
         components: [],
         wires: [],
       });
+    case "striker": {
+      const { makeStriker } =
+        await import("../../commons-api/src/media/striker.ts");
+      return designSchema.parse(makeStriker(name));
+    }
     case "blink":
       return designSchema.parse({
         kind: "circuit",

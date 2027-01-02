@@ -21,12 +21,20 @@ const hz = 16_000_000;
 let components: Component[] = [];
 let paused = false;
 let started = false;
+const received: number[] = [];
 
 self.onmessage = async ({
   data,
 }: {
-  data: { project?: Project; components?: Component[]; paused?: boolean };
+  data: {
+    serial?: number;
+    project?: Project;
+    components?: Component[];
+    paused?: boolean;
+  };
 }) => {
+  if (data.serial !== undefined && received.length < 32)
+    received.push(data.serial);
   if (data.components) components = data.components;
   if (data.paused !== undefined) paused = data.paused;
   if (!data.project || started) return;
@@ -123,14 +131,20 @@ function simulate(cpu: CPU) {
         if (part.kind === "button" && n != null) input(n, Boolean(part.value));
         if (part.kind === "dial") adc.channelValues[n - 14] = part.value / 20;
       }
+      if (received.length && serial.writeByte(received[0])) received.shift();
       const end = cpu.cycles + hz / 30;
       while (cpu.cycles < end) {
         avrInstruction(cpu);
         cpu.tick();
       }
       const t = cpu.cycles;
-      const values = components.map(({ kind, pins }) => {
-        if (kind === "resistor" || kind === "breadboard" || kind === "button")
+      const values = components.map(({ kind, pins, servoProfile }) => {
+        if (
+          kind === "supply" ||
+          kind === "resistor" ||
+          kind === "breadboard" ||
+          kind === "button"
+        )
           return 0;
         function duty(n: number) {
           if (n === 30) return 100;
@@ -144,6 +158,14 @@ function simulate(cpu: CPU) {
         const s = signals[pins[0]!];
         const reference = pins[1] ?? 31;
         if (kind === "buzzer" && (!s || pins[0] === reference)) return 0;
+        if (kind === "servo" && servoProfile === "fs90") {
+          // FS90 is centred at 1500 us, 10 us per degree. A detached
+          // output has no pose measurement. Return to the design datum.
+          if (!s?.width || t - s.rise > hz / 12) return 90;
+          return Math.round(
+            Math.max(30, Math.min(150, 90 + (s.width / 16 - 1500) / 10)),
+          );
+        }
         if (kind === "servo")
           return Math.round(
             Math.max(0, Math.min(180, ((s.width / 16 - 544) * 180) / 1856)),

@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import { makeStriker } from './striker';
 import { z } from 'zod';
 import type { FilesService } from '~/files';
 import type { CanvasService } from './canvas.service';
@@ -56,15 +57,25 @@ export const designTool = {
           description:
             'Highlight or inspect inside the 3D assembly in a circuit.',
         },
+        template: {
+          type: 'string',
+          enum: ['striker'],
+          description:
+            'For create ONLY with a name and no design argument. Tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
+        },
+        name: {
+          type: 'string',
+          description: 'New template title (1–50 characters).',
+        },
         design: {
           type: 'string',
           description: [
             'Complete JSON string {kind,name,...}. No markdown.',
             'sketch: sketch:[{id,kind,x,y,w,h,text?,fill?,stroke?,from?,to?,points?}]. Board px Y down, positive sizes, unique id s1 etc. Kinds box diamond ellipse text note pen line arrow. Connectors use from/to ids and can have text labels. Pen points are relative [dx,dy]. For ERDs use box with text "@table Name" then a newline per column e.g. PK id and FK user_id and arrows with cardinality. Use multiple colors and ample spacing.',
             'firmware: board uno or pico, code string (Arduino C++ .ino for Uno, MicroPython .py for Pico). Circuit designs may include code too. When asked for a complete device, create separate firmware and circuit and model artifacts and assemble. Never claim tested hardware.',
-            'model: items:[{name,shape,color:"#RRGGBB",position:[x,y,z],size:[w,h,d],rotation:[x,y,z],parent?}]. Y up, centers, degrees. Each size 0.01..500, position +/-500. Optional parent is one-based and coordinates then relative. Shapes box, round (rounded box), ball (sphere), dome (flat bottom, curved top), cylinder, cone, tube, ring, tag (key tag), lens (light sphere), extrusion. For custom flat parts use extrusion plus outline:[[x,z],...] of 3 to 64 corners in perimeter order, no crossings or repeated last point. The outline is fitted to width and depth and extruded vertically to height. Use head, arm, wheel and leg only for robot assemblies. Use an accurate shape and keep names current after edits. Optional bevel, metal 0..1. Max 200. Optional motion:{signal:"led"|"motor"|"servo"|"dial"|"button"|"sonar"|"buzzer",channel:0,effect:"spin"|"glow"|"slide"|"swing",axis:"x"|"y"|"z",reverse:false}. Channel is the zero-based occurrence of the same signal.',
+            'model: items:[{name,shape,color:"#RRGGBB",position:[x,y,z],size:[w,h,d],rotation:[x,y,z],parent?}]. Y up, centers, degrees. Each size 0.01..500, position +/-500. Optional parent is one-based and coordinates then relative. Shapes box, round (rounded box), ball (sphere), dome (flat bottom, curved top), cylinder, cone, tube, ring, tag (key tag), lens (light sphere), extrusion. For custom flat parts use extrusion plus outline:[[x,z],...] of 3 to 64 corners in perimeter order, no crossings or repeated last point. The outline is fitted to width and depth and extruded vertically to height. Use head, arm, wheel and leg only for robot assemblies. For moving hinges use pivot:[x,y,z] relative to part center and motion.neutral:0.5 for servo center. Optional layer cover/frame/equipment/fixture. Model contacts:[{id:"0.SIG",offset:[x,y,z]}] bind each actual terminal once to a point on a part for live 3D wiring. Use an accurate shape and keep names current after edits. Optional bevel, metal 0..1. Max 200. Optional motion:{signal:"led"|"motor"|"servo"|"dial"|"button"|"sonar"|"buzzer",channel:0,effect:"spin"|"glow"|"slide"|"swing",axis:"x"|"y"|"z",reverse:false}. Channel is the zero-based occurrence of the same signal.',
             'cad: entities:[{type,x,y,layer?,color?,...}]. XY, Y up. line and dimension end at x2,y2 (dimension offset optional). rect lower-left width,height. circle radius. arc radius,start,end degrees CCW. text text,height. polyline points:[[x,y],...],closed (omit x,y).',
-            'circuit: board uno or pico, components:[{kind,x?,y?,ohms?}], wires:[{from,to,color?}]. Normalized positions x 0.48..0.88, y 0.15..0.85. Resistors use ohms. Board D0-D13 A0-A5 5V or Pico GP0-GP22 GP26-GP28, both 3V3 GND. Wire from board or component terminal to another, e.g. D13 to 0.1, 0.2 to 1.A, 1.K to GND. Parts and terminals: resistor 1 2, led A K, button 1A 1B 2A 2B, dial VCC WIPER GND, servo VCC SIG GND, buzzer or motor + -, sonar VCC TRIG ECHO GND (Uno), breadboard A1 through J10. Up to 16 components and 64 wires. Virtual layouts only.',
+            'circuit: board uno or pico, components:[{kind,x?,y?,ohms?}], wires:[{from,to,color?}]. Normalized positions x 0.48..0.88, y 0.15..0.85. Resistors use ohms. Board D0-D13 A0-A5 5V or Pico GP0-GP22 GP26-GP28, both 3V3 GND. Wire from board or component terminal to another, e.g. D13 to 0.1, 0.2 to 1.A, 1.K to GND. Parts and terminals: resistor 1 2, led A K, button 1A 1B 2A 2B, dial VCC WIPER GND, servo VCC SIG GND (optional servoProfile fs90), separate regulated 5V supply VCC GND (wire servo power to supply and share ground with board), buzzer or motor + -, sonar VCC TRIG ECHO GND (Uno), breadboard A1 through J10. Up to 16 components and 64 wires. Virtual layouts only.',
           ].join(' '),
         },
         changes: {
@@ -89,6 +100,7 @@ export const designTool = {
         format: {
           type: 'string',
           enum: [
+            'zip',
             'stl',
             'glb',
             'dxf',
@@ -129,6 +141,8 @@ const argsSchema = z
     wire: z.number().int().min(0).max(63).optional(),
     summary: z.string().trim().max(500).optional(),
     format: z.string().toLowerCase().max(8).optional(),
+    template: z.literal('striker').optional(),
+    name: z.string().trim().min(1).max(50).optional(),
     design: z.unknown().optional(),
     changes: z.unknown().optional(),
   })
@@ -233,7 +247,12 @@ export async function designAction(
   const { action, fileId, index, wire, format, summary, changes, design } =
     parsed.data;
   const { files, canvas, principal } = run;
-  const { modelId, firmwareId, assembly } = parsed.data;
+  const { modelId, firmwareId, assembly, template, name } = parsed.data;
+  if (
+    (template && (action !== 'create' || design !== undefined)) ||
+    (name && !template)
+  )
+    fail('Use a named template only for create, without a design.');
   if (action !== 'assemble' && (modelId || firmwareId))
     fail('Use assemble to link existing assets.');
   if (action === 'assemble' && ((!modelId && !firmwareId) || design || changes))
@@ -303,7 +322,7 @@ export async function designAction(
       : write
         ? previous && changes !== undefined
           ? patchDesign(previous, changes)
-          : parseDesign(design)
+          : parseDesign(template ? makeStriker(name) : design)
         : previous!;
   if (previous && previous.kind !== current.kind)
     fail('Create a new design to change disciplines.');
@@ -336,6 +355,23 @@ export async function designAction(
     designKind: current.kind,
     formats: allowed,
     count: items.length,
+    ...(current.kind === 'circuit' &&
+      current.model && {
+        assemblyParts: current.model.items.map((p, index) => [
+          index,
+          p.name,
+          p.parent,
+          p.motion?.channel,
+          p.contacts?.map((c) => c.id),
+        ]),
+        assemblyGuide:
+          '[index,name,one-based parent,signal channel,terminals]. Inspect individual parts with assembly:true and index. Use Inside to see electronics in 3D.',
+        ...(current.kit && {
+          kit: current.kit,
+          capabilities:
+            'Reference prototype only. Simulate with Run simulation, Arm, Target, Grip, Lift, Lower, Release, Kick, Wave and Disarm. Target simulates a visual fix. Range detects changes. Host USB camera and PC program in ZIP. No physical validation or autonomous control. Edited models need new measurements.',
+        }),
+      }),
   };
   if (action === 'inspect')
     return {

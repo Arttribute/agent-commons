@@ -171,7 +171,7 @@ export function removeObject(model: Model3D, index: number): Model3D {
 export function copyObject(model: Model3D, index: number): Model3D {
   const branch = [...descendants(model, index)];
   const copies = branch.map((i) => {
-    const p = model.items[i];
+    const { contacts: _terminals, ...p } = model.items[i];
     if (i !== index)
       return {
         ...p,
@@ -196,6 +196,11 @@ export function editObject(
 ): Model3D {
   const previous = model.items[index];
   const next = { ...previous, ...patch };
+  if (patch.size && previous.contacts && !patch.contacts)
+    next.contacts = previous.contacts.map((c) => ({
+      ...c,
+      offset: vector((j) => (c.offset[j] * next.size[j]) / previous.size[j]),
+    }));
   if (patch.size && previous.pivot && !patch.pivot)
     next.pivot = vector(
       (j) => (previous.pivot![j] * next.size[j]) / previous.size[j],

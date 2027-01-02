@@ -173,9 +173,15 @@ export function withWiring(p: Project): CircuitProject {
         connect(end("1A"), v);
         connect(end("2A"), pin(), "blue");
         break;
+      case "supply":
+        connect(end("GND"), "GND");
+        break;
       case "servo":
         connect(end("SIG"), pin(), "orange");
-        connect(end("VCC"), v);
+        {
+          const auxiliary = p.components.findIndex((c) => c.kind === "supply");
+          connect(end("VCC"), auxiliary >= 0 ? auxiliary + ".VCC" : v);
+        }
         connect(end("GND"), "GND");
         break;
       default:
@@ -260,6 +266,9 @@ function network(p: CircuitProject) {
   signals.set("5V", 30);
   signals.set("3V3", 30);
   signals.set("GND", 31);
+  p.components.forEach(({ kind }, i) => {
+    if (kind === "supply") signals.set(i + ".VCC", 30);
+  });
   let issue = "";
   for (const group of new Set(links.values())) {
     const drives = [...group].filter((n) => signals.has(n));
@@ -340,6 +349,11 @@ export function resolveCircuit(p: CircuitProject) {
     };
     const part = { ...c };
     switch (c.kind) {
+      case "supply":
+        if (n("GND") !== 31)
+          fault("Connect the external supply ground to board ground.");
+        part.pins = [];
+        break;
       case "breadboard":
       case "resistor":
         part.pins = [];

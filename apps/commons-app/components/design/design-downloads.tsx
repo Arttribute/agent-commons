@@ -54,7 +54,7 @@ export function DesignDownloads({
           typeof fileId !== "string" ||
           !/^[a-f0-9-]{36}$/i.test(fileId) ||
           typeof exportFormat !== "string" ||
-          !/^(stl|glb|json|svg|dxf|net|csv|drawio|png|ino|py)$/.test(
+          !/^(zip|stl|glb|json|svg|dxf|net|csv|drawio|png|ino|py)$/.test(
             exportFormat,
           )
         )

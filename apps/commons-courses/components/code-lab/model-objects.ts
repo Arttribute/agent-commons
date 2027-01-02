@@ -57,7 +57,14 @@ export function makeObject(part: ModelItem) {
     metal = 0.08,
   ) {
     return mesh(
-      r ? new RoundedBoxGeometry(...size, 2, r) : new T.BoxGeometry(...size),
+      // A radius of exactly half a thin edge collapses coplanar faces in STL.
+      r
+        ? new RoundedBoxGeometry(
+            ...size,
+            2,
+            Math.min(r, Math.min(...size) * 0.48),
+          )
+        : new T.BoxGeometry(...size),
       tint,
       pos,
       metal,

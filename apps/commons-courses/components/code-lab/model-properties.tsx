@@ -67,6 +67,7 @@ function Measure({
 
 export function Properties({
   part,
+  mount,
   assembly,
   project,
   values,
@@ -79,6 +80,7 @@ export function Properties({
   tool,
 }: {
   part: ModelItem;
+  mount?: { offset?: ModelItem["position"] };
   assembly: React.ReactNode;
   project: Project;
   values: number[];
@@ -151,7 +153,17 @@ export function Properties({
         ))}
       </div>
       {tab === "Assembly" ? (
-        assembly
+        <>
+          {mount && (
+            <Mount
+              part={part}
+              offset={mount.offset}
+              edit={edit}
+              project={project}
+            />
+          )}
+          {assembly}
+        </>
       ) : tab === "Shape" ? (
         <div className="model-fields">
           <div className="space-y-3">
@@ -475,5 +487,101 @@ export function Properties({
         </div>
       )}
     </aside>
+  );
+}
+
+function Mount({
+  part,
+  project,
+  offset,
+  edit,
+}: {
+  part: ModelItem;
+  project: Project;
+  offset?: ModelItem["position"];
+  edit: (patch: Partial<ModelItem>) => void;
+}) {
+  const contacts = part.contacts ?? [];
+  const used = new Set(
+    project.model?.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []),
+  );
+  const free = [
+    ...new Set(project.wires?.flatMap((w) => [w.from, w.to])),
+  ].filter((id) => !used.has(id));
+  return (
+    <div className="space-y-2 mb-3 border-b pb-3">
+      <label className="block font-medium">
+        Layer
+        <select
+          aria-label="Part layer"
+          className="model-field"
+          value={part.layer ?? "frame"}
+          onChange={(e) =>
+            edit({ layer: e.target.value as ModelItem["layer"] })
+          }
+        >
+          <option value="frame">Frame</option>
+          <option value="cover">Removable cover</option>
+          <option value="equipment">Electronics</option>
+          <option value="fixture">Fixture</option>
+        </select>
+      </label>
+      {!!project.wires?.length && (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            Wiring points ({contacts.length})
+          </summary>
+          {contacts.map(({ id, offset: v }) => (
+            <div key={id} className="flex items-center gap-1 text-[11px]">
+              <span>
+                {id} · {v.join(", ")}
+              </span>
+              <button
+                aria-label={"Unmap " + id}
+                className="ml-auto p-1"
+                onClick={() =>
+                  edit({ contacts: contacts.filter((t) => t.id !== id) })
+                }
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+          {free.length && contacts.length < 40 ? (
+            <>
+              <p className="py-2">
+                Pick a point on the part, then assign a wire end.{" "}
+                {offset
+                  ? offset.join(", ") + " mm"
+                  : "Uses the centre until you pick."}
+              </p>
+              <select
+                className="model-field"
+                aria-label="Map wire end"
+                value=""
+                onChange={(e) =>
+                  edit({
+                    contacts: [
+                      ...contacts,
+                      { id: e.target.value, offset: offset ?? [0, 0, 0] },
+                    ],
+                    layer: part.layer ?? "equipment",
+                  })
+                }
+              >
+                <option value="" disabled>
+                  Choose terminal
+                </option>
+                {free.map((id) => (
+                  <option key={id}>{id}</option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <p className="py-1">Unmap a terminal to move it.</p>
+          )}
+        </details>
+      )}
+    </div>
   );
 }

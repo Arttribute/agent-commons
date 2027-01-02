@@ -170,6 +170,11 @@ export function runProject(
     inputs(components: Component[]) {
       (worker ?? port)?.postMessage({ components });
     },
+    serial(byte: string) {
+      // This port only talks to the isolated AVR worker. No device access.
+      if (!closed && byte.length === 1)
+        worker?.postMessage({ serial: byte.charCodeAt(0) });
+    },
     pause(paused: boolean) {
       worker?.postMessage({ paused });
     },

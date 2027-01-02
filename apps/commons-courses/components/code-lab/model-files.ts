@@ -1,4 +1,6 @@
 import * as T from "three";
+import { harness, shell } from "./model-harness";
+import type { Wire } from "../../lib/code-lab/project";
 import { makeObject, disposeObject } from "./model-objects";
 import type { Model3D } from "../../lib/code-lab/model";
 
@@ -95,6 +97,7 @@ export async function exportModel(model: Model3D, format: "stl" | "glb") {
 export async function assemblyFiles(
   model: Model3D,
   write: (name: string, file: Blob) => void,
+  wires?: Wire[],
 ) {
   const group = new T.Group();
   const parts = model.items.map(makeObject);
@@ -106,6 +109,14 @@ export async function assemblyFiles(
   try {
     write("model/assembly.glb", await modelFile(group, "glb"));
     write("model/assembly-mm.stl", await modelFile(group, "stl"));
+    if (wires?.length && model.items.some((p) => p.contacts?.length)) {
+      group.updateMatrixWorld(true);
+      const leads = harness(model, parts, wires);
+      group.add(leads.group);
+      leads.update(-1);
+      parts.forEach((node) => shell(node, true, false, true));
+      write("model/internal-connections.glb", await modelFile(group, "glb"));
+    }
     for (const [i, node] of parts.entries()) {
       if (node.part.opened) continue;
       const separate = makeObject({

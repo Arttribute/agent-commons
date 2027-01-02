@@ -16,10 +16,10 @@ export function canRender(
 ) {
   return Boolean(
     designKind(artifact.name) ||
-      artifact.kind === "app" ||
-      artifact.source === "code_project" ||
-      artifact.mimeType === "text/html" ||
-      /\.(html?|jsx|tsx)$/i.test(artifact.name || ""),
+    artifact.kind === "app" ||
+    artifact.source === "code_project" ||
+    artifact.mimeType === "text/html" ||
+    /\.(html?|jsx|tsx)$/i.test(artifact.name || ""),
   );
 }
 
@@ -74,11 +74,12 @@ async function render(p: ArtifactPreview): Promise<Frame | undefined> {
     const { readDesign } = await import("@/lib/designs");
     const d = readDesign(p.content);
     if (!d || d.kind === "firmware") return;
-    if (d.kind === "model") {
-      const { modelThumbnail } = await import(
-        "../../../commons-courses/components/code-lab/model-files"
-      );
-      const image = modelThumbnail({ name: d.name, items: d.items });
+    const assembly =
+      d.kind === "model" ? d : d.kind === "circuit" ? d.model : undefined;
+    if (assembly) {
+      const { modelThumbnail } =
+        await import("../../../commons-courses/components/code-lab/model-files");
+      const image = modelThumbnail(assembly);
       return image ? { image } : undefined;
     }
     const { exportBlob } = await import("@/components/design/export");

@@ -9,7 +9,13 @@ import {
 } from "./designs.ts";
 import { boardItems } from "./design-starters.ts";
 import { drawio, selectionContext } from "./sketch-design.ts";
-import { designKind, artifactKind, artifactLabel, artifactTitle, thumbnailViewport } from "./artifacts.ts";
+import {
+  designKind,
+  artifactKind,
+  artifactLabel,
+  artifactTitle,
+  thumbnailViewport,
+} from "./artifacts.ts";
 import { bounds, dxf, move, strokes, vectorDrawing } from "./drawing.ts";
 import {
   circuitProject,
@@ -23,8 +29,13 @@ import { resolveCircuit } from "../../commons-courses/lib/code-lab/wiring.ts";
 import { changedCanvas, createdAnnotation } from "./chat-controls.ts";
 
 test("app thumbnails show the complete frame in wide and compact cards", () => {
-  for (const [w, h] of [[415.328125,192],[272,192],[44,44],[36,36]]) {
-    const fit = thumbnailViewport(w,h);
+  for (const [w, h] of [
+    [415.328125, 192],
+    [272, 192],
+    [44, 44],
+    [36, 36],
+  ]) {
+    const fit = thumbnailViewport(w, h);
     assert.ok(fit.width >= 1099.99 && fit.height >= 659.99);
     assert.ok(Math.abs(fit.width * fit.scale - w) < 0.001);
     assert.ok(Math.abs(fit.height * fit.scale - h) < 0.001);
@@ -133,4 +144,95 @@ test("only confirmed version edits and highlights update the active canvas", () 
     createdAnnotation([{ ...call, result: { annotationId: id } }]),
     id,
   );
+});
+
+test("Striker uses separate servo power and live connections to mounted parts", async () => {
+  const { routes, terminalOwner } =
+    await import("../../commons-courses/components/code-lab/model-harness.ts");
+  const { removePart } =
+    await import("../../commons-courses/lib/code-lab/wiring.ts");
+  const { worldMatrix, copyObject } =
+    await import("../../commons-courses/lib/code-lab/assembly.ts");
+  const d = await starter("striker");
+  const project = circuitProject(d);
+  const links = routes(d.model, d.wires);
+  assert.equal(links.length, 17);
+  const circuit = resolveCircuit(project);
+  assert.equal(circuit.issue, "");
+  assert.deepEqual(
+    circuit.components.map((c) => c.pins),
+    [[3], [5], [6], [9], [10, 11], []],
+  );
+  assert.match(
+    resolveCircuit({
+      ...project,
+      wires: [...project.wires, { from: "5.VCC", to: "5V" }],
+    }).issue,
+    /share/,
+  );
+  assert.match(
+    resolveCircuit({
+      ...project,
+      wires: project.wires.filter((w) => w.to !== "GND"),
+    }).issue,
+    /ground/,
+  );
+  const index = (name) =>
+    d.model.items.findIndex((p) => p.name.startsWith(name));
+  const grip = index("J2");
+  const owner = terminalOwner(d.model, project, grip);
+  assert.equal(owner, index("M2"));
+  const pivot = worldMatrix(d.model, index("M2 · Grip horn")).elements.slice(
+    12,
+    15,
+  );
+  assert.deepEqual(pivot.map(Math.round), [83, 190, 101]);
+  assert.deepEqual(
+    worldMatrix(d.model, index("Pick target"))
+      .elements.slice(12, 15)
+      .map(Math.round),
+    [56, 142, 101],
+  );
+  const clone = copyObject(d.model, owner);
+  assert.equal(
+    clone.items.filter((p) => p.contacts?.some((c) => c.id === "1.SIG")).length,
+    1,
+  );
+  const removed = removePart(project, 0);
+  assert.equal(routes(removed.model, removed.wires).length, 14);
+  assert.equal(removed.model.items[owner].contacts[0].id, "0.SIG");
+  assert.ok(readDesign(JSON.stringify(updateCircuit(d, removed))));
+  assert.ok(
+    designTarget.safeParse({
+      kind: "circuit",
+      assembly: true,
+      camera: {
+        eye: [0, 1, 2],
+        target: [0, 0, 0],
+        span: 260,
+        inside: true,
+        section: 43,
+      },
+    }).success,
+  );
+});
+
+test("Striker build reference records its datum, 1:1 stock and design changes", async () => {
+  const { originalGeometry, schedule, templates } =
+    await import("./striker-plans.ts");
+  const d = await starter("striker", "Another name");
+  assert.equal(originalGeometry(d), true);
+  const { sheets } = templates();
+  for (const sheet of sheets.values()) {
+    assert.ok(readDesign(JSON.stringify(sheet)));
+    assert.match(dxf(sheet), /\$INSUNITS\r\n70\r\n4/);
+  }
+  assert.equal(
+    sheets.get("Wood-6mm").entities.filter((e) => e.layer === "Drill").length,
+    5,
+  );
+  assert.ok(exportFormats(d).includes("zip"));
+  assert.doesNotMatch(schedule(d).wiring, /Unmapped/);
+  d.model.items[2].size[0] += 5;
+  assert.equal(originalGeometry(d), false);
 });
