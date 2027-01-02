@@ -1,3 +1,4 @@
+import { electronicModel } from './electronic-parts';
 import type { ModelDesign } from './design-format';
 type Part = ModelDesign['items'][number];
 type Vec = Part['position'];
@@ -369,7 +370,7 @@ export function makeKestrel(name = 'Kestrel'): ModelDesign {
     });
   }
   radio([303, 25, 245], false);
-  return {
+  return electronicModel({
     kind: 'model',
     name,
     version: 1,
@@ -387,7 +388,7 @@ export function makeKestrel(name = 'Kestrel'): ModelDesign {
       liftSlope: 4.8,
       pitchSpeed: 26,
     },
-  };
+  });
 }
 
 export function makeSwift(name = 'Swift'): ModelDesign {
@@ -512,7 +513,7 @@ export function makeSwift(name = 'Swift'): ModelDesign {
     }
   }
   radio([332, 25, 46], true);
-  return {
+  return electronicModel({
     kind: 'model',
     name,
     version: 1,
@@ -527,5 +528,5 @@ export function makeSwift(name = 'Swift'): ModelDesign {
       energyWh: 17.8,
       drag: 0.95,
     },
-  };
+  });
 }
