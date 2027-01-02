@@ -21,6 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { runProject } from "../../../commons-courses/lib/code-lab/runner";
 import { resolveCircuit } from "../../../commons-courses/lib/code-lab/wiring";
 import { type ModelReview } from "../../../commons-courses/components/code-lab/model-studio";
+import Workshop from "./workshop";
 import ModelStudio from "../../../commons-courses/components/code-lab/model-studio";
 import type { Project } from "../../../commons-courses/lib/code-lab/project";
 
@@ -330,6 +331,21 @@ export function Device({
           frozen={false}
           paused={false}
           review={model}
+          workshop={
+            design.model
+              ? (props) => (
+                  <Workshop
+                    {...props}
+                    design={{
+                      ...props.model,
+                      kind: "model",
+                      version: 1,
+                      links: design.wires,
+                    }}
+                  />
+                )
+              : undefined
+          }
         />
       ) : (
         <div className="m-auto max-w-xs px-4 text-center text-sm text-muted-foreground">

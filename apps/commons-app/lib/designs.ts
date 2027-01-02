@@ -21,6 +21,7 @@ export const formatLabels: Record<string, string> = {
   drawio: "Editable diagram · draw.io",
   stl: "Print mesh · STL",
   glb: "Color model · GLB",
+  "3mf": "Color assembly · 3MF",
   zip: "Robot build pack · ZIP",
   json: "Editable design · JSON",
   net: "KiCad netlist · NET",

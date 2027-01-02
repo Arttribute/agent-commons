@@ -1,0 +1,211 @@
+.bench-panel {
+  --line: rgb(var(--border-stone-200));
+  --quiet: color-mix(in srgb, currentColor 74%, transparent);
+  --soft: color-mix(in srgb, currentColor 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(255px, 28%, 325px);
+  min-height: 0;
+  line-height: 1.5;
+  border-left: 1px solid var(--line);
+  background: var(--design-paper, #fff);
+}
+.bench-panel :is(header, footer, .bench-progress, .bench-actions) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.bench-panel header,
+.bench-panel footer,
+.bench-selection {
+  padding: 8px 12px;
+}
+.bench-panel header {
+  font-size: 14px;
+}
+.bench-panel footer,
+.bench-selection {
+  border-top: 1px solid var(--line);
+}
+.bench-panel button {
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  text-align: left;
+  line-height: 1.4;
+  min-height: 30px;
+  transition: background-color 0.14s;
+}
+.bench-panel button:hover:enabled,
+.bench-panel button[aria-pressed="true"],
+.bench-panel .is-current,
+.bench-panel .bench-results {
+  background: var(--soft);
+}
+.bench-panel :is(.bench-part, article > button) {
+  width: 100%;
+}
+.bench-part i,
+.bench-panel article i {
+  border: 1px solid var(--line);
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+}
+.bench-part span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.bench-part small,
+.bench-progress span,
+.bench-panel summary span {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--quiet);
+  font-weight: 400;
+}
+.bench-panel p {
+  color: var(--quiet);
+  text-wrap: pretty;
+  font-size: 11.5px;
+  margin: 5px 0 10px;
+}
+.bench-panel .bench-status {
+  margin: 6px 14px;
+}
+.bench-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 8px;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.bench-panel label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0;
+}
+.bench-panel input,
+.bench-panel select,
+.bench-panel .bench-search {
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  background: transparent;
+  min-width: 0;
+}
+.bench-panel .bench-search {
+  margin: 0 14px 9px;
+}
+.bench-panel .bench-search:focus-within {
+  outline: 1px solid;
+}
+.bench-panel .bench-search input {
+  border: none;
+  flex: 1;
+  outline: none;
+  padding: 0;
+}
+.bench-actions button {
+  justify-content: center;
+  flex: 1;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.bench-panel details,
+.bench-panel .bench-progress {
+  border-top: 1px solid var(--line);
+  padding: 11px 1px;
+}
+.bench-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.bench-panel summary span {
+  float: right;
+}
+.bench-panel button.bench-primary {
+  justify-content: center;
+  width: 100%;
+  background: var(--design-ink, #202421);
+  color: var(--design-paper, white);
+  min-height: 36px;
+  margin-top: 5px;
+}
+.bench-panel button.bench-primary:hover:enabled {
+  background: var(--design-ink, #202421);
+  opacity: 0.9;
+}
+.bench-panel article {
+  border-radius: 10px;
+  padding: 3px;
+  margin-bottom: 3px;
+}
+.bench-panel article > button[aria-pressed="true"] {
+  background: transparent;
+  font-weight: 600;
+}
+.bench-panel article p {
+  padding: 0 9px;
+}
+.bench-panel article .bench-actions {
+  padding: 0 7px 7px;
+}
+.bench-beam {
+  width: 100%;
+}
+.bench-params input {
+  width: 40%;
+  text-align: right;
+}
+.bench-results {
+  border-radius: 9px;
+  padding: 10px;
+}
+.bench-results div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px;
+}
+@container (max-width:750px) {
+  .bench-panel {
+    flex-basis: 48%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .bench-panel header,
+  .bench-panel footer,
+  .bench-selection {
+    padding: 2px 9px;
+  }
+  .bench-panel .bench-search {
+    position: absolute;
+    left: 90px;
+    right: 38px;
+    height: 27px;
+    margin: 3px;
+  }
+  .bench-panel {
+    position: relative;
+  }
+  .bench-selection p {
+    display: inline;
+    margin: 0 4px;
+  }
+  .bench-panel:has(.bench-selection) footer {
+    display: none;
+  }
+}

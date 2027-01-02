@@ -1,0 +1,152 @@
+.flight-studio {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.flight-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.flight-field {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.flight-field canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+.flight-field canvas:active {
+  cursor: grabbing;
+}
+.flight-head,
+.flight-views {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border: 1px solid #ffffff35;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 20px;
+  background: #192832dc;
+  color: white;
+  box-shadow: 0 2px 10px #16222f24;
+  white-space: nowrap;
+}
+.flight-head {
+  top: 12px;
+  pointer-events: none;
+}
+.flight-views {
+  bottom: 12px;
+  padding: 4px;
+  display: flex;
+  gap: 2px;
+}
+.flight-views button,
+.flight-deck button {
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-weight: 500;
+}
+.flight-views button:hover,
+.flight-views button[aria-pressed="true"] {
+  background: #ffffff2d;
+}
+.flight-deck {
+  width: clamp(270px, 28%, 340px);
+  font-size: 12px;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.flight-deck button,
+.flight-info {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.flight-deck button[aria-pressed="true"] {
+  background: #dc785930;
+}
+.flight-deck .flight-apply {
+  background: var(--design-ink, #202421);
+  color: var(--design-paper, #fff);
+}
+.flight-info {
+  border-radius: 8px;
+  line-height: 18px;
+  padding: 7px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.flight-top,
+.flight-deck label,
+.flight-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.flight-actions button {
+  flex: 1;
+}
+.flight-deck label.flight-axis {
+  display: grid;
+  grid-template-columns: 60px 1fr 56px;
+}
+.flight-axis input {
+  width: 100%;
+  height: 25px;
+  min-width: 0;
+  accent-color: #137d71;
+  cursor: pointer;
+}
+.flight-axis span {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.flight-deck input[type="number"] {
+  border: 1px solid rgb(var(--border-stone-200));
+  border-radius: 6px;
+  padding: 4px;
+  width: 82px;
+}
+.flight-muted,
+.flight-deck small {
+  opacity: 0.78;
+  font-size: 11px;
+}
+@container (max-width:750px) {
+  .flight-body {
+    flex-direction: column;
+  }
+  .flight-deck {
+    width: 100%;
+    height: 42%;
+    padding: 7px 12px;
+    gap: 5px;
+  }
+  .flight-head {
+    font-size: 10.5px;
+    top: 6px;
+    padding: 2px 6px;
+  }
+  .flight-views {
+    bottom: 6px;
+    padding: 2px;
+    font-size: 11px;
+  }
+}

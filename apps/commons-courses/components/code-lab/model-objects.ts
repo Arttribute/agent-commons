@@ -1,3 +1,4 @@
+import { addDetail } from "./model-detail.ts";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { ModelItem, Triple } from "../../lib/code-lab/model.ts";
@@ -81,7 +82,9 @@ export function makeObject(part: ModelItem) {
     return mesh(geo, color);
   }
 
-  if (assemblies.includes(part.shape)) {
+  if (addDetail(part, mesh, block)) {
+    // The component owns its detailed geometry.
+  } else if (assemblies.includes(part.shape)) {
     for (const piece of pieces(part)) {
       const child = makeObject(piece);
       body.add(child.root);

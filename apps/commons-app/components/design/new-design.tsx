@@ -35,7 +35,12 @@ const types = [
     blank: "Blank board",
     examples: ["flow", "erd"],
   },
-  { key: "model", icon: Box, blank: "Empty workplane", examples: ["rover"] },
+  {
+    key: "model",
+    icon: Box,
+    blank: "Empty workplane",
+    examples: ["stride", "kestrel", "swift", "vento", "rover"],
+  },
   {
     key: "circuit",
     icon: CircuitBoard,

@@ -128,3 +128,15 @@
     flex-shrink: 0;
   }
 }
+@container (min-width: 561px) and (max-width: 1080px) {
+  .design-studio .model-toolbar {
+    gap: 1px;
+    padding-inline: 6px;
+  }
+  .design-studio .model-control {
+    padding-inline: 5px;
+  }
+  .design-studio .model-control[aria-label="Export model"] span {
+    display: none;
+  }
+}
