@@ -1,5 +1,5 @@
 import { FlaskConical } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 
 export function IconButton({
   label,

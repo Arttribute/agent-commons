@@ -26,8 +26,8 @@ import {
   SquarePen,
   type LucideIcon,
 } from "lucide-react";
-import { MenuItem, Popover } from "@/components/ui/popover";
-import type { Element as Item, SketchKind } from "@/lib/code-lab/sketch";
+import { MenuItem, Popover } from "../ui/popover";
+import type { Element as Item, SketchKind } from "../../lib/code-lab/sketch";
 
 export type Tool = SketchKind | "select" | "pan" | "erase";
 export type Style = Pick<

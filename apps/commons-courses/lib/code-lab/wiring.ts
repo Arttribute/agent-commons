@@ -255,7 +255,7 @@ function network(p: CircuitProject) {
     }
   });
   const signals = new Map<string, number>(
-    boards[p.board].pins.map((n) => [pinName(p.board, n), n]),
+    boards[p.board].pins.map((n) => [pinName(p.board, n), n] as const),
   );
   signals.set("5V", 30);
   signals.set("3V3", 30);

@@ -37,6 +37,8 @@ function fixture(t) {
 
 for (const [path, expected] of [
   ['apps/commons-courses/app/page.tsx', [false, true, false]],
+  ['apps/commons-courses/components/code-lab/model-studio.tsx', [true, true, false]],
+  ['apps/commons-api/src/media/design-format.ts', [true, false, false]],
   ['apps/commons-app/app/page.tsx', [true, false, false]],
   ['apps/commons-docs/content/api.mdx', [false, false, true]],
   ['apps/commons-api/src/agent.ts', [false, false, false]],

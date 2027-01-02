@@ -31,6 +31,9 @@ import { connectorSetups } from "@/lib/tools/connector-setup";
 import { ConnectorReview, reviewIds } from "./connector-review";
 import { collectResourceApprovals, ResourceApprovalCard } from "@/components/computers/resource-approval-card";
 import type { AgentComputer } from "@/components/computers/computer-types";
+import { DesignDownloads } from "@/components/design/design-downloads";
+import { designKind } from "@/lib/artifacts";
+import { useChatScreen } from "@/components/agents/chat-workspace";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
 import { collectEntityRefs, EntityCard } from "./entity-cards";
 import { collectVideoEmbeds, VideoEmbedCard } from "./link-embeds";
@@ -176,6 +179,7 @@ export default function AgentOutput({
     const access = (call.result as { historyAccess?: { agentId: string; sessionId: string } } | undefined)?.historyAccess;
     return access?.agentId === agentId && (!sessionId || access.sessionId === sessionId);
   });
+  const screen = useChatScreen();
   const controls = chatControls(completed, agentId, sessionId);
   const generatedArtifacts = useMemo(
     () =>
@@ -458,11 +462,14 @@ export default function AgentOutput({
               onRespond={onAppRespond}
             />
           ))}
+          <DesignDownloads calls={completed} />
           {onOpenArtifact && generatedArtifacts.length > 0 && (
             <div className="not-prose mt-3 grid gap-2">
               {generatedArtifacts.map((artifact) => ["image", "video", "audio", "music"].includes(artifactKind(artifact)) ? (
                 <MediaArtifact key={artifact.fileId} artifact={artifact} localConversationId={mode === "private-local" ? metadata?.localConversationId || sessionId || "" : undefined} onOpen={onOpenArtifact} />
-              ) : <ArtifactCard key={artifact.fileId} artifact={artifact} onOpen={onOpenArtifact} />)}
+              ) : <ArtifactCard key={artifact.fileId} artifact={artifact}
+                  onOpen={screen && mode !== "private-local" && designKind(artifact.name)
+                    ? (item) => screen.openDesign(item.fileId) : onOpenArtifact} />)}
             </div>
           )}
           {isStreaming && Boolean(content) && (
@@ -497,7 +504,7 @@ function internalPath(href?: string) {
 function isArtifactCreationTool(name: string) {
   return (
     /^(create.*File|generate(Image|Media)|editMedia|save.*ToLibrary)$/i.test(name) ||
-    name === "publishCodeProject"
+    name === "publishCodeProject" || name === "designArtifact"
   );
 }
 

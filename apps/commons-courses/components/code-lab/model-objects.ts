@@ -1,9 +1,9 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import type { ModelItem, Triple } from "@/lib/code-lab/model";
+import type { ModelItem, Triple } from "../../lib/code-lab/model";
 
-import { assemblies, pivotOf } from "@/lib/code-lab/model";
-import { pieces } from "@/lib/code-lab/assembly";
+import { assemblies, pivotOf } from "../../lib/code-lab/model";
+import { pieces } from "../../lib/code-lab/assembly";
 const quarter = Math.PI / 2;
 
 // All geometry is authored in millimeters. The outer node holds the editable

@@ -88,9 +88,15 @@ const extensions: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
 };
 
+export function designKind(name?: string) {
+  return name?.match(/\.(model|circuit|cad|sketch|firmware)\.json$/i)?.[1]?.toLowerCase();
+}
+
 export function artifactLabel(
   artifact: Pick<ArtifactRef, "name" | "mimeType" | "kind">,
 ) {
+  const design = designKind(artifact.name);
+  if (design) return design === "model" ? "3D" : design.toUpperCase();
   const byMime = artifact.mimeType ? extensions[artifact.mimeType] : undefined;
   if (byMime) return byMime;
   const extension = artifact.name?.split(".").pop();
@@ -103,6 +109,8 @@ export function artifactLabel(
 export function artifactKind(
   artifact: Pick<ArtifactRef, "name" | "mimeType" | "kind">,
 ) {
+  const design = designKind(artifact.name);
+  if (design) return design;
   if (artifact.kind) return artifact.kind;
   const mime = artifact.mimeType || "";
   const name = artifact.name || "";

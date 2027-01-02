@@ -24,15 +24,15 @@ import {
   type Behavior,
   type Pad,
   type PartDefinition,
-} from "@/lib/code-lab/part-definition";
+} from "../../lib/code-lab/part-definition";
 import {
   parts,
   maxParts,
   type Project,
   type Kind,
   type Point,
-} from "@/lib/code-lab/project";
-import { saveDefinition } from "@/lib/code-lab/part-library";
+} from "../../lib/code-lab/project";
+import { saveDefinition } from "../../lib/code-lab/part-library";
 
 const behaviorName = (b: Behavior) =>
   b === "connector" ? "Connector" : parts[b].name;

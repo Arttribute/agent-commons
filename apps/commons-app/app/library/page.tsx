@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 
 
@@ -32,6 +33,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   AppWindow,
+  PenLine,
   Cloud,
   Download,
   FileCode2,
@@ -55,6 +57,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { canRender, RenderedThumbnail } from "@/components/artifacts/rendered-thumbnail";
 import { ArtifactIcon } from "@/components/artifacts/artifact-icon";
 import { useCanvasStore } from "@/stores/canvas-store";
 import { apiErrorMessage } from "@/lib/api-error";
@@ -65,6 +68,8 @@ import {
   isPagedDocument,
   prettyBytes,
 } from "@/lib/artifacts";
+
+const NewDesign = dynamic(() => import("@/components/design/new-design"), { ssr: false });
 
 type LibraryItem = {
   itemId: string;
@@ -120,6 +125,7 @@ export default function LibraryPage() {
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.agentId, a])), [agents]);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [designOpen, setDesignOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -331,6 +337,10 @@ export default function LibraryPage() {
                   }}
                 />
                 <CommonsAppsBar />
+                {!local && designOpen && <NewDesign close={() => setDesignOpen(false)} />}
+                {!local && <Button variant="outline" size="sm" onClick={() => setDesignOpen(true)} aria-label="New design">
+                  <PenLine size={15} /><span className="hidden md:inline">New design</span>
+                </Button>}
                 {!local && userAddress && <SeedanceGenerator key={userAddress} principalId={userAddress} onGenerated={load} />}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -630,6 +640,7 @@ function Artifact({
       <AgentAvatar agentId={item.sourceAgentId} name={agent?.name} src={agent?.avatar} size={26} />
     </span>
   );
+  const livePreview = !local && canRender(item) && <RenderedThumbnail item={{fileId:item.itemId,name:item.name,kind:item.kind,mimeType:item.mimeType}}/>;
   const isVideo = artifactKind(item) === "video" || item.mimeType.startsWith("video/");
   const thumbnailRequest = isVideo && !local && item.canLoadVideoThumbnail
     ? `/api/library-file/${encodeURIComponent(item.itemId)}?variant=video-thumbnail`
@@ -688,7 +699,7 @@ function Artifact({
         >
           {isVideo ? (
             <VideoThumbnail src={videoThumbnail} compact />
-          ) : (
+          ) : livePreview || (
             <ArtifactIcon artifact={item} className="h-4 w-4" />
           )}
         </button>
@@ -720,7 +731,7 @@ function Artifact({
       >
         {isVideo ? (
           <VideoThumbnail src={videoThumbnail} />
-        ) : item.previewUrl ? (
+        ) : livePreview ? livePreview : item.previewUrl ? (
           <img
             src={item.previewUrl}
             alt=""

@@ -3,6 +3,11 @@
 import {
   AppWindow,
   Archive,
+  Box,
+  CircuitBoard,
+  DraftingCompass,
+  PenLine,
+  Cpu,
   File,
   FileAudio,
   FileCode2,
@@ -26,6 +31,7 @@ export function ArtifactIcon({
 }) {
   const kind = artifactKind(artifact);
   const Icon =
+    kind === "sketch" ? PenLine : kind === "firmware" ? Cpu : kind === "model" ? Box : kind === "cad" ? DraftingCompass : kind === "circuit" ? CircuitBoard :
     kind === "app"
       ? AppWindow
       : kind === "image"

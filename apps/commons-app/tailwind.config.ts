@@ -12,6 +12,9 @@ export default {
   content: {
     relative: true,
     files: [
+      "../commons-courses/components/code-lab/*.{ts,tsx}",
+      "../commons-courses/components/ui/popover.tsx",
+      "../commons-courses/components/copilot/copilot-chrome.tsx",
       "./pages/**/*.{js,ts,jsx,tsx,mdx}",
       "./components/**/*.{js,ts,jsx,tsx,mdx}",
       "./app/**/*.{js,ts,jsx,tsx,mdx}",

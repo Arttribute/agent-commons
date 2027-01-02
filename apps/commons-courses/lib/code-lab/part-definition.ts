@@ -103,7 +103,7 @@ export function defaultPads(b: Behavior): Pad[] {
       { id: "OUT2", role: "2", edge: "right", slot: 4 },
     ];
   const roles = behaviorRoles[b];
-  return roles.map((role, i) => ({
+  return roles.map((role, i): Pad => ({
     id: role,
     role,
     edge:

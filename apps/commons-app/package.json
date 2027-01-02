@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/copy-pdfjs.mjs && next dev",
-    "build": "node scripts/copy-pdfjs.mjs && next build",
+    "dev": "node scripts/prepare-browser.mjs && next dev",
+    "build": "node scripts/prepare-browser.mjs && next build",
     "start": "next start",
     "lint": "next lint"
   },

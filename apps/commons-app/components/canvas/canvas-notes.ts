@@ -6,6 +6,7 @@ import { formatCanvasTime } from "@/lib/canvas";
 export type NoteTarget =
   | {
       type: "region" | "point";
+      design?: import("@/lib/designs").DesignTarget;
       /** 1-based page, slide or frame index when the artifact has pages. */
       page?: number;
       pageLabel?: "page" | "slide";
@@ -111,6 +112,7 @@ export function noteLocationLabel(note: CanvasAnnotation) {
   if (target && "page" in target && target.page) {
     parts.push(`${target.pageLabel === "slide" ? "Slide" : "Page"} ${target.page}`);
   }
+  if (target && "design" in target && typeof target.design?.label === "string") parts.push(target.design.label);
   if (target?.type === "cells") parts.push(`${target.sheet} ${target.range}`);
   if (target?.type === "source") {
     parts.push(

@@ -2,13 +2,13 @@ import { modelFile } from "./model-files";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { Component } from "@/lib/code-lab/project";
+import type { Component } from "../../lib/code-lab/project";
 import {
   signalLevel,
   type Model3D,
   type ModelItem,
   type Triple,
-} from "@/lib/code-lab/model";
+} from "../../lib/code-lab/model";
 import { disposeObject, makeObject } from "./model-objects";
 
 export type View = "Home" | "Top" | "Front" | "Right";
@@ -26,6 +26,7 @@ export type SceneState = {
   components: Component[];
   values: number[];
   select: (i: number) => void;
+  reviewed?: boolean;
   edit: (index: number, patch: Partial<ModelItem>) => void;
 };
 const rnd = (n: number) => Math.round(n * 100) / 100;
@@ -63,6 +64,9 @@ export function createScene(canvas: HTMLCanvasElement) {
   const handle = new TransformControls(camera, canvas);
   handle.size = 0.76;
   const model = new T.Group();
+  const outline = new T.Box3Helper(new T.Box3(), 0xe97919);
+  outline.visible = false;
+  scene.add(outline);
   const grid = new T.GridHelper(1800, 180, 0x99adb8, 0xbecfd6);
   const mat = grid.material as T.LineBasicMaterial;
   mat.transparent = true;
@@ -235,10 +239,91 @@ export function createScene(canvas: HTMLCanvasElement) {
       parts.length > 0 &&
       !handle.dragging;
     if (orbit.autoRotate) orbit.update(dt);
+    const selected = state.reviewed && parts[state.selected];
+    outline.visible = !!selected;
+    if (selected) outline.box.setFromObject(selected.root, true);
     renderer.render(scene, camera);
+    if (state.reviewed) canvas.dispatchEvent(new Event("lab-view"));
     if (playing && (animated || orbit.autoRotate)) request();
   }
 
+  // Surface notes are anchored in the moving body's coordinate system.
+  // Keep the original world point and normal for measurement and discussion.
+  function pick(x: number, y: number) {
+    const ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2(2 * x - 1, 1 - 2 * y), camera);
+    const hit = ray.intersectObject(model, true)[0];
+    let target: T.Object3D | undefined = hit?.object;
+    while (target && target.userData.partIndex === undefined)
+      target = target.parent ?? undefined;
+    const index: number | undefined = target?.userData.partIndex;
+    if (index === undefined || !parts[index]) return;
+    const world = hit.point;
+    return {
+      index,
+      world: triple(world, -100000, 100000),
+      local: triple(
+        parts[index].body.worldToLocal(world.clone()),
+        -100000,
+        100000,
+      ),
+      normal: hit.face
+        ? triple(
+            hit.face.normal.clone().transformDirection(hit.object.matrixWorld),
+            -1,
+            1,
+          )
+        : undefined,
+    };
+  }
+  function pose() {
+    return {
+      eye: triple(camera.position, -100000, 100000),
+      target: triple(orbit.target, -100000, 100000),
+      span: height / camera.zoom,
+    };
+  }
+  function project(index: number, local: Triple = [0, 0, 0]) {
+    if (!parts[index]) return;
+    const v = parts[index].body
+      .localToWorld(new T.Vector3(...local))
+      .project(camera);
+    return { x: (1 + v.x) / 2, y: (1 - v.y) / 2 };
+  }
+  function toLocal(index: number, x: number, y: number, through: Triple) {
+    const body = parts[index].body;
+    const p = new T.Vector3(
+      2 * x - 1,
+      1 - 2 * y,
+      new T.Vector3(...through).project(camera).z,
+    ).unproject(camera);
+    return triple(body.worldToLocal(p), -100000, 100000);
+  }
+  function focus(index?: number, view?: ReturnType<typeof pose>) {
+    if (index !== undefined && parts[index]) state.select(index);
+    if (view && view.span >= 0.01) {
+      camera.position.fromArray(view.eye);
+      orbit.target.fromArray(view.target);
+      height = view.span;
+      camera.zoom = 1;
+      orbit.update();
+      resize();
+    } else if (index !== undefined && parts[index]) {
+      const box = new T.Box3().setFromObject(parts[index].root, true);
+      const center = box.getCenter(new T.Vector3());
+      camera.position.add(center.clone().sub(orbit.target));
+      orbit.target.copy(center);
+      camera.zoom = 1;
+      height =
+        Math.max(12, box.getSize(new T.Vector3()).length() * 1.5) /
+        Math.min(
+          1,
+          Math.max(0.25, canvas.clientWidth / Math.max(canvas.clientHeight, 1)),
+        );
+      orbit.update();
+      resize();
+    }
+  }
   function selectAt(e: PointerEvent) {
     if (
       !down ||
@@ -249,17 +334,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       return;
     down = undefined;
     const r = canvas.getBoundingClientRect();
-    const point = new T.Vector2(
-      ((e.clientX - r.left) / r.width) * 2 - 1,
-      1 - ((e.clientY - r.top) / r.height) * 2,
+    state.select(
+      pick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+        ?.index ?? -1,
     );
-    const ray = new T.Raycaster();
-    ray.setFromCamera(point, camera);
-    let target: T.Object3D | undefined = ray.intersectObject(model, true)[0]
-      ?.object;
-    while (target && target.userData.partIndex === undefined)
-      target = target.parent ?? undefined;
-    state.select(target?.userData.partIndex ?? -1);
   }
   function start(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0) {
@@ -370,5 +448,20 @@ export function createScene(canvas: HTMLCanvasElement) {
     canvas.removeEventListener("lab-still", still);
     renderer.dispose();
   }
-  return { update, dispose, fit, drop, exportFile };
+  return {
+    update,
+    dispose,
+    fit,
+    drop,
+    exportFile,
+    review: {
+      canvas,
+      pick,
+      pose,
+      project,
+      toLocal,
+      focus,
+      selection: () => state?.selected ?? -1,
+    },
+  };
 }

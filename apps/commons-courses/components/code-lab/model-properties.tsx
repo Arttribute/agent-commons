@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDownToLine, Copy, MessageCircle, Trash2, X } from "lucide-react";
-import { IconButton } from "@/components/copilot/copilot-chrome";
+import { IconButton } from "../copilot/copilot-chrome";
 import {
   axes,
   bind,
@@ -16,8 +16,8 @@ import {
   type ModelItem,
   type Motion,
   type Triple,
-} from "@/lib/code-lab/model";
-import { parts, pinName, type Project } from "@/lib/code-lab/project";
+} from "../../lib/code-lab/model";
+import { parts, pinName, type Project } from "../../lib/code-lab/project";
 import type { Tool } from "./model-scene";
 
 function Measure({

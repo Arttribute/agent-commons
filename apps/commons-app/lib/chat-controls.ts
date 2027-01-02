@@ -86,7 +86,8 @@ const canvasWrites = new Set(["addCanvasVersion", "annotateCanvas", "updateCanva
   "generateMedia", "editMedia", "generateImage", "writeCodeProjectFiles"]);
 export function changedCanvas(calls: Call[] = []) {
   return Array.isArray(calls) && calls.some(c => c.status !== "error" && c.status !== "failed" &&
-    !(record(c.result) && c.result.error) && (canvasWrites.has(c.name ?? "") || !!createdAnnotation([c])));
+    !(record(c.result) && c.result.error) && (canvasWrites.has(c.name ?? "") ||
+      (c.name === "designArtifact" && record(c.result) && validId(c.result.revisionId)) || !!createdAnnotation([c])));
 }
 
 // A version must be a successful native write and still belong to the
@@ -102,7 +103,7 @@ export async function editedPreview(previous: ChatPreview, calls: Call[] = []): 
     }
     if (call.name === "generateMedia" && record(result.artifact) && validId(result.artifact.itemId)) {
       changes.add(result.artifact.itemId);
-    } else if ((call.name === "editMedia" || call.name === "addCanvasVersion") &&
+    } else if ((call.name === "designArtifact" || call.name === "editMedia" || call.name === "addCanvasVersion") &&
         validId(result.fileId) && validId(result.revisionId)) {
       changes.add(result.fileId);
     }
@@ -130,7 +131,7 @@ export async function editedPreview(previous: ChatPreview, calls: Call[] = []): 
 export function createdAnnotation(calls: Call[] = []) {
   for (const call of [...calls].reverse()) {
     if (call.status === "error" || !record(call.result)) continue;
-    const value = call.name === "annotateCanvas" ? call.result :
+    const value = call.name === "annotateCanvas" || call.name === "designArtifact" ? call.result :
       call.name === "showInChat" ? call.result.highlight : null;
     if (record(value) && validId(value.annotationId)) return value.annotationId;
   }
