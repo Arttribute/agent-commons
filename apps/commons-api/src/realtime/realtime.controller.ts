@@ -156,7 +156,8 @@ export class VoiceActionController {
           heartbeat = setInterval(() => write({ pending: true }), 12_000);
           return;
         }
-        if (!res.writableNeedDrain) write({ browserCheck: screen });
+        if (typeof screen === 'object' && 'screenRequest' in screen) write(screen);
+        else if (!res.writableNeedDrain) write({ browserCheck: screen });
       });
       write({ data });
       res.end();

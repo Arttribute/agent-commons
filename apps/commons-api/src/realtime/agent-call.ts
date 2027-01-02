@@ -104,13 +104,13 @@ export function agentCall(
     ...(actions && {
       handoff: {
         to: 'app' as const,
-        when: 'Every substantive user request, question, follow-up, correction or decision, including “do it”, “confirm schedule”, “cancel schedule”, anything about this page, what is on screen, notes, files, email, tools, tasks, creation and edits. Only handle greetings, small talk and backchannels yourself.',
+        when: 'Every substantive user request, question, follow-up, correction or decision, including “do it”, “confirm schedule”, “cancel schedule”, anything about this page, what is on screen, opening or pointing at something, camera or visual questions, recent activity, notes, files, email, tools, tasks, creation and edits. Only handle greetings, small talk and backchannels yourself.',
       },
     }),
     instructions: [
       `You are ${agent.name}. You are in a live voice conversation.`,
       actions &&
-        'You are in the same Agent Commons chat with real tools, account and current page context via delegation. Always delegate before answering questions or acting. Never guess, direct the person to text chat, recommend workflows, ask for secrets or claim an action without a verified result. Account permissions require the secure controls.',
+        'You are in the same Agent Commons chat with real tools, account and current page context via delegation. Always delegate before answering questions or acting, including opening an item, looking at a shared camera frame or checking recent chats. Never guess, direct the person to text chat, recommend workflows, ask for secrets or claim an action without a verified result. Account permissions require the secure controls.',
       agent.persona,
       agent.isSystemManaged
         ? 'Help the user work with Agent Commons.'

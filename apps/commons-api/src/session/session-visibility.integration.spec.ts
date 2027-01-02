@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { acceptReceipt, workOnScreen } from '~/agent/chat-screen';
+import { chatSources } from './chat-sources';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { randomUUID } from 'node:crypto';
@@ -17,10 +21,10 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     client = postgres(url!, { max: 2, connection: { search_path: namespace }, onnotice: () => {}, ssl: process.env.REFERRAL_TEST_SSL === 'require' ? { rejectUnauthorized: false } : false });
     await client.unsafe(`create schema ${namespace}`);
     await client.unsafe(`
-      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text);
+      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text, workspace_id text);
       create table session (session_id uuid primary key default gen_random_uuid(), agent_id text, initiator text,
         initiator_type text, title text, project_id text, history jsonb default '[]', created_at timestamptz default now(), updated_at timestamptz default now());
-      insert into agent (agent_id,name) values ('active_agent','Commons Copilot');
+      insert into agent (agent_id,name,owner_user_id) values ('active_agent','Commons Copilot','usr_alice'), ('outsider','Other','usr_bob');
       insert into session (agent_id,initiator,initiator_type,title) values
         ('active_agent','usr_alice','web','Current product chat'),
         ('active_agent','usr_alice','cli','Old AGC CLI chat'),
@@ -28,6 +32,7 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
         ('active_agent','usr_alice','commonos','Common OS chat'),
         ('active_agent','usr_bob','web','Another account chat');
     `);
+    await client.unsafe(readFileSync(join(__dirname, '../../migrations/versioned/068_chat_assistance.sql'), 'utf8'));
     db = drizzle(client, { schema });
     service = new SessionService(db, {} as any);
   }, 30_000);
@@ -79,10 +84,30 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect(session.projectId).toBe('project_example');
   });
 
+  it('only accepts a screen result once from the exact owner, session and agent', async () => {
+    const sessionId = randomUUID();
+    let deliver!: (request: Record<string, unknown>) => void;
+    const sent = new Promise<Record<string, unknown>>(resolve => { deliver = resolve; });
+    const work = workOnScreen(db, { action: 'inspect' }, {
+      owner: 'usr_alice', agentId: 'active_agent', sessionId, verifyArtifact: jest.fn(), send: deliver,
+    });
+    const { requestId } = await sent;
+    const body = { requestId, sessionId, receipt: { ok: true, message: 'Opened', controls: ['One'] } };
+    expect((await acceptReceipt(db, 'other', 'usr_alice', body)).accepted).toBe(false);
+    expect((await acceptReceipt(db, 'active_agent', 'usr_bob', body)).accepted).toBe(false);
+    expect((await acceptReceipt(db, 'active_agent', 'usr_alice', { ...body, sessionId: randomUUID() })).accepted).toBe(false);
+    expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(true);
+    expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(false);
+    await expect(work).resolves.toEqual(body.receipt);
+  });
+
   it('finds and reads general agent chats without a project and prevents cross-account transcript access', async () => {
     const tools = Object.create(CommonToolService.prototype) as CommonToolService;
     (tools as any).db = db;
     const metadata = { agentId: 'active_agent', ownerId: 'usr_alice', sessionId: randomUUID() };
+    expect((await tools.listUserChats({}, metadata)).chats).toEqual([]);
+    await expect(chatSources(db, metadata.agentId, metadata.ownerId, { sources: ['outsider'] })).rejects.toMatchObject({ status: 400 });
+    await chatSources(db, metadata.agentId, metadata.ownerId, { sources: ['active_agent'] });
     const listed = await tools.listUserChats({ query: 'Current product' }, metadata);
     expect(listed.chats).toHaveLength(1);
     const source = listed.chats[0].sessionId;
@@ -91,6 +116,9 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect(read.projectId).toBeNull();
     expect(read.messages.map((message) => message.content)).toEqual(['Use Node 22', 'Deploy the migrations first']);
     await expect(tools.readUserChat({ targetSessionId: source }, { ...metadata, ownerId: 'usr_bob' })).rejects.toMatchObject({ status: 404 });
+    await expect(tools.readUserChat({ targetSessionId: source }, { ...metadata, sessionId: source })).rejects.toMatchObject({ status: 404 });
+    await chatSources(db, metadata.agentId, metadata.ownerId, { sources: [] });
+    await expect(tools.readUserChat({ targetSessionId: source }, metadata)).rejects.toMatchObject({ status: 404 });
     await expect(tools.readUserChat({ targetSessionId: source }, { agentId: 'active_agent' })).rejects.toMatchObject({ status: 400 });
   });
 });

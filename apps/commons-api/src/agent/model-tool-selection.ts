@@ -68,6 +68,7 @@ const FILE_ARTIFACT_TOOLS = new Set([
   'createSpreadsheetFile',
 ]);
 
+const CHAT_TOOLS = new Set(['workInCommons', 'searchLibraryArtifacts', 'showInChat', 'listUserChats', 'readUserChat']);
 const CANVAS_TOOLS = new Set([
   ...FILE_ARTIFACT_TOOLS, 'showInChat', 'readUploadedFile', 'searchUploadedFile',
   'getCanvasProject', 'addCanvasVersion', 'updateCanvasNotes', 'annotateCanvas',
@@ -167,14 +168,15 @@ export function selectModelTools<T extends NamedTool>(
     };
   }
   const request = words(requestText);
-  const historyRequest = /\b(?:chat|session|conversation|transcript|readUserChat)\b/i.test(requestText);
+  const historyRequest = /\b(?:chats?|sessions?|conversations?|transcript|readUserChat|recent|lately)\b/i.test(requestText);
   const candidates = uniqueAvailable
     .map((tool, index) => ({ tool, index, history: historyRequest && ['readUserChat', 'listUserChats'].includes(tool.function.name), score: relevance(tool, request) }))
     .sort(
       (a, b) =>
+        Number(b.history) - Number(a.history) ||
+        Number(CHAT_TOOLS.has(b.tool.function.name)) - Number(CHAT_TOOLS.has(a.tool.function.name)) ||
         Number(viewingArtifact && CANVAS_TOOLS.has(b.tool.function.name)) -
           Number(viewingArtifact && CANVAS_TOOLS.has(a.tool.function.name)) ||
-        Number(b.history) - Number(a.history) ||
         // Account, agent, space, and MCP tools are configured for this agent;
         // the platform catalog is shared by every agent and can be trimmed.
         Number(b.tool.category !== 'platform') -

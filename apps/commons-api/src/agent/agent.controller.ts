@@ -334,6 +334,34 @@ export class AgentController {
    *
    * Body: { enabled: boolean, intervalSec?: number }
    */
+  private chatOwner(req: any) {
+    const caller = resolveCallerId(req);
+    if (!caller || (req.principal && !['user', 'service'].includes(req.principal.principalType)))
+      throw new UnauthorizedException('Sign in to manage your chat.');
+    return caller;
+  }
+
+  @Get(':agentId/chat-sources')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
+  getChatSources(@Param('agentId') id: string, @Req() req: any) {
+    return this.agent.chatSources(id, this.chatOwner(req));
+  }
+
+  @Put(':agentId/chat-sources')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
+  setChatSources(@Param('agentId') id: string, @Req() req: any, @Body() body: unknown) {
+    return this.agent.chatSources(id, this.chatOwner(req), body ?? null);
+  }
+
+  @Post(':agentId/screen-receipt')
+  @UseGuards(OwnerGuard)
+  @OwnerOnly({ table: 'agent', idParam: 'agentId' })
+  screenReceipt(@Param('agentId') id: string, @Req() req: any, @Body() body: unknown) {
+    return this.agent.screenReceipt(id, this.chatOwner(req), body);
+  }
+
   @Put(':agentId/autonomy')
   @UseGuards(OwnerGuard)
   @OwnerOnly({ table: 'agent', idParam: 'agentId' })
