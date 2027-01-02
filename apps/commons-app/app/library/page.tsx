@@ -64,6 +64,7 @@ import { apiErrorMessage } from "@/lib/api-error";
 import {
   artifactKind,
   artifactLabel,
+  artifactTitle,
   isCodeArtifact,
   isPagedDocument,
   prettyBytes,
@@ -708,7 +709,7 @@ function Artifact({
           onClick={onOpen}
           className="min-w-0 flex-1 text-left"
         >
-          <p className="truncate text-sm font-medium">{item.name}</p>
+          <p className="truncate text-sm font-medium">{artifactTitle(item.name)}</p>
           <p className="text-xs text-stone-500">
             {prettyBytes(item.sizeBytes)} · {artifactLabel(item)} ·{" "}
             {new Date(item.updatedAt).toLocaleDateString()}
@@ -786,7 +787,7 @@ function Artifact({
               onClick={onOpen}
               className="block max-w-full truncate text-left text-sm font-medium hover:underline"
             >
-              {item.name}
+              {artifactTitle(item.name)}
             </button>
             <p className="mt-1 text-xs text-stone-500">
               {prettyBytes(item.sizeBytes)} ·{" "}

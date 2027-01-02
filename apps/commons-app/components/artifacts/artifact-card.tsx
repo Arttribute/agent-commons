@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowUpRight, CheckCircle2, Loader2 } from "lucide-react";
-import { RenderedThumbnail } from "./rendered-thumbnail";
-import { designKind } from "@/lib/artifacts";
+import { canRender, RenderedThumbnail } from "./rendered-thumbnail";
+import { artifactTitle } from "@/lib/artifacts";
 import { ArtifactIcon } from "./artifact-icon";
 import {
   artifactKind,
@@ -52,16 +52,16 @@ export function ArtifactCard({
     >
       <span
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-lg",
+          "flex shrink-0 items-center justify-center overflow-hidden rounded-lg",
           compact ? "h-9 w-9" : "h-11 w-11",
           kindStyles[kind] || kindStyles.other,
         )}
       >
-        {designKind(artifact.name) ? <RenderedThumbnail item={artifact}/> : previewUrl && kind === "image" ? <img src={previewUrl} alt="" className={cn("rounded-lg object-cover", compact ? "h-9 w-9" : "h-11 w-11")} /> : <ArtifactIcon artifact={artifact} className={compact ? "h-4 w-4" : "h-5 w-5"} />}
+        {canRender(artifact) ? <RenderedThumbnail item={artifact}/> : previewUrl && kind === "image" ? <img src={previewUrl} alt="" className={cn("rounded-lg object-cover", compact ? "h-9 w-9" : "h-11 w-11")} /> : <ArtifactIcon artifact={artifact} className={compact ? "h-4 w-4" : "h-5 w-5"} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-stone-900">
-          {artifact.name || "Artifact"}
+          {artifactTitle(artifact.name || "Artifact")}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500">
           <span>{artifactLabel(artifact)}</span>

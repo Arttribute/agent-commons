@@ -9,6 +9,7 @@ import type { LocationBox, ScreenAction, ScreenReply } from "@/lib/screen-surfac
 
 type Request = { requestId: string; sessionId: string; agentId: string; action: ScreenAction };
 type Screen = {
+  onDraft: (listener: (text: string) => void) => () => void;
   openDesign: (id:string) => void;
   active: boolean;
   request: (value: unknown, agent: { id: string; name?: string }, session: string, signal?: AbortSignal) => void;
@@ -35,6 +36,22 @@ export function ChatWorkspace({ children, sessionId, scope }: { children: ReactN
   const [problem, setProblem] = useState("");
   const [compact, setCompact] = useState(false);
   const [marker, setMarker] = useState<{ box: LocationBox; name: string }>();
+  const onDraft = useCallback<Screen["onDraft"]>((listener) => {
+    const pane = frame.current;
+    if (!pane) return () => {};
+    const draft = (event: Event) => {
+      const text = (event as CustomEvent).detail;
+      const doc = frameDocument(pane);
+      if (event.target !== pane || typeof text !== "string" || !text.trim() ||
+          text.length > 4000 || !doc?.location.pathname.startsWith("/library/") ||
+          !doc.defaultView?.commonsViewer) return;
+      // The open viewer can suggest a draft. Only the person in chat sends it.
+      listener(text.trim());
+      setCompact(true);
+    };
+    pane.addEventListener("commons:canvas-draft", draft);
+    return () => pane.removeEventListener("commons:canvas-draft", draft);
+  }, [page?.token]);
   const close = useCallback(() => {
     ++generation.current;
     history.current = [];
@@ -157,7 +174,7 @@ export function ChatWorkspace({ children, sessionId, scope }: { children: ReactN
   const refresh = useCallback<Screen["refresh"]>(calls => {
     if (changedCanvas(calls)) frameDocument(frame.current)?.defaultView?.commonsViewer?.update(createdAnnotation(calls));
   }, []);
-  return <Workspace.Provider value={{ active: !!page, request, context, refresh, handoff, openDesign: (id) => { if (validId(id)) void open("/library/"+id); } }}>
+  return <Workspace.Provider value={{ active: !!page, onDraft, request, context, refresh, handoff, openDesign: (id) => { if (validId(id)) void open("/library/"+id); } }}>
     <div className={page ? "fixed inset-0 z-50 grid min-h-0 bg-page md:grid-cols-[minmax(0,1fr)_clamp(22rem,33vw,31rem)] md:grid-rows-1" : "contents"}
       data-workspace={page ? "active" : undefined}>
       {page && <section aria-label="Page alongside chat" className={cn("relative flex min-h-0 min-w-0 flex-col bg-background", compact ? "h-[31dvh]" : "h-[55dvh]", "md:h-full")}>

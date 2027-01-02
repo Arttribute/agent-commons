@@ -18,7 +18,8 @@ import { ArtifactIcon } from "@/components/artifacts/artifact-icon";
 import { ArtifactSurface } from "@/components/artifacts/artifact-surface";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { artifactLabel, prettyBytes, type ArtifactRef } from "@/lib/artifacts";
+import { canRender, RenderedThumbnail } from "./rendered-thumbnail";
+import { artifactTitle, artifactLabel, prettyBytes, type ArtifactRef } from "@/lib/artifacts";
 import { cn } from "@/lib/utils";
 
 type AgentArtifact = {
@@ -193,7 +194,9 @@ export function AgentArtifactsView({ agentId }: { agentId: string }) {
                         className="group overflow-hidden rounded-xl border bg-background text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
                       >
                         <div className="flex h-36 items-center justify-center overflow-hidden bg-muted/50">
-                          {item.previewUrl ? (
+                          {canRender(item) ? (
+                            <RenderedThumbnail item={{ ...item, fileId: item.itemId }} />
+                          ) : item.previewUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={item.previewUrl}
@@ -213,7 +216,7 @@ export function AgentArtifactsView({ agentId }: { agentId: string }) {
                         </div>
                         <div className="p-3">
                           <p className="truncate text-sm font-medium group-hover:underline">
-                            {item.name}
+                            {artifactTitle(item.name)}
                           </p>
                           <p className="mt-1 text-xs text-muted-foreground">
                             {artifactLabel(item)} ·{" "}

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Check, LibraryBig, Loader2, Search } from "lucide-react";
+import { canRender, RenderedThumbnail } from "@/components/artifacts/rendered-thumbnail";
+import { artifactTitle } from "@/lib/artifacts";
 import { ArtifactIcon } from "@/components/artifacts/artifact-icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -193,7 +195,11 @@ export function LibraryPickerDialog({
                         disabled && "cursor-not-allowed opacity-55",
                       )}
                     >
-                      {item.previewUrl && item.mimeType.startsWith("image/") ? (
+                      {!unavailable && canRender(item) ? (
+                        <span className="size-10 shrink-0 overflow-hidden rounded-md">
+                          <RenderedThumbnail item={{ ...item, fileId: item.itemId }} />
+                        </span>
+                      ) : item.previewUrl && item.mimeType.startsWith("image/") ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={item.previewUrl}
@@ -207,7 +213,7 @@ export function LibraryPickerDialog({
                       )}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">
-                          {item.name}
+                          {artifactTitle(item.name)}
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {formatBytes(item.sizeBytes)}

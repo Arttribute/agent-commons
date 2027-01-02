@@ -274,6 +274,10 @@ function CanvasChatInner() {
   useEffect(() => {
     if (!prompt || handledPrompt.current === prompt.id) return;
     handledPrompt.current = prompt.id;
+    if (insideWorkspace()) {
+      window.frameElement?.dispatchEvent(new CustomEvent("commons:canvas-draft", { detail: prompt.text }));
+      return;
+    }
     if (mode === "panel") setPanelPrompt(prompt);
     else if (prompt.mode === "send") void begin({ text: prompt.text, attachments: [], knowledgeSpaceIds: [] });
     else {
