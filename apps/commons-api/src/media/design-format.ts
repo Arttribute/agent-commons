@@ -645,6 +645,7 @@ export const designTarget = z.object({
       target: coord3,
       span: positive,
       inside: z.boolean().optional(),
+      sectionAxis: z.enum(['x', 'y', 'z']).optional(),
       section: z.number().min(0).max(100).optional(),
     })
     .optional(),
