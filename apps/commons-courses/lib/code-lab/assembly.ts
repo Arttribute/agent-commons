@@ -196,6 +196,21 @@ export function editObject(
 ): Model3D {
   const previous = model.items[index];
   const next = { ...previous, ...patch };
+  if (patch.size && next.wallMm !== undefined) {
+    // Keep a specified gauge through resizing. A shell cannot collapse or
+    // silently become elliptical when a user pulls a single scale handle.
+    const dome = next.shape === "dome";
+    const width =
+      next.size[0] !== previous.size[0]
+        ? next.size[0]
+        : next.size[2] !== previous.size[2]
+          ? next.size[2]
+          : dome
+            ? 2 * next.size[1]
+            : next.size[0];
+    const diameter = Math.min(500, Math.max(2 * next.wallMm + 0.02, width));
+    next.size = [diameter, dome ? diameter / 2 : next.size[1], diameter];
+  }
   if (patch.size && previous.contacts && !patch.contacts)
     next.contacts = previous.contacts.map((c) => ({
       ...c,

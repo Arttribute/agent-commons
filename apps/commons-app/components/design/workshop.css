@@ -209,3 +209,40 @@
     display: none;
   }
 }
+.stride-wiring select,
+.stride-wiring table {
+  width: 100%;
+}
+.stride-wiring th,
+.stride-wiring td {
+  text-align: left;
+  font:
+    11px/1.65 ui-monospace,
+    monospace;
+}
+.stride-wiring th {
+  font-weight: 600;
+}
+.stride-wiring td button {
+  padding: 1px 0;
+  min-height: 22px;
+}
+.stride-wiring tr:nth-child(even) {
+  background: var(--soft);
+}
+.stride-wiring label:has([type="checkbox"]) {
+  justify-content: start;
+}
+.stride-wiring input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+.stride-wiring svg[role="img"] {
+  display: block;
+  margin: 9px auto 0;
+  max-height: 185px;
+  width: 100%;
+}
+.stride-wiring button:enabled:hover {
+  background: var(--soft);
+}

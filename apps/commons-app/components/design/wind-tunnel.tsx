@@ -19,6 +19,7 @@ import {
   type Study,
 } from "../../../commons-api/src/media/engineering";
 import type { ModelDesign } from "../../lib/designs";
+import TunnelVolume from "./tunnel-volume";
 import "./engineering.css";
 
 type View = "Side" | "Top" | "Front";
@@ -188,6 +189,7 @@ export default function WindTunnel({
   design: ModelDesign;
   study: (seed: Study) => void;
 }) {
+  const [volume, setVolume] = useState(false);
   const [view, show] = useState<View>("Side");
   const [angle, rotate] = useState(0);
   const [field, select] = useState<Field>("Velocity");
@@ -200,7 +202,10 @@ export default function WindTunnel({
   const [speed, setSpeed] = useState(
     Math.max(1, Math.min(90, Math.round(seed.inputs.speed ?? 25))),
   );
-  const shape = useMemo(() => silhouette(design, view), [design, view]);
+  const shape = useMemo(
+    () => (volume ? null : silhouette(design, view)),
+    [design, view, volume],
+  );
   const display = useRef({ field, lines, paused });
   const stats = useRef<HTMLSpanElement>(null),
     probe = useRef<HTMLSpanElement>(null);
@@ -274,16 +279,27 @@ export default function WindTunnel({
   return (
     <div className="engineering design-trace">
       <div className="design-bar border-b border-stone-200">
-        {(["Side", "Top", "Front"] as const).map((v) => (
+        {[false, true].map((on) => (
           <button
             data-commons-details=""
-            aria-pressed={v === view}
-            key={v}
-            onClick={() => show(v)}
+            aria-pressed={volume === on}
+            key={String(on)}
+            onClick={() => setVolume(on)}
           >
-            {v}
+            {on ? "3D flow" : "2D flow"}
           </button>
         ))}
+        {!volume &&
+          (["Side", "Top", "Front"] as const).map((v) => (
+            <button
+              data-commons-details=""
+              aria-pressed={v === view}
+              key={v}
+              onClick={() => show(v)}
+            >
+              {v}
+            </button>
+          ))}
         <span className="ml-auto" />
         {(["Velocity", "Pressure", "Vorticity"] as const).map((f) => (
           <button
@@ -303,10 +319,23 @@ export default function WindTunnel({
               <Wind size={17} /> Wind tunnel
             </h2>
             <span data-commons-simulation="virtual">
-              {view} · {angle}° · {speed} m/s · Grid Re {re}
+              {volume ? "3D" : view} · {angle}° · {speed} m/s{" "}
+              {!volume && "· Grid Re " + re}
             </span>
           </div>
-          {outline ? (
+          {volume ? (
+            <TunnelVolume
+              drawing={drawing}
+              design={design}
+              angle={angle}
+              inlet={inlet}
+              field={field}
+              lines={lines}
+              paused={paused}
+              run={run}
+              colors={colors}
+            />
+          ) : outline ? (
             <div className="wind-view">
               <canvas
                 width={W * 7}
@@ -349,7 +378,9 @@ export default function WindTunnel({
                 ? "0"
                 : field === "Pressure"
                   ? "−2"
-                  : "−0.26"}
+                  : volume
+                    ? "0"
+                    : "−0.26"}
             </span>
             <i />
             <span>
@@ -357,7 +388,9 @@ export default function WindTunnel({
                 ? "2× inlet"
                 : field === "Pressure"
                   ? "+2 Cp"
-                  : "+0.26 ω Δx/U"}
+                  : volume
+                    ? "0.55 |ω| Δx/U"
+                    : "+0.26 ω Δx/U"}
             </span>
           </div>
           <div className="wind-tools">
@@ -419,9 +452,10 @@ export default function WindTunnel({
             </button>
             <button
               className="study-button"
-              disabled={!outline}
+              disabled={!volume && !outline}
               aria-label="Download wind tunnel PNG"
               onClick={() => {
+                if (!drawing.current) return;
                 const a = document.createElement("a");
                 a.download = "wind-tunnel.png";
                 a.href = drawing.current!.toDataURL();
@@ -445,10 +479,12 @@ export default function WindTunnel({
             </p>
           )}
           <p className="wind-note">
-            2D flow around a projected outline at reduced Reynolds number. Speed
-            scales inlet velocity. The colors show relative flow. Lift and drag
-            estimates use separate coefficients, independent of the angle and
-            the flow image.
+            {volume
+              ? "3D flow through a coarse grid of the model"
+              : "2D flow around a projected outline"}{" "}
+            at reduced Reynolds number. Speed scales inlet velocity. The colors
+            show relative flow. Lift and drag estimates use separate
+            coefficients, independent of the angle and the flow image.
           </p>
         </div>
       </div>

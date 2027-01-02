@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import type { ModelDesign } from "./designs.ts";
+import { strideFiles } from "./stride-circuit.ts";
 import { assemblyFiles } from "../../commons-courses/components/code-lab/model-files";
 import {
   geometry,
@@ -53,7 +54,15 @@ export async function modelPack(
     reviewNotes,
     "",
   ];
-  if (d.rig === "stride-v1") notes.push(strideNotes, "");
+  if (d.rig === "stride-v1" && format === "zip") {
+    notes.push(
+      strideNotes,
+      "See circuit/README.txt for the wiring schedule and offline tests.",
+      "",
+    );
+    for (const [path, text] of Object.entries(strideFiles(d)))
+      files["circuit/" + path] = strToU8(text);
+  }
   notes.push(
     ...steps(d).map(
       ({ title, detail }, i) => i + 1 + ". " + title + "\n" + detail + "\n",

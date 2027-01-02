@@ -1,3 +1,5 @@
+import { drivingRig, type Rig, type DriveSettings } from "./model-drive";
+import { sectionOverlay, probeCut, type CutAxis } from "./model-section";
 import { scaleSetting, type Setting } from "./model-setting";
 import { appearance, articulate, type Inspection } from "./model-inspection";
 import { harness } from "./model-harness";
@@ -19,6 +21,8 @@ export type View = "Home" | "Top" | "Front" | "Right" | "Back";
 export type Tool = "translate" | "rotate" | "scale";
 export type SceneState = Inspection & {
   inspecting?: boolean;
+  driver?: DriveSettings;
+  telemetry?: (rig: Rig) => void;
   setting?: Setting;
   model: Model3D;
   selected: number;
@@ -35,7 +39,9 @@ export type SceneState = Inspection & {
   reviewed?: boolean;
   inside?: boolean;
   owner?: number;
-  inspect?: (inside: boolean, section?: number) => void;
+  inspect?: (inside: boolean, section?: number, sectionAxis?: CutAxis) => void;
+  sectionAxis?: CutAxis;
+  reportCut?: (text: string) => void;
   point?: (index: number, at: Triple) => void;
   wires?: Wire[];
   trace?: Wire;
@@ -71,6 +77,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-70, 70, 70, -70, 0.1, 5000);
   const lens = new T.PerspectiveCamera(38, 1, 0.35, 18000);
+  let rig: Rig | undefined;
   let stage: ReturnType<typeof scaleSetting> | undefined;
   const drawingCamera = () => (stage ? lens : camera);
   const orbit = new OrbitControls(camera, canvas);
@@ -138,6 +145,8 @@ export function createScene(canvas: HTMLCanvasElement) {
   let tick = 0;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let leads: ReturnType<typeof harness> | undefined;
+  const caps = sectionOverlay();
+  scene.add(caps.group);
   const plane = new T.Plane(new T.Vector3(-1, 0, 0), 0);
   const bounds = new T.Box3();
   function clearLeads() {
@@ -230,22 +239,57 @@ export function createScene(canvas: HTMLCanvasElement) {
       // Frame the projected shape bounds, including narrow and tall assemblies.
       camera.updateMatrixWorld();
       const projected = new T.Box3();
-      model.traverse((object) => {
-        if (object instanceof T.Mesh) {
-          if (!object.geometry.boundingBox)
-            object.geometry.computeBoundingBox();
-          if (object.geometry.boundingBox)
-            projected.union(
-              object.geometry.boundingBox
-                .clone()
-                .applyMatrix4(
-                  camera.matrixWorldInverse
-                    .clone()
-                    .multiply(object.matrixWorld),
-                ),
-            );
+      const measure = () =>
+        model.traverse((object) => {
+          if (object instanceof T.Mesh) {
+            if (!object.geometry.boundingBox)
+              object.geometry.computeBoundingBox();
+            if (object.geometry.boundingBox)
+              projected.union(
+                object.geometry.boundingBox
+                  .clone()
+                  .applyMatrix4(
+                    camera.matrixWorldInverse
+                      .clone()
+                      .multiply(object.matrixWorld),
+                  ),
+              );
+          }
+        });
+      measure();
+      if (state.preview && state.active) {
+        // Frame the sweep once before the preview. Keep the camera steady
+        // throughout the animation, even when a child overhangs the pivot.
+        const joints = parts.filter(
+          (n) => n.part.motion && n.part.motion.effect !== "glow",
+        );
+        const rest = joints.map((n) => ({
+          position: n.joint.position.clone(),
+          rotation: n.joint.rotation.clone(),
+        }));
+        if (joints.length) {
+          for (let sample = 0; sample <= 16; sample++) {
+            for (const n of joints) {
+              const m = n.part.motion!;
+              const level =
+                (sample / 16 - (m.neutral ?? 0)) * (m.reverse ? -1 : 1);
+              if (m.effect === "slide")
+                n.joint.position[m.axis] =
+                  n.rest[m.axis] + level * (m.travel ?? 30);
+              else
+                n.joint.rotation[m.axis] =
+                  level * (m.effect === "spin" ? 2 : 1) * Math.PI;
+            }
+            model.updateMatrixWorld(true);
+            measure();
+          }
+          joints.forEach((n, i) => {
+            n.joint.position.copy(rest[i].position);
+            n.joint.rotation.copy(rest[i].rotation);
+          });
+          model.updateMatrixWorld(true);
         }
-      });
+      }
       if (!projected.isEmpty()) {
         const extents = projected.getSize(new T.Vector3());
         height =
@@ -259,15 +303,27 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
     }
     if (stage && !selection) {
-      height = Math.max(stage.span, stage.minWidth / Math.max(0.25, aspect));
+      height = Math.max(
+        rig ? size.z * 4.7 : 0,
+        stage.span,
+        stage.minWidth / Math.max(0.25, aspect),
+      );
       if (view === "Home") {
         camera.position
           .copy(
-            state.setting === "Room"
-              ? size.y < size.x * 0.8
-                ? new T.Vector3(0.46, 0.58, 1)
-                : new T.Vector3(0.22, 0.22, 1)
-              : new T.Vector3(0.33, 0.88, 1),
+            rig
+              ? new T.Vector3(0.95, 1.12, 0.51)
+              : state.setting === "Room" ||
+                  state.setting === "Park" ||
+                  state.setting === "Atelier"
+                ? size.y < size.x * 0.8
+                  ? new T.Vector3(0.46, 0.58, 1)
+                  : new T.Vector3(
+                      state.setting === "Atelier" ? 0.4 : 0.22,
+                      0.22,
+                      1,
+                    )
+                : new T.Vector3(0.33, 0.88, 1),
           )
           .normalize()
           .multiplyScalar(1600)
@@ -305,7 +361,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       reduced.matches,
     );
     tick = now;
-    model.position.y = 0;
+    if (!rig) model.position.y = 0;
     if ((state.angles || moving) && !state.spread) {
       model.updateMatrixWorld(true);
       let lowest = Infinity;
@@ -334,6 +390,7 @@ export function createScene(canvas: HTMLCanvasElement) {
             : (Math.sin(elapsed * 2.1) + 1) / 2
           : signalLevel(state.components, state.values, m)
         : 0;
+      if (rig && m.drive && m.effect === "spin") continue;
       const dir = m.reverse ? -1 : 1;
       const joint = node.joint;
       if (!state.active) node.angle = 0;
@@ -364,7 +421,32 @@ export function createScene(canvas: HTMLCanvasElement) {
             .multiplyScalar(state.active ? 0.22 + ratio * 0.78 : 1);
         }
     }
+    if (rig && state.driver) {
+      const { s, delta, output } = rig.drive(
+        dt,
+        state.driver,
+        state.preview
+          ? undefined
+          : (p) => signalLevel(state.components, state.values, p.motion!),
+      );
+      model.rotation.y = s.yaw;
+      model.position
+        .copy(rig.center)
+        .applyAxisAngle(new T.Vector3(0, 1, 0), s.yaw)
+        .negate()
+        .add(rig.center);
+      model.position.x += s.x;
+      model.position.z += s.z;
+      camera.position.add(delta);
+      orbit.target.add(delta);
+      orbit.update();
+      const target = rig.center.clone().add(new T.Vector3(s.x, 0, s.z));
+      shadow.position.add(target.clone().sub(shadow.target.position));
+      shadow.target.position.copy(target);
+      if (output || !state.active) state.telemetry?.(rig);
+    }
     lane.visible =
+      !stage &&
       state.active &&
       parts.some(
         (p) => p.part.motion?.drive && p.part.motion.effect === "spin",
@@ -375,6 +457,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       playing &&
       state.preview &&
       !animated &&
+      !stage &&
       parts.length > 0 &&
       !handle.dragging;
     if (orbit.autoRotate) orbit.update(dt);
@@ -403,8 +486,16 @@ export function createScene(canvas: HTMLCanvasElement) {
       lens.quaternion.copy(camera.quaternion);
       lens.updateProjectionMatrix();
       lens.updateMatrixWorld();
-      stage.back.visible = camera.position.z > orbit.target.z;
+      stage.back.visible = !!rig || camera.position.z > orbit.target.z;
       stage.scene.visible = lens.position.y > stage.scene.position.y;
+    }
+    if (state.section !== undefined && !bounds.isEmpty()) {
+      caps.update(
+        model,
+        state.sectionAxis ?? "x",
+        plane.constant,
+        height / camera.zoom / 33,
+      );
     }
     renderer.render(scene, drawingCamera());
     if (state.reviewed) canvas.dispatchEvent(new Event("lab-view"));
@@ -417,11 +508,12 @@ export function createScene(canvas: HTMLCanvasElement) {
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2 * x - 1, 1 - 2 * y), drawingCamera());
     const hit = ray
-      .intersectObject(model, true)
+      .intersectObjects([model, caps.group], true)
       .find(
         (h) =>
           h.object.visible &&
-          (state.section === undefined ||
+          (h.object.userData.cut ||
+            state.section === undefined ||
             plane.distanceToPoint(h.point) >= 0) &&
           (!state.inside ||
             h.object.type !== "Mesh" ||
@@ -437,6 +529,12 @@ export function createScene(canvas: HTMLCanvasElement) {
     const world = hit.point;
     return {
       index,
+      cut: hit.object.userData.cut
+        ? Object.entries(probeCut(hit.object.userData.cut, world))
+            .filter(([, n]) => n !== undefined)
+            .map(([axis, n]) => axis.toUpperCase() + " " + rnd(n!) + " mm")
+            .join(" · ")
+        : "",
       world: triple(world, -100000, 100000),
       local: triple(
         parts[index].body.worldToLocal(world.clone()),
@@ -458,7 +556,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       target: triple(orbit.target, -100000, 100000),
       span: height / camera.zoom,
       ...(state.inside ? { inside: true as boolean } : {}),
-      ...(state.section !== undefined ? { section: state.section } : {}),
+      ...(state.section !== undefined
+        ? { section: state.section, sectionAxis: state.sectionAxis }
+        : {}),
     };
   }
   function project(index: number, local: Triple = [0, 0, 0]) {
@@ -480,7 +580,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   function focus(index?: number, view?: ReturnType<typeof pose>) {
     if (index !== undefined && parts[index]) state.select(index);
     if (view && view.span >= 0.01) {
-      state.inspect?.(!!view.inside, view.section);
+      state.inspect?.(!!view.inside, view.section, view.sectionAxis);
       camera.position.fromArray(view.eye);
       orbit.target.fromArray(view.target);
       height = view.span;
@@ -527,6 +627,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       (e.clientX - r.left) / r.width,
       (e.clientY - r.top) / r.height,
     );
+    state.reportCut?.(hit?.cut || "");
     state.select(hit?.index ?? -1);
     if (hit) state.point?.(hit.index, hit.local);
   }
@@ -572,9 +673,21 @@ export function createScene(canvas: HTMLCanvasElement) {
   function update(next: SceneState) {
     const previous = state;
     state = next;
+    const newRig =
+      previous?.model.items !== state.model.items ||
+      previous?.setting !== state.setting ||
+      previous?.driver?.run !== state.driver?.run ||
+      previous?.driver?.course !== state.driver?.course;
+    if (rig && newRig) {
+      rig.release();
+      rig = undefined;
+      model.position.set(0, 0, 0);
+      model.rotation.y = 0;
+      model.updateMatrixWorld(true);
+    }
     canvas.dataset.selection =
       next.selected >= 0 ? "part " + (next.selected + 1) : "";
-    if (previous?.model !== state.model) {
+    if (previous?.model.items !== state.model.items) {
       handle.detach();
       const old = parts;
       for (const node of old) node.root.removeFromParent();
@@ -606,7 +719,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       previous?.hidden !== state.hidden ||
       previous?.selected !== state.selected
     ) {
-      if (previous?.model !== state.model || previous?.wires !== state.wires) {
+      if (
+        previous?.model.items !== state.model.items ||
+        previous?.wires !== state.wires
+      ) {
         clearLeads();
         bounds.setFromObject(model, true);
       }
@@ -639,7 +755,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     if (
       previous?.setting !== state.setting ||
-      (stage && previous?.model !== state.model)
+      (stage && previous?.model.items !== state.model.items)
     ) {
       stage?.dispose();
       stage =
@@ -650,11 +766,24 @@ export function createScene(canvas: HTMLCanvasElement) {
       orbit.zoomToCursor = !stage;
       if (previous?.setting !== state.setting) fit();
     }
+    if (stage && state.driver && newRig && !bounds.isEmpty()) {
+      model.updateMatrixWorld(true);
+      rig = drivingRig(parts, bounds, stage, state.driver);
+      fit();
+    }
     if (state.section !== undefined && !bounds.isEmpty()) {
-      plane.constant =
-        bounds.min.x + ((bounds.max.x - bounds.min.x) * state.section) / 100;
+      const axis = state.sectionAxis ?? "x";
+      plane.normal.set(0, 0, 0)[axis] = -1;
+      plane.constant = T.MathUtils.lerp(
+        bounds.min[axis],
+        bounds.max[axis],
+        state.section / 100,
+      );
       renderer.clippingPlanes = [plane];
-    } else renderer.clippingPlanes = [];
+    } else {
+      renderer.clippingPlanes = [];
+      caps.clear();
+    }
     if (previous?.setting !== state.setting && (state.isolate ?? -1) >= 0)
       focus(state.isolate);
     canvas.dataset.inside = String(!!state.inside);
@@ -675,6 +804,23 @@ export function createScene(canvas: HTMLCanvasElement) {
       orbit.enabled = true;
     } else if (handle.object !== target) handle.attach(target);
     if (handle.mode !== state.tool) handle.setMode(state.tool);
+    if (
+      previous &&
+      previous.active !== state.active &&
+      !rig &&
+      state.reviewed &&
+      state.preview &&
+      parts.some((p) => p.part.motion)
+    ) {
+      if (!state.active) {
+        for (const n of parts)
+          if (n.part.motion) {
+            n.joint.rotation.set(0, 0, 0);
+            n.joint.position.copy(n.rest);
+          }
+      } else elapsed = 0;
+      fit("Home", false, undefined, true);
+    }
     handle.translationSnap = state.snap ? 1 : null;
     handle.rotationSnap = state.snap ? Math.PI / 12 : null;
     handle.scaleSnap = state.snap ? 0.05 : null;
@@ -704,6 +850,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const name = state.model.name.replace(/[^a-z0-9_-]+/gi, "-");
     // Inspection offsets, outlines and clipped sections never enter a build.
     const file =
+      stage ||
       state.inside ||
       state.spread ||
       state.transparent !== undefined ||
@@ -716,6 +863,8 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   function dispose() {
     disposed = true;
+    rig?.release();
+    caps.clear();
     clearLeads();
     stage?.dispose();
     cancelAnimationFrame(frame);
@@ -732,6 +881,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     renderer.dispose();
   }
   return {
+    limits: (axis: CutAxis) =>
+      bounds.isEmpty() ? [0, 0] : [bounds.min[axis], bounds.max[axis]],
     dimensions: () =>
       bounds
         .getSize(new T.Vector3())

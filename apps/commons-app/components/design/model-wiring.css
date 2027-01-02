@@ -1,0 +1,97 @@
+.harness {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -2px;
+  background-color: color-mix(
+    in srgb,
+    currentColor 2%,
+    var(--design-paper, white)
+  );
+  background-image: radial-gradient(
+    color-mix(in srgb, currentColor 12%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
+}
+.harness:active {
+  cursor: grabbing;
+}
+.wire-module {
+  width: 206px;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--design-paper, white);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow:
+    0 4px 10px #0000000c,
+    0 1px 2px #0001;
+}
+.wire-module strong {
+  display: block;
+  font-size: 14px;
+  line-height: 29px;
+  padding-inline: 9px;
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wire-module svg {
+  margin: auto;
+}
+.wire-module button {
+  font:
+    600 12px/20px ui-monospace,
+    monospace;
+  cursor: crosshair;
+  position: absolute;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  z-index: 2;
+}
+.wire-module button:before {
+  content: "";
+  display: block;
+  border: 4px solid #f1bd5b;
+  border-radius: 100%;
+  width: 15px;
+  height: 15px;
+  background: #172330;
+  box-shadow: 0 0 0 2px #162939;
+}
+.wire-module button[data-open]:before {
+  border-color: #aaa;
+  background: white;
+}
+.wire-module button:is(:hover, [aria-pressed="true"], [data-match]):before {
+  box-shadow: 0 0 0 4px #2db995;
+}
+.wire-module button.wire-right {
+  right: -11px;
+  flex-direction: row-reverse;
+}
+.wire-module button.wire-left {
+  left: -11px;
+}
+.wire-lines {
+  overflow: visible;
+  fill: none;
+  position: absolute;
+  pointer-events: none;
+  stroke-linecap: round;
+}
+.wire-lines g:hover path:nth-child(2) {
+  stroke: #8bd0ff;
+}

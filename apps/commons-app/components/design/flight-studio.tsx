@@ -121,6 +121,73 @@ function reading(s: FlightState) {
               : ""),
   };
 }
+function Track({
+  rows,
+  plan,
+  pos,
+}: {
+  rows: string[];
+  plan: boolean;
+  pos: FlightState["pos"];
+}) {
+  const path = rows.slice(-1200).map((row) => {
+    const [, x, y, z] = row.split(",").map(Number);
+    return [z, plan ? x : y];
+  });
+  path.push([pos.z, plan ? pos.x : pos.y]);
+  const x = path.map((p) => p[0]),
+    y = path.map((p) => p[1]);
+  const left = Math.min(0, ...x),
+    right = Math.max(left + 10, ...x);
+  const bottom = plan ? Math.min(-5, ...y) : 0,
+    top = Math.max(bottom + 10, ...y);
+  const sx = (v: number) => 65 + (480 * (v - left)) / (right - left);
+  const sy = (v: number) => 254 - (186 * (v - bottom)) / (top - bottom);
+  return (
+    <svg
+      className="flight-track"
+      viewBox="0 0 600 320"
+      aria-label={
+        plan ? "Ground track in metres" : "Altitude profile in metres"
+      }
+    >
+      {Array.from({ length: 5 }, (_, i) => (
+        <g key={i} fill="currentColor">
+          <path
+            d={`M65 ${254 - i * 46.5}h480 M${65 + 120 * i} 68v186`}
+            fill="none"
+            stroke="currentColor"
+            opacity=".13"
+          />
+          <text x="56" y={258 - i * 46.5} textAnchor="end">
+            {round(bottom + ((top - bottom) * i) / 4)}
+          </text>
+          <text x={65 + 120 * i} y="274" textAnchor="middle">
+            {round(left + ((right - left) * i) / 4)}
+          </text>
+        </g>
+      ))}
+      <text x="65" y="54" fill="currentColor">
+        {plan ? "Lateral position" : "Altitude"} (m)
+      </text>
+      <text x="306" y="300" textAnchor="middle" fill="currentColor">
+        Downrange (m) · Last 60 s
+      </text>
+      <polyline
+        points={path.map(([a, b]) => sx(a) + "," + sy(b)).join(" ")}
+        fill="none"
+        stroke="#119f90"
+        strokeWidth="2.5"
+      />
+      <circle
+        cx={sx(pos.z)}
+        cy={sy(plan ? pos.x : pos.y)}
+        r="5"
+        fill="#fa773f"
+      />
+    </svg>
+  );
+}
 function Simulator({
   f,
   design,
@@ -136,6 +203,7 @@ function Simulator({
   const [r, set] = useState(() => initialReading(f, state.current!));
   const [pilot, show] = useState(() => ({ ...state.current!.pilot }));
   const [run, running] = useState(false);
+  const [projection, project] = useState<"Profile" | "Plan">();
   const [view, look] = useState<FlightView>("Orbit");
   const [setup, tune] = useState(false);
   const [error, fail] = useState("");
@@ -428,22 +496,38 @@ function Simulator({
               }
             }}
           />
+          {projection && (
+            <Track
+              rows={tail.current}
+              pos={state.current.pos}
+              plan={projection === "Plan"}
+            />
+          )}
           <div className="flight-head" data-commons-simulation="virtual">
             <b>{r.status || (run ? "Flying" : "Paused")}</b> · {r.clock} s ·{" "}
             {r.height} m altitude · {r.speed} m/s airspeed
           </div>
           {error && <p role="alert">{error}</p>}
           <div className="flight-views">
-            {(["Orbit", "Chase", "Overhead"] as const).map((name) => (
-              <button
-                data-commons-details=""
-                key={name}
-                aria-pressed={view === name}
-                onClick={() => look(name)}
-              >
-                {name}
-              </button>
-            ))}
+            {(["Orbit", "Chase", "Overhead", "Profile", "Plan"] as const).map(
+              (name) => (
+                <button
+                  data-commons-details=""
+                  key={name}
+                  aria-pressed={(projection ?? view) === name}
+                  onClick={() => {
+                    if (name === "Profile" || name === "Plan") project(name);
+                    else {
+                      project(undefined);
+                      look(name);
+                    }
+                    canvas.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  {name}
+                </button>
+              ),
+            )}
           </div>
         </div>
         {setup ? (

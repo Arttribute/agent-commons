@@ -97,7 +97,11 @@ export function makeObject(part: ModelItem) {
     switch (part.shape) {
       case "dome": {
         // Revolve a closed half-section, including the flat face at -h/2.
-        const section = [new T.Vector2(0, -h / 2)];
+        const wall = part.wallMm;
+        // A shell has a concentric inner face and a flat annular rim.
+        const section = [
+          new T.Vector2(wall === undefined ? 0 : 0.5 - wall / w, -h / 2),
+        ];
         for (let i = 0; i <= 24; i++) {
           const a = (i * quarter) / 24;
           section.push(
@@ -107,13 +111,24 @@ export function makeObject(part: ModelItem) {
             ),
           );
         }
+        if (wall !== undefined) {
+          for (let i = 24; i >= 0; i--) {
+            const a = (i * quarter) / 24;
+            section.push(
+              new T.Vector2(
+                i === 24 ? 0 : (0.5 - wall / w) * Math.cos(a),
+                (h - wall) * Math.sin(a) - h / 2,
+              ),
+            );
+          }
+        }
         const surface = new T.LatheGeometry(section, 64);
         // At either pole, one triangle of each lathe quad collapses onto
         // the axis. Keep only triangles with three distinct vertices.
         const faces = surface.getIndex()!;
         const ring = section.length;
         const solid: number[] = [];
-        const axis = (v: number) => v % ring === 0 || v % ring === ring - 1;
+        const axis = (v: number) => section[v % ring].x === 0;
         for (let i = 0; i < faces.count; i += 3) {
           const a = faces.getX(i),
             b = faces.getX(i + 1),
@@ -189,7 +204,16 @@ export function makeObject(part: ModelItem) {
         const outer = new T.Shape(),
           inner = new T.Path();
         outer.absellipse(0, 0, w / 2, d / 2, 0, Math.PI * 2, false, 0);
-        inner.absellipse(0, 0, w * 0.35, d * 0.35, 0, Math.PI * 2, true, 0);
+        inner.absellipse(
+          0,
+          0,
+          w / 2 - (part.wallMm ?? w * 0.15),
+          d / 2 - (part.wallMm ?? d * 0.15),
+          0,
+          Math.PI * 2,
+          true,
+          0,
+        );
         outer.holes.push(inner);
         profile(outer, h);
         break;

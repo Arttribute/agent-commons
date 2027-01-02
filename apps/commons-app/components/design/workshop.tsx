@@ -21,7 +21,11 @@ import {
   inventory,
   strideNotes,
 } from "@/lib/model-plan";
-import { material } from "../../../commons-courses/components/code-lab/model-print";
+import {
+  material,
+  nominalGauge,
+} from "../../../commons-courses/components/code-lab/model-print";
+import StrideCircuit from "./stride-circuit";
 import "./workshop.css";
 
 type Props = PanelProps & { design: ModelDesign };
@@ -215,6 +219,12 @@ export default function Workshop(props: Props) {
   const [query, search] = useState("");
   const [step, choose] = useState(0);
   const [done, check] = useState<number[]>([]);
+  const [minimum, threshold] = useState(0.9);
+  const thin = d.items.flatMap((p, i) =>
+    !p.opened && material(p) !== "Hardware" && nominalGauge(p) < minimum
+      ? [i]
+      : [],
+  );
   const [width, setWidth] = useState(256),
     [split, byColor] = useState(false);
   const [status, say] = useState(""),
@@ -290,7 +300,9 @@ export default function Workshop(props: Props) {
           <X size={15} />
         </button>
       </header>
-      {panel === "Parts" ? (
+      {panel === "Circuit" ? (
+        <StrideCircuit {...props} save={saveBlob} />
+      ) : panel === "Parts" ? (
         <>
           <label className="bench-search">
             <Search size={14} />
@@ -402,6 +414,38 @@ export default function Workshop(props: Props) {
                 </button>
               ))}
               {d.rig === "stride-v1" && <p>{strideNotes}</p>}
+            </details>
+          )}
+          {!!count && (
+            <details open={!!thin.length}>
+              <summary>
+                Wall review{" "}
+                <span>{thin.length ? thin.length + " thin" : "Nominal"}</span>
+              </summary>
+              <label>
+                Flag below (mm)
+                <input
+                  style={{ width: 70 }}
+                  aria-label="Minimum wall"
+                  type="number"
+                  min=".05"
+                  max="100"
+                  step=".05"
+                  value={minimum}
+                  onChange={(e) => threshold(+e.target.value)}
+                />
+              </label>
+              <p>
+                The 0.9 mm starting point assumes two 0.45 mm extrusion lines.
+                Set a limit for your process. Only nominal walls and overall
+                dimensions are checked. Inspect tapers, holes and gaps in your
+                slicer.
+              </p>
+              {thin.map((i) => (
+                <button className="bench-part" key={i} onClick={() => pick(i)}>
+                  {d.items[i].name} · {+nominalGauge(d.items[i]).toFixed(3)} mm
+                </button>
+              ))}
             </details>
           )}
           {!!count && (

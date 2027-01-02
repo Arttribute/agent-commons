@@ -156,6 +156,7 @@ export const itemSchema = z
     pivot: triple(-500, 500).optional(),
     parent: z.number().int().min(1).max(maxShapes).optional(),
     opened: z.boolean().optional(),
+    wallMm: z.number().min(0.01).max(250).optional(),
     bevel: z.number().min(0).max(250).optional(),
     metal: z.number().min(0).max(1).optional(),
     luminous: z.boolean().optional(),
@@ -166,7 +167,18 @@ export const modelSchema = z
   .object({
     name: z.string().trim().min(1).max(50),
     items: z
-      .array(itemSchema)
+      .array(
+        itemSchema.refine(
+          (p) =>
+            p.wallMm === undefined ||
+            (!p.detail &&
+              p.size[0] === p.size[2] &&
+              p.wallMm < p.size[0] / 2 &&
+              (p.shape === "tube" ||
+                (p.shape === "dome" && p.size[1] === p.size[0] / 2))),
+          "A wall needs a circular tube or hemisphere and must be thinner than the outer radius.",
+        ),
+      )
       .max(maxShapes)
       .refine(validTree, "Check the assembly connections and part count."),
   })
