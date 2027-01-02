@@ -434,3 +434,30 @@ test('refuse a mismatched program before creating an assembly', async () => {
   await expect(action(combine)).rejects.toThrow(/same board/);
   expect(files.createTextFile).not.toHaveBeenCalled();
 });
+
+test('Stride is a fully indexed model with all twenty pivots and terminated cable guides', async () => {
+  const { action, files } = stub();
+  await expect(
+    action({ action: 'create', name: 'Walker', template: 'stride' }),
+  ).resolves.toMatchObject({
+    kit: 'stride-v1',
+    formats: expect.arrayContaining(['zip', 'glb', '3mf']),
+  });
+  const d = parseDesign((files.createTextFile.mock.calls as any)[0][0].content);
+  if (d.kind !== 'model' || !d.links) throw Error('missing robot');
+  expect(
+    d.items
+      .filter((p) => p.hinge)
+      .map((p) => p.hinge!.id)
+      .sort((a, b) => a - b),
+  ).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  expect(d.items.filter((p) => p.detail?.startsWith('bus'))).toHaveLength(18);
+  expect(d.items.filter((p) => p.detail === 'micro')).toHaveLength(2);
+  const pins = d.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);
+  expect(new Set(pins)).toEqual(
+    new Set(d.links.flatMap((w) => [w.from, w.to])),
+  );
+  expect(() =>
+    parseDesign({ ...d, links: [{ from: 'M01', to: 'missing' }] }),
+  ).toThrow();
+});

@@ -155,6 +155,34 @@ const part = z
       .max(64)
       .refine(simpleOutline, 'Use a simple outline with one point per corner.')
       .optional(),
+    detail: z
+      .enum([
+        'sleeve',
+        'plate',
+        'mask',
+        'strut',
+        'sole',
+        'busX',
+        'busY',
+        'busZ',
+        'micro',
+        'hub',
+        'pcb',
+        'processor',
+        'battery',
+        'optic',
+        'range',
+        'grip',
+        'cap',
+      ])
+      .optional(),
+    hinge: z
+      .object({
+        id: z.number().int().min(1).max(20),
+        axis: z.enum(['x', 'y', 'z']),
+      })
+      .strict()
+      .optional(),
     layer: z.enum(['cover', 'frame', 'equipment', 'fixture']).optional(),
     // Part-local connection points move with a parent or driven joint.
     contacts: z
@@ -366,7 +394,12 @@ export const designSchema = z
         code: firmware,
       })
       .strict(),
-    model.extend({ ...base, kind: z.literal('model') }),
+    model.extend({
+      ...base,
+      kind: z.literal('model'),
+      rig: z.literal('stride-v1').optional(),
+      links: z.array(wire).max(64).optional(),
+    }),
     z
       .object({
         ...base,
@@ -394,6 +427,22 @@ export const designSchema = z
         code: 'custom',
         message: 'Reduce the design to 48,000 characters.',
       });
+    if (d.kind === 'model') {
+      const points = d.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);
+      if (
+        new Set(points).size !== points.length ||
+        d.links?.some(
+          (l) =>
+            l.from === l.to ||
+            !points.includes(l.from) ||
+            !points.includes(l.to),
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Map each cable to two distinct named contacts.',
+        });
+    }
     if (d.kind !== 'circuit') return;
     const pico = d.board === 'pico';
     const terminals = new Set(
@@ -486,6 +535,7 @@ export const formats = {
 } as const;
 
 export function exportFormats(d: Design): readonly string[] {
+  if (d.kind === 'model') return [...formats.model, '3mf', 'zip'];
   if (d.kind === 'circuit' && d.kit && d.model && d.code && d.board === 'uno')
     return ['zip', 'ino', 'glb', 'stl', ...formats.circuit];
   const source = d.kind === 'firmware' || (d.kind === 'circuit' && d.code);
