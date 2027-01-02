@@ -8,7 +8,8 @@ import {
   type CompiledFrameHandle,
 } from "@agent-commons/ui";
 import "@agent-commons/ui/styles.css";
-import type { InspectedElement } from "../canvas-notes";
+import { insideOutline } from "@/lib/canvas-outline";
+import type { InspectedElement, NoteGeometry } from "../canvas-notes";
 import { SourceView, type SourceFile } from "./source-view";
 import {
   NoteMarkers,
@@ -75,7 +76,7 @@ function CompiledPreview({
   const html = interactive.type === "html" ? interactive.html : "";
   const assisted = useMemo(() => html ? assistPreview(html) : html, [html]);
 
-  const inspect = async (area: { x: number; y: number; width?: number; height?: number }) => {
+  const inspect = async (area: NoteGeometry) => {
     setInspecting(true);
     try {
       const result = await frame.current?.inspect({
@@ -85,11 +86,9 @@ function CompiledPreview({
         height: area.height ? area.height * viewport.height : undefined,
       });
       // The note keeps its own geometry; the element's box is not needed.
-      return (result?.elements ?? []).map((element): InspectedElement => {
-        const { rect, ...rest } = element;
-        void rect;
-        return rest;
-      });
+      return (result?.elements ?? [])
+        .filter(({ rect }) => !area.points || insideOutline(area.points, rect.x + rect.width / 2, rect.y + rect.height / 2))
+        .map(({ rect: _rect, ...rest }): InspectedElement => rest);
     } catch {
       return [];
     } finally {

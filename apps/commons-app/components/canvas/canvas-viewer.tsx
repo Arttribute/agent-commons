@@ -344,7 +344,7 @@ export function CanvasViewer({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             revisionId: activeRevision.revisionId,
-            kind: draft.kind,
+            kind: draft.geometry?.points ? "freehand" : draft.kind,
             body: text,
             geometry: draft.geometry,
             startMs: draft.startMs,
@@ -465,7 +465,10 @@ export function CanvasViewer({
       if (event.key !== "Escape") return;
       const element = event.target as HTMLElement | null;
       if (element?.closest("input, textarea, [role='dialog']")) return;
-      if (draft) setDraft(null);
+      if (draft) {
+        setDraft(null);
+        setTool("interact");
+      }
       else if (openNote) setOpenNote(null);
       else if (tool !== "interact") setTool("interact");
       else if (panel) setPanel(null);
@@ -497,6 +500,7 @@ export function CanvasViewer({
         },
         onOpenNote: (note, anchor) => {
           setDraft(null);
+          setTool("interact");
           setFocusedNoteId(note.annotationId);
           setOpenNote({ id: note.annotationId, anchor });
         },
@@ -513,7 +517,7 @@ export function CanvasViewer({
   const paletteTools: NoteTool[] =
     !canAnnotate || textFlow || sourceLike || stage === "sheet" || (stage === "media" && !preview?.mimeType.startsWith("video/"))
       ? []
-      : ["interact", "point", "region"];
+      : ["interact", "point", "region", "freehand"];
   const paletteHint = !canAnnotate
     ? undefined
     : sourceLike
@@ -799,7 +803,7 @@ export function CanvasViewer({
             saving={saving}
             allowEmpty={draft.target.type === "text"}
             onSave={(body) => void saveDraft(body)}
-            onClose={() => setDraft(null)}
+            onClose={() => { setDraft(null); setTool("interact"); }}
           />
         )}
         {shownNote && openNote && (
@@ -844,6 +848,7 @@ function draftLocation(draft: NoteDraft) {
     const seconds = Math.floor(draft.startMs / 1000);
     return `At ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
+  if (draft.geometry?.points) return page ? `${page} · Freehand` : "Freehand area";
   return page || (target.type === "region" ? "Area" : target.type === "point" ? "Point" : "Selection");
 }
 
