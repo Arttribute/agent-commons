@@ -28,7 +28,8 @@ export function makeStride(name = 'Stride'): ModelDesign {
   ) {
     const position = parent
       ? (at.map((v, i) => +(v - centres[parent - 1][i]).toFixed(3)) as Vec)
-      : at;
+      : // The sole pads sit 25 mm below the pelvis drawing datum.
+        ([at[0], at[1] + 25, at[2]] as Vec);
     centres.push(at);
     items.push({
       name,
@@ -317,7 +318,7 @@ export function makeStride(name = 'Stride'): ModelDesign {
       core,
       { bevel: 2 },
     );
-    part(label('shoulder guard'), [x, 526, 0], [40, 48, 34], mint, core, {
+    part(label('shoulder guard'), [x, 526, 0], [40, 46, 28], mint, core, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
@@ -334,50 +335,50 @@ export function makeStride(name = 'Stride'): ModelDesign {
       shoulder,
       m + 1,
       label('arm roll'),
-      [x, 477, 0],
+      [x, 473, 0],
       'z',
       side,
       'M' + m,
     );
-    part(label('arm roll cage'), [x, 477, 0], [52, 46, 40], white, shoulder, {
+    part(label('arm roll cage'), [x, 473, 0], [52, 46, 40], white, shoulder, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
     });
-    part(label('upper arm'), [x, 428, 0], [38, 52, 38], white, roll, {
+    part(label('upper arm'), [x, 418, 0], [38, 38, 38], white, roll, {
       detail: 'sleeve',
       bevel: 10,
     });
-    part(label('shoulder strap'), [x, 456, 29], [28, 65, 6], white, roll, {
+    part(label('shoulder strap'), [x, 452, 29], [28, 65, 6], white, roll, {
       detail: 'strut',
     });
     const elbow = motor(
       roll,
       m + 2,
       label('elbow'),
-      [x, 380, 0],
+      [x, 376, 0],
       'x',
       side,
       'M' + (m + 1),
     );
-    part(label('elbow cage'), [x, 380, 0], [40, 44, 34], white, roll, {
+    part(label('elbow cage'), [x, 376, 0], [40, 46, 28], white, roll, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
     });
-    part(label('elbow link'), [127 * side, 355, 0], [6, 74, 27], white, elbow, {
+    part(label('elbow link'), [127 * side, 351, 0], [6, 74, 27], white, elbow, {
       detail: 'strut',
     });
-    part(label('forearm'), [x, 323, 0], [52, 68, 39], white, elbow, {
+    part(label('forearm'), [x, 315, 0], [52, 60, 39], white, elbow, {
       detail: 'sleeve',
       bevel: 7,
     });
-    part(label('wrist cuff'), [x, 286, 0], [48, 6, 38], lagoon, elbow);
-    part(label('palm'), [x, 273, 0], [41, 20, 24], graphite, elbow);
+    part(label('wrist cuff'), [x, 282, 0], [48, 6, 38], lagoon, elbow);
+    part(label('palm'), [x, 269, 0], [41, 20, 24], graphite, elbow);
     const id = side > 0 ? 19 : 20;
     part(
       'M' + id + ' · ' + label('thumb MG90S'),
-      [x, 305, 0],
+      [x, 301, 0],
       [24, 24, 13],
       graphite,
       elbow,
@@ -386,26 +387,26 @@ export function makeStride(name = 'Stride'): ModelDesign {
     lead('G' + code, 'M' + id, 'yellow');
     part(
       label('thumb link'),
-      [x - 15 * side, 284, 13],
+      [x - 15 * side, 280, 13],
       [6, 41, 4],
       steel,
       elbow,
     );
     part(
       label('thumb'),
-      [x - side * 18, 239, 0],
-      [12, 48, 25],
+      [x - side * 18, 232.5, 0],
+      [12, 43, 25],
       apricot,
       elbow,
       {
         detail: 'grip',
         hinge: { id, axis: 'z' },
-        pivot: [0, 29, 0],
+        pivot: [0, 31.5, 0],
       },
     );
     part(
       label('thumb pin'),
-      [x - side * 18, 268, 14],
+      [x - side * 18, 264, 14],
       [10, 6, 10],
       steel,
       elbow,
@@ -414,7 +415,7 @@ export function makeStride(name = 'Stride'): ModelDesign {
     for (let i = -1; i <= 1; i++)
       part(
         label('finger ' + (i + 2)),
-        [x + side * 15, 240, i * 10],
+        [x + side * 15, 236, i * 10],
         [13, 46, 8],
         white,
         elbow,
@@ -444,29 +445,29 @@ export function makeStride(name = 'Stride'): ModelDesign {
       yaw,
       a + 1,
       label('hip roll'),
-      [hipX, 331, 0],
+      [hipX, 325, 0],
       'z',
       side,
       prev(1),
     );
-    part(label('hip roll cradle'), [hipX, 331, 0], [45, 46, 40], lagoon, yaw, {
+    part(label('hip roll cradle'), [hipX, 325, 0], [28, 46, 40], lagoon, yaw, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
     });
-    part(label('pelvic yoke'), [hipX, 308, 29], [32, 76, 6], apricot, hip, {
+    part(label('pelvic yoke'), [hipX, 298.5, 29], [32, 82, 6], apricot, hip, {
       detail: 'strut',
     });
     const thigh = motor(
       hip,
       a + 2,
       label('hip pitch'),
-      [hipX, 284, 0],
+      [hipX, 272, 0],
       'x',
       side,
       prev(2),
     );
-    part(label('hip pitch cage'), [hipX, 284, 0], [40, 46, 52], lagoon, hip, {
+    part(label('hip pitch cage'), [hipX, 272, 0], [40, 46, 28], lagoon, hip, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
@@ -483,8 +484,8 @@ export function makeStride(name = 'Stride'): ModelDesign {
         );
       part(
         label(title + ' · bridge'),
-        [hipX, y, 0],
-        [52, 54, 39],
+        [hipX, y - 6, 0],
+        [52, 41, 39],
         white,
         parent,
         { detail: 'sleeve', bevel: 10 },
@@ -500,17 +501,17 @@ export function makeStride(name = 'Stride'): ModelDesign {
         },
       );
     }
-    limb('thigh', 233, thigh);
+    limb('thigh', 221, thigh);
     const shin = motor(
       thigh,
       a + 3,
       label('knee'),
-      [hipX, 182, 0],
+      [hipX, 170, 0],
       'x',
       side,
       prev(3),
     );
-    part(label('knee housing'), [hipX, 182, 0], [40, 46, 40], white, thigh, {
+    part(label('knee housing'), [hipX, 170, 0], [40, 46, 40], white, thigh, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
@@ -518,13 +519,13 @@ export function makeStride(name = 'Stride'): ModelDesign {
     for (const s of [-1, 1])
       part(
         label('shin ' + (s === side ? 'outer' : 'inner')),
-        [hipX + s * 23, 131, 0],
+        [hipX + s * 23, 119, 0],
         [5, 74, 28],
         white,
         shin,
         { detail: 'strut' },
       );
-    part(label('shin guard'), [hipX, 131, 0], [41, 56, 43], white, shin, {
+    part(label('shin guard'), [hipX, 114, 0], [41, 40, 43], white, shin, {
       detail: 'sleeve',
       bevel: 10,
     });
@@ -532,20 +533,20 @@ export function makeStride(name = 'Stride'): ModelDesign {
       shin,
       a + 4,
       label('ankle pitch'),
-      [hipX, 80, 0],
+      [hipX, 68, 0],
       'x',
       side,
       prev(4),
     );
-    part(label('ankle housing'), [hipX, 80, 0], [40, 45, 38], lagoon, shin, {
+    part(label('ankle housing'), [hipX, 68, 0], [40, 46, 28], lagoon, shin, {
       detail: 'sleeve',
       bevel: 8,
       ...cover,
     });
     part(
       label('ankle fork'),
-      [hipX + side * 29, 56, 0],
-      [6, 71, 28],
+      [hipX + side * 29, 42, 0],
+      [6, 78, 28],
       lagoon,
       ankle,
       { detail: 'strut' },
@@ -554,15 +555,15 @@ export function makeStride(name = 'Stride'): ModelDesign {
       ankle,
       a + 5,
       label('ankle roll'),
-      [hipX, 34, 0],
+      [hipX, 16, 0],
       'z',
       side,
       prev(5),
     );
     part(
       label('ankle roll cradle'),
-      [hipX, 34, 0],
-      [52, 46, 40],
+      [hipX, 16, 0],
+      [28, 46, 40],
       lagoon,
       ankle,
       {
@@ -571,14 +572,14 @@ export function makeStride(name = 'Stride'): ModelDesign {
         ...cover,
       },
     );
-    part(label('toe brace'), [hipX, 27.5, 29], [30, 33, 6], lagoon, foot, {
+    part(label('toe brace'), [hipX, 6, 29], [30, 40, 6], lagoon, foot, {
       detail: 'strut',
     });
-    part(label('foot'), [hipX, 6.5, 14], [66, 9, 112], lagoon, foot, {
+    part(label('foot'), [hipX, -18.5, 14], [66, 9, 112], lagoon, foot, {
       detail: 'sole',
       bevel: 12,
     });
-    part(label('sole pad'), [hipX, 1, 14], [65, 2, 111], apricot, foot, {
+    part(label('sole pad'), [hipX, -24, 14], [65, 2, 111], apricot, foot, {
       detail: 'sole',
       bevel: 12,
     });
