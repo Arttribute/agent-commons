@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { GripVertical, Lasso, MapPin, MousePointer2, SquareDashed, type LucideIcon } from "lucide-react";
+import { GripVertical, MapPin, MousePointer2, PencilLine, SquareDashed, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NoteTool } from "./canvas-notes";
 
@@ -32,7 +32,7 @@ export function NotePalette({
     { id: "interact", label: "Select", icon: MousePointer2 },
     { id: "point", label: "Pin a note", icon: MapPin },
     { id: "region", label: "Mark an area", icon: SquareDashed },
-    { id: "freehand", label: "Freehand", icon: Lasso },
+    { id: "freehand", label: "Freehand", icon: PencilLine },
   ];
 
   return (
