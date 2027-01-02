@@ -1,7 +1,6 @@
 "use client";
 
-import { ChatSources } from "./chat-sources";
-import { History as ChatHistory } from "lucide-react";
+import { ChatSourcesMenu, CompactSourceChoices } from "./chat-sources";
 import { PrivateInput } from "@/components/ui/private-input";
 import type { VoiceContext } from "@/lib/chat-controls";
 import { receiveBrowserFrame } from "@/stores/browser-check-store";
@@ -242,8 +241,8 @@ export default function ChatInputBox({
   const previewUrlsRef = useRef<Set<string>>(new Set());
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [sourcePage, setSourcePage] = useState<string>();
   const [knowledgeSpaces, setKnowledgeSpaces] = useState<
     KnowledgeSpaceOption[]
   >([]);
@@ -1205,8 +1204,9 @@ export default function ChatInputBox({
     setWorkspaceRemoved(true);
   };
 
+  const canChooseSources = !local && screen && agentId;
   const attachMenu = (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={open => { if (!open) setSourcePage(undefined); }}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -1224,11 +1224,12 @@ export default function ChatInputBox({
       <DropdownMenuContent
         align="start"
         side="top"
-        className="w-72"
+        collisionPadding={8}
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto"
       >
-        {!local && screen && agentId && <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
-          <ChatHistory className="mr-2 size-4" />Past chat access
-        </DropdownMenuItem>}
+        {canChooseSources && sourcePage === agentId ? (
+          <CompactSourceChoices agentId={canChooseSources} back={() => setSourcePage(undefined)} />
+        ) : <>
         <DropdownMenuItem onSelect={openFilePicker}>
           <HardDriveUpload className="mr-2 h-4 w-4" />
           Upload from device
@@ -1300,6 +1301,7 @@ export default function ChatInputBox({
             )}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {canChooseSources && <ChatSourcesMenu key={agentId} agentId={canChooseSources} enter={() => setSourcePage(agentId)} />}
         {local && <DropdownMenuCheckboxItem checked={webSearchEnabled} onCheckedChange={(checked) => { void setChatWebSearch(checked === true); }}>
           <Globe2 className="mr-2 h-4 w-4" />
           <span>Web search</span>
@@ -1367,6 +1369,7 @@ export default function ChatInputBox({
             {desktopWorkspace ? "Change folder" : "Work in a folder"}
           </DropdownMenuItem>
         )}
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1403,9 +1406,6 @@ export default function ChatInputBox({
         uploadFiles(event.dataTransfer.files);
       }}
     >
-      {historyOpen && agentId && !local && <div className="mx-2 flex justify-center">
-        <ChatSources key={agentId} agentId={agentId} dismiss={() => setHistoryOpen(false)} />
-      </div>}
       <input
         ref={fileInputRef}
         type="file"
@@ -1987,6 +1987,10 @@ function describeToolTitle(
 ) {
   const verb =
     status === "running" ? "Using" : status === "failed" ? "Failed" : "Used";
+  if (toolName === "workInCommons")
+    return status === "running" ? "Working on your screen" : status === "failed" ? "Screen action failed" : "Screen action finished";
+  if (toolName === "listUserChats" || toolName === "readUserChat")
+    return status === "running" ? "Checking past chats" : status === "failed" ? "Couldn’t check past chats" : "Checked past chats";
   if (toolName === "readUploadedFile")
     return status === "running"
       ? "Reading uploaded file"
