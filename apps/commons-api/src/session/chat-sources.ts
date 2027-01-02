@@ -1,12 +1,21 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '#/models/schema';
 import type { DatabaseService } from '~/modules/database';
 
+// Early built-in Copilots were created before workspaces. Only pair
+// those personal defaults with an agent in the signed-in workspace.
+// Never interpret an unassigned workspace as a wildcard.
+function sameWorkspace(reader: SQL, source: SQL, workspace?: string | null) {
+  return sql`(${reader}.workspace_id IS NOT DISTINCT FROM ${source}.workspace_id
+    OR (${reader}.is_default AND ${reader}.workspace_id IS NULL AND ${source}.workspace_id = ${workspace || null})
+    OR (${source}.is_default AND ${source}.workspace_id IS NULL AND ${reader}.workspace_id = ${workspace || null}))`;
+}
+
 // Recheck ownership and workspace at read time, even when a source has moved.
 // The current thread is always loaded separately by the normal chat runtime.
-export function permittedChat(agentId: string, owner: string, current?: string) {
+export function permittedChat(agentId: string, owner: string, current?: string, workspace?: string | null) {
   const s = schema.session;
   return sql`${s.initiatorType} = 'web' AND lower(${s.initiator}) = lower(${owner})
     AND ${s.sessionId}::text <> ${current ?? ''}
@@ -18,11 +27,11 @@ export function permittedChat(agentId: string, owner: string, current?: string) 
         AND pref.source_id = "session"."agent_id"
         AND coalesce(reader.owner_user_id,reader.owner) = pref.owner_id
         AND coalesce(source.owner_user_id,source.owner) = pref.owner_id
-        AND reader.workspace_id IS NOT DISTINCT FROM source.workspace_id
+        AND ${sameWorkspace(sql`reader`, sql`source`, workspace)}
     )`;
 }
 
-export async function chatSources(db: DatabaseService, agentId: string, owner: string, update?: unknown) {
+export async function chatSources(db: DatabaseService, agentId: string, owner: string, update?: unknown, workspace?: string | null) {
   const input = z.object({ sources: z.array(z.string().min(1).max(160)).max(200) }).strict();
   if (update !== undefined && !input.safeParse(update).success) throw new BadRequestException('Choose the agents to include.');
   return db.transaction(async tx => {
@@ -32,7 +41,7 @@ export async function chatSources(db: DatabaseService, agentId: string, owner: s
     if (!reader.length) throw new NotFoundException('Agent unavailable.');
     const agents = await tx.execute(sql`
       SELECT s.agent_id AS id, left(s.name, 100) AS name, p.source_id IS NOT NULL AS enabled
-      FROM agent a JOIN agent s ON s.workspace_id IS NOT DISTINCT FROM a.workspace_id
+      FROM agent a JOIN agent s ON ${sameWorkspace(sql`a`, sql`s`, workspace)}
       LEFT JOIN agent_chat_source p ON p.agent_id = a.agent_id AND p.owner_id = ${owner} AND p.source_id = s.agent_id
       WHERE a.agent_id = ${agentId} AND coalesce(s.owner_user_id, s.owner) = ${owner}
       ORDER BY (s.agent_id = a.agent_id) DESC, s.name, s.agent_id`);

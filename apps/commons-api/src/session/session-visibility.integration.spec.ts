@@ -21,7 +21,7 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     client = postgres(url!, { max: 2, connection: { search_path: namespace }, onnotice: () => {}, ssl: process.env.REFERRAL_TEST_SSL === 'require' ? { rejectUnauthorized: false } : false });
     await client.unsafe(`create schema ${namespace}`);
     await client.unsafe(`
-      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text, workspace_id text);
+      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text, workspace_id text, is_default boolean default false);
       create table session (session_id uuid primary key default gen_random_uuid(), agent_id text, initiator text,
         initiator_type text, title text, project_id text, history jsonb default '[]', created_at timestamptz default now(), updated_at timestamptz default now());
       insert into agent (agent_id,name,owner_user_id) values ('active_agent','Commons Copilot','usr_alice'), ('outsider','Other','usr_bob');
@@ -99,6 +99,30 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(true);
     expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(false);
     await expect(work).resolves.toEqual(body.receipt);
+  });
+
+  it('allows a legacy default to read only selected agents in the signed-in workspace', async () => {
+    await client.unsafe(`
+      insert into agent(agent_id,name,owner_user_id,workspace_id,is_default) values
+        ('legacy','Former default','usr_alice',null,true),
+        ('personal','Personal','usr_alice','home',false),
+        ('org','Org','usr_alice','work',false);
+      insert into session(agent_id,initiator,initiator_type,title) values ('personal','usr_alice','web','Home chat');
+    `);
+    const tools = Object.create(CommonToolService.prototype) as CommonToolService;
+    (tools as any).db = db;
+    const metadata = { agentId: 'legacy', ownerId: 'usr_alice', sessionId: randomUUID() };
+    const save = (sources: string[]) => chatSources(db, 'legacy', 'usr_alice', { sources }, 'home');
+    await expect(save(['org'])).rejects.toMatchObject({ status: 400 });
+    await expect(save(['outsider'])).rejects.toMatchObject({ status: 400 });
+    await save(['personal']);
+    expect((await tools.listUserChats({}, metadata)).chats).toEqual([]);
+    expect((await tools.listUserChats({}, { ...metadata, chatWorkspace: 'work' })).chats).toEqual([]);
+    const visible = await tools.listUserChats({}, { ...metadata, chatWorkspace: 'home' });
+    expect(visible.chats.map(row => row.title)).toEqual(['Home chat']);
+    await client`update agent set workspace_id='work' where agent_id='personal'`;
+    expect((await tools.listUserChats({}, { ...metadata, chatWorkspace: 'home' })).chats).toEqual([]);
+    await save([]);
   });
 
   it('finds and reads general agent chats without a project and prevents cross-account transcript access', async () => {

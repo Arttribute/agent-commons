@@ -341,18 +341,26 @@ export class AgentController {
     return caller;
   }
 
+  private chatWorkspace(req: any) {
+    // The first-party service proxy obtains this from the signed session.
+    // Direct browser credentials can only use their own workspace claim.
+    const workspace = req.principal?.principalType === 'service'
+      ? req.query?.workspaceId : req.principal?.workspaceId;
+    return typeof workspace === 'string' && workspace.length <= 150 ? workspace : undefined;
+  }
+
   @Get(':agentId/chat-sources')
   @UseGuards(OwnerGuard)
   @OwnerOnly({ table: 'agent', idParam: 'agentId' })
   getChatSources(@Param('agentId') id: string, @Req() req: any) {
-    return this.agent.chatSources(id, this.chatOwner(req));
+    return this.agent.chatSources(id, this.chatOwner(req), undefined, this.chatWorkspace(req));
   }
 
   @Put(':agentId/chat-sources')
   @UseGuards(OwnerGuard)
   @OwnerOnly({ table: 'agent', idParam: 'agentId' })
   setChatSources(@Param('agentId') id: string, @Req() req: any, @Body() body: unknown) {
-    return this.agent.chatSources(id, this.chatOwner(req), body ?? null);
+    return this.agent.chatSources(id, this.chatOwner(req), body ?? null, this.chatWorkspace(req));
   }
 
   @Post(':agentId/screen-receipt')
