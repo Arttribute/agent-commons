@@ -131,6 +131,8 @@ function SkillCard({
   return (
     <div
       role="button"
+      aria-label={skill.name}
+      data-commons-details
       tabIndex={0}
       className="group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
       onClick={() => onOpen(skill.skillId)}

@@ -126,7 +126,7 @@ export function UiPluginsView() {
       <div className="flex flex-wrap gap-2">
         {selected.status === "active" && pluginHasSurface(selected, "page") && (
           <Button asChild size="sm" variant="outline">
-            <Link href={`/apps/${encodeURIComponent(selected.slug)}`}>Open</Link>
+            <Link aria-label={`Open ${selected.name}`} href={`/apps/${encodeURIComponent(selected.slug)}`}>Open</Link>
           </Button>
         )}
         {selected.status === "active" && (
@@ -265,7 +265,7 @@ function LocalAppDialog({ plugin, busy, onClose, onStart, onStop, onRemove }: {
               {running ? (
                 <>
                   {pluginHasSurface(plugin, "page") && (
-                    <Button asChild size="sm"><Link href={`/apps/${encodeURIComponent(plugin.slug)}`}>Open</Link></Button>
+                    <Button asChild size="sm"><Link aria-label={`Open ${plugin.name}`} href={`/apps/${encodeURIComponent(plugin.slug)}`}>Open</Link></Button>
                   )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onStop(plugin)}>Stop</Button>
                 </>

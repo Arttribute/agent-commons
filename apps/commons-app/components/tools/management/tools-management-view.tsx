@@ -142,6 +142,8 @@ function ToolRow({
   return (
     <div
       role="button"
+      aria-label={item.displayName}
+      data-commons-details
       tabIndex={0}
       onClick={() => onSelect(item)}
       onKeyDown={(event) => {
