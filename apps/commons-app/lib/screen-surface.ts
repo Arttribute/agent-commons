@@ -54,7 +54,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     // The 3D inspector lists mapped parts. Expose those labels so a spoken
     // selection can use the exact part name, without reading other forms.
     const trace = sandbox ? [] : items.flatMap(({ el }) => {
-      if (el.tagName !== "SELECT" || !el.matches('.design-studio select:is([aria-label="Wiring focus"],[aria-label="Test channel"],[aria-label="Actuator drive"],[aria-label="Trace connections"],[aria-label="Joint"],[aria-label="Cable"],[aria-label="Select shape"])')) return [];
+      if (el.tagName !== "SELECT" || !el.matches('.design-studio select:is([aria-label="Add part"],[aria-label="Wiring focus"],[aria-label="Test channel"],[aria-label="Actuator drive"],[aria-label="Trace connections"],[aria-label="Joint"],[aria-label="Cable"],[aria-label="Select shape"]),.wire-library select[aria-label="Component category"]')) return [];
       const joint=el.getAttribute("aria-label")==="Joint", shape=el.getAttribute("aria-label")==="Select shape";
       return Array.from((el as HTMLSelectElement).options)
         .filter(o => !o.disabled && !o.hidden && !o.closest(privateField))
@@ -114,9 +114,15 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   const manual = () => fail("I pointed it out. This control needs your own click or the dedicated tool.");
   const virtual = !sandbox && !!el.closest('.design-studio [data-commons-bench="virtual"]') && el.tagName === "BUTTON" &&
     /^(Run simulation|Stop simulation|Arm|Disarm|Target|Grip|Lift|Lower|Release|Kick|Wave)$/.test(name);
-  const trace = !sandbox && el.tagName === "SELECT" && !!el.closest(".design-studio") &&
-    ["Wiring focus","Test channel","Actuator drive","Cable","Test joint","Section axis","Trace connections","Select shape","Joint","Camera view","Print volume","Print colors"].includes(name);
-  if ((guarded.test(name) && !virtual && !trace) || el.closest('form') && !el.matches('input[type=search]')) return manual();
+  // Only the built-in geometry buttons can insert a camera model. Media
+  // permissions, user-defined labels and sandbox controls remain guarded.
+  const cameraModel = !sandbox && input.action === "click" &&
+    /^(Camera Module 3|Pi camera and orientation|Camera and four servos)$/.test(name) &&
+    el.matches('.wire-library button[data-commons-module="catalog"]');
+  const trace = !sandbox && el.tagName === "SELECT" &&
+    (name === "Component category" && !!el.closest(".wire-library") || !!el.closest(".design-studio") &&
+    ["Add part","Wiring focus","Test channel","Actuator drive","Cable","Test joint","Section axis","Trace connections","Select shape","Joint","Camera view","Print volume","Print colors"].includes(name));
+  if ((guarded.test(name) && !virtual && !trace && !cameraModel) || el.closest('form') && !el.matches('input[type=search]')) return manual();
   if (input.action === "click") {
     const link = el.closest("a");
     if (link) {

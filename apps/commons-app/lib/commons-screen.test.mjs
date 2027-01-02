@@ -63,6 +63,15 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   assert.equal(click(true,false).ok,false);
   assert.equal(clicks,0);
   assert.equal(click(true).ok,true);
+  el.innerText = "Camera Module 3";
+  assert.equal(click(true,false).ok, false);
+  el.matches = selector => selector.includes("data-commons-module")||selector.includes("data-commons-details");
+  assert.equal(click(true,true).ok, false);
+  assert.equal(click(true,false).ok, true);
+  el.innerText = "Enable camera";
+  assert.equal(click(true,false).ok, false);
+  el.matches = () => false;
+  assert.equal(clicks,2);
   el.innerText = "Delete";
   assert.equal(click(true).ok, false);
   el.innerText = "Next";
@@ -71,13 +80,13 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   doc.querySelectorAll = () => [el];
   doc.elementFromPoint = () => null;
   assert.equal(click(true).ok,false);
-  assert.equal(clicks,1);
+  assert.equal(clicks,2);
   doc.elementFromPoint = () => el;
   el.innerText = "Calendar view";
   assert.equal(operate(doc, { action: "click", target: "Calendar" }, true, false).ok, true);
   el.innerText = "Approve";
   assert.equal(click(true,false).ok, false);
-  assert.equal(clicks,2);
+  assert.equal(clicks,3);
   el.innerText = "Show source";
   assert.equal(click(true,false).ok, true);
   el.innerText = "Show preview";
@@ -88,7 +97,7 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   doc.querySelectorAll = s => s === "[data-line]" ? [el] : [];
   assert.equal(operate(doc, { action: "highlight", target: "Line 14" }, false, false).ok, true);
   assert.equal(operate(doc, { action: "click", target: "Line 14" }, true, false).ok, false);
-  assert.equal(clicks,4);
+  assert.equal(clicks,5);
 });
 
 test("points to a readable caption when a duplicate icon exists without guessing for clicks", () => {

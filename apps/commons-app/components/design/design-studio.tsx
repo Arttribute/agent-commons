@@ -125,9 +125,14 @@ function CircuitEditor({
     },
     [review],
   );
-  function add(kind: Kind, at?: Point) {
+  function add(kind: Kind, at?: Point, fs90 = false) {
     const next = addPart(p, kind, at);
     if (next === p) return;
+    if (fs90)
+      next.components[p.components.length] = {
+        ...next.components[p.components.length],
+        servoProfile: "fs90",
+      };
     change(updateCircuit(design, next));
     select(p.components.length);
     if (mode === "Parts list") setMode("Circuit");
@@ -142,7 +147,7 @@ function CircuitEditor({
           select={select}
           change={(next) => change(updateCircuit(design, next))}
           input={input}
-          add={add}
+          add={(kind, at) => add(kind, at)}
           definitions={[]}
           focus={false}
           toggleFocus={() => {}}
@@ -180,7 +185,11 @@ function CircuitEditor({
                 aria-label="Add part"
                 value=""
                 disabled={design.components.length >= 16}
-                onChange={(e) => add(e.target.value as Kind)}
+                onChange={(e) =>
+                  e.target.value === "fs90"
+                    ? add("servo", undefined, true)
+                    : add(e.target.value as Kind)
+                }
               >
                 <option value="" disabled>
                   + Add part
@@ -194,6 +203,7 @@ function CircuitEditor({
                     {parts[k].name}
                   </option>
                 ))}
+                <option value="fs90">FEETECH FS90 micro servo</option>
               </select>
               {part?.kind === "resistor" && (
                 <label key={selected + "-" + part.ohms}>
@@ -614,14 +624,10 @@ function Editor({
             project={modelProject}
             inhibited={inhibited}
             initialSignals={signals}
-            wiring={
-              modelProject.model?.items.length
-                ? () => {
-                    play(false);
-                    setMode("wiring");
-                  }
-                : undefined
-            }
+            wiring={() => {
+              play(false);
+              setMode("wiring");
+            }}
             pitch={
               design.kind === "model" && design.rig === "stride-v1"
                 ? () => setMode("pitch")

@@ -22,44 +22,59 @@ import {
 } from "@/lib/designs";
 import { insertModule, subsetModel, supplier } from "@/lib/module-library";
 import { roleNames, type Part, type Plug, type Role } from "@/lib/electronics";
-import {
-  makeServoBench,
-  radioParts,
-} from "../../../commons-api/src/media/electronic-parts";
-
+import { catalog } from "@/lib/electronic-catalog";
 import { Hardware } from "./wiring-hardware";
 import { layoutWiring } from "@/lib/model-wiring";
 
 function Preview({ asset }: { asset: ModelDesign }) {
   const { boxes, plugs } = layoutWiring(asset, asset.links ?? []);
-  const b = boxes.find((b) => b.index === 0);
-  if (!b) return null;
-  const { left, right, x, y, h, part } = b;
-  const scale = Math.min(48 / 206, 40 / h);
+  const first =
+    boxes.find(
+      (b) =>
+        b.part.device?.kind === "controller" ||
+        b.part.device?.kind === "receiver",
+    ) ?? boxes[0];
+  const second = boxes.find(
+    (b) =>
+      ["servo", "camera"].includes(b.part.device?.kind ?? "") && b !== first,
+  );
   return (
     <span className="wire-preview" aria-hidden="true">
-      <span style={{ transform: `scale(${scale})` }}>
-        <Hardware
-          part={part}
-          height={h}
-          powered={false}
-          pads={[left, right].flat().map((id) => {
-            const p = plugs.get(id)!;
-            return { id, x: p.x - x, y: p.y - y, right: right.includes(id) };
-          })}
-        />
-      </span>
+      {(second ? [first, second] : [first]).map((b, index) => {
+        if (!b) return null;
+        const { left, right, x, y, h, part } = b;
+        const scale =
+          Math.min(48 / 206, 40 / h) * (second ? (index ? 0.59 : 0.82) : 1);
+        return (
+          <span
+            key={index}
+            style={{
+              position: "absolute",
+              transform: `translate(${second ? (index ? "10px, 8px" : "-5px, -6px") : "0px, 0px"}) scale(${scale})`,
+            }}
+          >
+            <Hardware
+              part={part}
+              height={h}
+              powered={false}
+              pads={[left, right].flat().map((id) => {
+                const p = plugs.get(id)!;
+                return {
+                  id,
+                  x: p.x - x,
+                  y: p.y - y,
+                  right: right.includes(id),
+                };
+              })}
+            />
+          </span>
+        );
+      })}
     </span>
   );
 }
 
-const bench = makeServoBench();
-const catalog = [
-  bench,
-  ...[...bench.items.slice(0, 5), ...radioParts()].map((p) =>
-    subsetModel({ ...bench, items: [p], links: [] }, [0], p.name),
-  ),
-];
+const categories = ["All", ...new Set(catalog.map((e) => e.group))];
 const kinds = [
   "battery",
   "supply",
@@ -105,6 +120,7 @@ export function ElectronicLibrary({
   local,
 }: Props) {
   const [query, search] = useState("");
+  const [group, filter] = useState("All");
   const [library, open] = useState(false);
   const [list, rows] = useState<{ itemId: string; name: string }[]>();
   const [busy, wait] = useState(false);
@@ -196,15 +212,27 @@ export function ElectronicLibrary({
         asset: p.itemId,
         detail: "Library copy",
       }))
-    : catalog.map((p) => ({
-        label: p.name,
-        asset: p,
-        detail:
-          p.items.length > 1
-            ? "8 parts · 10 cables"
-            : p.items[0].size.join(" × ") + " mm",
-      }));
-  const choices = adapters.filter((x) => match(x.label));
+    : catalog
+        .filter(
+          (e) => (group === "All" || e.group === group) && match(e.keywords),
+        )
+        .map(({ model: p }) => ({
+          label: p.name,
+          asset: p,
+          detail:
+            p.items.length > 1
+              ? p.items.length +
+                " parts · " +
+                (p.links?.length ?? 0) +
+                " cables"
+              : [
+                  p.items[0].device?.part !== p.name && p.items[0].device?.part,
+                  p.items[0].size.join(" × ") + " mm",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+        }));
+  const choices = library ? adapters.filter((x) => match(x.label)) : adapters;
   return (
     <Dialog open onOpenChange={(v) => !v && !busy && close()}>
       <DialogContent className="wire-library">
@@ -367,7 +395,9 @@ export function ElectronicLibrary({
                     max={20}
                     type="number"
                     disabled={
-                      !["throttle", "pwm", "branch"].includes(c.role ?? "")
+                      !["throttle", "pwm", "branch", "bus"].includes(
+                        c.role ?? "",
+                      )
                     }
                     onChange={(e) =>
                       update(i, { channel: +e.target.value || undefined })
@@ -458,18 +488,38 @@ export function ElectronicLibrary({
                 ))}
               </div>
             )}
-            <input
-              type="search"
-              placeholder="Search components"
-              aria-label="Search components"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
+            <div className="flex gap-2">
+              <input
+                type="search"
+                placeholder="Search components"
+                aria-label="Search components"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {!library && (
+                <select
+                  aria-label="Component category"
+                  style={{ width: "auto", flexShrink: 0 }}
+                  value={group}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  {categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c === "All" ? "All parts" : c}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="wire-scroll">
               {choices.map((x) => (
                 <button
                   data-commons-details=""
                   className="wire-choice"
+                  aria-label={typeof x.asset === "string" ? undefined : x.label}
+                  data-commons-module={
+                    typeof x.asset === "string" ? undefined : "catalog"
+                  }
                   key={typeof x.asset === "string" ? x.asset : x.label}
                   disabled={busy}
                   onClick={() => submit(x.asset)}
