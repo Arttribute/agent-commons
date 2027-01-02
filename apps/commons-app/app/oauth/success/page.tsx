@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { AuthShell, AuthTitle, authPrimaryButtonClass } from "@/components/auth/auth-shell";
+import { finishChatConnection } from "@/lib/chat-connection";
 import { safeInternalReturnUrl } from "@/lib/safe-return-url";
 
 function OAuthSuccessContent() {
@@ -20,6 +21,7 @@ function OAuthSuccessContent() {
   const returnUrl = safeInternalReturnUrl(searchParams.get("returnUrl"));
 
   useEffect(() => {
+    if (finishChatConnection(true)) return;
     setStoredReturnUrl(window.sessionStorage.getItem("oauthReturnUrl"));
     setStoredProviderLabel(window.sessionStorage.getItem("oauthProviderLabel"));
   }, []);

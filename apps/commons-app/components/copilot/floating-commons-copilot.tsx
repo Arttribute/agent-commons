@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { insideWorkspace } from "@/lib/commons-screen";
 import { usePathname } from "next/navigation";
 import {
   Check,
@@ -377,7 +378,7 @@ function FloatingCommonsCopilotInner() {
     };
   }, [pathname, isLocal, developerPage]);
 
-  if (hidden) return null;
+  if (hidden || insideWorkspace()) return null;
 
   const pending = changes.filter((change) => change.status === "pending");
   // Wait for the client to load Copilot before offering an interactive button.

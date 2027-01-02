@@ -1,5 +1,6 @@
 "use client";
 
+import { useChatScreen } from "@/components/agents/chat-workspace";
 import { useCallback, useRef, useState } from "react";
 import { useCanvasStore } from "@/stores/canvas-store";
 import { receiveBrowserFrame } from "@/stores/browser-check-store";
@@ -7,6 +8,7 @@ import { voiceResult } from "@/lib/browser-checks";
 import { changedCanvas, createdAnnotation, editedPreview, voiceContext, type ChatPreview, type RegisterDraft, type VoiceContext } from "@/lib/chat-controls";
 
 type Result = {
+  sessionId?: string;
   task: string;
   after: number;
   text: string;
@@ -15,7 +17,7 @@ type Result = {
 };
 type Draft = { id: string; decide: (accept: boolean) => void; until: number };
 
-async function run(body: string, task: string, signal: AbortSignal, watch: (value: unknown) => void): Promise<Result> {
+async function run(body: string, task: string, signal: AbortSignal, watch: (value: unknown) => void, screen: (value: unknown) => void): Promise<Result> {
   let delay = 600;
   let stream = true;
   for (;;) {
@@ -28,7 +30,7 @@ async function run(body: string, task: string, signal: AbortSignal, watch: (valu
     if (stream && (!response || response.status >= 500)) { stream = false; continue; }
     if (!response) throw new Error("No response");
     if (!response.ok) throw new Error("Couldn’t check the result. Check before trying again.");
-    const result = await voiceResult(response, watch).catch(() => null);
+    const result = await voiceResult(response, watch, screen).catch(() => null);
     if (stream && !result) { stream = false; continue; }
     const data = result?.data;
     stream = false;
@@ -40,6 +42,7 @@ async function run(body: string, task: string, signal: AbortSignal, watch: (valu
 }
 
 export function useVoiceActions(on: boolean, muted: boolean) {
+  const screen = useChatScreen();
   const [answers, setAnswers] = useState<Result[]>([]);
   const [waiting, setWaiting] = useState(0);
   const [watching, setWatching] = useState<{ task: string; id: string }>();
@@ -72,13 +75,15 @@ export function useVoiceActions(on: boolean, muted: boolean) {
     showPreview();
   }
 
-  async function task(id: string, key: string, signal: AbortSignal, agentId: string, sessionId: string, context?: VoiceContext) {
+  async function task(id: string, key: string, signal: AbortSignal, agentId: string, sessionId: string, context?: VoiceContext, name?: string, snapshot?: () => string | undefined) {
     if (seen.current.has(key) || signal.aborted) return;
     seen.current.add(key);
     const active = allowed.current && !document.hidden ? draft.current : undefined;
     const draftId = active && active.until > Date.now() ? active.id : undefined;
     const viewed = open.current;
-    const input = { id, task: key, draftId, ...voiceContext(context, viewed) };
+    const uiContext = screen?.context(context?.uiContext) ?? context?.uiContext;
+    const input = { id, task: key, draftId, cameraFrame: allowed.current ? snapshot?.() : undefined,
+      ...voiceContext({ ...context, uiContext }, viewed) };
     setError("");
     setWaiting(n => n + 1);
     try {
@@ -86,7 +91,7 @@ export function useVoiceActions(on: boolean, muted: boolean) {
         if (signal.aborted) return;
         const frame = receiveBrowserFrame(value, agentId, sessionId);
         if (frame) setWatching({ task: key, id: frame.checkId });
-      });
+      }, request => screen?.request(request, { id: agentId, name }, sessionId, signal));
       if (signal.aborted) return;
       if (answer.decision) {
         if (!active || !allowed.current || document.hidden || active !== draft.current ||
@@ -97,6 +102,7 @@ export function useVoiceActions(on: boolean, muted: boolean) {
           active.decide(answer.decision.accept);
         }
       }
+      screen?.refresh(answer.toolCalls);
       if (viewed) {
         void editedPreview(viewed, answer.toolCalls).then(next => {
           if (next && !signal.aborted && open.current === viewed) showPreview(next);

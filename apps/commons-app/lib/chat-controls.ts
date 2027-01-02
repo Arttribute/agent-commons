@@ -61,6 +61,10 @@ export function voiceContext(context: VoiceContext = {}, preview?: {fileId: stri
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     locale: navigator.language,
   };
+  if (page.screenActions === true) {
+    uiContext.screenActions = true;
+    if (typeof page.pathname === "string" && /^\/[a-zA-Z0-9/_-]{1,499}$/.test(page.pathname)) uiContext.pathname = page.pathname;
+  }
   for (const key of ["pageTitle", "timeZone", "locale", "routeName", "resourceType", "resourceId",
     "activeLibraryItemId", "canvasRevisionId", "canvasViewer", "annotationIds"]) {
     if (page[key] != null) uiContext[key] = page[key];

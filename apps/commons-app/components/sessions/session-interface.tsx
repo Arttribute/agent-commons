@@ -623,7 +623,7 @@ export default function SessionInterfaceImproved({
             <TrajectoryView sessionId={sessionId} />
           </div>
         )}
-        <HandsFreeChat scope={`${mode}:${agentId}:${sessionId}:${viewMode}`}>
+        <HandsFreeChat sessionId={sessionId} scope={`${mode}:${agentId}:${sessionId}:${viewMode}`}>
         {showCenteredEmptyState ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">

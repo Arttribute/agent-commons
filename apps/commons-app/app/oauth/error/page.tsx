@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { AuthShell, AuthTitle, authPrimaryButtonClass, authSecondaryButtonClass } from "@/components/auth/auth-shell";
+import { finishChatConnection } from "@/lib/chat-connection";
 import { safeInternalReturnUrl } from "@/lib/safe-return-url";
 
 function OAuthErrorContent() {
@@ -21,6 +22,7 @@ function OAuthErrorContent() {
   const destination = safeInternalReturnUrl(storedReturnUrl, returnUrl);
 
   useEffect(() => {
+    if (finishChatConnection(false)) return;
     setStoredReturnUrl(window.sessionStorage.getItem("oauthReturnUrl"));
   }, []);
 

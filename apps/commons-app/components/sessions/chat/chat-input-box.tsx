@@ -1,9 +1,12 @@
 "use client";
 
+import { ChatSources } from "./chat-sources";
+import { History as ChatHistory } from "lucide-react";
 import { PrivateInput } from "@/components/ui/private-input";
 import type { VoiceContext } from "@/lib/chat-controls";
 import { receiveBrowserFrame } from "@/stores/browser-check-store";
 import { createPortal } from "react-dom";
+import { useChatScreen } from "@/components/agents/chat-workspace";
 import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
 import { useEffect, useRef, useState } from "react";
@@ -223,6 +226,7 @@ export default function ChatInputBox({
   variant?: "default" | "compact";
 }) {
   const { mode } = useWorkspaceMode();
+  const screen = useChatScreen();
   const dock = useHandsFreeDock();
   const inVoice = Boolean(dock);
   const local = mode === "private-local";
@@ -238,6 +242,7 @@ export default function ChatInputBox({
   const previewUrlsRef = useRef<Set<string>>(new Set());
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [knowledgeSpaces, setKnowledgeSpaces] = useState<
     KnowledgeSpaceOption[]
@@ -511,11 +516,13 @@ export default function ChatInputBox({
       const content =
         payload?.content ?? payload?.data?.content ?? accumulatedRef.current;
       finalizeStreamingMessage(content, payload?.metadata, activeRunSessionRef.current);
+      screen?.refresh(payload?.metadata?.toolCalls);
       previewAtSend.current?.(payload?.metadata?.toolCalls);
       previewAtSend.current = undefined;
       markCompleted(payload?.sessionId ?? activeRunSessionRef.current);
       notifySessionsChanged({ sessionId: payload?.sessionId ?? activeRunSessionRef.current, title: payload?.title });
       if (payload?.sessionId && payload.sessionId !== sessionId) {
+        screen?.handoff(payload.sessionId);
         onSessionCreated?.(payload.sessionId, payload.title ?? "");
       }
     },
@@ -620,6 +627,11 @@ export default function ChatInputBox({
       }
     },
     onToolProgress: (event) => {
+      if (event.stage === "chat_screen") {
+        if (event.toolName === "workInCommons" && agentId)
+          screen?.request(event.payload?.screenRequest, { id: agentId, name: voiceAgent?.name }, activeRunSessionRef.current);
+        return;
+      }
       if (event.stage === "browser_check") {
         const frame = receiveBrowserFrame(event.payload?.browserCheck, agentId, activeRunSessionRef.current);
         if (frame) upsertStreamingActivity({
@@ -955,7 +967,7 @@ export default function ChatInputBox({
         uiContext: local ? uiContext : {
           pathname: window.location.pathname, pageTitle: document.title,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, locale: navigator.language,
-          ...uiContext, ...(window.agentCommonsDesktop ? { desktopMode: "cloud" as const } : {}),
+          ...(screen?.context(uiContext) ?? uiContext), ...(window.agentCommonsDesktop ? { desktopMode: "cloud" as const } : {}),
         },
         messages: [{
           role: "user",
@@ -1214,6 +1226,9 @@ export default function ChatInputBox({
         side="top"
         className="w-72"
       >
+        {!local && screen && agentId && <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
+          <ChatHistory className="mr-2 size-4" />Past chat access
+        </DropdownMenuItem>}
         <DropdownMenuItem onSelect={openFilePicker}>
           <HardDriveUpload className="mr-2 h-4 w-4" />
           Upload from device
@@ -1388,6 +1403,9 @@ export default function ChatInputBox({
         uploadFiles(event.dataTransfer.files);
       }}
     >
+      {historyOpen && agentId && !local && <div className="mx-2 flex justify-center">
+        <ChatSources key={agentId} agentId={agentId} dismiss={() => setHistoryOpen(false)} />
+      </div>}
       <input
         ref={fileInputRef}
         type="file"

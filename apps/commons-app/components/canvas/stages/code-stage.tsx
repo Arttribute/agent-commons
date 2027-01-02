@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { assistPreview } from "@/lib/screen-surface";
+import { useRef, useState, useMemo } from "react";
 import {
   COMPILED_VIEWPORT,
   CompiledArtifactFrame,
@@ -69,6 +70,8 @@ function CompiledPreview({
   const viewport = COMPILED_VIEWPORT;
   const box = fitInStage(size, viewport);
   const interactive = preview.interactivePreview!;
+  const html = interactive.type === "html" ? interactive.html : "";
+  const assisted = useMemo(() => html ? assistPreview(html) : html, [html]);
 
   const inspect = async (area: { x: number; y: number; width?: number; height?: number }) => {
     setInspecting(true);
@@ -93,7 +96,7 @@ function CompiledPreview({
   };
 
   return (
-    <div ref={outer} className="relative h-full w-full">
+    <div ref={outer} data-commons-preview className="relative h-full w-full">
       {box && (
         <div
           className="absolute overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-stone-900/5"
@@ -110,7 +113,7 @@ function CompiledPreview({
             ref={frame}
             preview={
               interactive.type === "html"
-                ? { type: "html", html: interactive.html }
+                ? { type: "html", html: assisted }
                 : interactive.type === "url"
                   ? { type: "url", url: interactive.url }
                   : { type: "unavailable", error: interactive.error }
