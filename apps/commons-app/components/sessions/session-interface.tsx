@@ -326,6 +326,34 @@ export default function SessionInterfaceImproved({
     scrollToBottom(true);
   }, [messages.length, scrollToBottom]);
 
+  // When a page opens beside chat, the same messages rewrap into a taller
+  // column. Keep the latest turn in sight unless the reader scrolled back.
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const viewport = scrollRef.current?.closest<HTMLElement>("[data-radix-scroll-area-viewport]");
+    if (!viewport || !hasMessages || typeof ResizeObserver === "undefined") return;
+    let width = viewport.clientWidth;
+    let height = viewport.clientHeight;
+    let following = true;
+    const remember = () => {
+      if (viewport.clientWidth === width && viewport.clientHeight === height)
+        following = viewport.scrollHeight - viewport.scrollTop - height < 64;
+    };
+    const observer = new ResizeObserver(() => {
+      if (!viewport.clientWidth || !viewport.clientHeight ||
+          (width === viewport.clientWidth && height === viewport.clientHeight)) return;
+      width = viewport.clientWidth;
+      height = viewport.clientHeight;
+      if (following) viewport.scrollTop = viewport.scrollHeight;
+    });
+    viewport.addEventListener("scroll", remember);
+    observer.observe(viewport);
+    return () => {
+      viewport.removeEventListener("scroll", remember);
+      observer.disconnect();
+    };
+  }, [hasMessages, sessionId]);
+
   // Scroll during streaming with throttling
   useEffect(() => {
     if (isStreaming && lastMessageContent) {

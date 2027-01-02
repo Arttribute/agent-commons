@@ -100,16 +100,20 @@ export async function interact(doc: Document, input: ScreenAction, mark: (box: L
       controls: operate(doc, { action: "inspect" }, false, false).controls };
   }
   const inline = () => doc.querySelector<HTMLIFrameElement>("[data-commons-preview] iframe[srcdoc]");
-  const until = Date.now() + 1900;
-  while (doc.querySelector('[data-commons-preview="html"]') && !inline()?.getBoundingClientRect().width &&
-    Date.now() < until && current()) await delay(100);
-  if (!current()) return failure("The page changed.");
-  const preview = inline();
-  const app = preview && preview.getBoundingClientRect().width ? preview : null;
+  const activePreview = async () => {
+    const until = Date.now() + 1900;
+    while (doc.querySelector('[data-commons-preview="html"]') && !inline()?.getBoundingClientRect().width &&
+      Date.now() < until && current()) await delay(100);
+    const preview = inline();
+    return preview && preview.getBoundingClientRect().width ? preview : null;
+  };
   const inspect = { action: "inspect" } as const;
   const snapshot = async () => {
+    // Switching between source and preview replaces the iframe. Inspect the
+    // new view instead of asking a detached app to report the result.
+    const visible = await activePreview();
     const ui = operate(doc, inspect, false, false).controls ?? [];
-    const embedded = app ? await previewAction(app, inspect, false) : undefined;
+    const embedded = visible && current() ? await previewAction(visible, inspect, false) : undefined;
     const controls = [...new Set([...(embedded?.controls ?? []), ...ui])].slice(0,55);
     return { controls, responsive: embedded?.ok };
   };
@@ -124,6 +128,8 @@ export async function interact(doc: Document, input: ScreenAction, mark: (box: L
       message = "Library item open. The embedded app did not confirm readiness. Inspect again or check the source.";
     return { ok: true, message, page, controls };
   }
+  const app = await activePreview();
+  if (!current()) return failure("The page changed.");
   if (input.action === "scroll") {
     if (app) {
       const result = await previewAction(app, input, false);
