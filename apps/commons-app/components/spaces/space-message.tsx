@@ -105,6 +105,7 @@ export default function SpaceMessage({
                 {...props}
               />
             ),
+            pre: ({ children }) => <>{children}</>,
             code({
               inline,
               className,
@@ -122,7 +123,7 @@ export default function SpaceMessage({
                 language === "javascript" ||
                 language === "typescript";
 
-              return !inline && match ? (
+              return !inline && (match || String(children).includes("\n")) ? (
                 <CodeBlock
                   language={language}
                   code={String(children).replace(/\n$/, "")}

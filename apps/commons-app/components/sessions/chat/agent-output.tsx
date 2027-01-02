@@ -3,8 +3,7 @@
 import type React from "react";
 
 import { useEffect, useMemo, useState } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { atomDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -331,6 +330,7 @@ export default function AgentOutput({
                   {...props}
                 />
               ),
+              pre: ({ children }) => <>{children}</>,
               code({
                 inline,
                 className,
@@ -348,7 +348,7 @@ export default function AgentOutput({
                   language === "javascript" ||
                   language === "typescript";
 
-                return !inline && match ? (
+                return !inline && (match || String(children).includes("\n")) ? (
                   <CodeBlock
                     language={language}
                     code={String(children).replace(/\n$/, "")}
@@ -871,15 +871,7 @@ function CodeBlock({ language, code, children }: CodeBlockProps) {
           )}
         </Button>
       </div>
-      <SyntaxHighlighter
-        style={atomDark}
-        language={language}
-        PreTag="div"
-        className="rounded-b-md"
-        showLineNumbers
-      >
-        {code}
-      </SyntaxHighlighter>
+      <CodeView code={code} language={language} dark className="bg-zinc-950" />
       {children}
     </div>
   );
