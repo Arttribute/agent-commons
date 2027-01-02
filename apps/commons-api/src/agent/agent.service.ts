@@ -223,8 +223,8 @@ function normalizeReasoningEffortInput(
 
 @Injectable()
 export class AgentService implements OnModuleInit, OnModuleDestroy {
-  chatSources(agentId: string, owner: string, update?: unknown) {
-    return chatSources(this.db, agentId, owner, update);
+  chatSources(agentId: string, owner: string, update?: unknown, workspace?: string) {
+    return chatSources(this.db, agentId, owner, update, workspace);
   }
 
   screenReceipt(agentId: string, owner: string, input: unknown) {
@@ -1946,6 +1946,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                             agentId,
                             sessionId: currentSessionId,
                             ownerId: initiator,
+                            chatWorkspace: interactive ? props.workspaceId : undefined,
                             attachmentFileIds:
                               props.attachments?.map(
                                 (attachment) => attachment.fileId,
