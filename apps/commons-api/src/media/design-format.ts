@@ -224,9 +224,87 @@ const wire = z
       .optional(),
   })
   .strict();
+// Wire format matches CommonLab's vector board. Keep this schema local so the
+// API image can validate uploads without loading the course application.
+const kinds = [
+  'box',
+  'diamond',
+  'ellipse',
+  'note',
+  'text',
+  'line',
+  'arrow',
+  'pen',
+] as const;
+
+const maxElements = 240;
+const maxStrokePoints = 1600;
+const id = z.string().regex(/^[a-zA-Z][\w-]{0,47}$/);
+const coordinate = z.number().finite().min(-100000).max(100000);
+const color = hex;
+const elementSchema = z
+  .object({
+    id,
+    kind: z.enum(kinds),
+    x: coordinate,
+    y: coordinate,
+    w: coordinate,
+    h: coordinate,
+    text: z.string().max(700).default(''),
+    stroke: color.default('#243344'),
+    fill: z.union([color, z.literal('none')]).default('none'),
+    width: z.number().min(1).max(12).default(2),
+    font: z.number().min(10).max(64).default(18),
+    dashed: z.boolean().default(false),
+    rough: z.boolean().default(true),
+    from: id.nullable().optional(),
+    to: id.nullable().optional(),
+    points: z
+      .array(z.tuple([coordinate, coordinate]))
+      .min(2)
+      .max(maxStrokePoints)
+      .optional(),
+  })
+  .strict();
+type Element = z.infer<typeof elementSchema>;
+const isLink = (e: Element) => e.kind === 'arrow' || e.kind === 'line';
+const canConnect = (e: Element) => !isLink(e) && e.kind !== 'pen';
+const sketchSchema = z
+  .array(elementSchema)
+  .max(maxElements)
+  .refine((items) => {
+    const nodes = new Set(items.filter(canConnect).map((e) => e.id));
+    if (new Set(items.map((e) => e.id)).size !== items.length) return false;
+    let points = 0;
+    for (const e of items) {
+      if ((e.kind === 'pen') !== Boolean(e.points)) return false;
+      points += e.points?.length ?? 0;
+      if (isLink(e)) {
+        if (e.from && (!nodes.has(e.from) || e.from === e.to)) return false;
+        if (e.to && !nodes.has(e.to)) return false;
+      } else if (e.from || e.to || e.w < 1 || e.h < 1) return false;
+    }
+    return points <= 9000 && JSON.stringify(items).length <= 128000;
+  }, 'Check the shape sizes, connectors and drawing limit.');
+
+const firmware = z
+  .string()
+  .max(20000)
+  .refine((s) => !s.includes('\0'));
 const base = { version: z.literal(1).default(1), name: title };
 export const designSchema = z
   .discriminatedUnion('kind', [
+    z
+      .object({ ...base, kind: z.literal('sketch'), sketch: sketchSchema })
+      .strict(),
+    z
+      .object({
+        ...base,
+        kind: z.literal('firmware'),
+        board: z.enum(['uno', 'pico']),
+        code: firmware,
+      })
+      .strict(),
     model.extend({ ...base, kind: z.literal('model') }),
     z
       .object({
@@ -244,6 +322,7 @@ export const designSchema = z
         components: z.array(component).max(16),
         wires: z.array(wire).max(64),
         model: model.optional(),
+        code: firmware.optional(),
       })
       .strict(),
   ])
@@ -320,12 +399,23 @@ export const designSchema = z
 export type Design = z.infer<typeof designSchema>;
 export type Drawing = Extract<Design, { kind: 'cad' }>;
 export type CircuitDesign = Extract<Design, { kind: 'circuit' }>;
+export type SketchDesign = Extract<Design, { kind: 'sketch' }>;
+export type FirmwareDesign = Extract<Design, { kind: 'firmware' }>;
 export type ModelDesign = Extract<Design, { kind: 'model' }>;
 export const formats = {
   model: ['stl', 'glb', 'json'],
   circuit: ['net', 'csv', 'svg', 'json'],
+  firmware: ['json'],
+  sketch: ['svg', 'drawio', 'png', 'json'],
   cad: ['dxf', 'svg', 'json'],
 } as const;
+
+export function exportFormats(d: Design): readonly string[] {
+  const source = d.kind === 'firmware' || (d.kind === 'circuit' && d.code);
+  return source && 'board' in d
+    ? [d.board === 'pico' ? 'py' : 'ino', ...formats[d.kind]]
+    : formats[d.kind];
+}
 
 export function designName(d: Design) {
   const title = d.name
@@ -337,7 +427,14 @@ export function designName(d: Design) {
 
 const coord3 = triple(-100000, 100000);
 export const designTarget = z.object({
-  kind: z.enum(['model', 'circuit', 'cad']),
+  kind: z.enum(['model', 'circuit', 'cad', 'sketch', 'firmware']),
+  // Bounded live selection, including unsaved shapes. Never execute board text.
+  marks: z
+    .array(elementSchema.extend({ index: z.number().int().min(0).max(239) }))
+    .max(64)
+    .refine((m) => JSON.stringify(m).length <= 16000)
+    .optional(),
+  assembly: z.boolean().optional(),
   index: z.number().int().min(0).max(499).optional(),
   wire: z.number().int().min(0).max(63).optional(),
   indices: z.array(z.number().int().min(0).max(499)).max(64).optional(),
