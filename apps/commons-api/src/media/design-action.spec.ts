@@ -161,6 +161,34 @@ test.each([model, circuit, drawing])(
     );
   },
 );
+test('accepts an explicit custom creation title and a default forward motion without changing edit permissions', async () => {
+  const { action, files } = stub();
+  const motion = {
+    channel: 0,
+    signal: 'servo',
+    effect: 'swing',
+    axis: 'z',
+    neutral: 0.5,
+  };
+  const design = JSON.stringify({
+    ...model,
+    items: [{ ...model.items[0], motion }],
+  });
+  await action({ action: 'create', name: 'Knuckle', design });
+  const written = JSON.parse(
+    (files.createTextFile.mock.calls as any)[0][0].content,
+  );
+  expect(written.name).toBe('Knuckle');
+  expect(written.items[0].motion).toEqual({ ...motion, reverse: false });
+  await expect(
+    action({ action: 'edit', name: 'Rename', design }),
+  ).rejects.toThrow();
+  await expect(
+    action({ action: 'create', name: 'Missing', design: '[]' }),
+  ).rejects.toThrow();
+  expect(files.createTextFile).toHaveBeenCalledTimes(1);
+});
+
 test('Striker is an inspectable device with a dedicated supply and every harness contact accounted for', async () => {
   const { action, files } = stub();
   await expect(

@@ -79,7 +79,7 @@ export const designTool = {
         },
         name: {
           type: 'string',
-          description: 'New template title (1–50 characters).',
+          description: 'Optional title for create (1–50 characters). For a custom design use design.name.',
         },
         design: {
           type: 'string',
@@ -281,9 +281,17 @@ export async function designAction(
   const { modelId, firmwareId, assembly, template, name } = parsed.data;
   if (
     (template && (action !== 'create' || design !== undefined)) ||
-    (name && !template)
+    (name && (action !== 'create' || (!template && design === undefined)))
   )
     fail('Use a named template only for create, without a design.');
+  // Some tool adapters return the title separately as well as in the JSON.
+  // Apply it only to a new custom design. Keep normal schema validation.
+  let custom = design;
+  if (name && !template && action === 'create') {
+    const body = decode(design);
+    if (body && typeof body === 'object' && !Array.isArray(body))
+      custom = { ...body, name };
+  }
   if (action !== 'assemble' && (modelId || firmwareId))
     fail('Use assemble to link existing assets.');
   if (action === 'assemble' && ((!modelId && !firmwareId) || design || changes))
@@ -399,7 +407,7 @@ export async function designAction(
                         ? makeStride(name)
                         : template
                           ? makeStriker(name)
-                          : design,
+                          : custom,
               )
         : previous!;
   const current = study ? parseDesign({ ...result, study }) : result;

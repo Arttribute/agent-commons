@@ -229,7 +229,7 @@ const part = z
         channel: z.number().int().min(0).max(15),
         effect: z.enum(['spin', 'swing', 'glow', 'slide']),
         axis: z.enum(['x', 'y', 'z']),
-        reverse: z.boolean(),
+        reverse: z.boolean().default(false),
         drive: z.boolean().optional(),
         neutral: unit.optional(),
         travel: z.number().min(0).max(500).optional(),
