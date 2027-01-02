@@ -613,9 +613,11 @@ export class CodeProjectService {
         throw error;
       }
     };
-    // A Library turn is about the draft on screen, which can differ from
-    // the last public deployment. A draft check cannot qualify a release.
-    if (viewed && project.libraryItemId === viewed.itemId && project.ownerUserId === viewed.ownerId) {
+    // The creating agent can check a new draft directly from chat. A Library
+    // turn checks the exact owned draft, even when a public version exists.
+    // Neither kind of private check can qualify a deployment for release.
+    const ownDraft = project.agentId === args.agentId && !project.latestDeploymentId;
+    if (ownDraft || (viewed && project.libraryItemId === viewed.itemId && project.ownerUserId === viewed.ownerId)) {
       const progress = { projectId: project.projectId, toolCallId: args.toolCallId };
       this.emit(args.runId, 'running', 'Testing the private preview', progress, 'testCodeProject');
       const files = await this.db.query.codeProjectFile.findMany({
@@ -632,7 +634,7 @@ export class CodeProjectService {
       return { ...checks, checkId, target: 'private-preview', warnings: preview.warnings };
     }
     if (!project.latestDeploymentId) {
-      throw new BadRequestException('Publish the project before testing it');
+      throw new BadRequestException('Open the private preview to test this draft.');
     }
     const deployment = await this.db.query.codeProjectDeployment.findFirst({
       where: (table) =>

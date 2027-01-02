@@ -216,7 +216,12 @@ export class CodeProjectBuilder {
     entryFile: string;
     files: CodeProjectFileInput[];
   }) {
-    const result = await this.build(args);
+    // Older drafts may still name the default React entry after the agent
+    // wrote only a static site. Preserve a real React entry when both exist.
+    const files = new Map(args.files.map(file => [file.path, file.content]));
+    const standalone = files.has('index.html') &&
+      (args.entryFile === 'index.html' || !resolveProjectFile(files, args.entryFile));
+    const result = standalone ? buildStaticSite(args.files) : await this.build(args);
     return {
       html: inlineBuildAssets(result.assets),
       warnings: result.warnings,
