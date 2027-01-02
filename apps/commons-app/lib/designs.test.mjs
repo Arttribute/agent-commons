@@ -146,6 +146,36 @@ test("only confirmed version edits and highlights update the active canvas", () 
   );
 });
 
+test("an isolated lead shows both moving terminals and clears when released", async () => {
+  const { harness } =
+    await import("../../commons-courses/components/code-lab/model-harness.ts");
+  const { makeObject, disposeObject } =
+    await import("../../commons-courses/components/code-lab/model-objects.ts");
+  const d = await starter("striker");
+  const nodes = d.model.items.map(makeObject);
+  const owner = d.model.items.findIndex((p) => p.name.startsWith("M2"));
+  const lead = d.wires.find((w) => w.from === "D5");
+  const view = harness(d.model, nodes, d.wires);
+  const ends = view.group.children.filter(
+    (p) => p.geometry.type === "SphereGeometry",
+  );
+  const move = (x) => {
+    nodes[owner].body.matrixWorld.makeTranslation(x, 0, 0);
+    view.update(owner, lead);
+    return ends.map((p) => p.position.x);
+  };
+  try {
+    const first = move(0);
+    assert.equal(ends.filter((p) => p.visible).length, 2);
+    assert.deepEqual(move(15), [first[0], first[1] + 15]);
+    view.update(owner);
+    assert.equal(ends.filter((p) => p.visible).length, 0);
+  } finally {
+    disposeObject(view.group);
+    nodes.forEach((node) => disposeObject(node.root));
+  }
+});
+
 test("Striker uses separate servo power and live connections to mounted parts", async () => {
   const { routes, terminalOwner } =
     await import("../../commons-courses/components/code-lab/model-harness.ts");

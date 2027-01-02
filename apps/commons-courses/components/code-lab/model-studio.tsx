@@ -37,7 +37,7 @@ import {
   type Kit,
   type Shape,
 } from "../../lib/code-lab/model";
-import type { Project } from "../../lib/code-lab/project";
+import { colors, type Wire, type Project } from "../../lib/code-lab/project";
 import { Assembly } from "./model-assembly";
 import {
   copyObject,
@@ -117,6 +117,20 @@ export default function ModelStudio({
   const owner = terminalOwner(model, project, selected);
   const terminalPart = model.items[owner];
   const ports = terminalPart?.contacts;
+  const [lead, isolate] = useState<Wire>();
+  const trace = useMemo(() => {
+    if (!inside || !ports) return;
+    const mapped = new Set(
+      model.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []),
+    );
+    return project.wires
+      ?.filter((w) => ports.some((c) => c.id === w.from || c.id === w.to))
+      .map((w) => ({ wire: w, ready: mapped.has(w.from) && mapped.has(w.to) }));
+  }, [model, inside, ports, project.wires]);
+  const activeLead = trace?.find((t) => t.ready && t.wire === lead)?.wire;
+  useEffect(() => isolate(undefined), [inside, selected]);
+  const mountIndex = (part?.parent ?? 0) - 1;
+  const mount = model.items[mountIndex];
   const inspecting = inside || section !== undefined;
   const contactLabel = (id: string) => {
     const [idx, port] = id.split(".");
@@ -212,6 +226,7 @@ export default function ModelStudio({
       section,
       owner,
       wires: project.wires,
+      trace: activeLead,
       model,
       selected,
       tool,
@@ -233,6 +248,7 @@ export default function ModelStudio({
     section,
     owner,
     project.wires,
+    activeLead,
     selected,
     tool,
     snap,
@@ -585,7 +601,7 @@ export default function ModelStudio({
                   select(i);
                   scene.current?.fit(
                     model.items[i]?.contacts?.some((c) => c.id.endsWith(".SIG"))
-                      ? "Right"
+                      ? "Harness"
                       : "Back",
                   );
                 }}
@@ -599,20 +615,52 @@ export default function ModelStudio({
                   ) : null,
                 )}
               </select>
-              {ports ? (
-                project.wires
-                  ?.filter((w) =>
-                    ports.some((c) => c.id === w.from || c.id === w.to),
-                  )
-                  .map((w, i) => (
-                    <span className="px-1 font-mono" key={i}>
-                      {contactLabel(w.from)} ↔ {contactLabel(w.to)}
-                    </span>
-                  ))
+              {trace?.length ? (
+                trace.map(({ wire: w, ready }, i) => {
+                  const ends =
+                    contactLabel(w.from) + " ↔ " + contactLabel(w.to);
+                  return (
+                    <button
+                      key={i}
+                      data-commons-details=""
+                      aria-label={ready ? "Trace " + ends : "Unmapped " + ends}
+                      aria-pressed={activeLead === w}
+                      disabled={!ready}
+                      title={
+                        ready
+                          ? "Isolate this wire and both terminals"
+                          : "Assign both wiring points in Assembly"
+                      }
+                      onClick={() => isolate(activeLead === w ? undefined : w)}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: colors[w.color ?? "yellow"] }}
+                      />
+                      <span className="font-mono">{ends}</span>
+                      {!ready && " · Unmapped"}
+                    </button>
+                  );
+                })
               ) : (
-                <span>Wire guides · select a part to trace</span>
+                <span>
+                  {ports
+                    ? "No wires attached"
+                    : "Wire guides · select a part to trace"}
+                </span>
               )}
             </>
+          )}
+          {mount && (
+            <button
+              data-commons-details=""
+              onClick={() => {
+                scene.current?.fit("Home", true, mountIndex);
+                select(mountIndex);
+              }}
+            >
+              {part.layer === "fixture" ? "Parent" : "Mounted on"} {mount.name}
+            </button>
           )}
           {part && (
             <button

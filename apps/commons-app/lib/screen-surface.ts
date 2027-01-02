@@ -51,7 +51,18 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     // Only report the short readout from the built-in virtual bench.
     // Arbitrary user program output must stay out of the host surface.
     const sim = sandbox ? [] : candidates('.design-studio [data-commons-simulation=virtual]').map(c => c.name);
-    const names = [...new Set([...sim, ...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
+    // The 3D inspector lists mapped parts. Expose those labels so a spoken
+    // selection can use the exact part name, without reading other forms.
+    const trace = sandbox ? [] : items.flatMap(({ el }) => {
+      if (el.tagName !== "SELECT" || !el.matches('.design-studio select[aria-label="Trace connections"]')) return [];
+      return Array.from((el as HTMLSelectElement).options)
+        .filter(o => !o.disabled && !o.hidden && !o.closest(privateField))
+        .map(o => ({ text: clean(o.textContent), selected: o.selected }))
+        .filter(o => o.text && o.text.length <= 90 && !sensitive.test(o.text) && !/\d{12}/.test(o.text))
+        .sort((a,b) => Number(b.selected) - Number(a.selected)).slice(0,12)
+        .map(o => (o.selected ? "Tracing " : "Trace option ") + o.text);
+    });
+    const names = [...new Set([...sim, ...trace, ...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
