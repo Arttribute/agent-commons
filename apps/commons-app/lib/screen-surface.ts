@@ -65,6 +65,13 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   if (!target) return fail("Choose a visible control.");
   const pointing = input.action === "point" || input.action === "highlight";
   let matches = items.filter(row => row.name.toLowerCase() === target);
+  // An empty page may offer both a plus icon and the same action as a
+  // labelled button. For a pointer, prefer the single readable caption.
+  // Clicks and form actions still require an unambiguous target.
+  if (pointing && matches.length > 1) {
+    const labelled = matches.filter(row => clean(row.el.innerText).toLowerCase() === target);
+    if (labelled.length === 1) matches = labelled;
+  }
   if (!matches.length && !sandbox && /^(calendar|board|list|grid)$/.test(target))
     matches = items.filter(row => row.name.toLowerCase() === target + " view");
   if (!matches.length && pointing && !sandbox) {

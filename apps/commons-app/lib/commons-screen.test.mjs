@@ -91,6 +91,22 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   assert.equal(clicks,4);
 });
 
+test("points to a readable caption when a duplicate icon exists without guessing for clicks", () => {
+  const button = (text, x) => ({
+    getClientRects: () => [{}], closest: () => null, innerText: text,
+    getAttribute: key => key === "aria-label" ? "New project" : null,
+    scrollIntoView() {}, getBoundingClientRect: () => ({ x, y: 10, width: 90, height: 35 }),
+  });
+  const items = [button("", 500), button("New project", 200)];
+  const doc = { defaultView: { getComputedStyle: () => ({ visibility: "visible" }) },
+    querySelector: () => null, querySelectorAll: () => items };
+  const find = action => operate(doc, { action, target: "New project" }, false, false);
+  assert.equal(find("highlight").box.x, 200);
+  assert.equal(find("click").ok, false);
+  items.push(button("New project", 100));
+  assert.equal(find("point").ok, false);
+});
+
 test("reports the current named result only in an isolated preview, excluding private and editable text", () => {
   const result = (name, text, editable = false) => ({
     getClientRects: () => [{}], childElementCount: 0, tagName: "OUTPUT", innerText: text,
