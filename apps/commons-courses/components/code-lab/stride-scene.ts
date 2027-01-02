@@ -119,6 +119,7 @@ export type FieldOptions = {
   z: number;
   running: boolean;
   slow: boolean;
+  pace: number;
 };
 export function training(
   canvas: HTMLCanvasElement,
@@ -180,7 +181,7 @@ export function training(
   const ctx = video.getContext("2d")!,
     image = ctx.createImageData(frameWidth, frameHeight);
   const ray = new T.Raycaster();
-  let game = football(opts.x, opts.z);
+  let game = football(model, opts.x, opts.z);
   let found: ReturnType<typeof locateBall>,
     range = Infinity;
   const pos = new T.Vector3();
@@ -199,8 +200,12 @@ export function training(
       return;
     }
     optic.getWorldPosition(sensor.position);
-    sensor.position.z += 20;
+    sensor.position.addScaledVector(
+      optic.getWorldDirection(new T.Vector3()),
+      20,
+    );
     sensor.rotation.set(-cameraTilt, Math.PI, 0, "YXZ");
+    sensor.quaternion.premultiply(optic.getWorldQuaternion(new T.Quaternion()));
     renderer.setRenderTarget(view);
     renderer.render(scene, sensor);
     renderer.readRenderTargetPixels(
@@ -213,6 +218,22 @@ export function training(
     );
     renderer.setRenderTarget(null);
     found = locateBall(pixels, sensor.position);
+    if (found) {
+      // Back-project the observed centroid through the current mount,
+      // including rotations introduced by the designer or a parent joint.
+      ray.setFromCamera(
+        new T.Vector2(
+          (2 * found.u) / frameWidth - 1,
+          1 - (2 * found.v) / frameHeight,
+        ),
+        sensor,
+      );
+      const point = ray.ray.intersectPlane(
+        new T.Plane(new T.Vector3(0, 1, 0), -radius),
+        pos,
+      );
+      found = point ? { ...found, x: point.x, z: point.z } : undefined;
+    }
     for (let i = 0; i < frameHeight; i++) {
       const row = frameWidth * 4;
       image.data.set(
@@ -294,7 +315,7 @@ export function training(
       );
     }
     if (opts.running && !s.done) {
-      game.advance(dt, found, range);
+      game.advance(dt, found, range, opts.pace);
       place();
       ball.rotation.x += (s.velocity.z * dt) / radius;
       ball.rotation.z -= (s.velocity.x * dt) / radius;
@@ -332,7 +353,7 @@ export function training(
       next = 0;
     },
     restart() {
-      game = football(opts.x, opts.z);
+      game = football(model, opts.x, opts.z);
       ball.rotation.set(0, 0, 0);
       place();
       dirty = true;

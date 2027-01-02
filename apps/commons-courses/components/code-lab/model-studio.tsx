@@ -262,12 +262,31 @@ export default function ModelStudio({
   const [panel, open] = useState<Panel | undefined>(
     initialSignals ? "Circuit" : undefined,
   );
+  const [contact, reportContact] = useState("");
   const [pose, poseName] = useState<keyof typeof postures>();
   const [angles, setAngles] = useState<number[]>();
   useEffect(
     () => reportCut(""),
     [section, sectionAxis, model.items, angles, active],
   );
+  const onContact = useCallback(
+    (label: string, targets: Map<number, number>) => {
+      reportContact(label);
+      if (!targets.size) return;
+      poseName(undefined);
+      setAngles((prev) => {
+        if (!prev || [...targets].every(([id, value]) => prev[id] === value))
+          return prev;
+        const next = prev.slice();
+        targets.forEach((value, id) => {
+          next[id] = value;
+        });
+        return next;
+      });
+    },
+    [],
+  );
+  useEffect(() => reportContact(""), [model.items, active]);
   const [joint, tune] = useState(13);
   const joints = useMemo(
     () =>
@@ -293,6 +312,7 @@ export default function ModelStudio({
     isolated >= 0;
   const inspecting = viewActive || !!angles || !!panel;
   function resetInspection() {
+    reportContact("");
     setSetting(undefined);
     opacity(undefined);
     explode(undefined);
@@ -319,6 +339,7 @@ export default function ModelStudio({
   };
   const home = () => requestAnimationFrame(() => scene.current?.fit());
   const setPose = (name?: keyof typeof postures) => {
+    reportContact("");
     poseName(name);
     setAngles(name ? poseAngles(name) : undefined);
   };
@@ -413,6 +434,7 @@ export default function ModelStudio({
   useEffect(() => {
     scene.current?.update({
       inspecting,
+      onContact,
       driver: driving ? driver : undefined,
       telemetry,
       reviewed: !!review,
@@ -453,6 +475,7 @@ export default function ModelStudio({
   }, [
     model,
     review,
+    onContact,
     inspecting,
     driver,
     driving,
@@ -968,6 +991,7 @@ export default function ModelStudio({
                   max={h.limit ?? 90}
                   value={angles[h.id]}
                   onChange={(e) => {
+                    reportContact("");
                     const a = angles.slice();
                     a[h.id] = Number(e.target.value);
                     setAngles(a);
@@ -1014,6 +1038,7 @@ export default function ModelStudio({
             max={140}
             value={angles[joint]}
             onChange={(e) => {
+              reportContact("");
               const a = angles.slice();
               a[joint] = +e.target.value;
               setAngles(a);
@@ -1408,6 +1433,15 @@ export default function ModelStudio({
             aria-label="3D workplane"
             className="absolute inset-0 block h-full w-full touch-none outline-none"
           />
+          {contact && (angles || active) && (
+            <div
+              role="status"
+              data-commons-simulation="virtual"
+              className="model-contact pointer-events-none"
+            >
+              {contact}
+            </div>
+          )}
           {driving && (
             <div className="model-meter pointer-events-none">
               <span ref={instrument} data-commons-simulation="virtual" />

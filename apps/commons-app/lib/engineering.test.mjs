@@ -164,7 +164,8 @@ test("Stride follows only present paths and reports broken daisy chains", () => 
   );
 });
 test("No target or obstructed range inhibits approach. Off-centre shots use real foot contact.", () => {
-  const f = football();
+  const model = makeStride();
+  const f = football(model);
   assert.equal(
     locateBall(new Uint8Array(frameHeight * frameWidth * 4), {
       x: 0,
@@ -178,7 +179,7 @@ test("No target or obstructed range inhibits approach. Off-centre shots use real
   for (let i = 0; i < 100; i++) f.advance(0.02, { x: 120, z: 895 }, 431);
   assert.equal(f.s.steps, 0);
   for (const x of [-180, 0, 180]) {
-    const g = football(x);
+    const g = football(model, x);
     for (let i = 0; i < 660; i++) {
       const s = g.advance(1 / 60, { x, z: 895 });
       if (!s.contact) near(s.ball.z, 895);
@@ -186,7 +187,7 @@ test("No target or obstructed range inhibits approach. Off-centre shots use real
     }
     assert.ok(g.s.steps >= 10 && g.s.scored && g.s.peak > 1000);
   }
-  const miss = football(-190);
+  const miss = football(model, -190);
   for (let i = 0; i < 600; i++) miss.advance(1 / 60, { x: 175, z: 895 });
   assert.ok(!miss.s.contact && !miss.s.scored);
 });
@@ -309,4 +310,83 @@ test("Any model with named ports can be rewired, saved and reopened, including c
     ).length,
     0,
   );
+});
+
+import {
+  contactSweep,
+  jointGuard,
+} from "../../commons-courses/components/code-lab/model-contact.ts";
+import { measureLegs } from "../../commons-courses/components/code-lab/stride-field.ts";
+const body = (name, position, size, options = {}) => ({
+  name,
+  position,
+  size,
+  shape: "box",
+  rotation: [0, 0, 0],
+  color: "#ababab",
+  ...options,
+});
+
+test("A nested tool cannot jump through a plate on a half-turn, even if both endpoints are clear", () => {
+  const stage = [
+    body("pivot", [0, 50, 0], [3, 3, 3], { hinge: { id: 1, axis: "z" } }),
+    body("reach", [0, -60, 0], [3, 3, 3], { parent: 1 }),
+    body("tool", [0, -40, 0], [2, 3, 3], { parent: 2 }),
+    body("stop", [100, 50, 0], [6, 0.01, 4]),
+  ];
+  const check = contactSweep(stage);
+  const hit = check([], [Math.PI]);
+  assert.ok(hit.fraction > 0.49 && hit.fraction < 0.5);
+  assert.deepEqual([hit.a, hit.b], [3, 2]);
+  assert.equal(check([Math.PI * hit.fraction], [0]), undefined);
+  stage[3].position[2] += 10;
+  assert.equal(contactSweep(stage)([], [Math.PI]), undefined);
+});
+test("A powered linear slide stops even at a very thin obstruction and rebounds only on impact", () => {
+  const stage = [
+    body("slide", [0, 0, 0], [0.1, 2, 3], {
+      motion: {
+        axis: "x",
+        effect: "slide",
+        signal: "servo",
+        channel: 0,
+        reverse: false,
+      },
+    }),
+    body("wall", [37.89, 0, 0], [0.01, 10, 10]),
+  ];
+  const nodes = stage.map(makeObject),
+    guard = jointGuard(nodes);
+  nodes[0].joint.position.x = 300;
+  const first = guard(0.025);
+  assert.ok(first.hit && first.bouncing);
+  const x = nodes[0].joint.position.x;
+  near(x, 37.835, 0.003);
+  nodes[0].joint.position.x = 300;
+  guard(0.016);
+  assert.ok(nodes[0].joint.position.x < x);
+  stage[1].position[0] = 0.025;
+  assert.ok(contactSweep(stage)([], [5]).overlap);
+});
+test("Opposing drives stop at one shared time of impact", () => {
+  const parts = [-1, 1].map((v, i) =>
+    body("jaw", [v * 5, 0, 0], [1, 1, 1], {
+      hinge: { id: i + 1, axis: "x", effect: "slide" },
+    }),
+  );
+  near(contactSweep(parts)([], [10, -10]).fraction, 0.45, 0.0002);
+});
+test("Walking reads real link lengths, limits and sole geometry. Alterations can prevent the shot", () => {
+  const model = makeStride(),
+    measure = () => measureLegs(model)[0];
+  const pad = model.items.find((p) => p.name === "Left foot");
+  const toe = measure().toe;
+  pad.size[2] += 16;
+  near(measure().toe, toe + 8);
+  const knee = model.items.find((p) => p.hinge?.id === 4);
+  knee.hinge.limit = 8;
+  const s = football(model).s;
+  assert.ok(s.done && !s.contact && s.phase.includes("Joint limit"));
+  knee.hinge.axis = "y";
+  assert.equal(measureLegs(model), undefined);
 });

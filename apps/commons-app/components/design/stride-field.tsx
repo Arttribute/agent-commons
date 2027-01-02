@@ -8,6 +8,7 @@ import {
   type FieldOptions,
 } from "../../../commons-courses/components/code-lab/stride-scene";
 import {
+  measureLegs,
   frameWidth,
   frameHeight,
 } from "../../../commons-courses/components/code-lab/stride-field";
@@ -20,7 +21,8 @@ export default function StrideField({ design }: { design: ModelDesign }) {
   const [finished, end] = useState(false);
   const [opts, set] = useState<FieldOptions>({
     camera: true,
-    x: 120,
+    x: 0,
+    pace: 1,
     z: 895,
     obstacle: false,
     view: "Follow",
@@ -38,12 +40,8 @@ export default function StrideField({ design }: { design: ModelDesign }) {
       !bundles.get("I2C-IMU")
     )
       return "Check the missing sensor or actuator connections in Circuit.";
-    const soles = design.items.filter((p) => p.detail === "sole");
-    if (
-      soles.length !== 4 ||
-      soles.some((p) => p.size[2] < 111 || p.size[2] > 112)
-    )
-      return "This trial needs the original Stride feet and joint spacing.";
+    if (!measureLegs(design))
+      return "Check both six-axis leg chains. Keep the hip, knee and ankle pivots aligned above level soles on the floor.";
   }, [design]);
   useEffect(() => {
     if (issue || !canvas.current || !eye.current) return;
@@ -191,6 +189,7 @@ export default function StrideField({ design }: { design: ModelDesign }) {
         ))}
         <input
           aria-label="Ball distance in millimetres"
+          data-mechanism-control=""
           type="range"
           min={575}
           step={10}
@@ -199,6 +198,21 @@ export default function StrideField({ design }: { design: ModelDesign }) {
           onChange={(e) => reset({ z: +e.target.value })}
         />
         <span>{opts.z} mm</span>
+        <label className="inline-flex items-center gap-2">
+          Step speed
+          <input
+            aria-label="Step speed"
+            data-mechanism-control=""
+            className="w-20"
+            type="range"
+            min={30}
+            max={130}
+            step={5}
+            value={Math.round(opts.pace * 100)}
+            onChange={(e) => set({ ...opts, pace: +e.target.value / 100 })}
+          />
+          {Math.round(opts.pace * 100)}%
+        </label>
       </div>
       <div className="border-t px-3 py-2">
         <strong data-commons-simulation="virtual">{status}</strong>
@@ -209,10 +223,11 @@ export default function StrideField({ design }: { design: ModelDesign }) {
           <p>
             Virtual wide camera pitched down 47° on a 20 mm offset. Colour
             tracking estimates the position of a 104 mm ball. Range checks the
-            forward path. Inverse kinematics drives the original Stride legs.
-            Contact, gravity, bounce and rolling resistance move the ball.
-            Balance is assumed. Motor torque, footing, sensor calibration and
-            the camera mount need physical validation.
+            forward path. Leg reach and foot contact use the current pivots and
+            sole dimensions. The trial stops at a joint limit or self-contact.
+            Gravity, bounce and rolling resistance move the ball. Balance is
+            assumed. Motor torque, footing, sensor calibration and the camera
+            mount need physical validation.
           </p>
         </details>
       </div>
