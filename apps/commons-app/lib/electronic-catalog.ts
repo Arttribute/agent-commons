@@ -154,7 +154,7 @@ const busBench = kit(
 );
 const bench = makeServoBench();
 const radio = radioParts();
-const radioBench = kit(
+export const radioBench = kit(
   "RC motor and steering",
   [radio[0], radio[1], radio[2], radio[5], radio[6]],
   [
