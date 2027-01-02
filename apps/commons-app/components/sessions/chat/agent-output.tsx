@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { messageTime } from "@/lib/short-time";
 import { messageText } from "@/lib/message-text";
 import { displayActivity } from "@/lib/artifact-activity";
+import { ChatSources } from "./chat-sources";
 import { chatControls, type RegisterDraft } from "@/lib/chat-controls";
 import { SetupRoutines } from "@/components/agents/setup/routines";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
@@ -168,6 +169,11 @@ export default function AgentOutput({
     ...(metadata?.activity ?? []).filter(a => a.status === "completed" && a.toolName)
       .map(a => ({ name: a.toolName!, result: a.payload?.output ?? a.payload?.result ?? ("result" in a ? a.result : undefined), status: "success" })),
   ], [metadata?.activity, metadata?.toolCalls]);
+  const hasHistory = !!agentId && completed.some(call => {
+    if (!["showInChat", "listUserChats", "readUserChat", "listProjectChats", "readProjectChat"].includes(call.name) || call.status === "error") return false;
+    const access = (call.result as { historyAccess?: { agentId: string; sessionId: string } } | undefined)?.historyAccess;
+    return access?.agentId === agentId && (!sessionId || access.sessionId === sessionId);
+  });
   const controls = chatControls(completed, agentId, sessionId);
   const generatedArtifacts = useMemo(
     () =>
@@ -239,7 +245,7 @@ export default function AgentOutput({
     generatedArtifacts.length === 0 &&
     calendarItems.length === 0 &&
     entities.length === 0
-    && controls.length === 0 && setups.length === 0 && connectorReviews.length === 0
+    && !hasHistory && controls.length === 0 && setups.length === 0 && connectorReviews.length === 0
     && resourceApprovals.length === 0
   ) {
     return (
@@ -423,6 +429,7 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {mode !== "private-local" && !isStreaming && agentId && hasHistory && <ChatSources key={agentId} agentId={agentId} />}
           {mode !== "private-local" && !isStreaming && controls.map(({ view, draft, agentId, sessionId }) => (
             <div className="not-prose my-2 text-left" key={draft?.id ?? view}>
               <SetupRoutines inline={view} agentId={agentId} sessionId={sessionId} local={false}
@@ -430,7 +437,7 @@ export default function AgentOutput({
             </div>
           ))}
           {mode !== "private-local" && !isStreaming && setups.map(setup => (
-            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} />
+            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} sessionId={sessionId} />
           ))}
           {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {!isStreaming && <ResultCalendar events={calendarItems} />}

@@ -1,0 +1,135 @@
+export type ScreenAction = {
+  action: "open" | "inspect" | "point" | "highlight" | "click" | "select" | "fill" | "scroll" | "back" | "close";
+  destination?: string;
+  id?: string;
+  target?: string;
+  value?: string;
+};
+export type ScreenReply = { ok: boolean; message: string; page?: string; controls?: string[] };
+export type LocationBox = { x: number; y: number; width: number; height: number };
+type Surface = ScreenReply & { box?: LocationBox };
+
+// This function is also embedded verbatim in the opaque sandbox. Keep it
+// self contained. Neither side accepts selectors, scripts or arbitrary URLs.
+export function operate(doc: Document, input: ScreenAction, commit: boolean, sandbox: boolean): Surface {
+  const fail = (message: string) => ({ ok: false, message });
+  const view = doc.defaultView;
+  if (!view) return fail("The page closed.");
+  const clean = (text?: string | null) => (text || "").replace(/\s+/g, " ").trim();
+  const sensitive = /password|secret|token|credential|card number|api[- ]?key|passcode|verification code|one[- ]time|recovery|private key|[\w.-]+@[\w.-]+\.\w+/i;
+  const privateField = 'input[type=password],input[type=hidden],input[type=file],input[type=email],input[type=tel],[autocomplete^=cc-],[autocomplete*=password],[data-private],[data-sensitive],[aria-hidden=true],[hidden],[inert]';
+  const visible = (el: Element) => !el.closest(privateField) && el.getClientRects().length && view.getComputedStyle(el).visibility === "visible";
+  const label = (el: Element) => clean(el.getAttribute("aria-label") || el.getAttribute("title") ||
+    el.getAttribute("placeholder") || (el as HTMLInputElement).labels?.[0]?.textContent ||
+    (el as HTMLElement).innerText || el.textContent);
+  const controls = 'button,[role=button],[role=tab],a[href],[role=menuitem],[role=option],summary,input,textarea,select,[role=switch]';
+  const scope = doc.querySelector('[role=dialog][data-state=open]') || doc;
+  const candidates = (selector: string) => Array.from(scope.querySelectorAll<HTMLElement>(selector))
+    .slice(0, 1200).filter(visible).map(el => ({ el, name: label(el) }))
+    .filter(({ name }) => name && name.length <= 120 && !sensitive.test(name));
+  const items = candidates(controls);
+  if (input.action === "inspect") {
+    const headings = candidates("h1,h2,h3,[role=heading]").slice(0, 8);
+    const names = [...new Set([...headings,...items].map(row => row.name))];
+    return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
+  }
+  if (input.action === "scroll") {
+    const scrollable = Array.from(doc.querySelectorAll<HTMLElement>('main,section,[data-radix-scroll-area-viewport],div'))
+      .slice(0,1200).filter(el => el.scrollHeight > el.clientHeight && el.clientHeight && /auto|scroll/.test(view.getComputedStyle(el).overflowY))
+      .sort((a,b) => b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight);
+    const area = scrollable[0] || doc.scrollingElement;
+    if (!area) return fail("No scroll area here.");
+    const start = area.scrollTop;
+    area.scrollBy({ top: (input.value === "up" ? -1 : 1)*area.clientHeight*0.74, behavior: "instant" });
+    return area.scrollTop === start ? fail("Already at the edge.") : { ok: true, message: "Scrolled." };
+  }
+  const target = clean(input.target).toLowerCase();
+  if (!target) return fail("Choose a visible control.");
+  const pointing = input.action === "point" || input.action === "highlight";
+  let matches = items.filter(row => row.name.toLowerCase() === target);
+  if (!matches.length && pointing) {
+    const text = candidates("h1,h2,h3,h4,li,p,span,td,th,label,pre,code,figcaption,strong");
+    matches = text.filter(row => row.name.toLowerCase() === target);
+    if (!matches.length) matches = text.filter(row => row.name.toLowerCase().includes(target));
+    matches = matches.filter(row => !matches.some(other => row !== other && row.el.contains(other.el)));
+  }
+  if (matches.length !== 1) return fail(matches.length ? "Several items match. Ask which one." : "That label is unavailable here.");
+  const { el, name } = matches[0];
+  if (!commit) el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+  const { x, y, width, height } = el.getBoundingClientRect();
+  const box = { x, y, width, height };
+  if (!width || !height) return fail("The item is no longer visible.");
+  if (pointing || !commit) return { ok: true, message: "Indicated " + name, box };
+  if (!el.contains(doc.elementFromPoint(x + width/2, y + height/2))) return fail("This control is covered or moved.");
+  if (el.matches(":disabled,[aria-disabled=true]") || el.closest('[aria-disabled=true]')) return fail("This control is disabled.");
+  const guarded = /\b(delete|remove|buy|pay|transfer|deposit|withdraw|charge|confirm|approve|invite|install|join|publish|share|send|upload|download|grant|allow|connect|sign|log|disconnect|revoke|restore|export|billing|permission|record|camera|microphone|save|accept|subscribe|upgrade|authorize|execute|run|submit|reset)\b/i;
+  const manual = () => fail("I pointed it out. This control needs your own click or the dedicated tool.");
+  if (guarded.test(name) || el.closest('form') && !el.matches('input[type=search]')) return manual();
+  if (input.action === "click") {
+    const link = el.closest("a");
+    if (link) {
+      if (sandbox || link.target && link.target !== "_self" || link.hasAttribute("download")) return manual();
+      const url = new URL(link.href, doc.baseURI);
+      if (url.origin !== view.location.origin || url.search || !/^\/(?:studio\/(?:agents|tasks|customize|tools|skills)|library|projects|spaces|knowledge|usage)(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(url.pathname)) return manual();
+    } else if (!sandbox && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup]') &&
+        !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|zoom in|zoom out|show more|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
+    if (el.matches('input,textarea,select') && !el.matches('input[type=checkbox],input[type=radio]')) return manual();
+    el.click();
+    return { ok: true, message: "Clicked " + name + ". Inspect the result before reporting any change." };
+  }
+  const value = input.value;
+  if (typeof value !== "string" || value.length > 600 || sensitive.test(value) || /\d{12}/.test(value)) return manual();
+  if (input.action === "select" && sandbox && el.tagName === "SELECT") {
+    const field = el as HTMLSelectElement;
+    const option = Array.from(field.options).find(o => !o.disabled && clean(o.textContent) === value);
+    if (!option) return fail("No matching option.");
+    field.value = option.value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: field.value === option.value, message: "Selected " + option.label.slice(0,80) };
+  }
+  if (input.action === "fill" && el.matches("input:not([type]),input[type=text],input[type=search],textarea") &&
+      (sandbox || /search|filter/i.test(name)) && !el.matches("[readonly]")) {
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+    if (!set) return manual();
+    set.call(el,value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return { ok: (el as HTMLInputElement).value === value, message: "Entered text in " + name };
+  }
+  return manual();
+}
+
+// Run only inside script-only srcDoc. Use a per-operation MessagePort, no
+// parent credentials, cross-origin DOM access or changes to sandbox flags.
+export function assistPreview(html: string) {
+  if (typeof window === "undefined") return html;
+  const bridge = `<script>(()=>{const operate=${operate.toString()};window.addEventListener("message",e=>{
+    if((e.source!==parent&&e.source!==top)||e.origin!==${JSON.stringify(window.location.origin)}||e.data?.kind!=="commons:surface"||!e.ports[0])return;
+    const result=operate(document,e.data.input,e.data.commit,true);
+    e.ports[0].postMessage({...result,w:innerWidth,h:innerHeight});
+    e.ports[0].close();
+  });})();</script>`;
+  return /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, head => head + bridge) : bridge + html;
+}
+
+export function previewAction(frame: HTMLIFrameElement, input: ScreenAction, commit: boolean): Promise<Surface> {
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = (s: Surface) => { clearTimeout(timer); port1.close(); resolve(s); };
+    const timer = window.setTimeout(() => finish({ ok: false, message: "The app didn’t respond." }), 1600);
+    port1.onmessage = ({data}) => {
+      if (typeof data?.ok !== "boolean" || typeof data.message !== "string") return;
+      const rect = frame.getBoundingClientRect();
+      const sx = rect.width/data.w, sy = rect.height/data.h;
+      const b = data.box;
+      const box = b && [b.x,b.y,b.width,b.height,sx,sy].every(Number.isFinite) && b.x>=0 && b.y>=0 &&
+        b.x+b.width <= data.w+1 && b.y+b.height <= data.h+1 && b.width>0 && b.height>0
+        ? { x: rect.x+b.x*sx, y: rect.y+b.y*sy, width: b.width*sx, height: b.height*sy } : undefined;
+      const controls = Array.isArray(data.controls)
+        ? data.controls.filter((s: unknown) => typeof s === "string" && s.length <= 120).slice(0,55) : [];
+      finish({ ok: data.ok, message: data.message.slice(0,230), controls, box });
+    };
+    const command = { action: input.action, target: input.target,
+      value: input.action === "scroll" || (commit && ["fill","select"].includes(input.action)) ? input.value : undefined };
+    frame.contentWindow?.postMessage({ kind: "commons:surface", input: command, commit }, "*", [port2]);
+  });
+}
