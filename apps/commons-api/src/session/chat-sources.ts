@@ -39,9 +39,24 @@ export async function chatSources(db: DatabaseService, agentId: string, owner: s
       WHERE agent_id = ${agentId} AND coalesce(owner_user_id, owner) = ${owner}
       FOR UPDATE`);
     if (!reader.length) throw new NotFoundException('Agent unavailable.');
+    // Give the owner a few recognizable titles for each agent. Keep file
+    // contents, access links and transcripts out of the permission picker.
     const agents = await tx.execute(sql`
-      SELECT s.agent_id AS id, left(s.name, 100) AS name, p.source_id IS NOT NULL AS enabled
+      WITH ranked AS (
+        SELECT source_agent_id, left(name, 160) AS name, kind, mime_type,
+          row_number() OVER (PARTITION BY source_agent_id ORDER BY updated_at DESC, item_id) AS position
+        FROM library_item
+        WHERE owner_user_id = ${owner} AND source_agent_id IS NOT NULL AND deleted_at IS NULL
+          AND (workspace_id IS NULL OR workspace_id = ${workspace ?? null})
+      ), recent AS (
+        SELECT source_agent_id, jsonb_agg(jsonb_build_object(
+          'name', name, 'kind', kind, 'mimeType', mime_type) ORDER BY position) AS artifacts
+        FROM ranked WHERE position <= 3 GROUP BY source_agent_id
+      )
+      SELECT s.agent_id AS id, left(s.name, 100) AS name, s.avatar,
+        coalesce(recent.artifacts, '[]'::jsonb) AS artifacts, p.source_id IS NOT NULL AS enabled
       FROM agent a JOIN agent s ON ${sameWorkspace(sql`a`, sql`s`, workspace)}
+      LEFT JOIN recent ON recent.source_agent_id = s.agent_id
       LEFT JOIN agent_chat_source p ON p.agent_id = a.agent_id AND p.owner_id = ${owner} AND p.source_id = s.agent_id
       WHERE a.agent_id = ${agentId} AND coalesce(s.owner_user_id, s.owner) = ${owner}
       ORDER BY (s.agent_id = a.agent_id) DESC, s.name, s.agent_id`);

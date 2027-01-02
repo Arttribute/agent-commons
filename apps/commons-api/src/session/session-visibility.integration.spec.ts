@@ -21,7 +21,9 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     client = postgres(url!, { max: 2, connection: { search_path: namespace }, onnotice: () => {}, ssl: process.env.REFERRAL_TEST_SSL === 'require' ? { rejectUnauthorized: false } : false });
     await client.unsafe(`create schema ${namespace}`);
     await client.unsafe(`
-      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text, workspace_id text, is_default boolean default false);
+      create table agent (agent_id text primary key, name text, persona text, owner_user_id text, owner text, workspace_id text, is_default boolean default false, avatar text);
+      create table library_item (item_id uuid primary key default gen_random_uuid(), owner_user_id text, source_agent_id text,
+        workspace_id text, name text, kind text default 'text', mime_type text default 'text/plain', updated_at timestamptz, deleted_at timestamptz);
       create table session (session_id uuid primary key default gen_random_uuid(), agent_id text, initiator text,
         initiator_type text, title text, project_id text, history jsonb default '[]', created_at timestamptz default now(), updated_at timestamptz default now());
       insert into agent (agent_id,name,owner_user_id) values ('active_agent','Commons Copilot','usr_alice'), ('outsider','Other','usr_bob');
@@ -99,6 +101,22 @@ const url = process.env.REFERRAL_TEST_DATABASE_URL;
     expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(true);
     expect((await acceptReceipt(db, 'active_agent', 'usr_alice', body)).accepted).toBe(false);
     await expect(work).resolves.toEqual(body.receipt);
+  });
+
+  it('shows only recent titles the owner created with each agent, without granting access', async () => {
+    await client.unsafe(`
+      insert into library_item(owner_user_id, source_agent_id, workspace_id, name, updated_at, deleted_at) values
+        ('usr_bob', 'active_agent', null, 'Other owner', now(), null),
+        ('usr_alice', 'active_agent', null, 'Deleted', now(), now()),
+        ('usr_alice', 'active_agent', 'other', 'Elsewhere', now(), null),
+        ('usr_alice', 'active_agent', 'here', 'Latest', now(), null),
+        ('usr_alice', 'active_agent', null, 'Second', now()-interval '1 day', null),
+        ('usr_alice', 'active_agent', null, 'Third', now()-interval '2 days', null),
+        ('usr_alice', 'active_agent', null, 'Fourth', now()-interval '3 days', null);
+    `);
+    const result = await chatSources(db, 'active_agent', 'usr_alice', undefined, 'here');
+    expect(result.agents[0]).toMatchObject({ enabled: false,
+      artifacts: ['Latest','Second','Third'].map(name => ({ name, kind: 'text', mimeType: 'text/plain' })) });
   });
 
   it('allows a legacy default to read only selected agents in the signed-in workspace', async () => {
