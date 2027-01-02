@@ -494,6 +494,9 @@ test('Stride is a fully indexed model with all twenty pivots and terminated cabl
       .map((p) => p.hinge!.id)
       .sort((a, b) => a - b),
   ).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  expect(d.items.find((p) => p.name.includes('smile'))?.shape).toBe(
+    'extrusion',
+  );
   expect(d.items.filter((p) => p.detail?.startsWith('bus'))).toHaveLength(18);
   expect(d.items.filter((p) => p.detail === 'micro')).toHaveLength(2);
   const pins = d.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);

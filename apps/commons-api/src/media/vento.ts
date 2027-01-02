@@ -137,7 +137,19 @@ export function makeVento(name = 'Vento'): ModelDesign {
         [72, rear ? 38 : 31, 72],
         '#1a1b21',
         knuckle,
-        { shape: 'cylinder', rotation: [0, 0, 90], layer: 'equipment' },
+        {
+          shape: 'cylinder',
+          rotation: [0, 0, 90],
+          layer: 'equipment',
+          motion: {
+            signal: 'motor',
+            channel: 0,
+            effect: 'spin',
+            axis: 'y',
+            reverse: true,
+            drive: true,
+          },
+        },
       );
       part(id + ' wheel', [0, 0, 0], [46, rear ? 39 : 32, 46], steel, tyre, {
         shape: 'cylinder',
