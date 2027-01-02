@@ -108,3 +108,23 @@
     padding: 5px;
   }
 }
+.design-studio .design-trace select {
+  max-width: min(45%, 220px);
+}
+@container (max-width: 560px) {
+  .design-studio .design-bench,
+  .design-studio .design-trace {
+    font-size: 11px;
+  }
+  .design-studio .design-bench button {
+    padding-inline: 4px;
+  }
+  .design-studio .model-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .design-studio .model-toolbar > * {
+    flex-shrink: 0;
+  }
+}

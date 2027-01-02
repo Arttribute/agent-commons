@@ -59,6 +59,23 @@ function circuitVector(design: CircuitDesign) {
                 key={i}
                 transform={`translate(${pt.x} ${pt.y}) rotate(${c.rotation ?? 0})`}
               >
+                {c.kind === "servo" && design.model && (
+                  <text
+                    textAnchor="middle"
+                    y="-45"
+                    fontSize={12}
+                    fill="#273346"
+                  >
+                    {design.model.items
+                      .find((item) =>
+                        item.contacts?.some((t) => t.id === i + ".SIG"),
+                      )
+                      ?.name.split(" · ")
+                      .slice(0, 2)
+                      .join(" · ")
+                      .slice(0, 16)}
+                  </text>
+                )}
                 <PartArt
                   kind={c.kind}
                   value={c.value}
@@ -68,15 +85,22 @@ function circuitVector(design: CircuitDesign) {
             );
           })}
           {p.wires.map((w, i) => (
-            <path
-              key={i}
-              strokeWidth={4}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-              stroke={colors[wireColor(w)]}
-              d={pathFor(route(w, ends, p))}
-            />
+            <g key={i}>
+              <path
+                stroke="#fff"
+                strokeWidth={7}
+                fill="none"
+                d={pathFor(route(w, ends, p))}
+              />
+              <path
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+                stroke={colors[wireColor(w)]}
+                d={pathFor(route(w, ends, p))}
+              />
+            </g>
           ))}
           {[...ends].map(([id, s]) => (
             <circle key={id} cx={s.x} cy={s.y} r={3} fill="#374151">
@@ -117,9 +141,8 @@ export async function exportBlob(input: Design, format: string) {
   if (d.kind === "sketch") {
     if (format === "drawio")
       return new Blob([drawio(d)], { type: "application/xml" });
-    const { sketchFile } = await import(
-      "../../../commons-courses/components/code-lab/sketch-art"
-    );
+    const { sketchFile } =
+      await import("../../../commons-courses/components/code-lab/sketch-art");
     return sketchFile(d.sketch, format === "png" ? "png" : "svg");
   }
   if (
@@ -127,15 +150,18 @@ export async function exportBlob(input: Design, format: string) {
     (d.kind === "circuit" && (format === "ino" || format === "py"))
   )
     return new Blob([d.code ?? ""], { type: "text/plain;charset=utf-8" });
-  if (d.kind === "model") {
-    const { exportModel } = await import(
-      "../../../commons-courses/components/code-lab/model-files"
-    );
-    return exportModel(
-      { name: d.name, items: d.items },
-      format === "stl" ? "stl" : "glb",
-    );
+  if (format === "zip" && d.kind === "circuit" && d.model) {
+    const { buildPack } = await import("@/lib/striker-pack");
+    return buildPack(d, circuitVector(d));
   }
+  const assembly =
+    d.kind === "model" ? d : d.kind === "circuit" ? d.model : undefined;
+  if (assembly && (format === "stl" || format === "glb")) {
+    const { exportModel } =
+      await import("../../../commons-courses/components/code-lab/model-files");
+    return exportModel(assembly, format === "stl" ? "stl" : "glb");
+  }
+  if (d.kind === "model") throw Error("Choose STL or GLB for this model.");
   if (d.kind === "cad" && format === "dxf")
     return new Blob([dxf(d)], { type: "image/vnd.dxf" });
   if (d.kind === "circuit" && format === "csv")

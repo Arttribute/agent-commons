@@ -40,7 +40,7 @@ const types = [
     key: "circuit",
     icon: CircuitBoard,
     blank: "Empty circuit",
-    examples: ["blink"],
+    examples: ["blink", "striker"],
   },
   {
     key: "cad",

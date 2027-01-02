@@ -48,7 +48,10 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
       .map(({ name }) => ("Selected: " + name).slice(0,120)).slice(0, 6);
     const lineCount = sandbox ? 0 : Number(scope.querySelector("[data-code-lines]")?.getAttribute("data-code-lines")) || scope.querySelectorAll("[data-line]").length;
     const source = lineCount ? [`Source view, ${lineCount} lines. Highlight by number, e.g. Line 1.`] : [];
-    const names = [...new Set([...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
+    // Only report the short readout from the built-in virtual bench.
+    // Arbitrary user program output must stay out of the host surface.
+    const sim = sandbox ? [] : candidates('.design-studio [data-commons-simulation=virtual]').map(c => c.name);
+    const names = [...new Set([...sim, ...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
@@ -97,14 +100,17 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   if (el.matches(":disabled,[aria-disabled=true]") || el.closest('[aria-disabled=true]')) return fail("This control is disabled.");
   const guarded = /\b(delete|remove|buy|pay|transfer|deposit|withdraw|charge|confirm|approve|invite|install|join|publish|share|send|upload|download|grant|allow|connect|sign|log|disconnect|revoke|restore|export|billing|permission|record|camera|microphone|save|accept|subscribe|upgrade|authorize|execute|run|submit|reset)\b/i;
   const manual = () => fail("I pointed it out. This control needs your own click or the dedicated tool.");
-  if (guarded.test(name) || el.closest('form') && !el.matches('input[type=search]')) return manual();
+  const virtual = !sandbox && !!el.closest('.design-studio [data-commons-bench="virtual"]') && el.tagName === "BUTTON" &&
+    /^(Run simulation|Stop simulation|Arm|Disarm|Target|Grip|Lift|Lower|Release|Kick|Wave)$/.test(name);
+  const trace = !sandbox && el.matches('.design-studio select[aria-label="Trace connections"]');
+  if ((guarded.test(name) && !virtual) || el.closest('form') && !el.matches('input[type=search]')) return manual();
   if (input.action === "click") {
     const link = el.closest("a");
     if (link) {
       if (sandbox || link.target && link.target !== "_self" || link.hasAttribute("download")) return manual();
       const url = new URL(link.href, doc.baseURI);
       if (url.origin !== view.location.origin || url.search || !/^\/(?:studio\/(?:agents|tasks|customize|tools|skills)|library|projects|spaces|knowledge|usage|apps)(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(url.pathname)) return manual();
-    } else if (!sandbox && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup],[data-commons-details]') &&
+    } else if (!sandbox && !virtual && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup],[data-commons-details]') &&
         !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|(?:calendar|board|list|grid) view|view options|all tasks|active|search agents|close search|zoom in|zoom out|show (?:source|preview|pages|slides|more)|hide pages|history|creative tools|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
     if (el.matches('input,textarea,select') && !el.matches('input[type=checkbox],input[type=radio]')) return manual();
     el.click();
@@ -112,7 +118,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   }
   const value = input.value;
   if (typeof value !== "string" || value.length > 600 || sensitive.test(value) || /\d{12}/.test(value)) return manual();
-  if (input.action === "select" && sandbox && el.tagName === "SELECT") {
+  if (input.action === "select" && (sandbox || trace) && el.tagName === "SELECT") {
     const field = el as HTMLSelectElement;
     const option = Array.from(field.options).find(o => !o.disabled && clean(o.textContent) === value);
     if (!option) return fail("No matching option.");

@@ -184,6 +184,8 @@ function reading(c: Component, level = 0) {
       return c.value ? "HIGH" : "LOW";
     case "dial":
       return c.value + "%";
+    case "supply":
+      return "External 5 V";
     case "servo":
       return level + "°";
     case "buzzer":
@@ -356,6 +358,16 @@ export function Circuit({
   const source =
     pencil && ends.get(pencil.from) && selected === -1 ? pencil : null;
   const hover = snap ? ends.get(snap) : null;
+  const mapped = components.map((component, i) =>
+    component.kind === "servo"
+      ? project.model?.items
+          .find((p) => p.contacts?.some((t) => t.id === i + ".SIG"))
+          ?.name.split(" · ")
+          .slice(0, 2)
+          .join(" · ")
+          .slice(0, 16)
+      : undefined,
+  );
   const serial = (c: Component, i: number) => {
     const signal = c.pins
       .filter((n) => n !== null)
@@ -959,7 +971,7 @@ export function Circuit({
                         />
                       )}
                     </g>
-                    {(active || i === selected || schematic) && (
+                    {(active || i === selected || schematic || mapped[i]) && (
                       <text
                         pointerEvents="none"
                         fill={i === selected ? "#00675f" : "#3c4952"}
@@ -979,7 +991,10 @@ export function Circuit({
                         fontSize="15"
                         textAnchor="middle"
                       >
-                        {serial(c, i)}
+                        {mapped[i]
+                          ? mapped[i] +
+                            (active ? " · " + reading(c, values[i]) : "")
+                          : serial(c, i)}
                       </text>
                     )}
                   </g>

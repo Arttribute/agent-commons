@@ -161,6 +161,40 @@ test.each([model, circuit, drawing])(
     );
   },
 );
+test('Striker is an inspectable device with a dedicated supply and every harness contact accounted for', async () => {
+  const { action, files } = stub();
+  await expect(
+    action({ action: 'create', name: 'Lab', template: 'striker' }),
+  ).resolves.toMatchObject({
+    kit: 'striker-v1',
+    formats: expect.arrayContaining(['zip', 'glb', 'ino']),
+  });
+  const d = parseDesign((files.createTextFile.mock.calls as any)[0][0].content);
+  if (d.kind !== 'circuit' || !d.model) throw Error('Missing assembly');
+  const ids = d.model.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);
+  expect(new Set(ids)).toEqual(new Set(d.wires.flatMap((w) => [w.from, w.to])));
+  expect(d.wires.filter((w) => w.from === '5.VCC')).toHaveLength(4);
+  expect(
+    d.model.items
+      .filter((p) => p.motion?.effect === 'swing')
+      .map((p) => p.motion?.channel),
+  ).toEqual([0, 1, 2, 3]);
+  expect(() =>
+    patchDesign(d, [
+      {
+        index: 0,
+        collection: 'model',
+        set: { contacts: [{ id: 'D3', offset: [0, 0, 0] }] },
+      },
+    ]),
+  ).toThrow();
+  await expect(
+    action({ action: 'edit', template: 'striker' }),
+  ).rejects.toThrow();
+  await expect(
+    action({ action: 'create', template: 'striker', design: model }),
+  ).rejects.toThrow();
+});
 test('targeted edits preserve assemblies, layers, leads and unrelated geometry', () => {
   const original = parseDesign(model);
   const next = patchDesign(original, '[{"index":1,"set":{"color":"#334455"}}]');

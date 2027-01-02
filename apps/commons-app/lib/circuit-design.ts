@@ -44,6 +44,7 @@ const prefixes = {
   resistor: "R",
   motor: "M",
   servo: "M",
+  supply: "PS",
   breadboard: "BB",
   sonar: "U",
   buzzer: "BZ",
@@ -56,7 +57,11 @@ function components(d: CircuitDesign) {
       const prefix = prefixes[c.kind];
       const ref = prefix + (counts[prefix] = (counts[prefix] ?? 0) + 1);
       const value =
-        c.kind === "resistor" ? (c.ohms ?? 220) + " ohm" : parts[c.kind].name;
+        c.servoProfile === "fs90"
+          ? "FEETECH FS90"
+          : c.kind === "resistor"
+            ? (c.ohms ?? 220) + " ohm"
+            : parts[c.kind].name;
       return { ref, value };
     }),
   ];

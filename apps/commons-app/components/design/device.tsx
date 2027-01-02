@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { strikerSketch } from "../../../commons-api/src/media/striker";
+import { steps } from "@/lib/striker-guide";
 import { FilePlus2, FolderOpen, Play, Square } from "lucide-react";
 import {
   Dialog,
@@ -82,7 +84,14 @@ export function Device({
   focusModel?: boolean;
 }) {
   const { toast } = useToast();
-  const [tab, setTab] = useState("Wiring");
+  const bench =
+    design.kit === "striker-v1" && design.board === "uno" && !!design.model;
+  const [tab, setTab] = useState(bench ? "3D" : "Wiring");
+  // An assistant may drive only the bundled, virtual demo. Edited sketches
+  // always require a person's explicit Run action.
+  const demo = bench && design.code === strikerSketch;
+  const [target, setTarget] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [link, setLink] = useState(false);
   const [message, setMessage] = useState("");
   const [running, setRunning] = useState(false);
@@ -96,6 +105,8 @@ export function Device({
     run.current?.stop();
     run.current = null;
     setRunning(false);
+    setTarget(false);
+    log("");
     show([]);
     setMessage("");
   }, []);
@@ -107,6 +118,14 @@ export function Device({
   useEffect(() => {
     if (focusModel) setTab("3D");
   }, [focusModel]);
+  useEffect(() => {
+    if (!bench || !running) return;
+    const tick = setInterval(() => {
+      run.current?.serial(".");
+      if (target) run.current?.serial("t");
+    }, 450);
+    return () => clearInterval(tick);
+  }, [bench, running, target]);
   function start() {
     if (!design.code?.trim()) {
       setTab("Code");
@@ -119,6 +138,7 @@ export function Device({
       return;
     }
     stop();
+    if (bench) setTab("3D");
     log("");
     setRunning(true);
     setMessage("Starting simulation…");
@@ -158,6 +178,9 @@ export function Device({
   }
   const values =
     running && output.length ? output : project.components.map((c) => c.value);
+  const armed =
+    consoleText.lastIndexOf("Armed") > consoleText.lastIndexOf("Disarmed");
+  const reason = consoleText.trim().split("\n").at(-1);
   async function extract() {
     const part =
       tab === "Code" && design.code
@@ -190,7 +213,12 @@ export function Device({
     <>
       <div className="design-bar">
         {["Wiring", "Code", "3D"].map((t) => (
-          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+          <button
+            key={t}
+            data-commons-details=""
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+          >
             {t}
           </button>
         ))}
@@ -199,18 +227,21 @@ export function Device({
             title="Attach a saved model or program"
             onClick={() => setLink(true)}
           >
-            <FolderOpen size={15} /> Attach
+            <FolderOpen size={15} />
+            <span className="design-wide">Attach</span>
           </button>
         )}
         {!local &&
           ((tab === "Code" && design.code) ||
             (tab === "3D" && design.model)) && (
             <button title="Save separately in Library" onClick={extract}>
-              <FilePlus2 size={15} /> Save copy
+              <FilePlus2 size={15} />
+              <span className="design-wide">Save copy</span>
             </button>
           )}
         <button
           className="ml-auto"
+          data-commons-bench={demo ? "virtual" : undefined}
           aria-label={running ? "Stop simulation" : "Run simulation"}
           onClick={running ? stop : start}
         >
@@ -218,6 +249,65 @@ export function Device({
           {running ? "Stop" : "Simulate"}
         </button>
       </div>
+      {bench && running && (
+        <div
+          data-commons-bench={demo ? "virtual" : undefined}
+          className="design-bar design-bench border-y"
+          aria-label="Virtual controls"
+        >
+          <button
+            disabled={!output.length}
+            className="design-save"
+            onClick={() => {
+              setTarget(false);
+              run.current?.serial(armed ? "x" : "a");
+            }}
+          >
+            {armed ? "Disarm" : "Arm"}
+          </button>
+          <button
+            aria-label="Target"
+            title="Simulate a visible ball"
+            disabled={!armed}
+            aria-pressed={target}
+            onClick={() => {
+              run.current?.serial(target ? "n" : "t");
+              setTarget(!target);
+            }}
+          >
+            Target
+          </button>
+          {Object.entries({
+            g: "Grip",
+            l: "Lift",
+            d: "Lower",
+            r: "Release",
+            k: "Kick",
+            w: "Wave",
+          }).map(([key, label]) => (
+            <button
+              key={key}
+              disabled={!armed}
+              onClick={() => run.current?.serial(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <label className="flex gap-2 items-center px-1">
+            Range
+            <input
+              aria-label="Simulated range"
+              type="range"
+              min={2}
+              max={200}
+              value={inputs[4]?.value ?? 80}
+              disabled={inputs[4]?.kind !== "sonar"}
+              onChange={(e) => input(4, Number(e.target.value))}
+            />
+            {inputs[4]?.value} cm
+          </label>
+        </div>
+      )}
       {tab === "Wiring" ? (
         circuit(
           { ...project, components: running ? inputs : project.components },
@@ -236,7 +326,7 @@ export function Device({
           project={project}
           values={values}
           change={updateModel}
-          active={running}
+          active={running && (!bench || (armed && output.length > 0))}
           frozen={false}
           paused={false}
           review={model}
@@ -247,28 +337,85 @@ export function Device({
           LED, motor, servo or other signal.
         </div>
       )}
-      {(message || consoleText) && (
+      {bench ? (
         <div
-          className="shrink-0 max-h-24 overflow-auto border-t p-2 text-xs"
+          className="text-xs border-t px-3 py-2 leading-5 text-muted-foreground"
           role="status"
+          data-commons-simulation={demo && running ? "virtual" : undefined}
         >
-          {message}
-          {running && (
-            <span className="ml-2 inline-block font-mono">
-              {project.components
-                .map((c, i) =>
-                  c.kind !== "resistor" && c.kind !== "breadboard"
-                    ? c.kind + " " + (values[i] ?? 0)
-                    : "",
-                )
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+          {!running && (
+            <button
+              className="mr-2 font-medium text-foreground underline underline-offset-2"
+              data-commons-details=""
+              onClick={() => setGuide(true)}
+            >
+              Build guide
+            </button>
           )}
-          {consoleText && (
-            <pre className="whitespace-pre-wrap break-all">{consoleText}</pre>
+          {running && output.length ? (
+            <>
+              <span className="font-medium">{reason || "Starting"}</span> ·{" "}
+              {armed
+                ? target
+                  ? "Simulated target"
+                  : "Select Target to simulate ball detection"
+                : "Arm to begin"}{" "}
+              ·{" "}
+              <span className="tabular-nums">
+                {["Lift", "Grip", "Kick", "Wave"]
+                  .map((s, i) => s + " " + ((values[i] ?? 90) - 90) + "°")
+                  .join(" · ")}
+              </span>
+            </>
+          ) : (
+            message || "Simulate the joints or export the build pack."
           )}
         </div>
+      ) : (
+        (message || consoleText) && (
+          <div
+            className="shrink-0 max-h-24 overflow-auto border-t p-2 text-xs"
+            role="status"
+          >
+            {message}
+            {running && (
+              <span className="ml-2 inline-block font-mono">
+                {project.components
+                  .map((c, i) =>
+                    c.kind !== "resistor" && c.kind !== "breadboard"
+                      ? c.kind + " " + (values[i] ?? 0)
+                      : "",
+                  )
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            )}
+            {consoleText && (
+              <pre className="whitespace-pre-wrap break-all">{consoleText}</pre>
+            )}
+          </div>
+        )
+      )}
+      {guide && (
+        <Dialog open onOpenChange={setGuide}>
+          <DialogContent className="max-h-[80dvh] overflow-y-auto">
+            <DialogTitle>Build Striker</DialogTitle>
+            <DialogDescription>
+              A supported bench prototype with four servos, a range sensor and a
+              USB camera.
+            </DialogDescription>
+            {steps.map(([title, text]) => (
+              <div key={title} className="space-y-1 text-sm">
+                <strong>{title}</strong>
+                <p className="text-muted-foreground">{text}</p>
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              These steps and cut sheets describe the original robot. Recheck
+              any changes before building.
+            </p>
+          </DialogContent>
+        </Dialog>
       )}
       {link && (
         <Attach

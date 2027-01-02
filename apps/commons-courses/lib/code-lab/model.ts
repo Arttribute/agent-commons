@@ -85,6 +85,7 @@ const motionSchema = z
     reverse: z.boolean(),
     drive: z.boolean().optional(),
     neutral: z.number().min(0).max(1).optional(),
+    travel: z.number().min(0).max(500).optional(),
   })
   .strict();
 export type Motion = z.infer<typeof motionSchema>;
@@ -102,6 +103,16 @@ export const itemSchema = z
       )
       .min(3)
       .max(64)
+      .optional(),
+    layer: z.enum(["cover", "frame", "equipment", "fixture"]).optional(),
+    contacts: z
+      .array(
+        z.object({
+          id: z.string().regex(/^(?:[A-Z0-9]{1,5}|\d{1,2}\.[A-Z0-9+\-]{1,8})$/),
+          offset: triple(-500, 500),
+        }),
+      )
+      .max(40)
       .optional(),
     position: triple(-500, 500),
     rotation: triple(-360, 360),
@@ -249,6 +260,18 @@ export function removeSignal(
   return {
     ...model,
     items: model.items.map((part) => {
+      if (part.contacts)
+        part = {
+          ...part,
+          contacts: part.contacts
+            .filter((c) => !c.id.startsWith(removed + "."))
+            .map((c) => ({
+              ...c,
+              id: c.id.replace(/^(\d+)\./, (prefix, n) =>
+                Number(n) > removed ? Number(n) - 1 + "." : prefix,
+              ),
+            })),
+        };
       const m = part.motion;
       if (!m || parts[removed]?.kind !== m.signal) return part;
       const index = sourceIndex(parts, m);

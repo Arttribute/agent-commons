@@ -1,3 +1,5 @@
+import { harness, shell } from "./model-harness";
+import type { Wire } from "../../lib/code-lab/project";
 import { modelFile } from "./model-files";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -11,7 +13,7 @@ import {
 } from "../../lib/code-lab/model";
 import { disposeObject, makeObject } from "./model-objects";
 
-export type View = "Home" | "Top" | "Front" | "Right";
+export type View = "Home" | "Top" | "Front" | "Right" | "Back";
 export type Tool = "translate" | "rotate" | "scale";
 export type SceneState = {
   model: Model3D;
@@ -27,6 +29,12 @@ export type SceneState = {
   values: number[];
   select: (i: number) => void;
   reviewed?: boolean;
+  inside?: boolean;
+  owner?: number;
+  inspect?: (inside: boolean, section?: number) => void;
+  point?: (index: number, at: Triple) => void;
+  wires?: Wire[];
+  section?: number;
   edit: (index: number, patch: Partial<ModelItem>) => void;
 };
 const rnd = (n: number) => Math.round(n * 100) / 100;
@@ -113,6 +121,16 @@ export function createScene(canvas: HTMLCanvasElement) {
   );
   let parts: ReturnType<typeof makeObject>[] = [];
   let state: SceneState;
+  let leads: ReturnType<typeof harness> | undefined;
+  const plane = new T.Plane(new T.Vector3(-1, 0, 0), 0);
+  const bounds = new T.Box3();
+  function clearLeads() {
+    if (leads) {
+      leads.group.removeFromParent();
+      disposeObject(leads.group);
+      leads = undefined;
+    }
+  }
   let height = 140,
     frame = 0,
     last = 0,
@@ -147,13 +165,15 @@ export function createScene(canvas: HTMLCanvasElement) {
     height =
       (box.isEmpty() ? 125 : span * 1.14) / Math.min(1, Math.max(0.25, aspect));
     const direction =
-      view === "Top"
-        ? [0, 1, 0.0001]
-        : view === "Front"
-          ? [0, 0, 1]
-          : view === "Right"
-            ? [1, 0, 0]
-            : [0.75, size.y > size.x * 1.4 ? 0.43 : 0.87, 1.36];
+      view === "Back"
+        ? [0, 0, -1]
+        : view === "Top"
+          ? [0, 1, 0.0001]
+          : view === "Front"
+            ? [0, 0, 1]
+            : view === "Right"
+              ? [1, 0, 0]
+              : [0.75, size.y > size.x * 1.4 ? 0.43 : 0.87, 1.36];
     camera.position
       .fromArray(direction)
       .normalize()
@@ -162,6 +182,38 @@ export function createScene(canvas: HTMLCanvasElement) {
     camera.zoom = 1;
     orbit.target.copy(center);
     orbit.update();
+    if (state.reviewed && !selection && !box.isEmpty()) {
+      // Frame the projected shape bounds, including narrow and tall assemblies.
+      camera.updateMatrixWorld();
+      const projected = new T.Box3();
+      model.traverse((object) => {
+        if (object instanceof T.Mesh) {
+          if (!object.geometry.boundingBox)
+            object.geometry.computeBoundingBox();
+          if (object.geometry.boundingBox)
+            projected.union(
+              object.geometry.boundingBox
+                .clone()
+                .applyMatrix4(
+                  camera.matrixWorldInverse
+                    .clone()
+                    .multiply(object.matrixWorld),
+                ),
+            );
+        }
+      });
+      if (!projected.isEmpty()) {
+        const extents = projected.getSize(new T.Vector3());
+        height =
+          Math.max(16, extents.y, extents.x / Math.max(0.25, aspect)) * 1.22;
+        const pan = projected.getCenter(new T.Vector3());
+        pan.z = 0;
+        pan.applyQuaternion(camera.quaternion);
+        camera.position.add(pan);
+        orbit.target.add(pan);
+        orbit.update();
+      }
+    }
     shadow.position.copy(center).add(new T.Vector3(-350, 620, 280));
     shadow.target.position.copy(center);
     Object.assign(shadow.shadow.camera, {
@@ -215,7 +267,9 @@ export function createScene(canvas: HTMLCanvasElement) {
         joint.rotation[m.axis] =
           (state.active ? ratio - (m.neutral ?? 0) : 0) * Math.PI * dir;
       } else if (m.effect === "slide") {
-        joint.position[m.axis] += ratio * dir * 30;
+        if (state.active)
+          joint.position[m.axis] +=
+            (ratio - (m.neutral ?? 0)) * dir * (m.travel ?? 30);
       } else
         for (const mat of node.lights) {
           mat.emissive.set(node.part.color);
@@ -239,9 +293,18 @@ export function createScene(canvas: HTMLCanvasElement) {
       parts.length > 0 &&
       !handle.dragging;
     if (orbit.autoRotate) orbit.update(dt);
+    if (leads && state.inside) {
+      model.updateMatrixWorld(true);
+      leads.update(state.owner ?? -1);
+    }
     const selected = state.reviewed && parts[state.selected];
     outline.visible = !!selected;
-    if (selected) outline.box.setFromObject(selected.root, true);
+    if (selected) {
+      const half = new T.Vector3(...selected.part.size).multiplyScalar(0.5);
+      outline.box
+        .set(half.clone().negate(), half)
+        .applyMatrix4(selected.body.matrixWorld);
+    }
     renderer.render(scene, camera);
     if (state.reviewed) canvas.dispatchEvent(new Event("lab-view"));
     if (playing && (animated || orbit.autoRotate)) request();
@@ -252,7 +315,19 @@ export function createScene(canvas: HTMLCanvasElement) {
   function pick(x: number, y: number) {
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2 * x - 1, 1 - 2 * y), camera);
-    const hit = ray.intersectObject(model, true)[0];
+    const hit = ray
+      .intersectObject(model, true)
+      .find(
+        (h) =>
+          h.object.visible &&
+          (state.section === undefined ||
+            plane.distanceToPoint(h.point) >= 0) &&
+          (!state.inside ||
+            h.object.type !== "Mesh" ||
+            (h.object as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>)
+              .material.opacity === 1),
+      );
+    if (!hit) return;
     let target: T.Object3D | undefined = hit?.object;
     while (target && target.userData.partIndex === undefined)
       target = target.parent ?? undefined;
@@ -281,6 +356,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       eye: triple(camera.position, -100000, 100000),
       target: triple(orbit.target, -100000, 100000),
       span: height / camera.zoom,
+      ...(state.inside ? { inside: true as boolean } : {}),
+      ...(state.section !== undefined ? { section: state.section } : {}),
     };
   }
   function project(index: number, local: Triple = [0, 0, 0]) {
@@ -302,6 +379,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   function focus(index?: number, view?: ReturnType<typeof pose>) {
     if (index !== undefined && parts[index]) state.select(index);
     if (view && view.span >= 0.01) {
+      state.inspect?.(!!view.inside, view.section);
       camera.position.fromArray(view.eye);
       orbit.target.fromArray(view.target);
       height = view.span;
@@ -328,16 +406,18 @@ export function createScene(canvas: HTMLCanvasElement) {
     if (
       !down ||
       handled ||
-      state.locked ||
+      (state.locked && !state.reviewed) ||
       down.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5
     )
       return;
     down = undefined;
     const r = canvas.getBoundingClientRect();
-    state.select(
-      pick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
-        ?.index ?? -1,
+    const hit = pick(
+      (e.clientX - r.left) / r.width,
+      (e.clientY - r.top) / r.height,
     );
+    state.select(hit?.index ?? -1);
+    if (hit) state.point?.(hit.index, hit.local);
   }
   function start(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0) {
@@ -405,8 +485,41 @@ export function createScene(canvas: HTMLCanvasElement) {
       )
         fit();
     }
+    if (
+      previous?.model !== state.model ||
+      previous?.wires !== state.wires ||
+      previous?.inside !== state.inside ||
+      previous?.selected !== state.selected
+    ) {
+      if (previous?.model !== state.model || previous?.wires !== state.wires) {
+        clearLeads();
+        bounds.setFromObject(model, true);
+      }
+      if (state.inside && !leads && state.wires?.length) {
+        leads = harness(state.model, parts, state.wires);
+        scene.add(leads.group);
+      }
+      if (leads) leads.group.visible = !!state.inside;
+      if (state.inside || previous?.inside) {
+        const connected = state.model.items.some((p) => p.contacts?.length);
+        parts.forEach((node, i) =>
+          shell(node, !!state.inside, i === state.selected, connected),
+        );
+      }
+    }
+    if (state.section !== undefined && !bounds.isEmpty()) {
+      plane.constant =
+        bounds.min.x + ((bounds.max.x - bounds.min.x) * state.section) / 100;
+      renderer.clippingPlanes = [plane];
+    } else renderer.clippingPlanes = [];
+    canvas.dataset.inside = String(!!state.inside);
     const target = parts[state.selected]?.root;
-    if (!target || state.locked) {
+    if (
+      !target ||
+      state.locked ||
+      state.inside ||
+      state.section !== undefined
+    ) {
       if (handle.object) handle.detach();
       orbit.enabled = true;
     } else if (handle.object !== target) handle.attach(target);
@@ -430,11 +543,25 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   async function exportFile(format: "stl" | "glb") {
     const name = state.model.name.replace(/[^a-z0-9_-]+/gi, "-");
-    saveBlob(await modelFile(model, format), name + "." + format);
+    // Export the complete assembly even when a section view is active.
+    if (state.inside) parts.forEach((n) => shell(n, false, false, false));
+    const file = await modelFile(model, format).finally(() => {
+      if (state.inside)
+        parts.forEach((n, i) =>
+          shell(
+            n,
+            true,
+            i === state.selected,
+            state.model.items.some((p) => p.contacts?.length),
+          ),
+        );
+    });
+    saveBlob(file, name + "." + format);
   }
 
   function dispose() {
     disposed = true;
+    clearLeads();
     cancelAnimationFrame(frame);
     observer.disconnect();
     canvas.removeEventListener("pointerdown", start, true);

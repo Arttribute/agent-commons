@@ -48,6 +48,7 @@ import {
   extractPart,
 } from "../../lib/code-lab/assembly";
 import { Properties } from "./model-properties";
+import { terminalOwner } from "./model-harness";
 import { createScene, type Tool, type View } from "./model-scene";
 import "./model-studio.css";
 
@@ -107,6 +108,25 @@ export default function ModelStudio({
   );
   const [selected, select] = useState(-1);
   const part = model.items[selected];
+  const [picked, setPicked] = useState<{
+    index: number;
+    at: ModelItem["position"];
+  }>();
+  const [inside, setInside] = useState(false);
+  const [section, setSection] = useState<number>();
+  const owner = terminalOwner(model, project, selected);
+  const terminalPart = model.items[owner];
+  const ports = terminalPart?.contacts;
+  const inspecting = inside || section !== undefined;
+  const contactLabel = (id: string) => {
+    const [idx, port] = id.split(".");
+    const c = project.components[Number(idx)];
+    if (!c || !port) return id;
+    const name = model.items
+      .find((p) => p.contacts?.some((pin) => pin.id === id))
+      ?.name.split(" · ")[0];
+    return (name || String(Number(idx) + 1)) + "." + port;
+  };
   const [tool, setTool] = useState<Tool>("translate");
   const [snap, setSnap] = useState(false);
   const [grid, setGrid] = useState(true);
@@ -183,6 +203,15 @@ export default function ModelStudio({
   useEffect(() => {
     scene.current?.update({
       reviewed: !!review,
+      inside,
+      inspect: (enabled, depth) => {
+        setInside(enabled);
+        setSection(depth);
+      },
+      point: (index, at) => setPicked({ index, at }),
+      section,
+      owner,
+      wires: project.wires,
       model,
       selected,
       tool,
@@ -200,6 +229,10 @@ export default function ModelStudio({
   }, [
     model,
     review,
+    inside,
+    section,
+    owner,
+    project.wires,
     selected,
     tool,
     snap,
@@ -411,6 +444,36 @@ export default function ModelStudio({
             </div>
           )}
         </Popover>
+        {review && (
+          <>
+            <button
+              className={"model-control " + (inside ? "model-add" : "")}
+              data-commons-details=""
+              aria-label="Inside"
+              aria-pressed={inside}
+              title="See inside and trace wiring"
+              onClick={() => {
+                setInside(!inside);
+                select(-1);
+                if (!inside && project.wires?.length)
+                  scene.current?.fit("Back");
+                else scene.current?.fit();
+              }}
+            >
+              Inside
+            </button>
+            <button
+              data-commons-details=""
+              aria-pressed={section !== undefined}
+              className={
+                "model-control " + (section !== undefined ? "model-add" : "")
+              }
+              onClick={() => setSection(section === undefined ? 50 : undefined)}
+            >
+              Section
+            </button>
+          </>
+        )}
         <div className="ml-auto flex items-center">
           <IconButton
             label="Show grid"
@@ -495,6 +558,83 @@ export default function ModelStudio({
           {error}
         </p>
       )}
+      {review && inspecting && (
+        <div className="design-bar design-trace border-t">
+          {section !== undefined && (
+            <>
+              <span>Cut</span>
+              <input
+                aria-label="Section depth"
+                className="w-28"
+                type="range"
+                value={section}
+                min={0}
+                max={100}
+                onChange={(e) => setSection(Number(e.target.value))}
+              />
+              <span>{section}%</span>
+            </>
+          )}
+          {inside && model.items.some((p) => p.contacts?.length) && (
+            <>
+              <select
+                aria-label="Trace connections"
+                value={owner}
+                onChange={(e) => {
+                  const i = Number(e.target.value);
+                  select(i);
+                  scene.current?.fit(
+                    model.items[i]?.contacts?.some((c) => c.id.endsWith(".SIG"))
+                      ? "Right"
+                      : "Back",
+                  );
+                }}
+              >
+                <option value={-1}>All connections</option>
+                {model.items.map((p, i) =>
+                  p.contacts?.length ? (
+                    <option key={i} value={i}>
+                      {p.name}
+                    </option>
+                  ) : null,
+                )}
+              </select>
+              {ports ? (
+                project.wires
+                  ?.filter((w) =>
+                    ports.some((c) => c.id === w.from || c.id === w.to),
+                  )
+                  .map((w, i) => (
+                    <span className="px-1 font-mono" key={i}>
+                      {contactLabel(w.from)} ↔ {contactLabel(w.to)}
+                    </span>
+                  ))
+              ) : (
+                <span>Wire guides · select a part to trace</span>
+              )}
+            </>
+          )}
+          {part && (
+            <button
+              data-commons-details=""
+              onClick={() => scene.current?.review.focus(selected)}
+            >
+              Focus
+            </button>
+          )}
+          <button
+            className="ml-auto"
+            onClick={() => {
+              setInside(false);
+              setSection(undefined);
+              select(-1);
+              scene.current?.fit();
+            }}
+          >
+            Done
+          </button>
+        </div>
+      )}
       <div className="model-workplane">
         <div className="model-viewport">
           <canvas
@@ -532,7 +672,7 @@ export default function ModelStudio({
                 ))}
               </select>
             </label>
-            {part && (
+            {part && !inspecting && (
               <div className="model-float pointer-events-auto flex">
                 {tools.map(([id, title, Icon]) => (
                   <IconButton
@@ -560,17 +700,21 @@ export default function ModelStudio({
           )}
           <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-between gap-2">
             <span className="max-w-[58%] rounded-lg bg-white/80 px-2 py-1.5 text-[11px] text-stone-600">
-              {active
-                ? standalone
-                  ? "Preview · sample signals"
-                  : frozen
-                    ? "Paused"
-                    : "Live circuit"
-                : part
-                  ? "Drag the handles to edit"
-                  : model.items.length
-                    ? "Select a shape to edit"
-                    : "Drag to orbit · Scroll to zoom"}
+              {inspecting
+                ? part
+                  ? part.size.join(" × ") + " mm"
+                  : "Drag to orbit"
+                : active
+                  ? standalone
+                    ? "Preview · sample signals"
+                    : frozen
+                      ? "Paused"
+                      : "Live circuit"
+                  : part
+                    ? "Drag the handles to edit"
+                    : model.items.length
+                      ? "Select a shape to edit"
+                      : "Drag to orbit · Scroll to zoom"}
             </span>
             <div className="model-float pointer-events-auto flex items-center">
               <select
@@ -582,7 +726,7 @@ export default function ModelStudio({
                 <option disabled value="">
                   View
                 </option>
-                {["Home", "Top", "Front", "Right"].map((v) => (
+                {["Home", "Top", "Front", "Right", "Back"].map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
@@ -595,10 +739,15 @@ export default function ModelStudio({
             </div>
           </div>
         </div>
-        {part && (
+        {part && !inspecting && (
           <Properties
             key={selected}
             part={part}
+            mount={
+              review
+                ? { offset: picked?.index === selected ? picked.at : undefined }
+                : undefined
+            }
             assembly={
               <Assembly
                 model={model}

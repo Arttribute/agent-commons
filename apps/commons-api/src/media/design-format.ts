@@ -155,6 +155,21 @@ const part = z
       .max(64)
       .refine(simpleOutline, 'Use a simple outline with one point per corner.')
       .optional(),
+    layer: z.enum(['cover', 'frame', 'equipment', 'fixture']).optional(),
+    // Part-local connection points move with a parent or driven joint.
+    contacts: z
+      .array(
+        z
+          .object({
+            id: z
+              .string()
+              .regex(/^(?:[A-Z0-9]{1,5}|\d{1,2}\.[A-Z0-9+\-]{1,8})$/),
+            offset: location,
+          })
+          .strict(),
+      )
+      .max(40)
+      .optional(),
     position: location,
     size: triple(0.01, 500),
     rotation: triple(-360, 360).default([0, 0, 0]),
@@ -181,6 +196,7 @@ const part = z
         reverse: z.boolean(),
         drive: z.boolean().optional(),
         neutral: unit.optional(),
+        travel: z.number().min(0).max(500).optional(),
       })
       .strict()
       .optional(),
@@ -227,6 +243,7 @@ const pads = {
   buzzer: ['+', '-'],
   sonar: ['VCC', 'TRIG', 'ECHO', 'GND'],
   servo: ['GND', 'VCC', 'SIG'],
+  supply: ['VCC', 'GND'],
   breadboard: Array.from('ABCDEFGHIJ').flatMap((letter) =>
     Array.from({ length: 10 }, (_, i) => letter + (i + 1)),
   ),
@@ -246,6 +263,7 @@ const component = z
       .optional(),
     value: z.number().int().min(0).max(400).optional(),
     ohms: z.number().positive().max(1e9).optional(),
+    servoProfile: z.literal('fs90').optional(),
   })
   .strict();
 const wire = z
@@ -362,6 +380,7 @@ export const designSchema = z
         kind: z.literal('circuit'),
         board: z.enum(['uno', 'pico']),
         boardAt: boardPoint.optional(),
+        kit: z.literal('striker-v1').optional(),
         components: z.array(component).max(16),
         wires: z.array(wire).max(64),
         model: model.optional(),
@@ -405,11 +424,12 @@ export const designSchema = z
             'GND3',
           ],
     );
-    d.components.forEach(({ kind, value, ohms }, i) => {
+    d.components.forEach(({ kind, value, ohms, servoProfile }, i) => {
       if (
         (kind === 'sonar' && (pico || (value ?? 100) < 2)) ||
         (kind !== 'sonar' && (value ?? 0) > (kind === 'button' ? 1 : 100)) ||
-        (kind !== 'resistor' && ohms != null)
+        (kind !== 'resistor' && ohms != null) ||
+        (kind !== 'servo' && servoProfile != null)
       )
         ctx.addIssue({
           code: 'custom',
@@ -417,6 +437,18 @@ export const designSchema = z
           message: 'Check the board, component and its value.',
         });
       for (const pin of pads[kind]) terminals.add(i + '.' + pin);
+    });
+    const mapped = new Set<string>();
+    d.model?.items.forEach((item, i) => {
+      for (const { id } of item.contacts ?? []) {
+        if (!terminals.has(id) || mapped.has(id))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['model', 'items', i, 'contacts'],
+            message: 'Map each existing circuit terminal once.',
+          });
+        mapped.add(id);
+      }
     });
     const seen = new Set<string>();
     d.wires.forEach(({ from, to }, i) => {
@@ -454,9 +486,15 @@ export const formats = {
 } as const;
 
 export function exportFormats(d: Design): readonly string[] {
+  if (d.kind === 'circuit' && d.kit && d.model && d.code && d.board === 'uno')
+    return ['zip', 'ino', 'glb', 'stl', ...formats.circuit];
   const source = d.kind === 'firmware' || (d.kind === 'circuit' && d.code);
   return source && 'board' in d
-    ? [d.board === 'pico' ? 'py' : 'ino', ...formats[d.kind]]
+    ? [
+        d.board === 'pico' ? 'py' : 'ino',
+        ...(d.kind === 'circuit' && d.model ? ['glb', 'stl'] : []),
+        ...formats[d.kind],
+      ]
     : formats[d.kind];
 }
 
@@ -486,7 +524,15 @@ export const designTarget = z.object({
   world: coord3.optional(),
   local: coord3.optional(),
   normal: triple(-1, 1).optional(),
-  camera: z.object({ eye: coord3, target: coord3, span: positive }).optional(),
+  camera: z
+    .object({
+      eye: coord3,
+      target: coord3,
+      span: positive,
+      inside: z.boolean().optional(),
+      section: z.number().min(0).max(100).optional(),
+    })
+    .optional(),
   path: z
     .array(z.object({ index: z.number().int().min(0).max(199), local: coord3 }))
     .max(192)

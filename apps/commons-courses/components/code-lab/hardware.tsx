@@ -576,6 +576,29 @@ export function PartArt({
             transform={"rotate(" + (value * 2.7 - 135) + ")"}
           />
         </>
+      ) : kind === "supply" ? (
+        <>
+          <rect x={-53} y={-35} width={106} height={70} rx={8} fill="#273346" />
+          <text
+            y={-9}
+            textAnchor="middle"
+            fill="#fff"
+            fontSize={13}
+            fontWeight={600}
+          >
+            EXT 5 V
+          </text>
+          <circle cx={-24} cy={14} r={11} fill="#da402a" />
+          <circle cx={24} cy={14} r={11} fill="#101821" />
+          <g fill="#fff" textAnchor="middle" fontSize={15}>
+            <text x={-24} y={19}>
+              +
+            </text>
+            <text x={24} y={19}>
+              −
+            </text>
+          </g>
+        </>
       ) : kind === "sonar" ? (
         <>
           <rect

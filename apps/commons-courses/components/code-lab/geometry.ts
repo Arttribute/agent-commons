@@ -38,6 +38,10 @@ export const leadPositions: Record<Kind, [number, number][]> = {
     [0, 56],
     [27, 56],
   ],
+  supply: [
+    [-24, 52],
+    [24, 52],
+  ],
   servo: [
     [-26, 56],
     [0, 56],
