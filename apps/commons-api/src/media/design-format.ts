@@ -212,6 +212,7 @@ const part = z
     pivot: location.optional(),
     parent: z.number().int().min(1).max(200).optional(),
     opened: z.boolean().optional(),
+    wallMm: z.number().min(0.01).max(250).optional(),
     bevel: z.number().min(0).max(250).optional(),
     metal: unit.optional(),
     luminous: z.boolean().optional(),
@@ -229,7 +230,7 @@ const part = z
         channel: z.number().int().min(0).max(15),
         effect: z.enum(['spin', 'swing', 'glow', 'slide']),
         axis: z.enum(['x', 'y', 'z']),
-        reverse: z.boolean(),
+        reverse: z.boolean().default(false),
         drive: z.boolean().optional(),
         neutral: unit.optional(),
         travel: z.number().min(0).max(500).optional(),
@@ -241,6 +242,16 @@ const part = z
   .refine(
     (p) => p.shape === 'extrusion' || !p.outline,
     'Only extrusions use an outline.',
+  )
+  .refine(
+    (p) =>
+      p.wallMm === undefined ||
+      (!p.detail &&
+        p.size[0] === p.size[2] &&
+        p.wallMm < p.size[0] / 2 &&
+        (p.shape === 'tube' ||
+          (p.shape === 'dome' && p.size[1] === p.size[0] / 2))),
+    'A wall needs a circular tube or hemisphere and must be thinner than the outer radius.',
   );
 const model = z
   .object({
@@ -634,6 +645,7 @@ export const designTarget = z.object({
       target: coord3,
       span: positive,
       inside: z.boolean().optional(),
+      sectionAxis: z.enum(['x', 'y', 'z']).optional(),
       section: z.number().min(0).max(100).optional(),
     })
     .optional(),

@@ -23,6 +23,21 @@ const model = {
     },
   ],
 };
+it('persists real walls and rejects collapsed bores and unsupported profiles', () => {
+  const shell = (shape: string, wallMm: number, size = [28, 14, 28]) =>
+    parseDesign({
+      ...model,
+      items: [{ ...model.items[0], shape, size, wallMm }],
+    });
+  for (const shape of ['dome', 'tube']) {
+    expect(shell(shape, 1.8)).toMatchObject({ items: [{ wallMm: 1.8 }] });
+    for (const wall of [0, 14, 16]) expect(() => shell(shape, wall)).toThrow();
+    expect(() => shell(shape, 2, [28, 14, 24])).toThrow();
+  }
+  expect(() => shell('box', 1)).toThrow();
+  expect(() => shell('dome', 1, [28, 12, 28])).toThrow();
+});
+
 it('accepts domes and concave profiles and rejects crossed outlines', () => {
   const make = (shape: string, outline?: number[][]) => ({
     ...model,
@@ -161,6 +176,34 @@ test.each([model, circuit, drawing])(
     );
   },
 );
+test('accepts an explicit custom creation title and a default forward motion without changing edit permissions', async () => {
+  const { action, files } = stub();
+  const motion = {
+    channel: 0,
+    signal: 'servo',
+    effect: 'swing',
+    axis: 'z',
+    neutral: 0.5,
+  };
+  const design = JSON.stringify({
+    ...model,
+    items: [{ ...model.items[0], motion }],
+  });
+  await action({ action: 'create', name: 'Knuckle', design });
+  const written = JSON.parse(
+    (files.createTextFile.mock.calls as any)[0][0].content,
+  );
+  expect(written.name).toBe('Knuckle');
+  expect(written.items[0].motion).toEqual({ ...motion, reverse: false });
+  await expect(
+    action({ action: 'edit', name: 'Rename', design }),
+  ).rejects.toThrow();
+  await expect(
+    action({ action: 'create', name: 'Missing', design: '[]' }),
+  ).rejects.toThrow();
+  expect(files.createTextFile).toHaveBeenCalledTimes(1);
+});
+
 test('Striker is an inspectable device with a dedicated supply and every harness contact accounted for', async () => {
   const { action, files } = stub();
   await expect(
@@ -451,6 +494,9 @@ test('Stride is a fully indexed model with all twenty pivots and terminated cabl
       .map((p) => p.hinge!.id)
       .sort((a, b) => a - b),
   ).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  expect(d.items.find((p) => p.name.includes('smile'))?.shape).toBe(
+    'extrusion',
+  );
   expect(d.items.filter((p) => p.detail?.startsWith('bus'))).toHaveLength(18);
   expect(d.items.filter((p) => p.detail === 'micro')).toHaveLength(2);
   const pins = d.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);
