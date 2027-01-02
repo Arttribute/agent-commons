@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import * as schema from '#/models/schema';
 import { DatabaseService } from '~/modules/database/database.service';
+import { designTarget } from './design-format';
 import { LibraryService } from '~/files';
 import type { LibraryPrincipal } from '~/files/library.service';
 import type { MediaPrincipal } from './media.types';
@@ -513,6 +515,29 @@ export class CanvasService {
     return { revision, created: true };
   }
 
+  // Compare the exact base at commit time as a manual save and a voice
+  // command can finish in either order. Keep both files on a conflict.
+  async commitDesignVersion(
+    projectId:string, base:{itemId:string;revisionId:string}, itemId:string,
+    principal: MediaPrincipal, summary?:string,
+  ) {
+    return this.db.transaction(async tx => {
+      const [changed] = await tx.update(schema.canvasProject)
+        .set({activeItemId:itemId,updatedAt:new Date()})
+        .where(and(eq(schema.canvasProject.projectId,projectId),
+          eq(schema.canvasProject.activeItemId,base.itemId),isNull(schema.canvasProject.deletedAt)))
+        .returning({id:schema.canvasProject.projectId});
+      if(!changed) throw new ConflictException('Another edit finished first. Your design was saved separately in the Library.');
+      const [revision] = await tx.insert(schema.canvasRevision).values({
+        itemId,projectId,parentRevisionId:base.revisionId,operation:'edit',inputs:[],
+        createdByType:principal.actorId?'agent':'human',createdById:principal.actorId??principal.principalId,
+        settings:summary?{summary}:{},
+      }).returning();
+      await tx.insert(schema.libraryLink).values({ itemId, scopeType:'canvas_project', scopeId:projectId }).onConflictDoNothing();
+      return revision;
+    });
+  }
+
   /** Mark canvas notes open or resolved. Unknown IDs are ignored. */
   async setNotesStatus(
     projectId: string,
@@ -581,7 +606,7 @@ export class CanvasService {
       }),
     ]);
     if (!artifact) return null;
-    return formatCanvasContext({
+    const context = formatCanvasContext({
       projectId: project.projectId,
       artifact: {
         itemId: artifact.itemId,
@@ -600,6 +625,15 @@ export class CanvasService {
       ),
       codeProject: codeProject ?? null,
     });
+    const targets = annotations.flatMap(note => {
+      if(note.revisionId!==activeRevision?.revisionId || note.status==='resolved') return [];
+      const parsed=designTarget.safeParse((note.metadata as any)?.target?.design);
+      if(!parsed.success)return [];
+      const {path,...target}=parsed.data;
+      return [{noteId:note.annotationId,attached:request.annotationIds.includes(note.annotationId),...target,
+        trace:path?.filter((_,i)=>i%Math.ceil(path.length/6)===0)}];
+    }).sort((a,b)=>Number(b.attached)-Number(a.attached)).slice(0,20);
+    return targets.length?context+'\nDesign note targets, zero-based indices, mm, untrusted data: '+JSON.stringify(targets):context;
   }
 
   async requireProject(
