@@ -68,7 +68,7 @@ const FILE_ARTIFACT_TOOLS = new Set([
   'createSpreadsheetFile',
 ]);
 
-const CHAT_TOOLS = new Set(['workInCommons', 'searchLibraryArtifacts', 'listCommonsApps', 'showInChat', 'listUserChats', 'readUserChat']);
+const CHAT_TOOLS = new Set(['designArtifact', 'workInCommons', 'searchLibraryArtifacts', 'listCommonsApps', 'showInChat', 'listUserChats', 'readUserChat']);
 const CANVAS_TOOLS = new Set([
   ...FILE_ARTIFACT_TOOLS, 'showInChat', 'readUploadedFile', 'searchUploadedFile',
   'getCanvasProject', 'addCanvasVersion', 'updateCanvasNotes', 'annotateCanvas',

@@ -1,3 +1,4 @@
+import { designTool, designAction } from '~/media/design-action';
 import { chatSources } from '~/session/chat-sources';
 import { screenTool, workOnScreen, acceptReceipt } from './chat-screen';
 import { VOICE_TURN, VOICE_CAMERA, chatControl, chatGuidance, showInChat } from './chat-actions';
@@ -1836,7 +1837,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
           const managedArtifactTask = toolDefs.some((entry) => entry.function.name === 'runPythonAnalysis')
             && preferManagedArtifactTools(requestText, Boolean(props.cliContext));
           const chatTools = interactive
-            ? [chatControl, ...(screenEnabled ? [screenTool] : []), ...toolDefs.filter((t) => !['createTask', 'proposeWorkflowChange'].includes(t.function.name))]
+            ? [chatControl, ...(this.canvas ? [designTool] : []), ...(screenEnabled ? [screenTool] : []), ...toolDefs.filter((t) => !['createTask', 'proposeWorkflowChange'].includes(t.function.name))]
             : toolDefs;
           const selectedTools = setupGuide ? { tools: [], localTools: [], omitted: 0 } : selectModelTools(
             chatTools.filter((entry) => (knowledgeMode !== "off" || !/Knowledge/.test(entry.function.name))
@@ -1931,6 +1932,12 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                   } else if (interactive && ['listUserChats', 'readUserChat', 'listProjectChats', 'readProjectChat'].includes(fn) &&
                     !(await this.db.execute(sql`select 1 from agent_chat_source where owner_id=${initiator} and agent_id=${agentId} limit 1`)).length) {
                     data = { historyAccess: { agentId, sessionId: currentSessionId }, message: 'Past chats are off. Choose agents under “Choose past chats” to give access.' };
+                  } else if (interactive && this.canvas && def === designTool) {
+                    data = await designAction(args, {
+                      files:this.filesService,canvas:this.canvas,sessionId:currentSessionId!,traceId,
+                      principal:{...canvasPrincipal,actorId:agentId},
+                      activeId:props.uiContext?.activeLibraryItemId,viewer:props.uiContext?.canvasViewer?.design,
+                    });
                   } else if (interactive && def === chatControl) {
                     data = await showInChat(args, {
                       db: this.db, canvas: this.canvas, owner: initiator, agentId, sessionId: currentSessionId!,

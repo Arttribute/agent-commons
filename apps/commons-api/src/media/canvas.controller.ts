@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { RateLimit, resolveCallerId, type ApiKeyPrincipal } from '~/modules/auth';
+import { designAction } from './design-action';
+import { FilesService } from '~/files';
 import { CanvasService } from './canvas.service';
 import { MediaService } from './media.service';
 import { MediaEditService } from './media-edit.service';
@@ -12,6 +14,7 @@ export class CanvasController {
     private readonly canvas: CanvasService,
     private readonly media: MediaService,
     private readonly mediaEdit: MediaEditService,
+    private readonly files: FilesService,
   ) {}
 
   /** Timestamped transcript, silences and scenes for a clip (cached). */
@@ -31,6 +34,14 @@ export class CanvasController {
   @Get('models')
   models() {
     return this.media.catalog();
+  }
+
+  @Post('designs')
+  @RateLimit({ limit: 30, windowMs: 60_000, keyStrategy: 'user' })
+  saveDesign(@Req() request: Request, @Body() body: {fileId?:string; design:unknown}) {
+    return designAction({action:body.fileId==null?'create':'edit', fileId:body.fileId, design:body.design}, {
+      principal:requester(request), files:this.files, canvas:this.canvas,
+    });
   }
 
   @Post('projects/open')
