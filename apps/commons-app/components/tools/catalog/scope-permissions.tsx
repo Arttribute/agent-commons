@@ -137,6 +137,7 @@ export function ScopePermissions({
   title = "Permissions",
   subtitle,
   onAuthorize,
+  onPermissionSaved,
 }: {
   item: ToolCatalogItem;
   returnUrl: string;
@@ -144,6 +145,7 @@ export function ScopePermissions({
   title?: string;
   subtitle?: string;
   onAuthorize?: (scopes: string[]) => Promise<void>;
+  onPermissionSaved?: (scope: string, enabled: boolean) => void;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -215,6 +217,7 @@ export function ScopePermissions({
       const response = await result.json();
       if (response.scope !== scope || response.enabled !== enabled) throw new Error();
       setSaved(true);
+      onPermissionSaved?.(scope, enabled);
     } catch {
       setSelected(selected);
       setLoading(true);
