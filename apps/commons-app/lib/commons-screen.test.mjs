@@ -65,4 +65,15 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   el.innerText = "Approve";
   assert.equal(click(true,false).ok, false);
   assert.equal(clicks,2);
+  el.innerText = "Show source";
+  assert.equal(click(true,false).ok, true);
+  el.innerText = "Show preview";
+  assert.equal(click(true,false).ok, true);
+  el.innerText = "Publish";
+  assert.equal(click(true,false).ok, false);
+  el.dataset = { line: "14" };
+  doc.querySelectorAll = s => s === "[data-line]" ? [el] : [];
+  assert.equal(operate(doc, { action: "highlight", target: "Line 14" }, false, false).ok, true);
+  assert.equal(operate(doc, { action: "click", target: "Line 14" }, true, false).ok, false);
+  assert.equal(clicks,4);
 });

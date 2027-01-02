@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { ChatWorkspace, useChatScreen } from "./chat-workspace";
 import { CameraButton, CameraPreview, useLiveCamera } from "./live-camera";
 import { useVoiceActions } from "@/hooks/use-voice-actions";
@@ -277,9 +277,12 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
     follow.current = true;
     setAway(false);
   }
-  useEffect(() => {
+  // Reflow from opening a camera or a page can fire scroll before the
+  // resize observer runs. Pin prior followers before paint, keeping a
+  // reader who intentionally scrolled up in place.
+  useLayoutEffect(() => {
     if (follow.current) latest();
-  }, [live, saveError, voice.error, answers, waiting, error]);
+  }, [live, saveError, voice.error, answers, waiting, error, cameraOn, camera.expanded, hasCards, pane?.active]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -312,7 +315,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
       <div className="relative min-h-0 w-full max-w-[46rem] flex-1">
         <div ref={transcript} tabIndex={0} role="log" aria-label="Conversation" aria-live="polite"
           onScroll={(event) => { follow.current = nearLatest(event.currentTarget); setAway(!follow.current); }}
-          className="h-full space-y-4 overflow-y-auto overscroll-contain px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
+          className="h-full space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
           <div className="space-y-4">
             <Lines lines={history} name={agent.name} />
             {live.flatMap((line, index) => {

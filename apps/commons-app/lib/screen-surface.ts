@@ -36,7 +36,9 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
       .filter(({ el, name }) => !el.closest(controls + ',form') && el.childElementCount === 0 &&
         (el.tagName !== 'DIV' || /^.{0,24}\d{1,10}.{0,12}$/.test(name)))
       .slice(0, 10) : [];
-    const names = [...new Set([...headings,...output,...items].map(row => row.name))];
+    const selected = items.filter(({ el }) => el.matches('[aria-pressed=true],[aria-selected=true],[aria-current=page]'))
+      .map(({ name }) => ("Selected: " + name).slice(0,120)).slice(0, 6);
+    const names = [...new Set([...headings.map(h => h.name), ...selected, ...output.map(o => o.name), ...items.map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
@@ -55,6 +57,12 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   let matches = items.filter(row => row.name.toLowerCase() === target);
   if (!matches.length && !sandbox && /^(calendar|board|list|grid)$/.test(target))
     matches = items.filter(row => row.name.toLowerCase() === target + " view");
+  if (!matches.length && pointing && !sandbox) {
+    // Use a line number rather than sending source content back into chat.
+    const number = /^line (\d{1,6})$/.exec(target)?.[1];
+    if (number) matches = Array.from(scope.querySelectorAll<HTMLElement>("[data-line]"))
+      .filter(el => el.dataset.line === number && visible(el)).map(el => ({ el, name: target }));
+  }
   if (!matches.length && pointing) {
     const text = candidates("h1,h2,h3,h4,li,p,span,td,th,label,pre,code,figcaption,strong");
     matches = text.filter(row => row.name.toLowerCase() === target);
@@ -80,7 +88,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
       const url = new URL(link.href, doc.baseURI);
       if (url.origin !== view.location.origin || url.search || !/^\/(?:studio\/(?:agents|tasks|customize|tools|skills)|library|projects|spaces|knowledge|usage|apps)(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(url.pathname)) return manual();
     } else if (!sandbox && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup],[data-commons-details]') &&
-        !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|(?:calendar|board|list|grid) view|view options|all tasks|active|search agents|close search|zoom in|zoom out|show more|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
+        !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|(?:calendar|board|list|grid) view|view options|all tasks|active|search agents|close search|zoom in|zoom out|show (?:source|preview|pages|slides|more)|hide pages|history|creative tools|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
     if (el.matches('input,textarea,select') && !el.matches('input[type=checkbox],input[type=radio]')) return manual();
     el.click();
     return { ok: true, message: "Clicked " + name + ". Inspect the result before reporting any change." };
