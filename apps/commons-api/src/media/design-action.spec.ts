@@ -23,6 +23,21 @@ const model = {
     },
   ],
 };
+it('persists real walls and rejects collapsed bores and unsupported profiles', () => {
+  const shell = (shape: string, wallMm: number, size = [28, 14, 28]) =>
+    parseDesign({
+      ...model,
+      items: [{ ...model.items[0], shape, size, wallMm }],
+    });
+  for (const shape of ['dome', 'tube']) {
+    expect(shell(shape, 1.8)).toMatchObject({ items: [{ wallMm: 1.8 }] });
+    for (const wall of [0, 14, 16]) expect(() => shell(shape, wall)).toThrow();
+    expect(() => shell(shape, 2, [28, 14, 24])).toThrow();
+  }
+  expect(() => shell('box', 1)).toThrow();
+  expect(() => shell('dome', 1, [28, 12, 28])).toThrow();
+});
+
 it('accepts domes and concave profiles and rejects crossed outlines', () => {
   const make = (shape: string, outline?: number[][]) => ({
     ...model,
