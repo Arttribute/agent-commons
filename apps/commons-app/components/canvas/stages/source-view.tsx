@@ -121,6 +121,8 @@ export function SourceView({
                   "flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-[11px] text-stone-500 hover:bg-stone-50 hover:text-stone-900",
                   file.path === active.path && "bg-stone-100 text-stone-900",
                 )}
+                data-commons-details
+                aria-pressed={file.path === active.path}
                 title={file.path}
               >
                 <FileCode2 className="h-3.5 w-3.5 shrink-0 text-stone-400" />
