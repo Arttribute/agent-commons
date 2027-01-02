@@ -9,7 +9,7 @@ import {
 } from "./designs.ts";
 import { boardItems } from "./design-starters.ts";
 import { drawio, selectionContext } from "./sketch-design.ts";
-import { designKind, artifactKind, artifactLabel, artifactTitle } from "./artifacts.ts";
+import { designKind, artifactKind, artifactLabel, artifactTitle, thumbnailViewport } from "./artifacts.ts";
 import { bounds, dxf, move, strokes, vectorDrawing } from "./drawing.ts";
 import {
   circuitProject,
@@ -21,6 +21,17 @@ import { sketchSchema } from "../../commons-courses/lib/code-lab/sketch.ts";
 import { modelSchema } from "../../commons-courses/lib/code-lab/model.ts";
 import { resolveCircuit } from "../../commons-courses/lib/code-lab/wiring.ts";
 import { changedCanvas, createdAnnotation } from "./chat-controls.ts";
+
+test("app thumbnails show the complete frame in wide and compact cards", () => {
+  for (const [w, h] of [[415.328125,192],[272,192],[44,44],[36,36]]) {
+    const fit = thumbnailViewport(w,h);
+    assert.ok(fit.width >= 1099.99 && fit.height >= 659.99);
+    assert.ok(Math.abs(fit.width * fit.scale - w) < 0.001);
+    assert.ok(Math.abs(fit.height * fit.scale - h) < 0.001);
+  }
+  assert.equal(thumbnailViewport(0, 192), undefined);
+  assert.equal(thumbnailViewport(180, 0), undefined);
+});
 
 test("all library starters open editable in the API and CommonLab formats", async () => {
   for (const k of Object.keys(starts)) {
