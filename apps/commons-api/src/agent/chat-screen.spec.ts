@@ -7,12 +7,27 @@ it('only opens known pages and validates detail ids, targets and directions', ()
     { action: 'open', destination: 'https://example.org' },
     { action: 'open', destination: 'artifact', id: '../other' },
     { action: 'open', destination: 'agent' },
+    { action: 'open', destination: 'app' },
+    { action: 'open', destination: 'app', id: '../tools' },
     { action: 'click', target: '  ' },
     { action: 'click', target: 'a', script: 'test' },
     { action: 'scroll', value: 'elsewhere' },
   ]) expect(() => parseCommand(action)).toThrow();
   const valid = { action: 'open', destination: 'artifact', id: randomUUID() };
   expect(parseCommand(valid)).toEqual(valid);
+});
+
+it('refuses disabled or invalid custom app pages before sending any browser command', async () => {
+  const send = jest.fn();
+  const db = { execute: jest.fn() };
+  const open = { action: 'open', destination: 'app', id: 'acacia' };
+  for (const resolveApp of [undefined, async () => '../login', async () => { throw new Error('Disabled'); }]) {
+    await expect(workOnScreen(db as any, open, {
+      agentId: 'a', sessionId: randomUUID(), owner: 'u', verifyArtifact: jest.fn(), resolveApp, send,
+    })).rejects.toThrow();
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(db.execute).not.toHaveBeenCalled();
 });
 
 it('checks Library access before sending anything to a browser', async () => {

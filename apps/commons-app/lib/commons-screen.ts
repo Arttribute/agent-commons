@@ -11,13 +11,13 @@ const pageNames: Record<string,string> = {
   [destinations.tools]: "Tools", [destinations.skills]: "Skills", [destinations.apps]: "Apps",
   [destinations.createAgent]: "New agent", [destinations.settings]: "Settings", [destinations.developers]: "Developers",
 };
-const details = { agent: "/studio/agents/", artifact: "/library/", project: "/projects/" };
+const details = { app: "/apps/", agent: "/studio/agents/", artifact: "/library/", project: "/projects/" };
 export const validId = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
 export function routeFor({ destination: name, id }: ScreenAction) {
   if (!name) return;
   if (Object.hasOwn(destinations, name)) return destinations[name as keyof typeof destinations];
   if (!Object.hasOwn(details, name) || !id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return;
-  if (name !== "agent" && !validId(id)) return;
+  if (name !== "agent" && name !== "app" && !validId(id)) return;
   return details[name as keyof typeof details] + id;
 }
 
@@ -87,6 +87,18 @@ export async function interact(doc: Document, input: ScreenAction, mark: (box: L
   const context = screenContext(doc);
   const page = String(context.pageTitle).slice(0,140);
   const inspectPage = ["inspect", "open", "back"].includes(input.action);
+  if (inspectPage && context.pathname.startsWith("/apps/")) {
+    // The app runs behind a dedicated, isolated relay. Never reach into its
+    // DOM or simulate confirmation. Its approved records have separate tools.
+    const frame = doc.querySelector<HTMLIFrameElement>('iframe[data-commons-surface="page"]');
+    if (!frame) return failure("The custom app is not available. Check whether it is still enabled.");
+    const end = Date.now() + 3500;
+    while (!frame.dataset.commonsReady && current() && frame.isConnected && Date.now() < end) await delay(120);
+    if (!current() || !frame.isConnected) return failure("The app changed before opening.");
+    const message = frame.dataset.commonsReady ? "The custom app is open and responding." : "The app page opened but the app has not confirmed readiness.";
+    return { ok: true, page, message: message + " Use the app’s authorized record tools for its data.",
+      controls: operate(doc, { action: "inspect" }, false, false).controls };
+  }
   const inline = () => doc.querySelector<HTMLIFrameElement>("[data-commons-preview] iframe[srcdoc]");
   const until = Date.now() + 1900;
   while (doc.querySelector('[data-commons-preview="html"]') && !inline()?.getBoundingClientRect().width &&

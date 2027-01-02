@@ -701,6 +701,9 @@ function normalizeActivities(
 function titleForToolCall(name: string, status?: string) {
   const failed = status === "error" || status === "failed";
   if (name === "showCommonsApp") return failed ? "Could not show app" : "Showed an app";
+  if (name === "workInCommons") return failed ? "Couldn’t update the view" : "Checked the screen";
+  if (name === "readUserChat" || name === "listUserChats") return failed ? "Couldn’t check past chats" : "Checked past chats";
+  if (name === "showInChat") return failed ? "Couldn’t open chat options" : "Showed chat options";
   if (name === "listCommonsApps") return "Checked enabled apps";
   if (name === "queryCommonsAppData") return "Read app data";
   if (name === "writeCommonsAppData") return failed ? "Could not update app data" : "Updated app data";

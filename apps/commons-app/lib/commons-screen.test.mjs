@@ -8,6 +8,9 @@ test("limits screen navigation to supported internal pages and canonical identif
   const open = (destination, id) => routeFor({ action: "open", destination, id });
   assert.equal(open("artifact", id), "/library/" + id);
   assert.equal(open("tasks"), "/studio/tasks");
+  assert.equal(open("app", "team-planner"), "/apps/team-planner");
+  assert.equal(open("app", "../oauth"), undefined);
+  assert.equal(open("app", "other?code=123"), undefined);
   assert.equal(open("tools"), "/studio/customize/tools");
   for (const path of ["https://example.org", "/oauth/connect", "/api/auth/session", "/login", "/settings/api-keys", "/library/../login"]) {
     assert.equal(allowed(path), false);
@@ -24,6 +27,16 @@ test("recognizes only the Agents index redirect and internal app links", () => {
   assert.equal(pageMatches("/studio/agents", "/studio/agents/create"), false);
   assert.equal(pageMatches("/studio/agents/1", "/studio/agents/2"), false);
   assert.equal(pageMatches("/library", "/login"), false);
+});
+
+test("checks the enabled app handshake without reading an isolated frame", async () => {
+  const doc = { location: { pathname: "/apps/team-planner" }, title: "Planner", defaultView: {},
+    querySelector: () => null, querySelectorAll: () => [] };
+  const inspect = () => interact(doc, { action: "open" }, () => {}, () => true);
+  assert.equal((await inspect()).ok, false);
+  doc.querySelector = s => s.startsWith("iframe") ? { isConnected: true, dataset: { commonsReady: "true" },
+    get contentDocument() { throw new Error("Private"); } } : null;
+  assert.match((await inspect()).message, /open and responding/);
 });
 
 test("opening a file never claims its unavailable preview is working", async () => {
