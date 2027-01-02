@@ -155,6 +155,10 @@ const part = z
       .max(64)
       .refine(simpleOutline, 'Use a simple outline with one point per corner.')
       .optional(),
+    massG: z.number().finite().positive().max(1e5).optional(),
+    flightRole: z
+      .enum(['wing', 'tail', 'fin', 'propeller', 'remote'])
+      .optional(),
     detail: z
       .enum([
         'sleeve',
@@ -180,6 +184,10 @@ const part = z
       .object({
         id: z.number().int().min(1).max(20),
         axis: z.enum(['x', 'y', 'z']),
+        label: title.max(26).optional(),
+        effect: z.enum(['turn', 'spin', 'slide']).optional(),
+        gain: z.number().finite().min(-5).max(5).optional(),
+        limit: z.number().int().min(1).max(180).optional(),
       })
       .strict()
       .optional(),
@@ -380,7 +388,33 @@ const firmware = z
   .string()
   .max(20000)
   .refine((s) => !s.includes('\0'));
-const base = { version: z.literal(1).default(1), name: title };
+export const studySchema = z
+  .object({
+    kind: z.enum([
+      'road',
+      'rail',
+      'aero',
+      'beam',
+      'column',
+      'feeder',
+      'hydro',
+      'thermal',
+      'solar',
+    ]),
+    inputs: z
+      .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,24}$/),
+        z.number().finite().min(-1e9).max(1e9),
+      )
+      .refine((o) => Object.keys(o).length <= 20)
+      .default({}),
+  })
+  .strict();
+const base = {
+  version: z.literal(1).default(1),
+  name: title,
+  study: studySchema.optional(),
+};
 export const designSchema = z
   .discriminatedUnion('kind', [
     z
@@ -397,7 +431,22 @@ export const designSchema = z
     model.extend({
       ...base,
       kind: z.literal('model'),
-      rig: z.literal('stride-v1').optional(),
+      flight: z
+        .object({
+          type: z.enum(['plane', 'quad']),
+          massG: z.number().min(10).max(1e5),
+          thrustN: z.number().min(0.01).max(2000),
+          powerW: z.number().min(0.1).max(1e5),
+          energyWh: z.number().min(0.01).max(5000),
+          cgOffset: triple(-500, 500).optional(),
+          liftSlope: z.number().min(0.1).max(8).optional(),
+          stallDeg: z.number().min(5).max(35).optional(),
+          drag: z.number().min(0.005).max(2).optional(),
+          pitchSpeed: z.number().min(2).max(150).optional(),
+        })
+        .strict()
+        .optional(),
+      rig: z.enum(['stride-v1', 'kestrel-v1', 'swift-v1']).optional(),
       links: z.array(wire).max(64).optional(),
     }),
     z
@@ -428,6 +477,11 @@ export const designSchema = z
         message: 'Reduce the design to 48,000 characters.',
       });
     if (d.kind === 'model') {
+      if (d.items.some((p) => p.motion && p.hinge))
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Choose a virtual hinge or a circuit motion per part.',
+        });
       const points = d.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []);
       if (
         new Set(points).size !== points.length ||

@@ -461,3 +461,79 @@ test('Stride is a fully indexed model with all twenty pivots and terminated cabl
     parseDesign({ ...d, links: [{ from: 'M01', to: 'missing' }] }),
   ).toThrow();
 });
+test.each([
+  ['kestrel', 'plane', 1],
+  ['swift', 'quad', 4],
+] as const)(
+  'saved %s carries an editable flight model and virtual channels',
+  async (template, type, n) => {
+    const { action, files } = stub();
+    await expect(action({ action: 'create', template })).resolves.toMatchObject(
+      { flight: { type }, controls: expect.any(Array) },
+    );
+    const d = parseDesign(
+      (files.createTextFile.mock.calls as any)[0][0].content,
+    );
+    if (d.kind !== 'model') throw Error('Missing aircraft');
+    expect(d.items.filter((p) => p.flightRole === 'propeller')).toHaveLength(n);
+    expect(d.items.some((p) => p.flightRole === 'remote')).toBe(true);
+    expect(
+      new Set(d.items.flatMap((p) => (p.hinge ? [p.hinge.id] : []))),
+    ).toEqual(new Set(type === 'plane' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]));
+    expect(() =>
+      parseDesign({ ...d, flight: { ...d.flight, massG: 0 } }),
+    ).toThrow();
+    expect(() =>
+      patchDesign(d, [
+        { index: 0, set: { hinge: { id: 4, axis: 'y', gain: 99 } } },
+      ]),
+    ).toThrow();
+  },
+);
+test('custom actuations and cable routes survive independent revisions', () => {
+  const d = parseDesign({
+    ...model,
+    items: [
+      { ...model.items[0], contacts: [{ id: 'BASE', offset: [0, 0, 0] }] },
+      {
+        ...model.items[1],
+        contacts: [{ id: 'END', offset: [0, 0, 0] }],
+        hinge: { axis: 'x', id: 1, label: 'Reach', limit: 47 },
+      },
+    ],
+  });
+  const link = { from: 'BASE', to: 'END' };
+  expect(patchDesign(d, [{ collection: 'links', add: link }])).toMatchObject({
+    items: [{}, { hinge: { label: 'Reach' } }],
+    links: [link],
+  });
+});
+
+test('engineering studies compute without writing, and attach only when saving', async () => {
+  const { action, files } = stub();
+  await expect(
+    action({
+      action: 'study',
+      study: { kind: 'feeder', inputs: { power: 100, pf: 0.8 } },
+    }),
+  ).resolves.toMatchObject({
+    saved: false,
+    study: { metrics: { 'Apparent power · kVA': 125 } },
+  });
+  expect(files.createTextFile).not.toHaveBeenCalled();
+  await expect(
+    action({ action: 'study', study: { kind: 'beam', inputs: { depth: 0 } } }),
+  ).rejects.toThrow(/Depth/);
+  await expect(
+    action({
+      action: 'study',
+      study: { kind: 'thermal', inputs: { typo: 1 } },
+    }),
+  ).rejects.toThrow(/Unknown field/);
+  await expect(
+    action({ action: 'create', template: 'vento' }),
+  ).resolves.toMatchObject({ study: { kind: 'aero' } });
+  expect(
+    parseDesign((files.createTextFile.mock.calls as any)[0][0].content),
+  ).toMatchObject({ kind: 'model', study: { kind: 'aero' } });
+});
