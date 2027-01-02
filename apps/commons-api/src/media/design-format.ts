@@ -97,6 +97,37 @@ export type Entity = z.infer<typeof entitySchema>;
 
 // CommonLab uses millimetres, Y up and one-based assembly parent numbers.
 const location = triple(-500, 500);
+// A closed polygon without the repeated final point. Reject coincident edges,
+// crossings and empty faces before a design reaches the mesh triangulator.
+type XY = [number, number];
+function simpleOutline(path: XY[]) {
+  if (path.length < 3 || path.length > 64) return false;
+  const cross = ([x, y]: XY, [a, b]: XY, [c, d]: XY) =>
+    (a - x) * (d - y) - (b - y) * (c - x);
+  const separated = (a: XY, b: XY, c: XY, d: XY, k: number) =>
+    Math.max(a[k], b[k]) < Math.min(c[k], d[k]);
+  const n = path.length;
+  for (let i = 0; i < n; i++) {
+    const a = path[i],
+      b = path[(i + 1) % n];
+    if (Math.abs(cross(a, b, path[(i + 2) % n])) < 1e-8) return false;
+    for (let j = i + 2; j < n; j++) {
+      if (!i && j === n - 1) continue;
+      const c = path[j],
+        d = path[(j + 1) % n];
+      if (
+        [0, 1].some((k) => separated(a, b, c, d, k) || separated(c, d, a, b, k))
+      )
+        continue;
+      if (
+        cross(a, b, c) * cross(a, b, d) <= 0 &&
+        cross(c, d, a) * cross(c, d, b) <= 0
+      )
+        return false;
+    }
+  }
+  return true;
+}
 const part = z
   .object({
     name: title.max(45),
@@ -104,6 +135,8 @@ const part = z
       'box',
       'round',
       'ball',
+      'dome',
+      'extrusion',
       'cylinder',
       'cone',
       'tube',
@@ -116,6 +149,12 @@ const part = z
       'lens',
     ]),
     color: hex.default('#2cb7ae'),
+    outline: z
+      .array(point)
+      .min(3)
+      .max(64)
+      .refine(simpleOutline, 'Use a simple outline with one point per corner.')
+      .optional(),
     position: location,
     size: triple(0.01, 500),
     rotation: triple(-360, 360).default([0, 0, 0]),
@@ -146,7 +185,11 @@ const part = z
       .strict()
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (p) => p.shape === 'extrusion' || !p.outline,
+    'Only extrusions use an outline.',
+  );
 const model = z
   .object({
     name: title,

@@ -12,6 +12,8 @@ export const shapes = {
   box: "Box",
   round: "Rounded box",
   ball: "Sphere",
+  dome: "Dome",
+  extrusion: "Extrusion",
   cylinder: "Cylinder",
   cone: "Cone",
   tube: "Hollow tube",
@@ -91,6 +93,16 @@ export const itemSchema = z
     name: z.string().trim().min(1).max(45),
     shape: z.enum(Object.keys(shapes) as [Shape, ...Shape[]]),
     color: z.string().regex(/^#[a-f0-9]{6}$/i),
+    outline: z
+      .array(
+        z.tuple([
+          z.number().min(-100000).max(100000),
+          z.number().min(-100000).max(100000),
+        ]),
+      )
+      .min(3)
+      .max(64)
+      .optional(),
     position: triple(-500, 500),
     rotation: triple(-360, 360),
     size: triple(0.01, 500),
@@ -151,6 +163,8 @@ export function item(
 export function newItem(shape: Shape): ModelItem {
   const defaults: Partial<Record<Shape, Triple>> = {
     tag: [62, 4, 26],
+    dome: [24, 12, 24],
+    extrusion: [30, 5, 24],
     ring: [28, 5, 28],
     lens: [10, 10, 6],
   };

@@ -161,7 +161,11 @@ export function Properties({
                 className="model-field"
                 value={part.shape}
                 onChange={(e) =>
-                  edit({ shape: e.target.value as Shape, bevel: undefined })
+                  edit({
+                    shape: e.target.value as Shape,
+                    bevel: undefined,
+                    outline: undefined,
+                  })
                 }
               >
                 {Object.entries(shapes).map(([k, n]) => (
