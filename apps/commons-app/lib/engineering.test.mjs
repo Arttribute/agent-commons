@@ -517,3 +517,59 @@ test("Reusable circuits keep internal nets and pin labels without joining the or
     boxes.find((b) => b.index === 2).x,
   );
 });
+
+import { conductorList, pinChanged } from "./model-conductors.ts";
+
+test("position and individual signal edits round-trip without moving a 3D part", () => {
+  const d = makeServoBench(),
+    before = layoutWiring(d, d.links);
+  const cable = d.links.find((w) => w.from === "CH0");
+  const wires = conductorList(cable, traceElectronics(d).ports);
+  assert.deepEqual(
+    wires.map((p) => p.name),
+    ["Signal", "V+", "GND"],
+  );
+  const revised = designSchema.parse({
+    ...d,
+    items: d.items.map((p, i) =>
+      i === 1 ? { ...p, diagramOffset: [25, -40] } : p,
+    ),
+    links: d.links.map((w) => (w === cable ? pinChanged(w, 1, false) : w)),
+  });
+  const after = layoutWiring(revised, revised.links);
+  for (const id of ["CH0", "CH15", "SDA"]) {
+    const { x, y } = before.plugs.get(id);
+    assert.deepEqual(after.plugs.get(id), { x: x + 25, y: y - 40 });
+  }
+  assert.deepEqual(before.plugs.get("S0"), after.plugs.get("S0"));
+  assert.deepEqual(revised.items[1].position, d.items[1].position);
+  assert.equal(traceElectronics(revised).active.size, 7);
+  assert.equal(traceElectronics(revised).disabled.size, 1);
+  assert.match(
+    electronicsFiles(revised)["conductors.csv"],
+    /"CH0","S0","1",[^\r\n]*"open"/,
+  );
+  revised.links = revised.links.map((w) => pinChanged(w, 1, true));
+  assert.equal(traceElectronics(revised).active.size, 8);
+});
+
+test("a broken return preserves other pins and trips downstream joints only", () => {
+  const d = makeStride();
+  d.links = d.links.map((w) => (w.to === "M04P" ? pinChanged(w, 2, false) : w));
+  const c = strideCircuit(d);
+  assert.deepEqual(
+    c.channels.filter((p) => p.open.length).map((p) => p.id),
+    [4, 5, 6],
+  );
+  const files = strideFiles(d);
+  assert.match(files["wiring.csv"], /GND,M03P-M04P,open/);
+  assert.match(files["wiring.csv"], /SERVO_LL,M03P-M04P,linked/);
+  const f = makeKestrel();
+  f.links = f.links.map((w) =>
+    w.from === "PWR" ? pinChanged(w, 1, false) : w,
+  );
+  const body = airframe(f, f.flight, flightWiring(f)),
+    s = trimmed(body, "Cruise");
+  for (let i = 0; i < 100; i++) advance(body, s);
+  assert.equal(s.thrust, 0);
+});

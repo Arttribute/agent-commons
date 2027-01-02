@@ -141,6 +141,12 @@ export const itemSchema = z
       .strict()
       .optional(),
     layer: z.enum(["cover", "frame", "equipment", "fixture"]).optional(),
+    diagramOffset: z
+      .tuple([
+        z.number().min(-10000).max(10000),
+        z.number().min(-10000).max(10000),
+      ])
+      .optional(),
     device: z
       .object({
         kind: z.enum([

@@ -11,8 +11,11 @@ export function strideCircuit(d: ModelDesign) {
       ports.set(id, i);
     }),
   );
-  const leads = new Set(
-    d.links?.flatMap(({ from, to }) => [from + "-" + to, to + "-" + from]),
+  const leads = new Map(
+    d.links?.flatMap((w) => [
+      [w.from + "-" + w.to, w] as const,
+      [w.to + "-" + w.from, w] as const,
+    ]),
   );
   const board = new Map<string, number>();
   const wires: {
@@ -35,11 +38,19 @@ export function strideCircuit(d: ModelDesign) {
     const ok =
       leads.has(key) &&
       [from, to].every((id) => ports.has(id) && !duplicate.has(id));
-    bundles.set(key, ok);
+    const open = leads.get(key)?.openPins ?? [];
+    bundles.set(key, ok && !open.length);
     if (ports.has(from)) board.set(left, ports.get(from)!);
     if (ports.has(to)) board.set(right, ports.get(to)!);
-    for (const [net, a, b] of rows)
-      wires.push({ from, to, net, a: left + "." + a, b: right + "." + b, ok });
+    for (const [index, [net, a, b]] of rows.entries())
+      wires.push({
+        from,
+        to,
+        net,
+        a: left + "." + a,
+        b: right + "." + b,
+        ok: ok && !open.includes(index + 1),
+      });
     return key;
   }
   const g = ["GND", "GND", "GND"];

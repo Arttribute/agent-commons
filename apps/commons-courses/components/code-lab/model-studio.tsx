@@ -51,7 +51,7 @@ import { Properties } from "./model-properties";
 import { initialDrive, driven, drawPlan, type Rig } from "./model-drive";
 import type { Setting } from "./model-setting";
 import { postures, poseAngles } from "./model-inspection";
-import { terminalOwner } from "./model-harness";
+import { partialBreak, terminalOwner } from "./model-harness";
 import { createScene, type Tool, type View } from "./model-scene";
 import "./model-studio.css";
 
@@ -1036,15 +1036,17 @@ export default function ModelStudio({
             {joints.map((p) => (
               <option key={p.name} value={p.hinge!.id}>
                 {p.name.replace(/ hub$/, "")}
+                {inhibited?.has(p.hinge!.id) ? " · offline" : ""}
               </option>
             ))}
           </select>
           <input
             type="range"
             aria-label="Joint angle"
-            min={-140}
-            max={140}
-            value={angles[joint]}
+            disabled={inhibited?.has(joint)}
+            min={-(channels.find((h) => h.id === joint)?.limit ?? 140)}
+            max={channels.find((h) => h.id === joint)?.limit ?? 140}
+            value={inhibited?.has(joint) ? 0 : angles[joint]}
             onChange={(e) => {
               reportContact("");
               const a = angles.slice();
@@ -1054,7 +1056,9 @@ export default function ModelStudio({
             }}
           />
           <span data-commons-simulation="virtual">
-            Joint {joint} · {angles[joint]}° · Kinematic preview
+            Joint {joint} ·{" "}
+            {inhibited?.has(joint) ? "offline" : angles[joint] + "°"} ·
+            Kinematic preview
           </span>
           <button data-commons-details="" onClick={() => setPose()}>
             Exit poses
@@ -1279,10 +1283,18 @@ export default function ModelStudio({
                       >
                         <span
                           className="h-1.5 w-1.5 rounded-full"
-                          style={{ background: colors[w.color ?? "yellow"] }}
+                          style={{
+                            background: partialBreak(w)
+                              ? "#ca643a"
+                              : colors[w.color ?? "yellow"],
+                          }}
                         />
                         <span className="font-mono">{ends}</span>
-                        {!ready && " · Unmapped"}
+                        {!ready
+                          ? " · Unmapped"
+                          : partialBreak(w)
+                            ? " · Open"
+                            : ""}
                       </button>
                     );
                   })

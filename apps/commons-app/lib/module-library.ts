@@ -1,3 +1,4 @@
+import { conductorList } from "./model-conductors.ts";
 import {
   attach,
   worldMatrix,
@@ -78,6 +79,19 @@ export function electronicsFiles(input: ModelDesign) {
       )
       .join("\r\n");
   return {
+    "conductors.csv": csv([
+      ["Plug A", "Plug B", "Conductor", "From", "To", "State"],
+      ...(d.links ?? []).flatMap((w) =>
+        conductorList(w, ports).map((pin, i) => [
+          w.from,
+          w.to,
+          i + 1,
+          pin.source,
+          pin.target,
+          w.openPins?.includes(i + 1) ? "open" : "linked",
+        ]),
+      ),
+    ]),
     "electronic-parts.csv": csv([
       [
         "Part",

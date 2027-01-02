@@ -29,6 +29,11 @@ export function terminalOwner(model: Model3D, project: Project, index: number) {
   return -1;
 }
 
+// Partial cable breaks belong to 3D assemblies only. Arduino wires
+// in board projects have no openPins metadata.
+export function partialBreak(w: Wire) {
+  return "openPins" in w && Array.isArray(w.openPins) && w.openPins.length > 0;
+}
 export function routes(model: Model3D, wires: Wire[]) {
   const sockets = new Map<string, Socket>();
   model.items.forEach((p, index) =>
@@ -63,8 +68,9 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
     group.add(bead);
   }
   const paths = routes(model, wires).map(({ a, b, w, i }) => {
+    const open = partialBreak(w);
     const material = new T.MeshBasicMaterial({
-      color: colors[w.color ?? "yellow"],
+      color: open ? "#ca643a" : colors[w.color ?? "yellow"],
     });
     const segments = Array.from({ length: 12 }, () => {
       const s = new T.Mesh(shape, material);
@@ -116,7 +122,7 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
             : 0.6;
         s.scale.set(thickness, delta.length() + 0.08, thickness);
         s.quaternion.setFromUnitVectors(up, delta.normalize());
-        s.visible = delta.lengthSq() > 0;
+        s.visible = delta.lengthSq() > 0 && (!open || k % 3 !== 1);
         last.copy(point);
       });
     };

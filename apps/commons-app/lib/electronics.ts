@@ -136,6 +136,11 @@ export function traceElectronics(d: ModelDesign) {
     const a = ports.get(w.from)!,
       b = ports.get(w.to)!;
     if (!a.role) continue;
+    if (w.openPins?.length) {
+      used.push(w);
+      faults.push(w.from + " ↔ " + w.to + " · open conductor");
+      continue;
+    }
     links.set(a.id, b);
     links.set(b.id, a);
     used.push(w);

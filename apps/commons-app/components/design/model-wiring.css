@@ -22,68 +22,127 @@
   cursor: grabbing;
 }
 .wire-module {
-  width: 206px;
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  background: var(--design-paper, white);
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  box-shadow:
-    0 4px 10px #0000000c,
-    0 1px 2px #0001;
+  width: 206px;
+  pointer-events: none;
+  line-height: 1.1;
 }
-.wire-module strong {
-  display: block;
-  font-size: 14px;
-  line-height: 29px;
-  padding-inline: 9px;
-  width: 100%;
+.wire-module :is(strong, small) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 260px;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 19px;
+  paint-order: stroke;
+  -webkit-text-stroke: 4px var(--design-paper, white);
+  pointer-events: none;
 }
-.wire-module svg {
-  margin: auto;
+.wire-module strong {
+  bottom: calc(100% + 8px);
+  font-weight: 600;
+}
+.wire-module small {
+  top: calc(100% + 18px);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wire-module small:before {
+  content: "";
+  display: inline-block;
+  margin-right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #25ad86;
+}
+.wire-module[data-state="open"] small:before {
+  background: #e18248;
 }
 .wire-module button {
-  font:
-    600 12px/20px ui-monospace,
-    monospace;
-  cursor: crosshair;
+  pointer-events: auto;
   position: absolute;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 25px;
-  z-index: 2;
+  cursor: grab;
 }
-.wire-module button:before {
-  content: "";
+.wire-module .wire-face {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  filter: drop-shadow(0 4px 3px #10212c28);
+  transition: filter 0.1s;
+  background: transparent;
+}
+.wire-module .wire-face:hover {
+  filter: drop-shadow(0 4px 5px #215b6a60);
+}
+.wire-module .wire-face:active {
+  cursor: grabbing;
+}
+.wire-module .wire-face svg {
+  pointer-events: none;
   display: block;
-  border: 4px solid #f1bd5b;
-  border-radius: 100%;
-  width: 15px;
-  height: 15px;
-  background: #172330;
-  box-shadow: 0 0 0 2px #162939;
 }
-.wire-module button[data-open]:before {
-  border-color: #aaa;
-  background: white;
+.wire-module [data-port] {
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  width: 28px;
+  height: 26px;
+  display: grid;
+  place-content: center;
+  z-index: 3;
 }
-.wire-module button:is(:hover, [aria-pressed="true"], [data-match]):before {
-  box-shadow: 0 0 0 4px #2db995;
+.wire-module [data-port]:before {
+  display: block;
+  content: "";
+  width: 13px;
+  height: 13px;
+  border: 2px solid #efc67d;
+  background: radial-gradient(circle, #fff 24%, #263442 30%);
+  border-radius: 50%;
 }
-.wire-module button.wire-right {
-  right: -11px;
-  flex-direction: row-reverse;
+.wire-module [data-port][data-open]:before {
+  background: #091625;
 }
-.wire-module button.wire-left {
-  left: -11px;
+.wire-module
+  [data-port]:is(
+    :hover,
+    :focus-visible,
+    [aria-pressed="true"],
+    [data-match],
+    [data-hover]
+  ):before {
+  border-color: #178c7b;
+  background: #bafd7c;
+  box-shadow: 0 0 0 5px #70e5bc70;
+}
+.wire-module [data-port] span {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  transform: translateY(-100%);
+  font-size: 14px;
+  top: -3px;
+  background: #112331;
+  color: white;
+  border-radius: 5px;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+.wire-module
+  [data-port]:is(:hover, :focus-visible, [data-hover], [aria-pressed="true"]) {
+  z-index: 4;
+}
+.wire-module
+  [data-port]:is(:hover, :focus-visible, [data-hover], [aria-pressed="true"])
+  span {
+  display: block;
 }
 .wire-lines {
   overflow: visible;
@@ -93,55 +152,27 @@
   stroke-linecap: round;
 }
 .wire-lines g:hover path:nth-child(2) {
-  stroke: #8bd0ff;
+  stroke: #8bd5ef;
 }
-.wire-module .wire-face {
-  position: static;
-  transform: none;
-  cursor: pointer;
+.wire-cores button[aria-pressed="false"] {
+  color: #c76329;
+}
+.dark .wire-cores button[aria-pressed="false"] {
+  color: #ffac79;
+}
+.wire-preview {
+  width: 52px;
+  height: 42px;
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 0;
   align-items: center;
   justify-content: center;
-  width: 89px;
-  height: auto;
-  margin: auto;
-  font-family: inherit;
-  font-size: 10px;
-  line-height: 1.2;
-  font-weight: 500;
+  flex-shrink: 0;
 }
-.wire-module .wire-face:before {
-  display: none;
-}
-.wire-module .wire-face:hover {
-  background: color-mix(in srgb, currentColor 5%, transparent);
-  border-radius: 6px;
-}
-.wire-module[data-state] small {
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 14px;
-  font-size: 10px;
-}
-.wire-module[data-state] small:before {
-  content: "";
-  background: #38ac80;
-  display: inline-block;
-  margin-right: 4px;
-  border-radius: 50%;
-  width: 6px;
-  height: 6px;
-  vertical-align: 1px;
-}
-.wire-module[data-state="open"] small:before {
-  background: #dd803f;
-}
-.wire-face g {
-  transition: transform 0.12s ease-out;
+.wire-preview > span {
+  width: 206px;
+  flex-shrink: 0;
+  display: block;
 }
 .wire-library {
   max-height: 85dvh;
