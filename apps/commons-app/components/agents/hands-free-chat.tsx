@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import CodeBlock from "@/components/sessions/chat/code-block";
 import { ChatWorkspace, useChatScreen } from "./chat-workspace";
 import { CameraButton, CameraPreview, useLiveCamera } from "./live-camera";
 import { useVoiceActions } from "@/hooks/use-voice-actions";
@@ -207,12 +209,28 @@ export function HandsFreeButton({ disabled, primary, ...target }: Target & { dis
   );
 }
 
+// Keep the same emphasis and snippets when switching modes. A transcript
+// should never fetch a remote image or start navigation by itself.
+const transcriptParts: Components = {
+  img: ({ alt }) => <>{alt}</>,
+  a: ({ children }) => <>{children}</>,
+  pre: ({ children }) => <>{children}</>,
+  code: ({ className, children }) => {
+    const value = String(children);
+    const language = /language-([\w+-]+)/.exec(className ?? "")?.[1];
+    if (!language && !value.includes("\n")) return <code className="rounded bg-muted px-1 text-[.9em]">{value}</code>;
+    return <CodeBlock language={language || "text"} code={value.replace(/\n$/, "")} />;
+  },
+};
+
 const Lines = memo(function Lines({ lines, name }: { lines: VoiceLine[]; name: string }) {
   return lines.map(({ role, text }, index) => (
-    <p key={index} className={cn("w-fit whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base",
-      role === "user" ? "ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-100 px-4 py-2.5 dark:bg-indigo-950/40" : "max-w-[95%]")}>
-      <span className="sr-only">{role === "user" ? "You" : name} said </span>{text}
-    </p>
+    <div key={index} className={cn("w-fit text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base",
+      role === "user" ? "ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-indigo-100 px-4 py-2.5 dark:bg-indigo-950/40"
+        : "max-w-[95%] space-y-2 [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-5 [&_ul]:pl-5")}>
+      <span className="sr-only">{role === "user" ? "You" : name} said </span>
+      {role === "user" ? text : <ReactMarkdown skipHtml components={transcriptParts}>{text}</ReactMarkdown>}
+    </div>
   ));
 });
 
@@ -258,6 +276,10 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
   const photo = portrait(agent.avatar);
   const transcript = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // Layout, font loading and focus changes can all generate scroll events.
+  // Only detach from live replies when the reader actually navigates back.
+  const interactingUntil = useRef(0);
+  const reading = () => { interactingUntil.current = performance.now() + 1200; };
   const [away, setAway] = useState(false);
   const live = useMemo(() => voiceLines(voice.turns), [voice.turns]);
   const { answers, waiting, error, preview, showPreview } = actions;
@@ -314,7 +336,19 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
 
       <div className="relative min-h-0 w-full max-w-[46rem] flex-1">
         <div ref={transcript} tabIndex={0} role="log" aria-label="Conversation" aria-live="polite"
-          onScroll={(event) => { follow.current = nearLatest(event.currentTarget); setAway(!follow.current); }}
+          onWheel={reading} onTouchMove={reading} onPointerDown={reading}
+          onKeyDown={event => {
+            if (["ArrowUp", "PageUp", "Home", " "].includes(event.key)) reading();
+          }}
+          onScroll={event => {
+            const atEnd = nearLatest(event.currentTarget);
+            if (!atEnd && follow.current && performance.now() > interactingUntil.current) {
+              latest();
+              return;
+            }
+            follow.current = atEnd;
+            setAway(!atEnd);
+          }}
           className="h-full space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
           <div className="space-y-4">
             <Lines lines={history} name={agent.name} />
