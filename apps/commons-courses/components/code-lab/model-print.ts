@@ -21,6 +21,16 @@ export function material(part: ModelItem) {
   if (part.detail === "sole" && part.size[1] <= 3) return "TPU";
   return "PETG";
 }
+// Nominal gauge from the authored primitive. Detailed holes and local
+// constrictions still need inspection in section and in a slicer.
+export function nominalGauge(p: ModelItem) {
+  const [w, h, d] = p.size;
+  if (p.detail === "sleeve")
+    return Math.min(2.6, (w === 40 && h > 40 ? d : w) * 0.15, h * 0.15);
+  if (p.shape === "tube") return Math.min(h, p.wallMm ?? 0.15 * Math.min(w, d));
+  if (p.shape === "ring") return Math.min(0.2 * w, h, 0.2 * d);
+  return p.wallMm ?? Math.min(w, h, d);
+}
 // Use a fresh local mesh so viewport state, attached children and animated
 // joints cannot accidentally enter the print files. Numbers in mm, Z up.
 export function geometry(

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ArrowUpRight, Download, GitCompare, RotateCcw } from "lucide-react";
 import {
   evaluate,
@@ -253,6 +253,7 @@ function Analysis({
 }) {
   const { kind } = seed,
     method = studies[kind];
+  const [surface, display] = useState(false);
   const [base, pin] = useState<Report>();
   const initial = () =>
     Object.fromEntries(
@@ -303,7 +304,27 @@ function Analysis({
           </p>
           {report ? (
             <>
-              <Plot now={report} base={base} />
+              <div className="design-bar">
+                <button
+                  data-commons-details=""
+                  aria-pressed={!surface}
+                  onClick={() => display(false)}
+                >
+                  2D curve
+                </button>
+                <button
+                  data-commons-details=""
+                  aria-pressed={surface}
+                  onClick={() => display(true)}
+                >
+                  3D study
+                </button>
+              </div>
+              {surface ? (
+                <ResponseMap kind={kind} report={report} />
+              ) : (
+                <Plot now={report} base={base} />
+              )}
               <div className="study-results">
                 {Object.entries(report.metrics).map(([label, value]) => {
                   const delta = base ? value - base.metrics[label] : 0;
@@ -391,6 +412,146 @@ function Analysis({
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+// Display a response surface from the same solver as the chart and CSV.
+// Invalid combinations leave a gap instead of implying a feasible design.
+function ResponseMap({ kind, report }: { kind: StudyKind; report: Report }) {
+  const fields = studies[kind].fields,
+    keys = Object.keys(fields);
+  const [a, first] = useState(keys[0]),
+    [b, second] = useState(keys[1]);
+  const [metric, show] = useState(Object.keys(report.metrics)[0]);
+  const [hover, inspect] = useState<number>();
+  const n = 10;
+  const { samples, lo, hi } = useMemo(() => {
+    function value(key: string, i: number) {
+      const [, , , min, max] = fields[key],
+        x = report.inputs[key],
+        range = Math.abs(x || fields[key][2] || 1) * 0.22;
+      return Math.min(max, Math.max(min, x + range * ((2 * i) / n - 1)));
+    }
+    const samples = Array.from({ length: (n + 1) ** 2 }, (_, k) => {
+      const i = k % (n + 1),
+        j = Math.floor(k / (n + 1)),
+        x = value(a, i),
+        y = value(b, j);
+      try {
+        const z = evaluate({
+          kind,
+          inputs: { ...report.inputs, [a]: x, [b]: y },
+        }).metrics[metric];
+        if (Number.isFinite(z)) return { i, j, x, y, z };
+      } catch {}
+    });
+    const data = samples.flatMap((r) => (r ? [r.z] : []));
+    return { samples, lo: Math.min(...data), hi: Math.max(...data) };
+  }, [a, b, fields, kind, metric, report]);
+  const sel = samples[hover ?? 60] ?? samples[60];
+  const label = (k: string, x: number) => fmt(x) + " " + fields[k][1];
+  const height = (z: number) => (hi === lo ? 0.5 : (z - lo) / (hi - lo));
+  const point = (p: NonNullable<typeof sel>) =>
+    270 + 22 * (p.i - p.j) + "," + (124 + 7 * (p.i + p.j) - height(p.z) * 100);
+  return (
+    <div>
+      <div className="design-bar">
+        <select
+          value={metric}
+          aria-label="Response"
+          onChange={(e) => show(e.target.value)}
+        >
+          {Object.keys(report.metrics).map((key) => (
+            <option key={key}>{key}</option>
+          ))}
+        </select>
+        {[a, b].map((field, i) => (
+          <select
+            key={i}
+            aria-label={i ? "Second variable" : "First variable"}
+            value={field}
+            onChange={(e) => (i ? second : first)(e.target.value)}
+          >
+            {keys.map((key) => (
+              <option value={key} key={key} disabled={key === (i ? a : b)}>
+                {fields[key][0]}
+              </option>
+            ))}
+          </select>
+        ))}
+      </div>
+      <svg
+        style={{ width: "100%", maxHeight: 340 }}
+        viewBox="0 0 540 300"
+        role="img"
+        aria-label={metric + " by " + fields[a][0] + " and " + fields[b][0]}
+        onPointerLeave={() => inspect(undefined)}
+      >
+        <path
+          d="M270 124L50 194 270 264 490 194Z"
+          stroke="currentColor"
+          opacity=".1"
+          fill="currentColor"
+        />
+        {samples.map((p, k) => {
+          if (!p || p.i === n || p.j === n) return null;
+          const corners = [
+            p,
+            samples[k + 1],
+            samples[k + n + 2],
+            samples[k + n + 1],
+          ];
+          if (corners.some((v) => !v)) return null;
+          return (
+            <polygon
+              key={k}
+              points={corners.map((v) => point(v!)).join(" ")}
+              stroke="var(--design-paper,white)"
+              strokeWidth=".7"
+              fill={
+                k === hover
+                  ? "#eb8645"
+                  : "hsl(" +
+                    (216 - height(p.z) * 52) +
+                    " 55% " +
+                    (38 + height(p.z) * 20) +
+                    "%)"
+              }
+              onPointerDown={() => inspect(k)}
+              onPointerEnter={() => inspect(k)}
+            />
+          );
+        })}
+        {sel && (
+          <circle
+            cx={point(sel).split(",")[0]}
+            cy={point(sel).split(",")[1]}
+            r={5}
+            fill="#e7873a"
+            stroke="white"
+            pointerEvents="none"
+          />
+        )}
+        <g fontSize={12} fill="currentColor">
+          <text x={10} y={230}>
+            {fields[b][0]} ↙
+          </text>
+          <text x={530} y={230} textAnchor="end">
+            {fields[a][0]} ↘
+          </text>
+          <text x={270} y={291} textAnchor="middle">
+            {fmt(lo)} – {fmt(hi)} · {metric}
+          </text>
+        </g>
+      </svg>
+      {sel && (
+        <p data-commons-simulation="virtual">
+          {fields[a][0]} {label(a, sel.x)} · {fields[b][0]} {label(b, sel.y)} ·{" "}
+          <b>
+            {metric} {fmt(sel.z)}
+          </b>
+        </p>
+      )}
     </div>
   );
 }

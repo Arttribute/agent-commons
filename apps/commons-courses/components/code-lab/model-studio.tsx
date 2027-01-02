@@ -48,6 +48,7 @@ import {
   extractPart,
 } from "../../lib/code-lab/assembly";
 import { Properties } from "./model-properties";
+import { initialDrive, driven, drawPlan, type Rig } from "./model-drive";
 import type { Setting } from "./model-setting";
 import { postures, poseAngles } from "./model-inspection";
 import { terminalOwner } from "./model-harness";
@@ -66,9 +67,10 @@ export type ModelControls = {
   save: (format: "model" | "glb" | "stl") => Promise<void>;
 };
 
-export type Panel = "Parts" | "Build" | "Load check";
+export type Panel = "Circuit" | "Parts" | "Build" | "Load check";
 export type PanelProps = {
   panel: Panel;
+  pulse: (id: number, value: number) => void;
   model: Model3D;
   selected: number;
   pick: (i: number) => void;
@@ -78,7 +80,12 @@ export type PanelProps = {
 };
 export default function ModelStudio({
   workshop,
+  playMotion,
+  sonarInput,
   flight,
+  initialSignals,
+  wiring,
+  pitch,
   stride,
   controls,
   review,
@@ -91,7 +98,12 @@ export default function ModelStudio({
   ask,
 }: {
   stride?: boolean;
+  playMotion?: (active: boolean) => void;
+  sonarInput?: (i: number, cm: number) => void;
   flight?: () => void;
+  initialSignals?: boolean;
+  wiring?: () => void;
+  pitch?: () => void;
   workshop?: (props: PanelProps) => React.ReactNode;
   controls?: React.Ref<ModelControls>;
   review?: (view: ModelReview | null) => void;
@@ -130,8 +142,13 @@ export default function ModelStudio({
     index: number;
     at: ModelItem["position"];
   }>();
-  const [inside, setInside] = useState(false);
+  const [inside, setInside] = useState(!!initialSignals);
   const [section, setSection] = useState<number>();
+  const [sectionAxis, setAxis] = useState<"x" | "y" | "z">("x");
+  const scene = useRef<ReturnType<typeof createScene> | null>(null);
+  const [chord, reportCut] = useState("");
+  const [lo, hi] = scene.current?.limits(sectionAxis) ?? [0, 0];
+  const offset = lo + ((hi - lo) * (section ?? 50)) / 100;
   const owner = terminalOwner(model, project, selected);
   const terminalPart = model.items[owner];
   const ports = terminalPart?.contacts;
@@ -154,9 +171,103 @@ export default function ModelStudio({
   const [hidden, hide] = useState<number[]>([]);
   const [isolated, solo] = useState(-1);
   const [setting, setSetting] = useState<Setting>();
-  const [panel, open] = useState<Panel>();
+  const [driver, drive] = useState(initialDrive);
+  const [map, plan] = useState(false);
+  const instrument = useRef<HTMLSpanElement>(null);
+  const traceMap = useRef<HTMLCanvasElement>(null);
+  const driving = !!setting && model.items.some(driven);
+  const sonar = project.components.findIndex((p) => p.kind === "sonar");
+  const lastReading = useRef(-1);
+  const telemetry = useCallback(
+    ({ state: s, car, world, history }: Rig) => {
+      const cm = Math.max(2, Math.min(400, Math.round(s.near / 10)));
+      if (active && sonar >= 0 && cm !== lastReading.current && sonarInput) {
+        lastReading.current = cm;
+        sonarInput(sonar, cm);
+      }
+      if (instrument.current) {
+        const status =
+          s.hits && s.elapsed - s.impact < 1.35
+            ? "Contact · " + s.last
+            : s.avoiding
+              ? "Avoiding"
+              : driver.assist
+                ? "Assist on"
+                : standalone
+                  ? "Manual"
+                  : "Circuit";
+        instrument.current.textContent =
+          status +
+          "  ·  " +
+          (s.speed / 1000).toFixed(2) +
+          " m/s  ·  " +
+          Math.round(s.travel) +
+          " mm  ·  " +
+          Math.round(s.near) +
+          " mm ahead  ·  " +
+          s.hits +
+          (s.hits === 1 ? " hit" : " hits");
+      }
+      if (traceMap.current) drawPlan(traceMap.current, world, car, s, history);
+    },
+    [active, sonar, sonarInput, driver.assist, standalone],
+  );
+  useEffect(() => {
+    lastReading.current = -1;
+  }, [active, setting, sonar]);
+  useEffect(() => {
+    if (!driving || !standalone) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable=true]"))
+      )
+        return;
+      const value = (
+        {
+          ArrowUp: { throttle: 1 },
+          ArrowDown: { throttle: -0.72 },
+          ArrowLeft: { steer: 32 },
+          ArrowRight: { steer: -32 },
+          " ": { throttle: 0 },
+        } as Record<string, Partial<typeof driver>>
+      )[e.key];
+      if (!value || (e.key === " " && e.target instanceof HTMLButtonElement))
+        return;
+      e.preventDefault();
+      if (e.repeat) return;
+      drive((d) => ({
+        ...d,
+        assist: false,
+        ...(e.type === "keydown"
+          ? value
+          : "steer" in value
+            ? { steer: 0 }
+            : { throttle: 0 }),
+      }));
+    };
+    const brake = () => drive((d) => ({ ...d, throttle: 0, steer: 0 }));
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    window.addEventListener("blur", brake);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", brake);
+    };
+  }, [driving, standalone]);
+  const [panel, open] = useState<Panel | undefined>(
+    initialSignals ? "Circuit" : undefined,
+  );
   const [pose, poseName] = useState<keyof typeof postures>();
   const [angles, setAngles] = useState<number[]>();
+  useEffect(
+    () => reportCut(""),
+    [section, sectionAxis, model.items, angles, active],
+  );
   const [joint, tune] = useState(13);
   const joints = useMemo(
     () =>
@@ -234,7 +345,6 @@ export default function ModelStudio({
   const canvas = useRef<HTMLCanvasElement>(null);
   const insertFile = useRef(false);
   const file = useRef<HTMLInputElement>(null);
-  const scene = useRef<ReturnType<typeof createScene> | null>(null);
   const unavailable = useRef<HTMLDivElement>(null);
   const commit = useCallback(
     (next: Model3D) => {
@@ -303,6 +413,8 @@ export default function ModelStudio({
   useEffect(() => {
     scene.current?.update({
       inspecting,
+      driver: driving ? driver : undefined,
+      telemetry,
       reviewed: !!review,
       setting,
       transparent,
@@ -311,7 +423,10 @@ export default function ModelStudio({
       isolate: isolated,
       angles,
       inside,
-      inspect: (enabled, depth) => {
+      reportCut,
+      sectionAxis,
+      inspect: (enabled, depth, axis) => {
+        setAxis(axis ?? "x");
         resetInspection();
         setInside(enabled);
         setSection(depth);
@@ -339,6 +454,10 @@ export default function ModelStudio({
     model,
     review,
     inspecting,
+    driver,
+    driving,
+    telemetry,
+    map,
     setting,
     transparent,
     spread,
@@ -347,6 +466,7 @@ export default function ModelStudio({
     angles,
     inside,
     section,
+    sectionAxis,
     owner,
     project.wires,
     activeLead,
@@ -589,14 +709,34 @@ export default function ModelStudio({
                 opacity(undefined);
                 select(-1);
                 setSetting(
-                  Math.max(...(scene.current?.dimensions() ?? [])) > 420
-                    ? "Room"
-                    : "Desk",
+                  stride
+                    ? "Atelier"
+                    : Math.max(...(scene.current?.dimensions() ?? [])) > 420
+                      ? "Room"
+                      : "Desk",
                 );
               }}
             >
               Real scale
             </button>
+            {wiring && (
+              <button
+                data-commons-details=""
+                className="model-control"
+                onClick={wiring}
+              >
+                Circuit
+              </button>
+            )}
+            {pitch && (
+              <button
+                className="model-control"
+                data-commons-details=""
+                onClick={pitch}
+              >
+                Walk &amp; kick
+              </button>
+            )}
             <button
               className={
                 "model-control " +
@@ -659,6 +799,7 @@ export default function ModelStudio({
               }
               onClick={() => {
                 setSetting(undefined);
+                explode(undefined);
                 setSection(section === undefined ? 50 : undefined);
               }}
             >
@@ -667,10 +808,13 @@ export default function ModelStudio({
             {!!joints.length && (
               <button
                 data-commons-details=""
-                className={"model-control " + (angles ? "model-add" : "")}
-                aria-pressed={!!angles}
+                className={
+                  "model-control " +
+                  (angles && panel !== "Circuit" ? "model-add" : "")
+                }
+                aria-pressed={!!angles && panel !== "Circuit"}
                 onClick={() => {
-                  if (angles) setPose();
+                  if (angles && panel !== "Circuit") setPose();
                   else {
                     solo(-1);
                     open(undefined);
@@ -687,24 +831,31 @@ export default function ModelStudio({
               </button>
             )}
             {workshop &&
-              (["Parts", "Load check", "Build"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  className={
-                    "model-control " + (panel === mode ? "model-add" : "")
-                  }
-                  data-commons-details=""
-                  aria-pressed={panel === mode}
-                  onClick={() => {
-                    open(panel === mode ? undefined : mode);
-                    solo(-1);
-                    setPose();
-                    home();
-                  }}
-                >
-                  {mode}
-                </button>
-              ))}
+              (["Parts", "Circuit", "Load check", "Build"] as const)
+                .filter((mode) => mode !== "Circuit" || stride)
+                .map((mode) => (
+                  <button
+                    key={mode}
+                    className={
+                      "model-control " + (panel === mode ? "model-add" : "")
+                    }
+                    data-commons-details=""
+                    aria-pressed={panel === mode}
+                    onClick={() => {
+                      if (mode === "Circuit") {
+                        resetInspection();
+                        select(-1);
+                        setInside(panel !== mode);
+                      }
+                      open(panel === mode ? undefined : mode);
+                      solo(-1);
+                      setPose();
+                      home();
+                    }}
+                  >
+                    {mode === "Circuit" ? "Signals" : mode}
+                  </button>
+                ))}
           </>
         )}
         <div className="ml-auto flex items-center">
@@ -833,7 +984,7 @@ export default function ModelStudio({
           </button>
         </div>
       )}
-      {review && angles && stride && (
+      {review && angles && stride && panel !== "Circuit" && (
         <div className="design-bar design-trace border-t">
           {(Object.keys(postures) as (keyof typeof postures)[]).map((key) => (
             <button
@@ -882,21 +1033,29 @@ export default function ModelStudio({
           <div className="design-bar design-trace border-t">
             {setting && (
               <>
-                {(["Desk", "Room"] as const).map((s) => (
-                  <button
-                    key={s}
-                    data-commons-details=""
-                    aria-pressed={setting === s}
-                    onClick={() => setSetting(s)}
-                  >
-                    {s}
-                  </button>
-                ))}
+                {(["Desk", "Room", "Atelier", "Workshop", "Park"] as const).map(
+                  (s) => (
+                    <button
+                      key={s}
+                      data-commons-details=""
+                      aria-pressed={setting === s}
+                      onClick={() => setSetting(s)}
+                    >
+                      {s}
+                    </button>
+                  ),
+                )}
                 <span data-commons-simulation="virtual">
                   {scene.current?.dimensions().join(" × ")} mm ·{" "}
-                  {setting === "Room"
-                    ? "67 mm ball · 2.05 m sofa"
-                    : "96 mm mug · A4 notebook"}
+                  {setting === "Atelier"
+                    ? "1 m rule · 770 mm workbench"
+                    : setting === "Room"
+                      ? "67 mm ball · 806 mm armchair"
+                      : setting === "Park"
+                        ? "240 mm ball · 1.7 m bench"
+                        : setting === "Workshop"
+                          ? "300 mm ruler · 315 mm tool case"
+                          : "96 mm mug · A4 notebook"}
                 </span>
               </>
             )}
@@ -973,7 +1132,19 @@ export default function ModelStudio({
             )}
             {section !== undefined && (
               <>
-                <span>Cut</span>
+                <select
+                  aria-label="Section axis"
+                  value={sectionAxis}
+                  onChange={(e) =>
+                    setAxis(e.target.value as typeof sectionAxis)
+                  }
+                >
+                  {(["x", "y", "z"] as const).map((a) => (
+                    <option key={a} value={a}>
+                      Cut {a.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
                 <input
                   aria-label="Section depth"
                   className="w-28"
@@ -983,7 +1154,46 @@ export default function ModelStudio({
                   max={100}
                   onChange={(e) => setSection(Number(e.target.value))}
                 />
-                <span>{section}%</span>
+                <span>{+section.toFixed(1)}%</span>
+                <label className="flex items-center gap-1">
+                  <input
+                    key={sectionAxis + offset}
+                    type="number"
+                    aria-label="Section offset in millimetres"
+                    style={{ width: "5rem" }}
+                    min={lo}
+                    max={hi}
+                    step="any"
+                    defaultValue={+offset.toFixed(3)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const value = e.currentTarget.valueAsNumber;
+                      if (hi > lo && isFinite(value))
+                        setSection(
+                          100 *
+                            Math.max(0, Math.min(1, (value - lo) / (hi - lo))),
+                        );
+                      else e.currentTarget.value = String(+offset.toFixed(3));
+                    }}
+                  />
+                  mm
+                </label>
+                <button
+                  data-commons-details=""
+                  onClick={() =>
+                    scene.current?.fit(
+                      sectionAxis === "x"
+                        ? "Right"
+                        : sectionAxis === "y"
+                          ? "Top"
+                          : "Front",
+                    )
+                  }
+                >
+                  Face cut
+                </button>
               </>
             )}
             {inside && model.items.some((p) => p.contacts?.length) && (
@@ -1085,6 +1295,111 @@ export default function ModelStudio({
             </button>
           </div>
         )}
+      {driving && (
+        <div className="design-bar design-trace drive-test border-t">
+          {standalone && (
+            <>
+              {playMotion && (
+                <button
+                  data-commons-details=""
+                  aria-pressed={active}
+                  onClick={() => playMotion(!active)}
+                >
+                  {active ? "Pause drive" : "Drive"}
+                </button>
+              )}
+              <label>
+                Throttle
+                <input
+                  data-mechanism-control=""
+                  aria-label="Drive throttle"
+                  type="range"
+                  min={-100}
+                  max={100}
+                  value={driver.throttle * 100}
+                  onChange={(e) =>
+                    drive({ ...driver, throttle: +e.target.value / 100 })
+                  }
+                />
+                {Math.round(driver.throttle * 100)}%
+              </label>
+              <label>
+                Steer
+                <input
+                  data-mechanism-control=""
+                  aria-label="Steering angle"
+                  type="range"
+                  min={-35}
+                  max={35}
+                  value={driver.steer}
+                  onChange={(e) =>
+                    drive({ ...driver, steer: +e.target.value, assist: false })
+                  }
+                />
+                {driver.steer}°
+              </label>
+              <button
+                data-commons-details=""
+                onClick={() =>
+                  drive({ ...driver, throttle: 0, steer: 0, assist: false })
+                }
+              >
+                Brake
+              </button>
+              <button
+                data-commons-details=""
+                aria-pressed={driver.assist}
+                title="Virtual range and steering aid, independent of firmware"
+                onClick={() =>
+                  drive({ ...driver, assist: !driver.assist, steer: 0 })
+                }
+              >
+                Sim assist
+              </button>
+            </>
+          )}
+          <button
+            data-commons-details=""
+            onClick={() => drive({ ...driver, run: driver.run + 1, steer: 0 })}
+          >
+            Reset run
+          </button>
+          <button
+            data-commons-details=""
+            aria-pressed={driver.follow}
+            onClick={() => drive({ ...driver, follow: !driver.follow })}
+          >
+            Follow
+          </button>
+          <button
+            data-commons-details=""
+            aria-pressed={map}
+            onClick={() => plan(!map)}
+          >
+            2D map
+          </button>
+          <button
+            data-commons-details=""
+            aria-pressed={driver.course}
+            onClick={() => drive({ ...driver, course: !driver.course })}
+          >
+            Blocks
+          </button>
+          <label>
+            Max RPM
+            <input
+              aria-label="Drive RPM"
+              data-mechanism-control=""
+              type="range"
+              min={10}
+              max={360}
+              value={driver.rpm}
+              onChange={(e) => drive({ ...driver, rpm: +e.target.value })}
+            />
+            {driver.rpm}
+          </label>
+        </div>
+      )}
       <div className="model-workplane">
         <div className="model-viewport">
           <canvas
@@ -1093,6 +1408,27 @@ export default function ModelStudio({
             aria-label="3D workplane"
             className="absolute inset-0 block h-full w-full touch-none outline-none"
           />
+          {driving && (
+            <div className="model-meter pointer-events-none">
+              <span ref={instrument} data-commons-simulation="virtual" />
+              <small>
+                Flat ground ·{" "}
+                {standalone
+                  ? "Virtual steering and range"
+                  : "Motor outputs" +
+                    (sonar >= 0 ? " · virtual sonar" : "")}{" "}
+                · Stops at edges
+              </small>
+              {map && (
+                <canvas
+                  ref={traceMap}
+                  width={540}
+                  height={380}
+                  aria-label="Top view and path"
+                />
+              )}
+            </div>
+          )}
           <div
             ref={unavailable}
             hidden
@@ -1155,21 +1491,42 @@ export default function ModelStudio({
           )}
           <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-between gap-2">
             <span className="max-w-[58%] rounded-lg bg-white/80 px-2 py-1.5 text-[11px] text-stone-600">
-              {inspecting
-                ? part
-                  ? part.size.join(" × ") + " mm"
-                  : "Drag to orbit"
-                : active
-                  ? standalone
-                    ? "Preview · sample signals"
-                    : frozen
-                      ? "Paused"
-                      : "Live circuit"
-                  : part
-                    ? "Drag the handles to edit"
-                    : model.items.length
-                      ? "Select a shape to edit"
-                      : "Drag to orbit · Scroll to zoom"}
+              {driving ? (
+                standalone ? (
+                  "Arrows to drive · Space to brake"
+                ) : (
+                  "Controller input"
+                )
+              ) : section !== undefined ? (
+                <span data-commons-simulation="virtual">
+                  {part && part.wallMm !== undefined
+                    ? "Wall " + part.wallMm + " mm · "
+                    : ""}
+                  {chord && !active
+                    ? "Material at point · " + chord
+                    : "Select a hatched face to measure"}
+                </span>
+              ) : inspecting ? (
+                part ? (
+                  part.size.join(" × ") + " mm"
+                ) : (
+                  "Drag to orbit"
+                )
+              ) : active ? (
+                standalone ? (
+                  "Preview · sample signals"
+                ) : frozen ? (
+                  "Paused"
+                ) : (
+                  "Live circuit"
+                )
+              ) : part ? (
+                "Drag the handles to edit"
+              ) : model.items.length ? (
+                "Select a shape to edit"
+              ) : (
+                "Drag to orbit · Scroll to zoom"
+              )}
             </span>
             <div className="model-float pointer-events-auto flex items-center">
               <select
@@ -1200,6 +1557,12 @@ export default function ModelStudio({
             model,
             selected,
             pick: focusPart,
+            pulse: (id, value) =>
+              setAngles(
+                value
+                  ? Array.from({ length: 21 }, (_, i) => (id === i ? value : 0))
+                  : undefined,
+              ),
             close: () => {
               resetInspection();
               home();

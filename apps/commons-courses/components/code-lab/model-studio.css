@@ -120,3 +120,37 @@
     max-width: 68px;
   }
 }
+.drive-test label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.drive-test input {
+  width: 78px;
+  accent-color: #137b72;
+}
+.model-meter {
+  position: absolute;
+  top: 46px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 7px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 10px;
+  background: #102932e6;
+  color: white;
+  box-shadow: 0 2px 8px #04132016;
+}
+.model-meter small {
+  display: block;
+  font-size: 10px;
+  color: #ccdfdf;
+}
+.model-meter canvas {
+  display: block;
+  width: min(215px, 48vw);
+  margin-top: 6px;
+  border-radius: 6px;
+}

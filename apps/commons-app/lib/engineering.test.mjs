@@ -114,3 +114,199 @@ test("balanced feeder current and a storage-free day", () => {
     24 * 128,
   );
 });
+
+import { makeStride } from "../../commons-api/src/media/stride.ts";
+import { strideCircuit, strideFiles } from "./stride-circuit.ts";
+import {
+  football,
+  locateBall,
+  frameWidth,
+  frameHeight,
+} from "../../commons-courses/components/code-lab/stride-field.ts";
+import { makeObject } from "../../commons-courses/components/code-lab/model-objects.ts";
+import {
+  geometry,
+  nominalGauge,
+} from "../../commons-courses/components/code-lab/model-print.ts";
+import {
+  sectionMesh,
+  probeCut,
+} from "../../commons-courses/components/code-lab/model-section.ts";
+import { groundMotion } from "../../commons-courses/components/code-lab/ground-motion.ts";
+import {
+  volumeFlow,
+  nx,
+  ny,
+  cells,
+} from "../../commons-courses/components/code-lab/tunnel-grid.ts";
+test("Stride follows only present paths and reports broken daisy chains", () => {
+  const d = makeStride();
+  const a = strideCircuit(d);
+  assert.equal(a.bundles.size, 48);
+  assert.equal(a.channels.length, 20);
+  assert.deepEqual(
+    a.channels.flatMap((c) => c.open),
+    [],
+  );
+  assert.match(strideFiles(d)["logical-netlist.xml"], /name="SDA"/);
+  assert.ok(a.wires.some((w) => w.a === "A1.3" && w.b === "B1.SDA"));
+  d.links = d.links.filter((l) => l.to !== "M04P");
+  assert.deepEqual(
+    strideCircuit(d)
+      .channels.filter((c) => c.open.length)
+      .map((c) => c.id),
+    [4, 5, 6],
+  );
+  d.links = d.links.filter((l) => l.to !== "EN");
+  assert.equal(
+    strideCircuit(d).channels.filter((c) => c.open.length).length,
+    20,
+  );
+});
+test("No target or obstructed range inhibits approach. Off-centre shots use real foot contact.", () => {
+  const f = football();
+  assert.equal(
+    locateBall(new Uint8Array(frameHeight * frameWidth * 4), {
+      x: 0,
+      y: 612,
+      z: 65,
+    }),
+    undefined,
+  );
+  for (let i = 0; i < 100; i++) f.advance(0.02);
+  assert.equal(f.s.steps, 0);
+  for (let i = 0; i < 100; i++) f.advance(0.02, { x: 120, z: 895 }, 431);
+  assert.equal(f.s.steps, 0);
+  for (const x of [-180, 0, 180]) {
+    const g = football(x);
+    for (let i = 0; i < 660; i++) {
+      const s = g.advance(1 / 60, { x, z: 895 });
+      if (!s.contact) near(s.ball.z, 895);
+      assert.ok(s.angles.every(Number.isFinite));
+    }
+    assert.ok(g.s.steps >= 10 && g.s.scored && g.s.peak > 1000);
+  }
+  const miss = football(-190);
+  for (let i = 0; i < 600; i++) miss.advance(1 / 60, { x: 175, z: 895 });
+  assert.ok(!miss.s.contact && !miss.s.scored);
+});
+test("Nominal walls, closed hemispheres and voids remain distinct in section", () => {
+  function specimen(shape, size, wallMm) {
+    const p = {
+      name: "Part",
+      shape,
+      size,
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      color: "#158893",
+      wallMm,
+    };
+    const n = makeObject(p);
+    n.root.updateMatrixWorld(true);
+    const mesh = n.body.children[0];
+    return { mesh, p };
+  }
+  const { mesh } = specimen("dome", [28, 14, 28]);
+  const solid = sectionMesh(mesh, "x", 0);
+  near(solid.area, Math.PI * 98, 0.3);
+  near(probeCut(solid, { x: 0, y: 0, z: 0 }).y, 14);
+  const shell = specimen("dome", [28, 14, 28], 2);
+  const cut = sectionMesh(shell.mesh, "z", 0);
+  near(cut.area, Math.PI * 26, 0.2);
+  near(probeCut(cut, { x: 0, y: 6, z: 0 }).y, 2);
+  assert.equal(probeCut(cut, { x: 0, y: 3, z: 0 }).y, undefined);
+  const tube = specimen("tube", [30, 14, 30], 0.65);
+  near(nominalGauge(tube.p), 0.65);
+  const annulus = sectionMesh(tube.mesh, "y", 0);
+  near(probeCut(annulus, { x: 14.7, y: 0, z: 0 }).x, 0.65, 0.001);
+  for (const part of [shell.p, tube.p]) {
+    const solid = geometry({ items: [part] }, 0).solids[0],
+      edges = new Map();
+    for (const t of solid.triangles)
+      for (let i = 0; i < 3; i++) {
+        const k = [t[i], t[(i + 1) % 3]].sort().join("-");
+        edges.set(k, (edges.get(k) ?? 0) + 1);
+      }
+    assert.ok([...edges.values()].every((n) => n === 2));
+  }
+});
+test("Rover stops at contact, reverses, and can steer clear under virtual assist", () => {
+  const world = {
+    minX: -1000,
+    maxX: 1000,
+    minZ: -1000,
+    maxZ: 1500,
+    grip: 0.8,
+    blocks: [{ x: 0, z: 200, yaw: 0, halfX: 27, halfZ: 18, name: "Block" }],
+  };
+  const car = { width: 60, length: 74, base: 46, radius: 12 };
+  const run = (rate, assist) => {
+    const g = groundMotion(car, world);
+    for (let i = 0; i < 2 * rate; i++)
+      g.advance(1 / rate, { throttle: 1, rpm: 172, assist, steer: 0 });
+    return g;
+  };
+  const g = run(60, false);
+  near(g.state.z, 145, 2);
+  assert.equal(g.state.hits, 1);
+  near(g.state.z, run(30, false).state.z, 0.1);
+  assert.equal(run(60, true).state.hits, 0);
+  assert.ok(run(60, true).state.travel > 240);
+  g.advance(0.1, { throttle: -1, rpm: 172, assist: false, steer: 0 });
+  assert.ok(g.state.z < 143);
+});
+test("3D lattice produces a wake and nonzero spanwise velocities", () => {
+  const wall = new Uint8Array(cells),
+    id = (x, y, z) => x + nx * (y + ny * z);
+  for (let z = 20; z <= 28; z++)
+    for (let x = 25; x <= 30; x++)
+      for (let y = 12; y <= 20; y++) wall[id(x, y, z)] = 1;
+  const sim = volumeFlow(wall, 0.036);
+  sim.advance(32);
+  const { iteration, field } = sim.snapshot();
+  assert.equal(iteration, 32);
+  assert.ok(field.every(Number.isFinite));
+  assert.ok(field[id(31, 16, 24) * 4] < 0.03);
+  assert.ok(Math.abs(field[id(24, 16, 28) * 4 + 2]) > 0.001);
+});
+
+import { layoutWiring, wireModel } from "./model-wiring.ts";
+import { designSchema } from "./designs.ts";
+test("Any model with named ports can be rewired, saved and reopened, including cyclic layouts", () => {
+  const items = ["MOTOR", "SENSE", "RADIO"].map((id, i) => ({
+    name: id,
+    shape: "box",
+    position: [i * 10, 0, 0],
+    rotation: [0, 0, 0],
+    size: [8, 8, 8],
+    color: "#abc123",
+    contacts: [{ id, offset: [0, 0, 4] }],
+  }));
+  let d = { kind: "model", version: 1, name: "Cart", items };
+  const a = { from: "MOTOR", to: "SENSE", color: "pink" };
+  d = wireModel(d, a);
+  assert.throws(() => wireModel(d, { from: "SENSE", to: "MOTOR" }));
+  d = wireModel(wireModel(d, { from: "SENSE", to: "RADIO" }), {
+    from: "RADIO",
+    to: "MOTOR",
+  });
+  const saved = designSchema.parse(JSON.parse(JSON.stringify(d)));
+  assert.equal(layoutWiring(saved, saved.links).boxes.length, 3);
+  assert.equal(wireModel(saved, a, true).links.length, 2);
+  assert.throws(() => wireModel(d, { from: "SENSE", to: "ABSNT" }));
+  const stride = makeStride();
+  const knee = stride.links.find((l) => l.to === "M04P");
+  const unplugged = designSchema.parse(
+    JSON.parse(JSON.stringify(wireModel(stride, knee, true))),
+  );
+  assert.equal(
+    strideCircuit(unplugged).channels.filter((c) => c.open.length).length,
+    3,
+  );
+  assert.equal(
+    strideCircuit(wireModel(unplugged, knee)).channels.filter(
+      (c) => c.open.length,
+    ).length,
+    0,
+  );
+});

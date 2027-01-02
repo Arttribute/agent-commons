@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import EngineeringStudio from "./engineering-studio";
 import WindTunnel from "./wind-tunnel";
+import ModelWiring from "./model-wiring";
+import StrideField from "./stride-field";
 import FlightStudio from "./flight-studio";
 import Workshop from "./workshop";
 import ModelStudio, {
@@ -255,12 +257,14 @@ function Editor({
   const { past, design, future } = history;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"editor" | "studies" | "wind" | "flight">(
-    "editor",
-  );
+  const [signals, showSignals] = useState(false);
+  const [mode, setMode] = useState<
+    "editor" | "studies" | "wind" | "flight" | "pitch" | "wiring"
+  >("editor");
   const [studySeed, seed] =
     useState<import("../../../commons-api/src/media/engineering").Study>();
   const showEditor = () => {
+    showSignals(false);
     seed(undefined);
     setMode("editor");
   };
@@ -378,6 +382,19 @@ function Editor({
               Editor
             </button>
           )}
+          {mode === "wiring" &&
+            design.kind === "model" &&
+            design.rig === "stride-v1" && (
+              <button
+                data-commons-details=""
+                onClick={() => {
+                  showSignals(true);
+                  setMode("editor");
+                }}
+              >
+                Test in 3D
+              </button>
+            )}
           {design.kind === "model" && design.items.length > 0 && (
             <button
               data-commons-details=""
@@ -409,6 +426,7 @@ function Editor({
           </button>
           {mode === "editor" && design.kind === "model" && !design.rig && (
             <button
+              data-commons-details=""
               aria-label={playing ? "Pause motion" : "Preview motion"}
               title={playing ? "Pause motion" : "Preview motion"}
               aria-pressed={playing}
@@ -492,7 +510,13 @@ function Editor({
         </p>
       )}
       <div className="relative flex flex-col flex-1 min-h-0" inert={busy}>
-        {mode === "studies" ? (
+        {mode === "wiring" && design.kind === "model" ? (
+          <ModelWiring design={design} change={change} />
+        ) : mode === "pitch" &&
+          design.kind === "model" &&
+          design.rig === "stride-v1" ? (
+          <StrideField design={design} />
+        ) : mode === "studies" ? (
           <EngineeringStudio
             initial={studySeed}
             key={JSON.stringify(design.study)}
@@ -514,6 +538,20 @@ function Editor({
         ) : modelProject ? (
           <ModelStudio
             project={modelProject}
+            initialSignals={signals}
+            wiring={
+              modelProject.model?.items.length
+                ? () => {
+                    play(false);
+                    setMode("wiring");
+                  }
+                : undefined
+            }
+            pitch={
+              design.kind === "model" && design.rig === "stride-v1"
+                ? () => setMode("pitch")
+                : undefined
+            }
             stride={design.kind === "model" && design.rig === "stride-v1"}
             flight={
               design.kind === "model" && design.flight
@@ -528,6 +566,7 @@ function Editor({
             change={updateModel}
             values={empty}
             active={playing}
+            playMotion={play}
             paused={false}
             frozen={false}
             review={setModel}

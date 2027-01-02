@@ -54,7 +54,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     // The 3D inspector lists mapped parts. Expose those labels so a spoken
     // selection can use the exact part name, without reading other forms.
     const trace = sandbox ? [] : items.flatMap(({ el }) => {
-      if (el.tagName !== "SELECT" || !el.matches('.design-studio select:is([aria-label="Trace connections"],[aria-label="Joint"],[aria-label="Select shape"])')) return [];
+      if (el.tagName !== "SELECT" || !el.matches('.design-studio select:is([aria-label="Trace connections"],[aria-label="Joint"],[aria-label="Cable"],[aria-label="Select shape"])')) return [];
       const joint=el.getAttribute("aria-label")==="Joint", shape=el.getAttribute("aria-label")==="Select shape";
       return Array.from((el as HTMLSelectElement).options)
         .filter(o => !o.disabled && !o.hidden && !o.closest(privateField))
@@ -115,7 +115,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   const virtual = !sandbox && !!el.closest('.design-studio [data-commons-bench="virtual"]') && el.tagName === "BUTTON" &&
     /^(Run simulation|Stop simulation|Arm|Disarm|Target|Grip|Lift|Lower|Release|Kick|Wave)$/.test(name);
   const trace = !sandbox && el.tagName === "SELECT" && !!el.closest(".design-studio") &&
-    ["Trace connections","Select shape","Joint","Camera view","Print volume","Print colors"].includes(name);
+    ["Wiring focus","Cable","Test joint","Section axis","Trace connections","Select shape","Joint","Camera view","Print volume","Print colors"].includes(name);
   if ((guarded.test(name) && !virtual && !trace) || el.closest('form') && !el.matches('input[type=search]')) return manual();
   if (input.action === "click") {
     const link = el.closest("a");
@@ -139,7 +139,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     return {ok:true, message:name + " set to " + field.value};
   }
   if (!sandbox && input.action === "fill" && el.matches('.design-studio .design-trace input[type=range]') &&
-      (["Section depth","Shell opacity","Exploded distance","Joint angle"].includes(name)||el.hasAttribute("data-mechanism-control")) && /^-?\d{1,3}(\.\d{1,2})?$/.test(value)) {
+      (["Section depth","Shell opacity","Exploded distance","Joint angle","Test angle"].includes(name)||el.hasAttribute("data-mechanism-control")) && /^-?\d{1,3}(\.\d{1,2})?$/.test(value)) {
     const slider = el as HTMLInputElement;
     if (Number(value) < Number(slider.min) || Number(value) > Number(slider.max)) return fail("Outside the slider range.");
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el,value);

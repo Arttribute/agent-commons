@@ -36,7 +36,7 @@ function Measure({
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="flex min-w-0 items-center gap-1 rounded-md border border-stone-200 px-1.5 py-1 text-[11px] text-stone-500 focus-within:border-teal-600">
-      {label.slice(-1)}
+      {label === "Wall thickness" ? "Wall (mm)" : label.slice(-1)}
       <input
         className="min-w-0 flex-1 text-right text-xs text-stone-950 outline-none"
         aria-label={label}
@@ -176,6 +176,7 @@ export function Properties({
                   edit({
                     shape: e.target.value as Shape,
                     bevel: undefined,
+                    wallMm: undefined,
                     outline: undefined,
                   })
                 }
@@ -213,6 +214,60 @@ export function Properties({
                 onChange={(e) => edit({ color: e.target.value })}
               />
             </div>
+            {!part.detail &&
+              (part.shape === "tube" || part.shape === "dome") &&
+              part.size[0] === part.size[2] &&
+              (part.shape === "tube" || part.size[1] === part.size[0] / 2) &&
+              part.size[0] >= 0.04 && (
+                <div className="space-y-1.5 text-[11px]">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={part.wallMm !== undefined}
+                      onChange={(e) =>
+                        edit({
+                          wallMm: e.target.checked
+                            ? Math.max(
+                                0.01,
+                                Math.min(
+                                  1.8,
+                                  Math.round(part.size[0] * 15) / 100,
+                                ),
+                              )
+                            : undefined,
+                        })
+                      }
+                    />
+                    {part.shape === "dome"
+                      ? "Hollow dome"
+                      : "Fixed wall thickness"}
+                  </label>
+                  {part.wallMm !== undefined ? (
+                    <>
+                      <Measure
+                        label="Wall thickness"
+                        value={part.wallMm}
+                        min={0.01}
+                        max={Math.floor((part.size[0] / 2 - 0.001) * 100) / 100}
+                        change={(wallMm) => edit({ wallMm })}
+                      />
+                      <p>
+                        Inside diameter{" "}
+                        {+(part.size[0] - part.wallMm * 2).toFixed(3)} mm ·
+                        linked diameters
+                      </p>
+                    </>
+                  ) : (
+                    <p>
+                      {part.shape === "dome"
+                        ? "Solid hemisphere"
+                        : "Wall scales with diameter · " +
+                          +(part.size[0] * 0.15).toFixed(3) +
+                          " mm"}
+                    </p>
+                  )}
+                </div>
+              )}
             {!assemblies.includes(part.shape) && (
               <details className="text-[11px]">
                 <summary className="cursor-pointer font-medium">
@@ -611,7 +666,7 @@ export function Properties({
                     checked={!!motion.drive}
                     onChange={(e) => updateMotion({ drive: e.target.checked })}
                   />
-                  Show travel on the ground
+                  Drive on the ground in Real scale
                 </label>
               )}
               {(motion.effect === "spin" || motion.effect === "swing") && (

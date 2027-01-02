@@ -202,6 +202,20 @@
   margin: 12px 0;
   color: #ecf6fc;
 }
+.wind-cuts {
+  margin: 6px 0 12px;
+  font-size: 12px;
+}
+.wind-cuts input {
+  min-width: 70px;
+  accent-color: #15857b;
+  flex: 1;
+  max-width: 210px;
+}
+.wind-view canvas[aria-label^="Three"] {
+  touch-action: none;
+  cursor: grab;
+}
 .wind-view canvas {
   display: block;
   width: 100%;

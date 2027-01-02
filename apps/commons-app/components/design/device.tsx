@@ -325,6 +325,7 @@ export function Device({
       ) : design.model ? (
         <ModelStudio
           project={project}
+          sonarInput={input}
           values={values}
           change={updateModel}
           active={running && (!bench || (armed && output.length > 0))}
