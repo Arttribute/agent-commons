@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { DatabaseService } from '~/modules/database';
 
 const destinations = ['library', 'artifact', 'agents', 'agent', 'createAgent', 'tools', 'tasks',
-  'projects', 'project', 'knowledge', 'spaces', 'skills', 'apps', 'settings', 'usage', 'developers', 'chat'] as const;
+  'projects', 'project', 'knowledge', 'spaces', 'skills', 'apps', 'app', 'settings', 'usage', 'developers', 'chat'] as const;
 const operations = ['open', 'inspect', 'point', 'highlight', 'click', 'fill', 'select', 'scroll', 'back', 'close'] as const;
 const command = z.object({
   action: z.enum(operations), destination: z.enum(destinations).optional(),
@@ -30,7 +30,7 @@ export const screenTool = {
     parameters: { type: 'object', properties: {
       action: { type: 'string', enum: [...operations] },
       destination: { type: 'string', enum: [...destinations] },
-      id: { type: 'string', description: 'Verified Library fileId, project ID or agent ID for a detail page.' },
+      id: { type: 'string', description: 'Verified Library fileId, enabled custom app slug from listCommonsApps, project ID or agent ID for a detail page.' },
       target: { type: 'string', description: 'Exact control label or unique short visible passage. No selectors or URLs.' },
       value: { type: 'string', description: 'Non-sensitive text, visible option or scroll direction.' },
     }, required: ['action'], additionalProperties: false },
@@ -42,7 +42,7 @@ export function parseCommand(raw: unknown) {
   if (!result.success) throw new BadRequestException('Choose a supported screen action.');
   const action = result.data;
   if (action.action === 'open') {
-    if (!action.destination || (['artifact', 'agent', 'project'].includes(action.destination) && !action.id)
+    if (!action.destination || (['artifact', 'app', 'agent', 'project'].includes(action.destination) && !action.id)
         || (action.destination === 'artifact' && !z.string().uuid().safeParse(action.id).success))
       throw new BadRequestException('Choose a page and use its verified identifier.');
   } else if (['click', 'point', 'highlight', 'fill', 'select'].includes(action.action) && !action.target) {
@@ -66,10 +66,16 @@ export async function acceptReceipt(db: DatabaseService, agentId: string, owner:
 export async function workOnScreen(db: DatabaseService, raw: unknown, scope: {
   agentId: string; sessionId: string; owner: string;
   verifyArtifact: (id: string) => Promise<unknown>;
+  resolveApp?: (reference: string) => Promise<string>;
   send: (request: Record<string, unknown>) => void;
 }) {
   const action = parseCommand(raw);
   if (action.action === 'open' && action.destination === 'artifact') await scope.verifyArtifact(action.id!);
+  if (action.action === 'open' && action.destination === 'app') {
+    const slug = await scope.resolveApp?.(action.id!);
+    if (!slug || !/^[a-zA-Z0-9_-]{1,128}$/.test(slug)) throw new BadRequestException('Choose an enabled app.');
+    action.id = slug;
+  }
   const { agentId, sessionId, owner } = scope;
   const requestId = randomUUID();
   await db.execute(sql`DELETE FROM chat_screen_request WHERE expires_at < now()`);

@@ -1899,6 +1899,12 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                     let viewed: { itemId: string; revisionId: string; projectId: string } | undefined;
                     const screen = await workOnScreen(this.db, args, {
                       agentId, owner: initiator, sessionId: currentSessionId!,
+                      resolveApp: async (reference) => {
+                        const { plugin } = await this.uiPlugins.resolveActiveForAgent(agentId, reference);
+                        if (!plugin.manifest.surfaces.some(surface => surface.type === 'page'))
+                          throw new BadRequestException('This app has no page. Check its available chat widget.');
+                        return plugin.slug;
+                      },
                       verifyArtifact: async (itemId) => {
                         const bundle = await this.canvas?.openArtifact(itemId, canvasPrincipal);
                         const revision = bundle?.revisions.find((r) => r.itemId === itemId);
@@ -1924,7 +1930,7 @@ export class AgentService implements OnModuleInit, OnModuleDestroy {
                     }
                   } else if (interactive && ['listUserChats', 'readUserChat', 'listProjectChats', 'readProjectChat'].includes(fn) &&
                     !(await this.db.execute(sql`select 1 from agent_chat_source where owner_id=${initiator} and agent_id=${agentId} limit 1`)).length) {
-                    data = { historyAccess: { agentId, sessionId: currentSessionId }, message: 'No past chats are enabled. The choice is now shown in chat. Do not repeat the request until the owner opts in.' };
+                    data = { historyAccess: { agentId, sessionId: currentSessionId }, message: 'Past chats are off. Choose agents under “Choose past chats” to give access.' };
                   } else if (interactive && def === chatControl) {
                     data = await showInChat(args, {
                       db: this.db, canvas: this.canvas, owner: initiator, agentId, sessionId: currentSessionId!,
