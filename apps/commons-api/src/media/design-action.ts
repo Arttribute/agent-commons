@@ -4,7 +4,14 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { studies, evaluate } from './engineering';
-import { electronicModel, makeServoBench } from './electronic-parts';
+import {
+  electronicModel,
+  makeServoBench,
+  piCamera,
+  busBench,
+  radioBench,
+} from './electronic-parts';
+import { rcChassis } from './rc-chassis';
 import { makeVento } from './vento';
 import { makeKestrel, makeSwift } from './kestrel';
 import { makeStride } from './stride';
@@ -21,6 +28,36 @@ import {
   exportFormats,
   type Design,
 } from './design-format';
+
+const templateKeys = [
+  'striker',
+  'stride',
+  'kestrel',
+  'swift',
+  'vento',
+  'servo-bench',
+  'pi-camera',
+  'serial-servo',
+  'rc-bench',
+  'ember',
+] as const;
+// Keep the tool enum, validator and actual builders in sync. parseDesign
+// normalizes and copies the data, including the shared catalog kit layouts.
+const builders: Record<
+  (typeof templateKeys)[number],
+  (name?: string) => Design
+> = {
+  striker: makeStriker,
+  stride: makeStride,
+  vento: makeVento,
+  swift: (name) => electronicModel(makeSwift(name)),
+  kestrel: (name) => electronicModel(makeKestrel(name)),
+  'servo-bench': makeServoBench,
+  'pi-camera': (name = piCamera.name) => ({ ...piCamera, name }),
+  'serial-servo': (name = busBench.name) => ({ ...busBench, name }),
+  'rc-bench': (name = radioBench.name) => ({ ...radioBench, name }),
+  ember: (name) => rcChassis(radioBench, name),
+};
 
 export const designTool = {
   type: 'function' as const,
@@ -74,16 +111,9 @@ export const designTool = {
         },
         template: {
           type: 'string',
-          enum: [
-            'striker',
-            'stride',
-            'kestrel',
-            'swift',
-            'vento',
-            'servo-bench',
-          ],
+          enum: [...templateKeys],
           description:
-            'For create ONLY with a name and no design argument. servo-bench is an editable XIAO ESP32S3 Sense camera controller and PCA9685 board with logic, independent DC supply and four FS90 servos. Use Circuit to inspect or save modules. vento is an original open-wheel racing car for wind tunnel studies, swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
+            'For create ONLY with a name and no design argument. ember is a wired RC car with steering and ground motion. For reusable wired kits use rc-bench (receiver, motor and steering), pi-camera (Pi 5, Camera Module 3 and BNO055), serial-servo (Pi 5, USB bus adapter and ST3215) or servo-bench. servo-bench is an editable XIAO ESP32S3 Sense camera controller and PCA9685 board with logic, independent DC supply and four FS90 servos. Use Circuit to inspect or save modules. vento is an original open-wheel racing car for wind tunnel studies, swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
         },
         name: {
           type: 'string',
@@ -170,9 +200,7 @@ const argsSchema = z
     wire: z.number().int().min(0).max(63).optional(),
     summary: z.string().trim().max(500).optional(),
     format: z.string().toLowerCase().max(8).optional(),
-    template: z
-      .enum(['striker', 'stride', 'kestrel', 'swift', 'vento', 'servo-bench'])
-      .optional(),
+    template: z.enum(templateKeys).optional(),
     name: z.string().trim().min(1).max(50).optional(),
     study: z.unknown().optional(),
     design: z.unknown().optional(),
@@ -407,21 +435,7 @@ export async function designAction(
           ? previous
           : previous && changes !== undefined
             ? patchDesign(previous, changes)
-            : parseDesign(
-                template === 'servo-bench'
-                  ? makeServoBench(name)
-                  : template === 'vento'
-                    ? makeVento(name)
-                    : template === 'swift'
-                      ? electronicModel(makeSwift(name))
-                      : template === 'kestrel'
-                        ? electronicModel(makeKestrel(name))
-                        : template === 'stride'
-                          ? makeStride(name)
-                          : template
-                            ? makeStriker(name)
-                            : custom,
-              )
+            : parseDesign(template ? builders[template](name) : custom)
         : previous!;
   const current = study ? parseDesign({ ...result, study }) : result;
   if (previous && previous.kind !== current.kind)

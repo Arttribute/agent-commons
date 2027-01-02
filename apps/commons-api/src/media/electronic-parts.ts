@@ -287,3 +287,150 @@ export function electronicModel(d: ModelDesign): ModelDesign {
     }),
   };
 }
+
+function benchPart(
+  name: string,
+  device: Device,
+  size: Vec,
+  detail: Part['detail'],
+  terminals: Port[],
+  color: string,
+): Part {
+  const p = modulePart(name, device, size, terminals, detail, color);
+  p.position[1] = size[1] / 2;
+  for (const c of p.contacts ?? []) c.offset[1] = size[1] * 0.38;
+  return p;
+}
+
+// Board envelopes allow space for headers. These are signal endpoints for
+// virtual continuity and do not define drill centres or connector orientation.
+const pi = benchPart(
+  'Raspberry Pi 5',
+  { kind: 'controller', part: 'Raspberry Pi 5', volts: 5 },
+  [85, 56, 19],
+  'processor',
+  [
+    ['CIN', 'dcIn', 'USB-C 5 V / return'],
+    ['CSI', 'dataIn', 'CSI · CAM0'],
+    ['3V3', 'logic', '3V3 · pin 1'],
+    ['GND', 'minus', 'GND · pin 6'],
+    ['SDA', 'sda', 'SDA · pin 3'],
+    ['SCL', 'scl', 'SCL · pin 5'],
+    ['USB', 'dataIn', 'USB · host'],
+  ],
+  '#0b7150',
+);
+const camera = benchPart(
+  'Camera Module 3',
+  { kind: 'camera', part: 'Camera Module 3' },
+  [25, 24, 11.5],
+  'optic',
+  [['CAM', 'data', 'CSI · camera ribbon']],
+  '#047a56',
+);
+const imu = benchPart(
+  'BNO055 orientation sensor',
+  { kind: 'sensor', part: 'Adafruit 2472' },
+  [27, 20, 4],
+  'pcb',
+  [
+    ['VIN', 'logicIn', 'VIN'],
+    ['G', 'ground', 'GND'],
+    ['DA', 'sda', 'SDA'],
+    ['CL', 'scl', 'SCL'],
+  ],
+  '#6544a1',
+);
+const adapter = benchPart(
+  'USB bus servo adapter',
+  { kind: 'hub', part: 'Bus Servo Adapter (A)', volts: 12 },
+  [42, 33, 12],
+  'pcb',
+  [
+    ['HOST', 'data', 'USB · device'],
+    ['PWR', 'dcIn', 'DC + / return'],
+    ['TTL', 'bus', 'TTL · bus'],
+  ],
+  '#183d78',
+);
+const busServo = benchPart(
+  'ST3215 serial servo',
+  { kind: 'servo', part: 'ST3215 12V', volts: 12, drive: 1 },
+  [45.22, 35, 24.72],
+  'busZ',
+  [['BUS', 'bus', 'TTL · bus', 1]],
+  '#1d3241',
+);
+const usb = benchPart(
+  'USB-C supply · 5 V 5 A',
+  { kind: 'supply', volts: 5, amps: 5 },
+  [65, 45, 30],
+  'battery',
+  [['USB5', 'dcOut', '5 V USB-C / return']],
+  '#213849',
+);
+const dc = benchPart(
+  'Bench supply · 12 V',
+  { kind: 'supply', volts: 12 },
+  [78, 46, 29],
+  'battery',
+  [['DC12', 'dcOut', 'DC + / return']],
+  '#243247',
+);
+function kit(
+  name: string,
+  items: Part[],
+  links: ModelDesign['links'],
+): ModelDesign {
+  const nodes = items.map((p, i) => ({
+    ...p,
+    position: [
+      ((i % 3) - 1) * 106,
+      Math.floor(i / 3) * 80 + 35,
+      0,
+    ] as Part['position'],
+  }));
+  return { kind: 'model', version: 1, name, items: nodes, links };
+}
+export const benchParts = {
+  pi,
+  camera,
+  imu,
+  usb,
+  adapter,
+  servo: busServo,
+  dc,
+};
+export const piCamera = kit(
+  'Pi camera and orientation',
+  [pi, camera, imu, usb],
+  [
+    { from: 'USB5', to: 'CIN', color: 'red' },
+    { from: 'CSI', to: 'CAM', color: 'blue' },
+    { from: '3V3', to: 'VIN', color: 'red' },
+    { from: 'GND', to: 'G', color: 'black' },
+    { from: 'SDA', to: 'DA', color: 'green' },
+    { from: 'SCL', to: 'CL', color: 'yellow' },
+  ],
+);
+export const busBench = kit(
+  'Pi and serial servo',
+  [pi, adapter, busServo, usb, dc],
+  [
+    { from: 'USB5', to: 'CIN', color: 'red' },
+    { from: 'USB', to: 'HOST', color: 'blue' },
+    { from: 'DC12', to: 'PWR', color: 'red' },
+    { from: 'TTL', to: 'BUS', color: 'orange' },
+  ],
+);
+const radio = radioParts();
+export const radioBench = kit(
+  'RC motor and steering',
+  [radio[0], radio[1], radio[2], radio[5], radio[6]],
+  [
+    { from: 'PWR', to: 'VIN', color: 'red' },
+    { from: 'CTRL', to: 'RX1', color: 'orange' },
+    { from: 'OUT', to: 'DRV', color: 'blue' },
+    { from: 'AR1', to: 'AIL1', color: 'green' },
+  ],
+);

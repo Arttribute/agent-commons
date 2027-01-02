@@ -33,7 +33,7 @@ export function makeVento(name = 'Vento'): ModelDesign {
   const hull = part(
     'Undertray',
     [0, 10, -22],
-    [154, 5, 302],
+    [154, 5, 264],
     carbon,
     undefined,
     {
@@ -107,7 +107,7 @@ export function makeVento(name = 'Vento'): ModelDesign {
       rotation: [0, s * 10, 0],
     });
     part(k + ' halo brace', [s * 18, 44, 4], [4, 26, 6], carbon, hull);
-    part(k + ' front endplate', [s * 97, 10, 257], [4, 21, 49], aqua, hull);
+    part(k + ' front endplate', [s * 97, 10, 261], [4, 21, 41], aqua, hull);
     part(k + ' rear endplate', [s * 60, 70, -203], [4, 38, 57], aqua, hull);
     part(k + ' wing support', [s * 10, 50, -204], [4, 46, 18], carbon, hull);
     for (const rear of [true, false]) {
@@ -131,9 +131,25 @@ export function makeVento(name = 'Vento'): ModelDesign {
         hull,
         { hinge: rear ? undefined : yaw, layer: 'equipment' },
       );
+      // The upright pivots with the wheel. End the spindle at the inner
+      // face of the hub and clear the wishbones through the full lock.
+      const offset = rear ? 32 : 28;
+      const span = offset - (rear ? 20 : 16.5);
+      part(
+        id + ' spindle',
+        [(s * span) / 2, 0, 0],
+        [6, span, 6],
+        steel,
+        knuckle,
+        {
+          shape: 'cylinder',
+          rotation: [0, 0, 90],
+          layer: 'equipment',
+        },
+      );
       const tyre = part(
         id + ' slick',
-        [s * 13, 0, 0],
+        [s * offset, 0, 0],
         [72, rear ? 38 : 31, 72],
         '#1a1b21',
         knuckle,
