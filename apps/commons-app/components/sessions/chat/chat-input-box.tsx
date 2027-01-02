@@ -1,6 +1,6 @@
 "use client";
 
-import { ChatSourcesMenu, CompactSourceChoices } from "./chat-sources";
+import { ChatSourcesDialog } from "./chat-sources";
 import { PrivateInput } from "@/components/ui/private-input";
 import type { VoiceContext } from "@/lib/chat-controls";
 import { receiveBrowserFrame } from "@/stores/browser-check-store";
@@ -21,6 +21,7 @@ import {
   FolderOpen,
   Globe2,
   HardDriveUpload,
+  History as ChatHistory,
   LibraryBig,
   Loader2,
   Mic,
@@ -242,7 +243,7 @@ export default function ChatInputBox({
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [sourcePage, setSourcePage] = useState<string>();
+  const [sourceAgent, setSourceAgent] = useState<string>();
   const [knowledgeSpaces, setKnowledgeSpaces] = useState<
     KnowledgeSpaceOption[]
   >([]);
@@ -1206,7 +1207,7 @@ export default function ChatInputBox({
 
   const canChooseSources = !local && screen && agentId;
   const attachMenu = (
-    <DropdownMenu onOpenChange={open => { if (!open) setSourcePage(undefined); }}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -1227,9 +1228,6 @@ export default function ChatInputBox({
         collisionPadding={8}
         className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto"
       >
-        {canChooseSources && sourcePage === agentId ? (
-          <CompactSourceChoices agentId={canChooseSources} back={() => setSourcePage(undefined)} />
-        ) : <>
         <DropdownMenuItem onSelect={openFilePicker}>
           <HardDriveUpload className="mr-2 h-4 w-4" />
           Upload from device
@@ -1301,7 +1299,11 @@ export default function ChatInputBox({
             )}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        {canChooseSources && <ChatSourcesMenu key={agentId} agentId={canChooseSources} enter={() => setSourcePage(agentId)} />}
+        {canChooseSources && (
+          <DropdownMenuItem onSelect={() => setSourceAgent(canChooseSources)}>
+            <ChatHistory className="mr-2 size-4" />Past chat access
+          </DropdownMenuItem>
+        )}
         {local && <DropdownMenuCheckboxItem checked={webSearchEnabled} onCheckedChange={(checked) => { void setChatWebSearch(checked === true); }}>
           <Globe2 className="mr-2 h-4 w-4" />
           <span>Web search</span>
@@ -1369,7 +1371,6 @@ export default function ChatInputBox({
             {desktopWorkspace ? "Change folder" : "Work in a folder"}
           </DropdownMenuItem>
         )}
-        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1416,6 +1417,9 @@ export default function ChatInputBox({
           event.target.value = "";
         }}
       />
+      {canChooseSources && sourceAgent === agentId && (
+        <ChatSourcesDialog key={sourceAgent} agentId={canChooseSources} onClose={() => setSourceAgent(undefined)} />
+      )}
       <LibraryPickerDialog
         open={libraryOpen}
         onOpenChange={setLibraryOpen}

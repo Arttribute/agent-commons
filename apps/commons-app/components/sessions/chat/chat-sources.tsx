@@ -1,19 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, History, Loader2, X } from "lucide-react";
-import {
-  DropdownMenuCheckboxItem,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Check, ChevronDown, History, Loader2, Search, X } from "lucide-react";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { ArtifactIcon } from "@/components/artifacts/artifact-icon";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 
-type Source = { id: string; name: string; enabled: boolean };
+type Source = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  avatar?: string | null;
+  artifacts?: { name: string; kind: string; mimeType: string }[];
+};
 
 function useChatSources(agentId: string, open: boolean) {
   const [items, setItems] = useState<Source[]>();
@@ -71,69 +74,92 @@ function useChatSources(agentId: string, open: boolean) {
   return { items, setItems, error, saving, save, description };
 }
 
-// Radix mounts these choices only while the submenu is open. Like Knowledge,
-// each check takes effect immediately and leaves the menu open for the next.
-function SourceChoices({ agentId }: { agentId: string }) {
-  const { items, error, saving, save, description } = useChatSources(agentId, true);
-  return <>
-    <DropdownMenuLabel>
-      <span className="flex items-center justify-between gap-2">Past chat access
-        {saving && <Loader2 aria-label="Saving" className="size-3.5 animate-spin" />}
-      </span>
-      <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">
-        {error || description || "Loading your agents…"}
-      </span>
-    </DropdownMenuLabel>
-    {items && <>
-      <DropdownMenuSeparator />
-      <div className="max-h-[min(16rem,36dvh)] overflow-y-auto overscroll-contain">
-        {items.map(row => <DropdownMenuCheckboxItem key={row.id} checked={row.enabled}
-          aria-disabled={saving} onSelect={event => event.preventDefault()}
-          onCheckedChange={checked => void save(items.map(a => a.id === row.id ? { ...a, enabled: checked === true } : a))}>
-          <span className="min-w-0 truncate">{row.name}</span>
-          {row.id === agentId && <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">This agent</span>}
-        </DropdownMenuCheckboxItem>)}
-      </div>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem className="pl-8 text-xs text-muted-foreground" disabled={saving || !items.some(row => row.enabled)}
-        onSelect={event => {
-          event.preventDefault();
-          void save(items.map(row => ({ ...row, enabled: false })));
-        }}>Turn off past chat access</DropdownMenuItem>
-    </>}
-  </>;
-}
+export function ChatSourcesDialog({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const { items, setItems, error, saving, save, description } = useChatSources(agentId, true);
+  const filter = query.trim().toLowerCase();
+  const visible = items?.filter(item =>
+    item.name.toLowerCase().includes(filter) ||
+    item.artifacts?.some(file => file.name.toLowerCase().includes(filter)));
+  const count = items?.filter(item => item.enabled).length ?? 0;
 
-export function CompactSourceChoices({ agentId, back }: { agentId: string; back: () => void }) {
-  return <>
-    <DropdownMenuItem onSelect={event => { event.preventDefault(); back(); }}>
-      <ChevronLeft className="size-4" />Back
-    </DropdownMenuItem>
-    <DropdownMenuSeparator />
-    <SourceChoices agentId={agentId} />
-  </>;
-}
-
-export function ChatSourcesMenu({ agentId, enter }: { agentId: string; enter: () => void }) {
-  // The menu may be centered or docked to either edge. A nested flyout
-  // needs a full menu width on at least one side.
-  const [compact, setCompact] = useState(true);
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 56rem)");
-    const resize = () => setCompact(!media.matches);
-    resize();
-    media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
-  }, []);
-  if (compact) return <DropdownMenuItem onSelect={event => { event.preventDefault(); enter(); }}>
-    <History className="mr-2 size-4" />Past chat access<ChevronRight className="ml-auto size-4" />
-  </DropdownMenuItem>;
-  return <DropdownMenuSub>
-    <DropdownMenuSubTrigger><History className="mr-2 size-4" />Past chat access</DropdownMenuSubTrigger>
-    <DropdownMenuSubContent collisionPadding={8} className="w-72 max-w-[calc(100vw-1rem)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
-      <SourceChoices agentId={agentId} />
-    </DropdownMenuSubContent>
-  </DropdownMenuSub>;
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+      <DialogContent
+        onOpenAutoFocus={event => {
+          // Keep the list visible above the keyboard until the user asks to search.
+          if (window.matchMedia("(pointer: coarse)").matches) event.preventDefault();
+        }}
+        className="flex max-h-[85dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-xl"
+      >
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12 text-left">
+          <DialogTitle>Past chat access</DialogTitle>
+          <DialogDescription>{description || "Choose whose earlier chats this agent can read."}</DialogDescription>
+        </DialogHeader>
+        <div className="border-b border-border p-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} type="search" onChange={event => setQuery(event.target.value)}
+              placeholder="Search agents or artifacts" aria-label="Search agents or recent artifacts" className="pl-9" />
+          </div>
+        </div>
+        <div className="min-h-0 max-h-[min(26rem,52dvh)] overflow-y-auto overscroll-contain p-2">
+          {error ? <p role="alert" className="p-6 text-center text-sm text-destructive">{error}</p>
+            : !visible ? <p role="status" className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />Loading agents…
+            </p>
+            : !visible.length ? <p role="status" className="p-8 text-center text-sm text-muted-foreground">No matching agents or artifacts.</p>
+            : <ul className="space-y-1">
+              {visible.map(item => (
+                <li key={item.id}>
+                  <button type="button" disabled={saving} aria-pressed={item.enabled}
+                    onClick={() => setItems(items?.map(a => a.id === item.id ? { ...a, enabled: !a.enabled } : a))}
+                    className={cn("flex w-full items-start gap-3 rounded-lg border px-3 py-3 text-left transition-colors focus-visible:outline-ring",
+                      item.enabled ? "border-indigo-500/35 bg-indigo-500/[.07]" : "border-transparent hover:bg-muted/70")}>
+                    <span aria-hidden="true" className="shrink-0">
+                      <AgentAvatar agentId={item.id} name={item.name} src={item.avatar} size={38} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="min-w-0 truncate text-sm font-medium text-foreground" title={item.name}>{item.name}</span>
+                        {item.id === agentId && <span className="shrink-0 text-xs text-muted-foreground">This agent</span>}
+                      </span>
+                      {item.artifacts?.length ? (
+                        <span className="mt-1.5 block space-y-1">
+                          <span className="sr-only">Recent artifacts</span>
+                          {item.artifacts.map((file, index) =>
+                            <span key={index} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <ArtifactIcon artifact={file} className="size-3.5 shrink-0" />
+                              <span className="truncate" title={file.name}>{file.name}</span>
+                            </span>)}
+                        </span>
+                      ) : <span className="block text-xs text-muted-foreground">No recent artifacts</span>}
+                    </span>
+                    <span aria-hidden="true" className={cn("flex size-5 shrink-0 items-center justify-center self-center rounded border",
+                      item.enabled ? "border-indigo-600 bg-indigo-600 text-white" : "border-border bg-background")}>
+                      {item.enabled && <Check className="size-3.5" />}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>}
+        </div>
+        <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 sm:justify-between sm:space-x-0">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span aria-live="polite" className={count ? "sr-only sm:not-sr-only" : undefined}>{count ? `${count} selected` : "Access off"}</span>
+            {count > 0 && <button type="button" disabled={saving} onClick={() => setItems(items?.map(a => ({ ...a, enabled: false })))}
+              className="underline underline-offset-2 hover:text-foreground">Clear all</button>}
+          </div>
+          <div className="ml-auto flex gap-2">
+            <Button type="button" className="px-2.5 text-xs sm:px-4 sm:text-sm" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+            <Button type="button" className="px-2.5 text-xs sm:px-4 sm:text-sm" disabled={saving || !items} onClick={async () => {
+              if (items && await save(items)) onClose();
+            }}>{saving ? "Saving…" : "Save choices"}</Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 // Only a permission request issued by the current agent gets an inline card.
