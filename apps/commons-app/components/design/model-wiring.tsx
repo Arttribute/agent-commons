@@ -7,6 +7,7 @@ import {
   roleNames,
   attachmentError,
   mates,
+  protocol,
 } from "@/lib/electronics";
 import {
   Focus,
@@ -157,7 +158,10 @@ export default function ModelWiring({ design, change, local }: Props) {
   const wired = subset.map((w) => {
     const from = live.ports.get(w.from)?.role,
       to = live.ports.get(w.to)?.role;
-    return to && mates[to] && to !== from
+    // Camera and USB peripherals receive their connection from a host.
+    const peripheral =
+      protocol(live.ports.get(w.from)) && (from === "data" || to === "data");
+    return (peripheral ? from === "data" : to && mates[to] && to !== from)
       ? { ...w, from: w.to, to: w.from }
       : w;
   });

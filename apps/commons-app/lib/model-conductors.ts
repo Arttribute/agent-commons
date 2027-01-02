@@ -1,5 +1,5 @@
 import type { Lead } from "./model-wiring.ts";
-import type { Socket, Role } from "./electronics.ts";
+import { protocol, type Socket, type Role } from "./electronics.ts";
 import type { strideCircuit } from "./stride-circuit.ts";
 
 type Pin = { name: string; source: string; target: string };
@@ -33,8 +33,12 @@ export function conductorList(
       return [];
     });
   }
-  const f = a?.role && rows[a.role],
-    t = b?.role && rows[b.role];
+  const names = (p?: Socket) =>
+    p?.role === "bus" && protocol(p) === "TTL"
+      ? ["TTL data", "V+", "GND"]
+      : p?.role && rows[p.role];
+  const f = names(a),
+    t = names(b);
   if (f && t && f.length === t.length)
     return f.map((name, i) => ({
       name,

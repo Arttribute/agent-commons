@@ -97,6 +97,10 @@ export function sockets(d: ModelDesign) {
     ),
   );
 }
+// Qualified connector labels travel with saved and copied modules.
+export function protocol(port?: Plug) {
+  return port?.pin?.match(/^(USB|CSI|TTL) · /)?.[1];
+}
 export function attachmentError(
   ports: Map<string, Socket>,
   a: string,
@@ -106,7 +110,11 @@ export function attachmentError(
   const l = ports.get(a),
     r = ports.get(b);
   if (!l || !r) return "Choose existing terminals.";
-  if (!compatible(l.role, r.role))
+  if (
+    !compatible(l.role, r.role) ||
+    (protocol(l) !== protocol(r) &&
+      (l.role === "data" || r.role === "data" || l.role === "bus"))
+  )
     return "Different connector types. Choose a highlighted match.";
   if (!l.role) return;
   if (l.index === r.index) return "Choose another component.";
@@ -126,6 +134,7 @@ export function traceElectronics(d: ModelDesign) {
   const ports = sockets(d),
     links = new Map<string, Socket>();
   const faults: string[] = [];
+  const buses = new Map<number, Set<number>>();
   const used: NonNullable<ModelDesign["links"]> = [];
   for (const w of d.links ?? []) {
     const reason = attachmentError(ports, w.from, w.to, used);
@@ -141,6 +150,15 @@ export function traceElectronics(d: ModelDesign) {
       faults.push(w.from + " ↔ " + w.to + " · open conductor");
       continue;
     }
+    if (a.role === "bus" && protocol(a) === "TTL") {
+      for (const [x, y] of [
+        [a.index, b.index],
+        [b.index, a.index],
+      ]) {
+        if (!buses.has(x)) buses.set(x, new Set());
+        buses.get(x)!.add(y);
+      }
+    }
     links.set(a.id, b);
     links.set(b.id, a);
     used.push(w);
@@ -153,6 +171,40 @@ export function traceElectronics(d: ModelDesign) {
   );
   const find = (i: number, role: Role) =>
     d.items[i].contacts?.find((c) => c.role === role);
+  // Resolve each connected bus once. A passive chain cannot power itself,
+  // and a duplicate address must not command two motors at once.
+  const owner = new Map<number, number>();
+  const visited = new Set<number>();
+  for (const first of buses.keys()) {
+    if (visited.has(first)) continue;
+    const nodes = new Set([first]);
+    for (const i of nodes) {
+      visited.add(i);
+      buses.get(i)?.forEach((n) => nodes.add(n));
+    }
+    const hosts = [...nodes].filter((n) => d.items[n].device?.kind === "hub");
+    if (hosts.length !== 1) {
+      faults.push(
+        hosts.length
+          ? "Multiple adapters on one servo bus"
+          : "Servo bus needs an adapter",
+      );
+      continue;
+    }
+    const addresses = new Map<number, number>();
+    for (const i of nodes) {
+      if (d.items[i].device?.kind !== "servo") continue;
+      const id = find(i, "bus")?.channel;
+      if (!id) continue;
+      if (addresses.has(id)) {
+        owner.delete(addresses.get(id)!);
+        faults.push("Duplicate servo ID " + id);
+      } else {
+        addresses.set(id, i);
+        owner.set(i, hosts[0]);
+      }
+    }
+  }
   const other = (i: number, role: Role) => links.get(find(i, role)?.id ?? "");
   const peer = (i: number, role: Role) => other(i, role)?.index ?? -1;
   const matched = (i: number, roles: Role[]) => {
@@ -185,6 +237,16 @@ export function traceElectronics(d: ModelDesign) {
         case "flight":
           power = live = supply(i);
           break;
+        case "hub": {
+          const n = peer(i, "data");
+          power = supply(i);
+          live =
+            power &&
+            protocol(find(i, "data")) === "USB" &&
+            active.has(n) &&
+            d.items[n].device?.kind === "controller";
+          break;
+        }
         case "receiver":
           power = live = powered.has(peer(i, "throttle"));
           break;
@@ -207,6 +269,16 @@ export function traceElectronics(d: ModelDesign) {
         }
         case "motor":
         case "servo": {
+          if (kind === "servo" && protocol(find(i, "bus")) === "TTL") {
+            const n = owner.get(i) ?? -1;
+            const expected = d.items[i].device?.volts;
+            power =
+              powered.has(n) &&
+              (!expected || expected === d.items[n]?.device?.volts);
+            channel = find(i, "bus")?.channel;
+            live = power && active.has(n) && !!channel;
+            break;
+          }
           const input = kind === "motor" ? "motor" : "servo",
             n = peer(i, input);
           power = powered.has(n);
@@ -217,8 +289,23 @@ export function traceElectronics(d: ModelDesign) {
         }
         case "camera":
         case "sensor": {
-          power = supply(i);
-          live = power && active.has(peer(i, "data"));
+          if (find(i, "sda")) {
+            const n = matched(i, ["logicIn", "ground"]);
+            power = powered.has(n);
+            live =
+              power &&
+              active.has(n) &&
+              peer(i, "sda") === n &&
+              peer(i, "scl") === n &&
+              d.items[n]?.device?.kind === "controller";
+          } else if (protocol(find(i, "data")) === "CSI") {
+            const n = peer(i, "data");
+            power = live =
+              active.has(n) && d.items[n]?.device?.kind === "controller";
+          } else {
+            power = supply(i);
+            live = power && active.has(peer(i, "data"));
+          }
           break;
         }
       }
@@ -249,7 +336,10 @@ export function traceElectronics(d: ModelDesign) {
       return channels.has(i) ? channelName(channels.get(i)!) : "Linked";
     const target = d.items[i];
     if (!target?.device) return "Unassigned";
-    if (["hub", "switch"].includes(target.device.kind))
+    if (
+      ["hub", "switch"].includes(target.device.kind) &&
+      !protocol(find(i, "data"))
+    )
       return "Continuity only";
     const missing = target.contacts
       ?.filter(

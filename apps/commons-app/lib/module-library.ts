@@ -13,6 +13,46 @@ import {
 
 const sources = new Map([
   [
+    "Raspberry Pi 5",
+    [
+      "Raspberry Pi",
+      "https://www.raspberrypi.com/products/raspberry-pi-5/",
+      "Check the mounting drawing and allow space for cooling and USB connectors.",
+    ],
+  ],
+  [
+    "Camera Module 3",
+    [
+      "Raspberry Pi",
+      "https://www.raspberrypi.com/products/camera-module-3/",
+      "Pi 5 needs a standard-to-mini camera cable. Check lens clearance and ribbon routing.",
+    ],
+  ],
+  [
+    "Adafruit 2472",
+    [
+      "Adafruit · 2472",
+      "https://www.adafruit.com/product/2472",
+      "BNO055 breakout. Verify header orientation, I²C address and host compatibility.",
+    ],
+  ],
+  [
+    "Bus Servo Adapter (A)",
+    [
+      "Waveshare",
+      "https://docs.waveshare.com/Bus_Servo_Adapter_A",
+      "USB control and separate servo supply. Check the board connectors and power budget.",
+    ],
+  ],
+  [
+    "ST3215 12V",
+    [
+      "Waveshare",
+      "https://www.waveshare.com/wiki/ST3215_Servo",
+      "Check the exact voltage variant, shaft, mounting drawing and bus ID.",
+    ],
+  ],
+  [
     "FS90",
     [
       "Pololu · 2818",
@@ -246,11 +286,22 @@ export function insertModule(
     );
     if (!place) throw Error("Make room around this model first.");
   }
-  let serial = 1;
+  const reserved = new Set(
+    source.items.flatMap((p) => p.contacts?.map((c) => c.id) ?? []),
+  );
   const items = source.items.map((p): Part => {
     const contacts = p.contacts?.map((c) => {
       let id = c.id;
-      while (ids.has(id)) id = "P" + (serial++).toString(36).toUpperCase();
+      // Keep the function recognizable on a second copy (e.g. CSI2).
+      // Reserve all original terminals so later leads don't change identity.
+      if (ids.has(id)) {
+        const prefix = c.id.replace(/[^A-Z0-9]/g, "") || "P";
+        let serial = 2;
+        do {
+          const suffix = (serial++).toString(36).toUpperCase();
+          id = prefix.slice(0, 5 - suffix.length) + suffix;
+        } while (ids.has(id) || reserved.has(id));
+      }
       ids.add(id);
       newIds.set(c.id, id);
       return { ...c, id, pin: c.pin ?? (id !== c.id ? c.id : undefined) };

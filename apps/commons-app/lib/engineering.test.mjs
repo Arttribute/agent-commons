@@ -573,3 +573,70 @@ test("a broken return preserves other pins and trips downstream joints only", ()
   for (let i = 0; i < 100; i++) advance(body, s);
   assert.equal(s.thrust, 0);
 });
+
+import { catalog } from "./electronic-catalog.ts";
+const moduleByName = (name) =>
+  structuredClone(catalog.find((x) => x.model.name === name).model);
+test("each catalog entry inserts independently, all four wired kits work as copies", () => {
+  const kits = catalog.filter((x) => x.group === "Kits");
+  assert.equal(kits.length, 4);
+  for (const { model } of catalog) {
+    const parsed = designSchema.parse(JSON.parse(JSON.stringify(model)));
+    const copy = designSchema.parse(insertModule(parsed, parsed));
+    const t = traceElectronics(copy);
+    assert.equal(copy.items.length, 2 * parsed.items.length);
+    assert.equal(t.ports.size, 2 * traceElectronics(parsed).ports.size);
+    assert.ok(parsed.items.every((p) => p.contacts?.length));
+    if (parsed.items.length > 1)
+      assert.equal(t.active.size, copy.items.length, model.name);
+  }
+});
+test("CSI and USB are distinct, lost clock disables only IMU, loss of host stops both peripherals", () => {
+  const m = moduleByName("Pi camera and orientation");
+  const missing = wireModel(
+    m,
+    m.links.find((w) => w.from === "SCL"),
+    true,
+  );
+  const network = traceElectronics(missing);
+  assert.equal(
+    traceElectronics(insertModule(m, m)).ports.get("CSI2")?.pin,
+    "CSI · CAM0",
+  );
+  assert.deepEqual(
+    network.offline.map((x) => x.i),
+    [2],
+  );
+  assert.equal(network.powered.has(2), true);
+  assert.throws(
+    () => wireModel(wireModel(m, m.links[1], true), { from: "USB", to: "CAM" }),
+    /connector/,
+  );
+  assert.equal(traceElectronics(wireModel(m, m.links[0], true)).active.size, 1);
+});
+test("serial bus requires a single live host and distinct addresses, validates all three conductors", () => {
+  const m = moduleByName("Pi and serial servo");
+  for (const w of m.links)
+    assert.equal(
+      traceElectronics(wireModel(m, w, true)).active.has(2),
+      false,
+      w.from,
+    );
+  const lead = m.links[3];
+  assert.equal(conductorList(lead, traceElectronics(m).ports).length, 3);
+  for (let i = 1; i <= 3; i++) {
+    const broken = {
+      ...m,
+      links: [...m.links.slice(0, 3), pinChanged(lead, i, false)],
+    };
+    assert.deepEqual([...traceElectronics(broken).disabled], [1]);
+  }
+  const more = insertModule(m, moduleByName("ST3215 serial servo"));
+  const tail = more.items.at(-1).contacts[0];
+  const chain = wireModel(more, { from: "BUS", to: tail.id, color: "red" });
+  assert.equal(traceElectronics(chain).active.size, 4);
+  assert.match(traceElectronics(chain).faults[0], /Duplicate/);
+  tail.channel = 2;
+  assert.equal(traceElectronics(chain).active.size, 6);
+  assert.equal(traceElectronics(wireModel(chain, lead, true)).active.size, 4);
+});

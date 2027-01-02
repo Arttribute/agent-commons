@@ -34,6 +34,8 @@ export function hardwareType(part: Part) {
   if (part.detail === "optic") return "camera";
   if (part.detail?.startsWith("bus")) return "serial";
   if (part.detail === "micro") return "servo";
+  if (kind === "hub" && part.contacts?.some((c) => c.role === "bus"))
+    return "adapter";
   if (kind) return kind;
   if (part.detail === "battery") return "battery";
   const pins = new Set(part.contacts?.map((p) => p.pin ?? p.id));
@@ -143,7 +145,7 @@ export function Hardware({
     p = pads[0],
     y = h / 2,
     dx = p.right ? -1 : 1;
-  const drive = kind === "servo" || kind === "serial";
+  const drive = kind === "servo";
   const battery = kind === "battery" || kind === "supply";
   const title = part.device?.part;
   const col =
@@ -386,7 +388,11 @@ export function Hardware({
             <Leads
               key={i}
               socket={s}
-              colors={[i % 2 ? "#e34b32" : "#edbe31", "#1c2535"]}
+              colors={
+                pads.length === 1
+                  ? ["#edbe31", "#e34b32", "#1c2535"]
+                  : [i % 2 ? "#e34b32" : "#edbe31", "#1c2535"]
+              }
               to={s.right ? 150 : 56}
             />
           ))}
@@ -660,7 +666,7 @@ export function Hardware({
               rotate={kind === "sensor" ? 45 : 0}
             />
             {kind === "sensor" && (
-              <g transform={`translate(163 ${y})`}>
+              <g transform={`translate(144 ${y}) scale(.8)`}>
                 <path
                   d="M0-24v42h23m-29-35 6-7 6 7m10 28 7 7-7 7"
                   stroke="white"
