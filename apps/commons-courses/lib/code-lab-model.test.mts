@@ -1,4 +1,9 @@
 import test from "node:test";
+import { Box3, Mesh, Triangle, Vector3 } from "three";
+import {
+  makeObject,
+  disposeObject,
+} from "../components/code-lab/model-objects.ts";
 import assert from "node:assert/strict";
 import {
   bind,
@@ -55,6 +60,46 @@ test("editable models survive the project, classroom and circuit formats", () =>
     assert.ok(modelSchema.safeParse({ name: "Test", items: [part] }).success);
   }
 });
+test("dome and concave extrusion keep their size and export only non-degenerate faces", () => {
+  for (const shape of ["dome", "extrusion"] as const) {
+    const part = newItem(shape);
+    if (shape === "extrusion")
+      part.outline = [
+        [0, 0],
+        [6, 0],
+        [6, 1],
+        [1, 1],
+        [1, 5],
+        [0, 5],
+      ];
+    part.size = [60, 12, 50];
+    const { root } = makeObject(part);
+    try {
+      assert.deepEqual(
+        new Box3().setFromObject(root, true).getSize(new Vector3()).toArray(),
+        part.size,
+      );
+      let faces = 0;
+      root.traverse((mesh) => {
+        if (!(mesh instanceof Mesh)) return;
+        const geo = mesh.geometry,
+          index = geo.getIndex();
+        const pos = geo.getAttribute("position");
+        const vertex = (i: number) =>
+          new Vector3().fromBufferAttribute(pos, index ? index.getX(i) : i);
+        for (let i = 0; i < (index?.count ?? pos.count); i += 3) {
+          const face = new Triangle(vertex(i), vertex(i + 1), vertex(i + 2));
+          assert.ok(face.getArea() > 0);
+          faces++;
+        }
+      });
+      assert.ok(faces > 0);
+    } finally {
+      disposeObject(root);
+    }
+  }
+});
+
 test("studio is isolated from execution and only admits bounded, declarative geometry", () => {
   for (const invalid of [
     { model: undefined },

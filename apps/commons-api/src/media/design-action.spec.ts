@@ -23,6 +23,47 @@ const model = {
     },
   ],
 };
+it('accepts domes and concave profiles and rejects crossed outlines', () => {
+  const make = (shape: string, outline?: number[][]) => ({
+    ...model,
+    items: [{ ...model.items[0], shape, outline }],
+  });
+  const bracket = [
+    [0, 0],
+    [6, 0],
+    [6, 1],
+    [1, 1],
+    [1, 5],
+    [0, 5],
+  ];
+  expect(parseDesign(make('extrusion', bracket))).toMatchObject({
+    items: [{ outline: bracket }],
+  });
+  expect(parseDesign(make('dome'))).toMatchObject({
+    items: [{ shape: 'dome' }],
+  });
+  expect(() => parseDesign(make('box', bracket))).toThrow();
+  expect(() =>
+    parseDesign(
+      make('extrusion', [
+        [0, 0],
+        [1, 1],
+        [1, 0],
+        [0, 1],
+      ]),
+    ),
+  ).toThrow();
+  expect(() =>
+    parseDesign(
+      make('extrusion', [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [0, 0],
+      ]),
+    ),
+  ).toThrow();
+});
 const circuit = {
   kind: 'circuit',
   name: 'Light',

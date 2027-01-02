@@ -1,9 +1,9 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import type { ModelItem, Triple } from "../../lib/code-lab/model";
+import type { ModelItem, Triple } from "../../lib/code-lab/model.ts";
 
-import { assemblies, pivotOf } from "../../lib/code-lab/model";
-import { pieces } from "../../lib/code-lab/assembly";
+import { assemblies, pivotOf } from "../../lib/code-lab/model.ts";
+import { pieces } from "../../lib/code-lab/assembly.ts";
 const quarter = Math.PI / 2;
 
 // All geometry is authored in millimeters. The outer node holds the editable
@@ -85,6 +85,58 @@ export function makeObject(part: ModelItem) {
     }
   } else
     switch (part.shape) {
+      case "dome": {
+        // Revolve a closed half-section, including the flat face at -h/2.
+        const section = [new T.Vector2(0, -h / 2)];
+        for (let i = 0; i <= 24; i++) {
+          const a = (i * quarter) / 24;
+          section.push(
+            new T.Vector2(
+              i === 24 ? 0 : Math.cos(a) / 2,
+              h * (Math.sin(a) - 0.5),
+            ),
+          );
+        }
+        const surface = new T.LatheGeometry(section, 64);
+        // At either pole, one triangle of each lathe quad collapses onto
+        // the axis. Keep only triangles with three distinct vertices.
+        const faces = surface.getIndex()!;
+        const ring = section.length;
+        const solid: number[] = [];
+        const axis = (v: number) => v % ring === 0 || v % ring === ring - 1;
+        for (let i = 0; i < faces.count; i += 3) {
+          const a = faces.getX(i),
+            b = faces.getX(i + 1),
+            c = faces.getX(i + 2);
+          if ([a, b, c].filter(axis).length < 2) solid.push(a, b, c);
+        }
+        surface.setIndex(solid);
+        mesh(surface, color).scale.set(w, 1, d);
+        break;
+      }
+      case "extrusion": {
+        const path = part.outline ?? [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+        ];
+        const xs = path.map((p) => p[0]),
+          zs = path.map((p) => p[1]);
+        const x0 = Math.min(...xs),
+          z0 = Math.min(...zs);
+        const spanX = Math.max(...xs) - x0,
+          spanZ = Math.max(...zs) - z0;
+        if (!spanX || !spanZ) break;
+        const polygon = path.map(
+          ([x, z]) =>
+            new T.Vector2(
+              ((x - x0) / spanX - 0.5) * w,
+              (0.5 - (z - z0) / spanZ) * d,
+            ),
+        );
+        profile(new T.Shape(polygon), h);
+        break;
+      }
       case "tag": {
         const radius = Math.min(w, d) * 0.2,
           a = w / 2,
