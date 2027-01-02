@@ -152,7 +152,8 @@ test.each([
   { ...circuit, wires: [{ from: 'D13', to: '9.K' }] },
   { ...circuit, wires: [...circuit.wires, { from: '1.A', to: '0.2' }] },
   { ...circuit, board: 'pico' },
-  { ...circuit, code: 'arbitrary code' },
+  { ...circuit, code: 'binary\0code' },
+  { ...circuit, code: 'x'.repeat(20001) },
 ])('invalid design rejected before persistence %#', async (bad) => {
   const { action, files } = stub();
   await expect(action({ action: 'create', design: bad })).rejects.toThrow();
@@ -216,4 +217,145 @@ test('normal and live chat retain design tools under a crowded catalog', () => {
         voice,
       ),
     ).toContain('"index":7');
+});
+
+const sketch = {
+  kind: 'sketch',
+  name: 'Ideas',
+  sketch: [
+    {
+      kind: 'box',
+      id: 'a',
+      x: 0,
+      y: 0,
+      w: 150,
+      h: 200,
+      text: '@table Orders\nPK id',
+    },
+    {
+      kind: 'note',
+      id: 'b',
+      x: 300,
+      y: 0,
+      w: 220,
+      h: 200,
+      text: 'Another idea',
+    },
+    {
+      kind: 'arrow',
+      id: 'c',
+      x: 150,
+      y: 100,
+      w: 150,
+      h: 0,
+      from: 'a',
+      to: 'b',
+      text: '1:N',
+    },
+  ],
+};
+const firmware = {
+  kind: 'firmware',
+  name: 'Blink',
+  board: 'uno',
+  code: 'void setup(){} void loop(){}',
+};
+test('live inspection preserves only selected sketch elements, supports separate creation while drawing', async () => {
+  const { run, action } = stub(sketch);
+  Object.assign(run, {
+    viewer: {
+      kind: 'sketch',
+      marks: [{ ...sketch.sketch[0], index: 0 }],
+      dirty: true,
+    },
+  });
+  const inspected = await action({ action: 'inspect' });
+  expect(inspected).toMatchObject({ data: { selected: [{ id: 'a' }] } });
+  expect(JSON.stringify(inspected)).not.toContain('Another idea');
+  await expect(action({ action: 'edit', design: sketch })).rejects.toThrow(
+    /pending/,
+  );
+  await expect(
+    action({ action: 'create', design: model }),
+  ).resolves.toMatchObject({ fileId: 'new' });
+  expect(() =>
+    parseDesign({ ...sketch, sketch: sketch.sketch.slice(1) }),
+  ).toThrow();
+});
+test('sketch cards are editable and linked diagrams and source files can be exported', async () => {
+  const { action } = stub(sketch);
+  await expect(
+    action({
+      action: 'edit',
+      changes: [{ index: 0, set: { text: '@table Purchases' } }],
+    }),
+  ).resolves.toMatchObject({ revisionId: expect.any(String) });
+  await expect(
+    action({ action: 'export', format: 'drawio' }),
+  ).resolves.toMatchObject({ exportFormat: 'drawio' });
+  await expect(
+    stub(firmware).action({ action: 'export', format: 'ino' }),
+  ).resolves.toMatchObject({ exportFormat: 'ino' });
+  await expect(
+    stub(firmware).action({ action: 'export', format: 'py' }),
+  ).rejects.toThrow();
+});
+const combine = {
+  action: 'assemble',
+  fileId,
+  firmwareId: '30000377-568b-416c-ae70-a90e4571dc94',
+  modelId: '0096f6ea-bda1-4a9c-8855-03e39190b534',
+};
+test('an assembly is an independent editable snapshot of three accessible sources', async () => {
+  const { files, canvas, action } = stub(circuit);
+  for (const doc of [circuit, model, firmware])
+    files.readFileForAgent.mockResolvedValueOnce({
+      content: JSON.stringify(doc),
+      name: 'doc.json',
+    });
+  await expect(action(combine)).resolves.toMatchObject({
+    designKind: 'circuit',
+    fileId: 'new',
+  });
+  expect(canvas.commitDesignVersion).not.toHaveBeenCalled();
+  for (const [i, source] of [
+    fileId,
+    combine.modelId,
+    combine.firmwareId,
+  ].entries())
+    expect(files.readFileForAgent).toHaveBeenNthCalledWith(
+      i + 1,
+      expect.objectContaining({ fileId: source, ownerId: 'owner' }),
+    );
+  const saved = JSON.parse(
+    (files.createTextFile.mock.calls as any)[0][0].content,
+  );
+  expect(saved).toMatchObject({
+    code: firmware.code,
+    model: { name: model.name },
+    wires: circuit.wires,
+  });
+  expect(
+    patchDesign(saved, [
+      { collection: 'model', index: 1, set: { name: 'Post' } },
+    ]),
+  ).toMatchObject({ model: { items: [{}, { name: 'Post' }] } });
+  await expect(
+    stub(saved).action({
+      action: 'highlight',
+      assembly: true,
+      index: 1,
+      summary: 'Here',
+    }),
+  ).resolves.toMatchObject({ highlighted: 'Stem' });
+});
+test('refuse a mismatched program before creating an assembly', async () => {
+  const { files, action } = stub(circuit);
+  for (const doc of [circuit, model, { ...firmware, board: 'pico' }])
+    files.readFileForAgent.mockResolvedValueOnce({
+      content: JSON.stringify(doc),
+      name: 'doc.json',
+    });
+  await expect(action(combine)).rejects.toThrow(/same board/);
+  expect(files.createTextFile).not.toHaveBeenCalled();
 });
