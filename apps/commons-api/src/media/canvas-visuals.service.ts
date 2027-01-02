@@ -8,7 +8,14 @@ import type { CanvasContextRequest } from './canvas-context';
 import { MediaEditService } from './media-edit.service';
 import type { MediaPrincipal } from './media.types';
 
-type Box = { x: number; y: number; width?: number; height?: number };
+type Box = { x: number; y: number; width?: number; height?: number; points?: { x: number; y: number }[] };
+
+function outlinePoints(points: Box['points'], width: number, height: number) {
+  if (!Array.isArray(points) || points.length < 3 || points.length > 768) return null;
+  if (!points.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)
+    && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) return null;
+  return points.map((p) => `${p.x * width},${p.y * height}`).join(' ');
+}
 
 export type CanvasVisual = { label: string; url: string };
 
@@ -159,15 +166,19 @@ export class CanvasVisualsService {
   private async outlined(buffer: Buffer, box: Box, label: string): Promise<CanvasVisual[]> {
     const image = sharp(buffer).rotate();
     const meta = await image.metadata();
-    const width = meta.width ?? 0;
-    const height = meta.height ?? 0;
+    const rotated = (meta.orientation ?? 1) >= 5;
+    const width = (rotated ? meta.height : meta.width) ?? 0;
+    const height = (rotated ? meta.width : meta.height) ?? 0;
     if (!width || !height) return [];
     const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
     const w = Math.round(width * scale);
     const h = Math.round(height * scale);
     const isRegion = typeof box.width === 'number' && typeof box.height === 'number';
     const stroke = Math.max(3, Math.round(Math.max(w, h) / 220));
-    const shape = isRegion
+    const points = outlinePoints(box.points, w, h);
+    const shape = points
+      ? `<polygon points="${points}" fill="none" stroke="#f59e0b" stroke-width="${stroke}" stroke-linejoin="round"/>`
+      : isRegion
       ? `<rect x="${box.x * w}" y="${box.y * h}" width="${box.width! * w}" height="${box.height! * h}" fill="none" stroke="#f59e0b" stroke-width="${stroke}"/>`
       : `<circle cx="${box.x * w}" cy="${box.y * h}" r="${stroke * 5}" fill="none" stroke="#f59e0b" stroke-width="${stroke}"/>`;
     const overlay = Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
