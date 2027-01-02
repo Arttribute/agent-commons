@@ -6,8 +6,7 @@ import {
   DraftingCompass,
   Loader2,
   PenLine,
-  Table2,
-  Workflow,
+  Check,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -17,24 +16,46 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { starter, starts, type Start } from "@/lib/design-starters";
 import { saveDesign } from "@/lib/designs";
 
-const icons = {
-  model: Box,
-  rover: Box,
-  circuit: CircuitBoard,
-  blink: CircuitBoard,
-  cad: DraftingCompass,
-  plate: DraftingCompass,
-  sketch: PenLine,
-  erd: Table2,
-  flow: Workflow,
-};
+const types = [
+  {
+    key: "sketch",
+    icon: PenLine,
+    blank: "Blank board",
+    examples: ["flow", "erd"],
+  },
+  { key: "model", icon: Box, blank: "Empty workplane", examples: ["rover"] },
+  {
+    key: "circuit",
+    icon: CircuitBoard,
+    blank: "Empty circuit",
+    examples: ["blink"],
+  },
+  {
+    key: "cad",
+    icon: DraftingCompass,
+    blank: "Blank drawing",
+    examples: ["plate"],
+  },
+] as const;
 export default function NewDesign({ close }: { close: () => void }) {
   const [kind, choose] = useState<Start>("sketch");
+  const selected =
+    types.find(
+      ({ key, examples }) =>
+        key === kind || examples.some((example) => example === kind),
+    ) ?? types[0];
   const [name, rename] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -46,34 +67,76 @@ export default function NewDesign({ close }: { close: () => void }) {
         if (!open && !saving) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
-        <DialogHeader>
+      <DialogContent
+        tabIndex={-1}
+        overlayClassName="bg-black/40"
+        className="max-h-[92dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl p-5 sm:rounded-2xl sm:p-6 outline-none"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.target as HTMLElement).focus({ preventScroll: true });
+        }}
+      >
+        <DialogHeader className="text-left">
           <DialogTitle>New design</DialogTitle>
-          <DialogDescription>
-            Start on a blank canvas or explore an editable example.
+          <DialogDescription className="sr-only">
+            Choose a design type, then start from scratch or use a template.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {(Object.keys(starts) as Start[]).map((key) => {
-            const Icon = icons[key];
-            return (
-              <button
-                key={key}
-                aria-pressed={kind === key}
-                onClick={() => choose(key)}
-                className="flex flex-col gap-1.5 rounded-xl border border-stone-200 p-3 text-left text-sm font-medium hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted"
-              >
-                <Icon size={18} />
-                {starts[key][0]}
-                <span className="text-xs font-normal text-stone-500">
-                  {starts[key][1]}
-                </span>
-              </button>
-            );
-          })}
+        <div
+          className="grid grid-cols-2 gap-2"
+          role="group"
+          aria-label="Design type"
+        >
+          {types.map(({ key, icon: Icon }) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={selected.key === key}
+              disabled={saving}
+              onClick={() => {
+                if (key !== selected.key) choose(key);
+                setError("");
+              }}
+              className="relative flex items-center gap-2 rounded-xl border border-stone-200 px-3 py-4 text-left text-sm font-medium transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted focus-visible:outline-offset-2"
+            >
+              <Icon size={17} className="shrink-0" />
+              {starts[key][0]}
+              {selected.key === key && (
+                <Check size={15} className="ml-auto hidden sm:block" />
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3 text-sm">
+          <span className="shrink-0 text-stone-600" id="start-label">
+            Start with
+          </span>
+          <Select
+            value={kind}
+            disabled={saving}
+            onValueChange={(v) => {
+              choose(v as Start);
+              setError("");
+            }}
+          >
+            <SelectTrigger
+              className="min-w-0 rounded-lg"
+              aria-labelledby="start-label"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={selected.key}>{selected.blank}</SelectItem>
+              {selected.examples.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {key === "erd" ? "ER diagram" : starts[key][0]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <form
-          className="flex gap-2"
+          className="flex min-w-0 gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
             if (saving) return;
@@ -94,13 +157,15 @@ export default function NewDesign({ close }: { close: () => void }) {
           }}
         >
           <Input
+            className="min-w-0 rounded-lg"
+            disabled={saving}
             aria-label="Design name"
-            placeholder={starts[kind][0]}
+            placeholder="Name (optional)"
             value={name}
             onChange={(e) => rename(e.target.value)}
             maxLength={50}
           />
-          <Button type="submit" disabled={saving}>
+          <Button className="rounded-lg" type="submit" disabled={saving}>
             {saving && <Loader2 size={14} className="animate-spin" />}Create
           </Button>
         </form>

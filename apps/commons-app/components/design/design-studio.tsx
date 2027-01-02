@@ -123,83 +123,6 @@ function CircuitEditor({
   }
   return (
     <>
-      <div className="design-bar">
-        <select
-          aria-label="Board"
-          value={design.board}
-          title={
-            design.code
-              ? "Remove the program before changing boards"
-              : design.wires.length
-                ? "Remove the wires before changing boards"
-                : "Board"
-          }
-          disabled={!!design.wires.length || !!design.code}
-          onChange={(e) =>
-            change({
-              ...design,
-              board: e.target.value as CircuitDesign["board"],
-            })
-          }
-        >
-          <option value="uno">Arduino Uno</option>
-          <option
-            value="pico"
-            disabled={design.components.some((c) => c.kind === "sonar")}
-          >
-            Pico
-          </option>
-        </select>
-        <select
-          aria-label="Add part"
-          value=""
-          disabled={design.components.length >= 16}
-          onChange={(e) => add(e.target.value as Kind)}
-        >
-          <option value="" disabled>
-            + Add part
-          </option>
-          {(Object.keys(parts) as Kind[]).map((k) => (
-            <option
-              key={k}
-              value={k}
-              disabled={k === "sonar" && design.board === "pico"}
-            >
-              {parts[k].name}
-            </option>
-          ))}
-        </select>
-        {part?.kind === "resistor" && (
-          <label key={selected + "-" + part.ohms}>
-            Resistance{" "}
-            <input
-              aria-label="Resistance"
-              type="number"
-              min={1}
-              className="w-20"
-              defaultValue={part.ohms ?? 220}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-              onBlur={(e) => {
-                const ohms = e.currentTarget.valueAsNumber;
-                if (ohms !== (part.ohms ?? 220))
-                  change({
-                    ...design,
-                    components: design.components.map((c, i) =>
-                      i === selected ? { ...c, ohms } : c,
-                    ),
-                  });
-              }}
-            />{" "}
-            Ω
-          </label>
-        )}
-        <span className="design-wide truncate text-stone-500">
-          {issue ||
-            "Concept wiring · Check values and pinouts before building."}
-        </span>
-      </div>
       <div className="min-h-0 flex-1">
         <Circuit
           project={p}
@@ -214,6 +137,85 @@ function CircuitEditor({
           toggleFocus={() => {}}
           mode={mode}
           setMode={setMode}
+          toolbar={
+            <>
+              <select
+                aria-label="Board"
+                value={design.board}
+                title={
+                  design.code
+                    ? "Remove the program before changing boards"
+                    : design.wires.length
+                      ? "Remove the wires before changing boards"
+                      : "Board"
+                }
+                disabled={!!design.wires.length || !!design.code}
+                onChange={(e) =>
+                  change({
+                    ...design,
+                    board: e.target.value as CircuitDesign["board"],
+                  })
+                }
+              >
+                <option value="uno">Arduino Uno</option>
+                <option
+                  value="pico"
+                  disabled={design.components.some((c) => c.kind === "sonar")}
+                >
+                  Pico
+                </option>
+              </select>
+              <select
+                aria-label="Add part"
+                value=""
+                disabled={design.components.length >= 16}
+                onChange={(e) => add(e.target.value as Kind)}
+              >
+                <option value="" disabled>
+                  + Add part
+                </option>
+                {(Object.keys(parts) as Kind[]).map((k) => (
+                  <option
+                    key={k}
+                    value={k}
+                    disabled={k === "sonar" && design.board === "pico"}
+                  >
+                    {parts[k].name}
+                  </option>
+                ))}
+              </select>
+              {part?.kind === "resistor" && (
+                <label key={selected + "-" + part.ohms}>
+                  Resistance{" "}
+                  <input
+                    aria-label="Resistance"
+                    type="number"
+                    min={1}
+                    className="w-20"
+                    defaultValue={part.ohms ?? 220}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const ohms = e.currentTarget.valueAsNumber;
+                      if (ohms !== (part.ohms ?? 220))
+                        change({
+                          ...design,
+                          components: design.components.map((c, i) =>
+                            i === selected ? { ...c, ohms } : c,
+                          ),
+                        });
+                    }}
+                  />{" "}
+                  Ω
+                </label>
+              )}
+              <span className="design-wide truncate text-stone-500">
+                {issue ||
+                  "Concept wiring · Check values and pinouts before building."}
+              </span>
+            </>
+          }
           controls={controls}
           review={register}
           paused={false}
@@ -329,9 +331,11 @@ function Editor({
         <strong className="design-type font-medium">
           {names[design.kind]}
         </strong>
-        <span className="design-wide truncate text-stone-500">
-          {dirty ? "Unsaved changes" : design.name}
-        </span>
+        {dirty && (
+          <span className="design-wide truncate text-stone-500">
+            Unsaved changes
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-0.5">
           {design.kind === "model" && (
             <button

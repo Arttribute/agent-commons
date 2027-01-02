@@ -549,7 +549,7 @@ export function CanvasViewer({
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="relative h-full w-full overflow-hidden bg-stone-100/70">
+      <div className="relative h-full w-full overflow-hidden bg-stone-100/70" style={stage === "design" ? { containerType: "inline-size" } : undefined}>
         {/* Stage */}
         <div
           className="absolute inset-0 transition-[right] duration-200"
@@ -591,11 +591,12 @@ export function CanvasViewer({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    style={stage === "design" ? {maxWidth: "clamp(44px, calc(100vw - 294px), 280px)"} : undefined}
+                    style={stage === "design" ? { maxWidth: "clamp(64px, calc(100cqw - 200px), 280px)" } : undefined}
+                    title={stage === "design" ? preview?.name : undefined}
                     className="pointer-events-auto flex h-10 max-w-[280px] items-center gap-2 rounded-xl border border-stone-200/80 bg-white/95 pl-3 pr-2 text-sm text-stone-900 shadow-floating backdrop-blur hover:bg-white"
                   >
                     <ArtifactIcon artifact={artifactLike} className="h-4 w-4 shrink-0 text-stone-500" strokeWidth={1.75} />
-                    <span className="min-w-0 truncate">{preview?.name ?? known?.name ?? "Opening…"}</span>
+                    <span className="min-w-0 truncate">{stage === "design" && preview ? preview.name.replace(/\.[a-z]+\.json$/i, "") : preview?.name ?? known?.name ?? "Opening…"}</span>
                     <ChevronDown className="h-3.5 w-3.5 shrink-0 text-stone-400" />
                   </button>
                 </DropdownMenuTrigger>
@@ -776,9 +777,11 @@ export function CanvasViewer({
                 <Share2 />
               </ChromeButton>
             )}
-            <ChromeButton label="Download" onClick={exportFile} disabled={!preview?.download?.url && !preview?.inline?.url}>
-              <Download />
-            </ChromeButton>
+            {stage !== "design" && (
+              <ChromeButton label="Download" onClick={exportFile} disabled={!preview?.download?.url && !preview?.inline?.url}>
+                <Download />
+              </ChromeButton>
+            )}
             <ChromeButton label="Close" onClick={close}>
               <X />
             </ChromeButton>
