@@ -4,7 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { studies, evaluate } from './engineering';
-import { makeServoBench } from './electronic-parts';
+import { electronicModel, makeServoBench } from './electronic-parts';
 import { makeVento } from './vento';
 import { makeKestrel, makeSwift } from './kestrel';
 import { makeStride } from './stride';
@@ -413,9 +413,9 @@ export async function designAction(
                   : template === 'vento'
                     ? makeVento(name)
                     : template === 'swift'
-                      ? makeSwift(name)
+                      ? electronicModel(makeSwift(name))
                       : template === 'kestrel'
-                        ? makeKestrel(name)
+                        ? electronicModel(makeKestrel(name))
                         : template === 'stride'
                           ? makeStride(name)
                           : template
