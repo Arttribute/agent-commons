@@ -141,11 +141,62 @@ export const itemSchema = z
       .strict()
       .optional(),
     layer: z.enum(["cover", "frame", "equipment", "fixture"]).optional(),
+    device: z
+      .object({
+        kind: z.enum([
+          "battery",
+          "supply",
+          "controller",
+          "receiver",
+          "flight",
+          "esc",
+          "motor",
+          "servo",
+          "driver",
+          "sensor",
+          "camera",
+          "hub",
+          "switch",
+        ]),
+        part: z.string().trim().min(1).max(60).optional(),
+        drive: z.number().int().min(1).max(20).optional(),
+        volts: z.number().finite().positive().max(1000).optional(),
+        amps: z.number().finite().positive().max(500).optional(),
+      })
+      .strict()
+      .optional(),
     contacts: z
       .array(
         z.object({
           id: z.string().regex(/^(?:[A-Z0-9]{1,5}|\d{1,2}\.[A-Z0-9+\-]{1,8})$/),
           offset: triple(-500, 500),
+          role: z
+            .enum([
+              "dcOut",
+              "dcIn",
+              "plus",
+              "minus",
+              "vcc",
+              "ground",
+              "logic",
+              "logicIn",
+              "sda",
+              "scl",
+              "data",
+              "dataIn",
+              "servo",
+              "pwm",
+              "bec",
+              "throttle",
+              "phases",
+              "motor",
+              "branch",
+              "esc",
+              "bus",
+            ])
+            .optional(),
+          pin: z.string().trim().min(1).max(26).optional(),
+          channel: z.number().int().min(1).max(20).optional(),
         }),
       )
       .max(40)

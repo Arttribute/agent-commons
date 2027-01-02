@@ -206,10 +206,10 @@ export function airfield(canvas: HTMLCanvasElement, model: Model3D, f: Frame) {
         node.joint.userData.t = s.time;
       } else if (h.effect === "slide")
         node.joint.position[h.axis] =
-          node.rest[h.axis] + (channels[h.id] ?? 0) * gain;
+          node.rest[h.axis] + (channels[f.source[i]] ?? 0) * gain;
       else
         node.joint.rotation[h.axis] = T.MathUtils.degToRad(
-          (channels[h.id] ?? 0) * gain,
+          (channels[f.source[i]] ?? 0) * gain,
         );
     }
     pivot.position.copy(s.pos);

@@ -1,5 +1,6 @@
 "use client";
 
+import { Reference } from "./electronic-library";
 import { useMemo, useState, useEffect, useRef } from "react";
 import {
   Check,
@@ -337,6 +338,7 @@ export default function Workshop(props: Props) {
           {part && (
             <section className="bench-selection">
               <strong>{part.name}</strong>
+              <Reference part={part} />
               <p>
                 {part.size.join(" × ")} mm · {material(part)}
               </p>
@@ -413,6 +415,16 @@ export default function Workshop(props: Props) {
                   <span>{row.name}</span>
                 </button>
               ))}
+              {Array.from(
+                new Map(
+                  d.items.flatMap((p) =>
+                    p.device?.part ? [[p.device.part, p] as const] : [],
+                  ),
+                ).values(),
+                (p) => (
+                  <Reference key={p.device!.part} part={p} />
+                ),
+              )}
               {d.rig === "stride-v1" && <p>{strideNotes}</p>}
             </details>
           )}

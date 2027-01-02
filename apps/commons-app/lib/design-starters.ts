@@ -8,6 +8,7 @@ export const starts = {
   erd: ["Entity relationship diagram", "Tables, keys and links"],
   flow: ["Flowchart", "Steps and decisions"],
   model: ["3D model", "Build on a workplane"],
+  servoBench: ["Servo bench", "XIAO Sense, PCA9685 and four FS90 servos"],
   kestrel: ["Kestrel RC plane", "Paired transmitter and fixed-wing flight"],
   vento: ["Vento racer", "Open wheels, downforce and a wind tunnel"],
   swift: ["Swift quadcopter", "Four rotors, controller and flight"],
@@ -123,13 +124,24 @@ export async function starter(start: Start, title?: string): Promise<Design> {
       );
       return parseStarter(makeVento(name));
     }
+    case "servoBench": {
+      const { makeServoBench } = await import(
+        "../../commons-api/src/media/electronic-parts.ts"
+      );
+      return parseStarter(makeServoBench(name));
+    }
     case "kestrel":
     case "swift": {
       const { makeKestrel, makeSwift } = await import(
         "../../commons-api/src/media/kestrel.ts"
       );
+      const { electronicModel } = await import(
+        "../../commons-api/src/media/electronic-parts.ts"
+      );
       return parseStarter(
-        start === "kestrel" ? makeKestrel(name) : makeSwift(name),
+        electronicModel(
+          start === "kestrel" ? makeKestrel(name) : makeSwift(name),
+        ),
       );
     }
     case "stride": {

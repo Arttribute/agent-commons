@@ -95,3 +95,158 @@
 .wire-lines g:hover path:nth-child(2) {
   stroke: #8bd0ff;
 }
+.wire-module .wire-face {
+  position: static;
+  transform: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: center;
+  justify-content: center;
+  width: 89px;
+  height: auto;
+  margin: auto;
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.wire-module .wire-face:before {
+  display: none;
+}
+.wire-module .wire-face:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 6px;
+}
+.wire-module[data-state] small {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 14px;
+  font-size: 10px;
+}
+.wire-module[data-state] small:before {
+  content: "";
+  background: #38ac80;
+  display: inline-block;
+  margin-right: 4px;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  vertical-align: 1px;
+}
+.wire-module[data-state="open"] small:before {
+  background: #dd803f;
+}
+.wire-face g {
+  transition: transform 0.12s ease-out;
+}
+.wire-library {
+  max-height: 85dvh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+.wire-library .wire-scroll {
+  min-height: 80px;
+  overflow: auto;
+  max-height: 46dvh;
+  overscroll-behavior: contain;
+}
+.wire-library input:not([type="checkbox"]),
+.wire-library select {
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  min-width: 0;
+  width: 100%;
+}
+.wire-library button:disabled {
+  opacity: 0.55;
+}
+.wire-library .wire-choice,
+.wire-library .wire-field,
+.wire-library .wire-primary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-radius: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.wire-library .wire-choice:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.wire-library small {
+  display: block;
+  opacity: 0.7;
+}
+.wire-library .wire-primary {
+  justify-content: center;
+  background: rgb(var(--text-stone-900, 25 29 29));
+  color: white;
+}
+.dark .wire-library .wire-primary {
+  background: #f7f7f7;
+  color: #131514;
+}
+.wire-library .wire-field {
+  padding: 6px 0;
+  justify-content: space-between;
+}
+.wire-library .wire-field > * {
+  max-width: 65%;
+}
+.wire-library .wire-pin {
+  display: grid;
+  align-items: center;
+  gap: 6px;
+  grid-template-columns: minmax(45px, 1fr) minmax(100px, 2fr) 64px;
+  font-size: 12px;
+  padding: 4px 0;
+}
+.wire-ref {
+  font-size: 12px;
+  margin: 6px 0;
+  line-height: 1.5;
+}
+.wire-ref a {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.design-bar .wire-zoom {
+  position: sticky;
+  right: 0;
+  background: var(--design-paper, white);
+  z-index: 1;
+  flex-shrink: 0;
+  border-left: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  padding-left: 4px;
+}
+
+@container (max-width:530px) {
+  .design-studio .wire-test {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .design-studio .wire-test input[type="range"] {
+    min-width: 55px;
+    flex: 1;
+    width: 65px;
+  }
+  .design-studio .wire-test span {
+    order: 1;
+    width: 100%;
+    overflow: auto;
+    padding: 0 4px 2px;
+  }
+}

@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import type { ModelDesign } from "./designs.ts";
+import { electronicsFiles } from "./module-library.ts";
 import { strideFiles } from "./stride-circuit.ts";
 import { assemblyFiles } from "../../commons-courses/components/code-lab/model-files";
 import {
@@ -63,6 +64,8 @@ export async function modelPack(
     for (const [path, text] of Object.entries(strideFiles(d)))
       files["circuit/" + path] = strToU8(text);
   }
+  for (const [path, txt] of Object.entries(electronicsFiles(d)))
+    if (txt) files["circuit/" + path] = strToU8(txt);
   notes.push(
     ...steps(d).map(
       ({ title, detail }, i) => i + 1 + ". " + title + "\n" + detail + "\n",
