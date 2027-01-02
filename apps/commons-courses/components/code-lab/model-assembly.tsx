@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUp, Link2Off, Plus, UnfoldVertical } from "lucide-react";
-import { IconButton } from "@/components/copilot/copilot-chrome";
+import { IconButton } from "../copilot/copilot-chrome";
 import {
   attach,
   descendants,
@@ -10,14 +10,14 @@ import {
   removeObject,
   unpack,
   type Face,
-} from "@/lib/code-lab/assembly";
+} from "../../lib/code-lab/assembly";
 import {
   maxShapes,
   newItem,
   shapes,
   type Shape,
   type Model3D,
-} from "@/lib/code-lab/model";
+} from "../../lib/code-lab/model";
 
 export function Assembly({
   model,

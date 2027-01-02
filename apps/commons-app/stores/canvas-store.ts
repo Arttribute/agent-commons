@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 /** What the canvas viewer is showing, sent to agents as a hint. */
 export type CanvasViewerState = {
+  design?: import("@/lib/designs").DesignTarget;
   view?: "preview" | "source";
   page?: number;
   pageCount?: number;

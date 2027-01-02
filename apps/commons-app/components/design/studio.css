@@ -1,0 +1,106 @@
+.design-studio {
+  container-type: inline-size;
+}
+.design-studio .design-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 5px 9px;
+  overflow: auto;
+  white-space: nowrap;
+  font-size: 12px;
+  scrollbar-width: thin;
+}
+.design-bar > :not(.design-wide) {
+  flex-shrink: 0;
+}
+.design-bar button,
+.design-bar input:not([type="checkbox"]),
+.design-bar select,
+.design-studio .lab-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-weight: 500;
+  min-height: 30px;
+  border-radius: 7px;
+  background: transparent;
+}
+.design-bar input:not([type="checkbox"]),
+.design-bar select {
+  border: 1px solid rgb(var(--border-stone-200));
+}
+.design-bar select {
+  max-width: 170px;
+}
+.design-bar input[type="color"] {
+  width: 36px;
+  padding: 1px;
+}
+.design-bar button:hover:enabled,
+.design-bar button[aria-pressed="true"],
+.design-studio .lab-tool:hover {
+  background: rgb(var(--surface-stone-100));
+}
+.design-bar button.design-save {
+  background: var(--design-ink, #242524);
+  color: var(--design-paper, white);
+}
+.design-bar button.design-save:hover:enabled {
+  background: var(--design-ink, #242524);
+  opacity: 0.87;
+}
+.design-studio :is(button, select):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.design-studio .lab-grid {
+  background-color: #f8faf9;
+  background-image: radial-gradient(#d7dfdf 0.8px, transparent 0.95px);
+  background-size: 16px 16px;
+}
+.design-studio .lab-socket:is(:hover, :focus-visible) .socket-hit {
+  fill: #65d6bc60;
+  stroke: #0f766e;
+  stroke-width: 2;
+}
+.design-studio .lab-wire:hover path:first-child {
+  stroke: #8ad5ce;
+  stroke-width: 11;
+}
+.dark .design-studio {
+  --design-ink: #f2f2f1;
+  --design-paper: #141414;
+}
+.dark
+  .design-studio
+  :is(.model-toolbar, .model-float, .model-field, .model-properties) {
+  background: #232323;
+  color: #e5e5e5;
+  border-color: #424242;
+}
+.dark .design-studio :is(.model-control:hover, .model-control.model-add) {
+  background: #414141;
+}
+.dark .design-studio .model-viewport {
+  background: radial-gradient(ellipse at 48% 60%, #29333b, #151b22);
+}
+.dark .design-studio .lab-grid {
+  background-color: #22292f;
+  background-image: radial-gradient(#47535b 0.8px, transparent 0.95px);
+}
+@container (max-width:530px) {
+  .design-studio .design-wide,
+  .design-studio .design-type {
+    display: none;
+  }
+  .design-studio .design-bar {
+    gap: 3px;
+    padding: 4px;
+  }
+  .design-studio .design-bar button {
+    padding: 5px;
+  }
+}

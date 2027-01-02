@@ -1,4 +1,4 @@
-import { padPoint } from "@/lib/code-lab/part-definition";
+import { padPoint } from "../../lib/code-lab/part-definition";
 import {
   boards,
   pinName,
@@ -8,12 +8,12 @@ import {
   type Kind,
   type Component,
   type Board,
-} from "@/lib/code-lab/project";
+} from "../../lib/code-lab/project";
 import {
   position,
   clampPoint,
   type CircuitProject,
-} from "@/lib/code-lab/wiring";
+} from "../../lib/code-lab/wiring";
 
 export const boardCenter = { x: 181, y: 276 };
 export type Socket = Point & { id: string; dx: number; dy: number };

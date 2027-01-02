@@ -66,8 +66,16 @@ export function buildDecision({ root, project, previous, current = 'HEAD', force
       }
     };
     visit(app);
+    const designInputs = new Set();
+    if (project === 'apps/commons-app') {
+      // Artifact Studio shares CommonLab's design controls, formats and workers.
+      for (const dir of ['components/code-lab','lib/code-lab','components/copilot','components/ui','scripts'])
+        directories.add('apps/commons-courses/'+dir);
+      const designFiles = new Set(['apps/commons-courses/package.json','apps/commons-courses/lib/utils.ts','apps/commons-api/src/media/design-format.ts']);
+      for (const file of designFiles) designInputs.add(file);
+    }
     const files = git(root, 'diff', '--name-only', '--no-renames', '-z', previous, current, '--').split('\0').filter(Boolean);
-    const relevant = files.find((file) => sharedFiles.has(file) || file.startsWith('patches/') ||
+    const relevant = files.find((file) => designInputs.has(file) || sharedFiles.has(file) || file.startsWith('patches/') ||
       [...directories].some((directory) => file.startsWith(`${directory}/`)));
     return relevant
       ? { build: true, reason: `Changed build input: ${relevant}` }

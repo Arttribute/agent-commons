@@ -28,7 +28,7 @@ import {
   type Element as Item,
   type Sketch,
   type XY,
-} from "@/lib/code-lab/sketch";
+} from "../../lib/code-lab/sketch";
 import { exportSketch, SketchArtwork } from "./sketch-art";
 import { SketchToolbar, tools, type Style, type Tool } from "./sketch-toolbar";
 import "./sketch.css";
@@ -135,7 +135,14 @@ function rect(a: XY, b: XY) {
     h: Math.abs(b.y - a.y),
   };
 }
+export type SketchReview = {
+  svg: SVGSVGElement;
+  selection: Set<string>;
+  focus: (index: number) => void;
+  center: XY;
+};
 export function SketchBoard({
+  review,
   ref,
   shared,
   items,
@@ -144,6 +151,7 @@ export function SketchBoard({
   ask,
 }: {
   ref?: Ref<SketchControls>;
+  review?: (r: SketchReview | null) => void;
   shared?: boolean;
   items: Sketch;
   change: (next: Sketch) => void;
@@ -180,6 +188,22 @@ export function SketchBoard({
   const [grid, setGrid] = useState(true);
   const [snap, setSnap] = useState(false);
   const [error, report] = useState("");
+  useEffect(() => {
+    const svg = root.current;
+    if (!review || !svg) return;
+    review({
+      svg,
+      selection,
+      center: point({ x: svg.clientWidth / 2, y: svg.clientHeight / 2 }, view),
+      focus(index) {
+        const item = items[index];
+        if (!item) return;
+        select(new Set([item.id]));
+        setView(fit(svg, [item]));
+      },
+    });
+    return () => review(null);
+  }, [items, review, selection, view]);
   const initial = useRef(items);
   useEffect(() => {
     const svg = root.current!;
@@ -332,6 +356,8 @@ export function SketchBoard({
       commit(items.map((e) => (selection.has(e.id) ? { ...e, ...patch } : e)));
   }
   function saveText(value: string) {
+    if (edit?.text.startsWith("@table "))
+      value = "@table " + value.slice(0, 693);
     setEdit(undefined);
     if (!edit || !items.some((e) => e.id === edit.id) || paused) return;
     const text = value.trim();
@@ -923,7 +949,9 @@ export function SketchBoard({
           }}
         >
           <label className="flex items-center justify-between font-medium">
-            Edit text
+            {edit.text.startsWith("@table ")
+              ? "Table name and fields"
+              : "Edit text"}
             <button
               type="button"
               aria-label="Cancel text"
@@ -936,9 +964,9 @@ export function SketchBoard({
             name="text"
             autoFocus
             aria-label="Sketch text"
-            rows={3}
-            maxLength={700}
-            defaultValue={edit.text}
+            rows={edit.text.startsWith("@table ") ? 6 : 3}
+            maxLength={edit.text.startsWith("@table ") ? 693 : 700}
+            defaultValue={edit.text.replace(/^@table /, "")}
             onFocus={(e) => e.target.select()}
             onKeyDown={(e) => {
               if (e.key === "Escape") {

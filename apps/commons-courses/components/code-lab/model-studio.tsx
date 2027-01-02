@@ -7,7 +7,7 @@ import {
   useState,
   useMemo,
 } from "react";
-import Link from "next/link";
+
 import {
   Box,
   ChevronDown,
@@ -22,8 +22,8 @@ import {
   Scaling,
   Upload,
 } from "lucide-react";
-import { MenuItem, Popover } from "@/components/ui/popover";
-import { IconButton } from "@/components/copilot/copilot-chrome";
+import { MenuItem, Popover } from "../ui/popover";
+import { IconButton } from "../copilot/copilot-chrome";
 import {
   kits,
   modelSchema,
@@ -36,8 +36,8 @@ import {
   type ModelItem,
   type Kit,
   type Shape,
-} from "@/lib/code-lab/model";
-import type { Project } from "@/lib/code-lab/project";
+} from "../../lib/code-lab/model";
+import type { Project } from "../../lib/code-lab/project";
 import { Assembly } from "./model-assembly";
 import {
   copyObject,
@@ -46,7 +46,7 @@ import {
   editObject,
   insertModel,
   extractPart,
-} from "@/lib/code-lab/assembly";
+} from "../../lib/code-lab/assembly";
 import { Properties } from "./model-properties";
 import { createScene, type Tool, type View } from "./model-scene";
 import "./model-studio.css";
@@ -57,6 +57,7 @@ const tools = [
   ["scale", "Resize", Scaling],
 ] as const;
 
+export type ModelReview = ReturnType<typeof createScene>["review"];
 export type ModelControls = {
   camera: (name: View) => void;
   save: (format: "model" | "glb" | "stl") => Promise<void>;
@@ -64,6 +65,7 @@ export type ModelControls = {
 
 export default function ModelStudio({
   controls,
+  review,
   project,
   change,
   values,
@@ -73,6 +75,7 @@ export default function ModelStudio({
   ask,
 }: {
   controls?: React.Ref<ModelControls>;
+  review?: (view: ModelReview | null) => void;
   project: Project;
   change: (p: Project) => void;
   values: number[];
@@ -174,7 +177,12 @@ export default function ModelStudio({
     };
   }, []);
   useEffect(() => {
+    review?.(scene.current?.review ?? null);
+    return () => review?.(null);
+  }, [review]);
+  useEffect(() => {
     scene.current?.update({
+      reviewed: !!review,
       model,
       selected,
       tool,
@@ -191,6 +199,7 @@ export default function ModelStudio({
     });
   }, [
     model,
+    review,
     selected,
     tool,
     snap,
@@ -207,7 +216,11 @@ export default function ModelStudio({
     try {
       if (input.size > 150000) throw Error();
       const data = JSON.parse(await input.text());
-      const extra = modelSchema.parse(data.model ?? data);
+      const extra = modelSchema.parse(
+        data.kind === "model"
+          ? { name: data.name, items: data.items }
+          : (data.model ?? data),
+      );
       if (insertFile.current) {
         const index = extra.items.findIndex((i) => !i.parent);
         if (commit(insertModel(model, extra)) && index >= 0) {
@@ -224,13 +237,25 @@ export default function ModelStudio({
   function download(doc = model) {
     const link = document.createElement("a");
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(editableCopy(doc))], {
-        type: "application/json",
-      }),
+      new Blob(
+        [
+          JSON.stringify(
+            review
+              ? { kind: "model", version: 1, ...editableCopy(doc) }
+              : editableCopy(doc),
+          ),
+        ],
+        {
+          type: "application/json",
+        },
+      ),
     );
     link.href = url;
-    link.download =
-      doc === model ? "commonlab-model.json" : "commonlab-part.json";
+    link.download = review
+      ? doc.name.replace(/[^a-zA-Z0-9 -]/g, "") + ".model.json"
+      : doc === model
+        ? "commonlab-model.json"
+        : "commonlab-part.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -323,15 +348,15 @@ export default function ModelStudio({
                 >
                   Insert model
                 </MenuItem>
-                {!standalone && (
-                  <Link
+                {!standalone && !review && (
+                  <a
                     className="block rounded-lg px-2.5 py-2 text-sm hover:bg-stone-100"
                     href="/labs?lesson=studio"
                     target="_blank"
                     rel="noopener"
                   >
                     Open 3D studio ↗
-                  </Link>
+                  </a>
                 )}
               </div>
             </>

@@ -9,6 +9,7 @@ import type { LocationBox, ScreenAction, ScreenReply } from "@/lib/screen-surfac
 
 type Request = { requestId: string; sessionId: string; agentId: string; action: ScreenAction };
 type Screen = {
+  openDesign: (id:string) => void;
   active: boolean;
   request: (value: unknown, agent: { id: string; name?: string }, session: string, signal?: AbortSignal) => void;
   context: (fallback?: Record<string, unknown>) => Record<string, unknown>;
@@ -156,7 +157,7 @@ export function ChatWorkspace({ children, sessionId, scope }: { children: ReactN
   const refresh = useCallback<Screen["refresh"]>(calls => {
     if (changedCanvas(calls)) frameDocument(frame.current)?.defaultView?.commonsViewer?.update(createdAnnotation(calls));
   }, []);
-  return <Workspace.Provider value={{ active: !!page, request, context, refresh, handoff }}>
+  return <Workspace.Provider value={{ active: !!page, request, context, refresh, handoff, openDesign: (id) => { if (validId(id)) void open("/library/"+id); } }}>
     <div className={page ? "fixed inset-0 z-50 grid min-h-0 bg-page md:grid-cols-[minmax(0,1fr)_clamp(22rem,33vw,31rem)] md:grid-rows-1" : "contents"}
       data-workspace={page ? "active" : undefined}>
       {page && <section aria-label="Page alongside chat" className={cn("relative flex min-h-0 min-w-0 flex-col bg-background", compact ? "h-[31dvh]" : "h-[55dvh]", "md:h-full")}>

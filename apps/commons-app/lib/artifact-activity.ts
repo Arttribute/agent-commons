@@ -11,6 +11,7 @@ const labels = new Map<string, [string, string, string]>([
   ["updateCanvasNotes", ["Updating notes", "Updated notes", "Couldn’t update notes"]],
   ["addCanvasVersion", ["Saving the new version", "Saved the new version", "Couldn’t save the version"]],
   ["analyzeMedia", ["Reviewing media", "Reviewed media", "Couldn’t review media"]],
+  ["designArtifact", ["Working on the design", "Worked on the design", "Couldn’t update the design"]],
   ["editMedia", ["Editing media", "Edited media", "Media edit failed"]],
   ["generateMedia", ["Creating media", "Created media", "Couldn’t create media"]],
   ["listMediaModels", ["Checking available models", "Checked models", "Couldn’t check models"]],

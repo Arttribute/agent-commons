@@ -1,0 +1,122 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { starter, starts } from "./design-starters.ts";
+import {
+  exportFormats,
+  readDesign,
+  designName,
+  designTarget,
+} from "./designs.ts";
+import { boardItems } from "./design-starters.ts";
+import { drawio, selectionContext } from "./sketch-design.ts";
+import { designKind, artifactKind, artifactLabel } from "./artifacts.ts";
+import { bounds, dxf, move, strokes, vectorDrawing } from "./drawing.ts";
+import {
+  circuitProject,
+  updateCircuit,
+  bom,
+  netlist,
+} from "./circuit-design.ts";
+import { sketchSchema } from "../../commons-courses/lib/code-lab/sketch.ts";
+import { modelSchema } from "../../commons-courses/lib/code-lab/model.ts";
+import { resolveCircuit } from "../../commons-courses/lib/code-lab/wiring.ts";
+import { changedCanvas, createdAnnotation } from "./chat-controls.ts";
+
+test("all library starters open editable in the API and CommonLab formats", async () => {
+  for (const k of Object.keys(starts)) {
+    const d = await starter(k);
+    const name = designName(d);
+    assert.equal(designKind(name), d.kind);
+    assert.equal(artifactKind({ name, kind: "code" }), d.kind);
+    assert.notEqual(
+      artifactLabel({ name, mimeType: "application/json" }),
+      "JSON",
+    );
+    assert.deepEqual(readDesign(JSON.stringify(d)), d);
+    if (d.kind === "sketch")
+      assert.deepEqual(sketchSchema.parse(d.sketch), d.sketch);
+    if (d.kind === "model")
+      assert.equal(
+        modelSchema.safeParse({ name: d.name, items: d.items }).success,
+        true,
+      );
+  }
+  assert.equal(
+    readDesign('{"kind":"model","name":"X","items":[{"shape":"other"}]}'),
+    undefined,
+  );
+  assert.equal(designKind("other.json"), undefined);
+});
+test("controller simulation and exported BOM/netlist preserve wires and resistor isolation", async () => {
+  const d = await starter("blink");
+  const project = circuitProject(d);
+  assert.equal(resolveCircuit(project).issue, "");
+  assert.equal(project.code, d.code);
+  assert.equal(updateCircuit(d, project).components[0].ohms, 330);
+  assert.match(bom(d), /R1,330 ohm/);
+  const net = netlist(d);
+  assert.equal(net.match(/\(net \(code /g).length, 3);
+  assert.match(net, /\(ref "R1"\) \(pin "1"\)/);
+  assert.ok(exportFormats(d).includes("py"));
+  assert.ok(!exportFormats(d).includes("ino"));
+});
+test("DXF layer names, millimetres and SVG geometry represent the same plate", async () => {
+  const d = await starter("plate");
+  assert.deepEqual(bounds(d.entities.slice(0, 5)), {
+    left: 0,
+    bottom: 0,
+    width: 100,
+    height: 60,
+  });
+  assert.equal(strokes(d.entities.at(-1)).at(-1).text, "60");
+  assert.equal(move(d.entities[1], 10, -5).x, 18);
+  const cad = dxf(d);
+  assert.match(cad, /\$INSUNITS\r\n70\r\n4\r\n/);
+  assert.equal(cad.match(/\r\nCIRCLE\r\n/g).length, 4);
+  assert.match(cad, /LWPOLYLINE/);
+  assert.match(cad, /Holes/);
+  assert.match(vectorDrawing(d), /M5 -8 A3 3/);
+});
+test("selected diagram items travel alone, including bounded pen data and arrow endpoints", async () => {
+  const d = await starter("erd");
+  d.sketch[0].text = '@table A & "B"\nPK id';
+  const xml = drawio(d);
+  assert.match(xml, /source="users" target="orders"/);
+  assert.match(xml, /A &amp; &quot;B&quot;&#10;/);
+  const marks = selectionContext(d, new Set(["users"]), true);
+  assert.equal(marks.marks.length, 1);
+  assert.equal(marks.marks[0].id, "users");
+  assert.deepEqual(marks.indices, [0]);
+  const stroke = {
+    ...d.sketch[0],
+    kind: "pen",
+    points: Array.from({ length: 400 }, (_, i) => [i, 2 * i]),
+  };
+  const pen = selectionContext(
+    { ...d, sketch: [stroke] },
+    new Set(["users"]),
+    false,
+  );
+  assert.ok(designTarget.safeParse(pen).success);
+  assert.deepEqual(pen.marks[0].points.at(-1), [399, 798]);
+  assert.ok(pen.marks[0].points.length < 80);
+  assert.equal(boardItems("flow").length, 7);
+});
+test("only confirmed version edits and highlights update the active canvas", () => {
+  const id = "81234567-89ab-4def-8012-3456789abcde";
+  const call = {
+    name: "designArtifact",
+    status: "success",
+    result: { fileId: id, revisionId: id },
+  };
+  assert.ok(changedCanvas([call]));
+  assert.equal(changedCanvas([{ ...call, status: "failed" }]), false);
+  assert.equal(
+    changedCanvas([{ ...call, result: { fileId: id, exportFormat: "stl" } }]),
+    false,
+  );
+  assert.equal(
+    createdAnnotation([{ ...call, result: { annotationId: id } }]),
+    id,
+  );
+});

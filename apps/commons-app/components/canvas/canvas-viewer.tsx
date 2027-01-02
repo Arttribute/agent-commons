@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -68,12 +69,17 @@ import { StageMessage, type StageProps } from "./stages/stage-kit";
 import { MARKDOWN, TextStage } from "./stages/text-stage";
 
 type Panel = "notes" | "history" | "tools" | null;
-type StageKind = "code" | "image" | "media" | "pdf" | "slides" | "sheet" | "text" | "none";
+const DesignStudio = dynamic(() => import("@/components/design/design-studio"), {
+  ssr: false, loading: () => <div className="grid h-full place-items-center text-sm text-stone-500">Opening design…</div>,
+});
+
+type StageKind = "design" | "code" | "image" | "media" | "pdf" | "slides" | "sheet" | "text" | "none";
 
 function stageKindFor(preview: ArtifactPreview): StageKind {
   if (preview.interactivePreview || preview.codeProject) return "code";
   if (isMermaid(preview)) return "text";
   const kind = artifactKind(preview);
+  if (["model", "cad", "circuit", "sketch", "firmware"].includes(kind)) return "design";
   if (kind === "image") return "image";
   if (kind === "video" || kind === "audio") return "media";
   if (kind === "pdf") return "pdf";
@@ -409,7 +415,9 @@ export function CanvasViewer({
 
   async function rename() {
     if (!preview) return;
-    const name = window.prompt("Rename file", preview.name)?.trim();
+    const suffix = stage === "design" ? preview.name.match(/\.[a-z]+\.json$/i)?.[0] ?? "" : "";
+    const entered = window.prompt("Rename file", suffix ? preview.name.slice(0, -suffix.length) : preview.name)?.trim();
+    const name = entered && suffix && !entered.endsWith(suffix) ? entered + suffix : entered;
     if (!name || name === preview.name) return;
     setRenaming(true);
     try {
@@ -553,6 +561,8 @@ export function CanvasViewer({
             <div className="flex h-full items-center justify-center">
               <FileTypeMark artifact={artifactLike} />
             </div>
+          ) : stage === "design" ? (
+            <DesignStudio {...stageProps} local={local} />
           ) : stage === "code" ? (
             <CodeStage {...stageProps} />
           ) : stage === "image" ? (
@@ -581,6 +591,7 @@ export function CanvasViewer({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
+                    style={stage === "design" ? {maxWidth: "clamp(44px, calc(100vw - 294px), 280px)"} : undefined}
                     className="pointer-events-auto flex h-10 max-w-[280px] items-center gap-2 rounded-xl border border-stone-200/80 bg-white/95 pl-3 pr-2 text-sm text-stone-900 shadow-floating backdrop-blur hover:bg-white"
                   >
                     <ArtifactIcon artifact={artifactLike} className="h-4 w-4 shrink-0 text-stone-500" strokeWidth={1.75} />
@@ -645,14 +656,14 @@ export function CanvasViewer({
                 >
                   <History />
                 </ChromeButton>
-                <ChromeButton
+                {stage !== "design" && <ChromeButton
                   label="Creative tools"
                   active={panel === "tools"}
                   disabled={!bundle}
                   onClick={() => setPanel((value) => (value === "tools" ? null : "tools"))}
                 >
                   <Palette />
-                </ChromeButton>
+                </ChromeButton>}
               </ChromeGroup>
             </div>
 
@@ -741,7 +752,7 @@ export function CanvasViewer({
           className="pointer-events-none absolute top-3 z-30 flex items-center gap-2 transition-[right] duration-200"
           style={{ right: chatInset + 12 }}
         >
-          {stage && stage !== "sheet" && stage !== "none" && view === "preview" && (
+          {stage && stage !== "design" && stage !== "sheet" && stage !== "none" && view === "preview" && (
             <ChromeGroup>
               <ChromeButton label="Zoom out" onClick={() => setZoom((value) => Math.max(0.5, +(value - 0.1).toFixed(2)))}>
                 <Minus />
@@ -861,6 +872,12 @@ function actionsFor(
   if (!preview) return [];
   const kind = artifactKind(preview);
   const ask = (text: string) => () => send(text, "send");
+  if (stage === "design") {
+    return [
+      { id: "review-design", label: "Review design", icon: Maximize, onRun: ask("Inspect this design and my selected part or notes. Highlight the most important detail and explain any changes you recommend.") },
+      { id: "export-design", label: "Prepare export", icon: Download, onRun: ask("Prepare an export of this design. Ask me which format if unclear.") },
+    ];
+  }
   if (stage === "image") {
     return [
       { id: "remove-background", label: "Remove background", icon: Eraser, onRun: ask("Remove the background from this image and keep the subject unchanged.") },

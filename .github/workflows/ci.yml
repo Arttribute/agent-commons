@@ -242,7 +242,7 @@ jobs:
       # GPT-5 and later reply with content blocks through the Responses API.
       # The chat must render their text; an array once crashed the whole page.
       - name: Test agent reply text
-        run: node --experimental-strip-types --test apps/commons-app/lib/message-text.test.mjs
+        run: node --experimental-strip-types --test apps/commons-app/lib/message-text.test.mjs apps/commons-app/lib/designs.test.mjs apps/commons-app/lib/chat-controls.test.mjs
 
       - name: Test calendar results and overlap layout
         run: node --experimental-strip-types --test apps/commons-app/components/calendar/calendar.test.mjs

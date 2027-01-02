@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CodeView } from "@/components/code/code-view";
 import { useAppearance } from '@/context/AppearanceContext';
+import { designKind } from "@/lib/artifacts";
+import { RenderedThumbnail } from "./rendered-thumbnail";
 import { ArtifactIcon } from "./artifact-icon";
 import {
   ArtifactProvenance,
@@ -301,6 +303,10 @@ export function ArtifactSurface({
 
 function ArtifactPreviewBody({ preview }: { preview: ArtifactPreview }) {
   const kind = artifactKind(preview);
+  if (designKind(preview.name)) return <div className="flex min-h-0 flex-1 flex-col items-center p-3">
+    <div className="min-h-0 w-full flex-1"><RenderedThumbnail preview={preview} item={{...preview,fileId:preview.itemId}}/></div>
+    <Link className="my-3 rounded-lg border bg-background px-4 py-2 text-sm" href={"/library/"+preview.itemId}>Open in Artifact Studio</Link>
+  </div>;
   if (isMermaid(preview) && (preview.content || preview.textPreview)) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-white p-8">

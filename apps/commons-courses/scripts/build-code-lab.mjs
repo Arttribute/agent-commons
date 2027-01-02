@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 
 const require = createRequire(import.meta.url);
-const outdir = "public/code-runtime";
+const outdir = process.env.COMMONLAB_RUNTIME_OUT || "public/code-runtime";
 await mkdir(outdir, { recursive: true });
 await build({
   entryPoints: ["lib/code-lab/uno.worker.ts", "lib/code-lab/sandbox.worker.ts"],

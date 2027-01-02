@@ -1,4 +1,4 @@
-import { type Kind, type Board, parts } from "@/lib/code-lab/project";
+import { type Kind, type Board, parts } from "../../lib/code-lab/project";
 import { boardPins, leadPositions } from "./geometry";
 export function HardwareDefs() {
   return (
@@ -376,11 +376,13 @@ function Schematic({ kind }: { kind: Kind }) {
   );
 }
 export function PartArt({
+  ohms,
   kind,
   value = 0,
   schematic = false,
 }: {
   kind: Kind;
+  ohms?: number;
   value?: number;
   schematic?: boolean;
 }) {
@@ -505,16 +507,28 @@ export function PartArt({
             fill="url(#cl-ceramic)"
             stroke="#91754c"
           />
-          {["#d2312b", "#d2312b", "#74422c", "#b89a36"].map((c, i) => (
-            <rect
-              key={i}
-              x={[-24, -14, -4, 18][i]}
-              y="-10"
-              width="5"
-              height="20"
-              fill={c}
-            />
-          ))}
+          {ohms && ohms !== 220 ? (
+            <text
+              textAnchor="middle"
+              y={4}
+              fontSize={Math.min(11, 75 / (String(ohms).length + 1))}
+              fontWeight={600}
+              fill="#34230f"
+            >
+              {ohms}Ω
+            </text>
+          ) : (
+            ["#d2312b", "#d2312b", "#74422c", "#b89a36"].map((c, i) => (
+              <rect
+                key={i}
+                x={[-24, -14, -4, 18][i]}
+                y="-10"
+                width="5"
+                height="20"
+                fill={c}
+              />
+            ))
+          )}
         </>
       ) : kind === "button" ? (
         <>

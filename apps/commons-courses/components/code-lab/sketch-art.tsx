@@ -7,7 +7,7 @@ import {
   resolved,
   type Element as Item,
   type Sketch,
-} from "@/lib/code-lab/sketch";
+} from "../../lib/code-lab/sketch";
 
 const fmt = (n: number) => Math.round(n * 10) / 10;
 function lines(text: string, width: number, font: number) {
@@ -106,6 +106,68 @@ export function SketchItem({
     note = e.kind === "note";
   const d = path(e, 0);
   const { w, h } = e;
+  if (e.kind === "box" && e.text.startsWith("@table ")) {
+    const [title, ...fields] = e.text.slice(7).split("\n");
+    const row = h / (fields.length + 1);
+    const font = Math.min(
+      e.font,
+      row * 0.56,
+      w /
+        (Math.max(8, ...[title, ...fields].map((s) => s.length)) * 0.64 + 1.6),
+    );
+    return (
+      <g
+        transform={`translate(${e.x} ${e.y})`}
+        data-id={interactive ? e.id : undefined}
+        opacity={fading ? 0.15 : undefined}
+      >
+        <rect
+          width={w}
+          height={h}
+          fill={e.fill === "none" ? "white" : e.fill}
+          stroke={e.stroke}
+          strokeWidth={e.width}
+          rx={Math.min(8, h * 0.12)}
+        />
+        <rect
+          width={w}
+          height={row}
+          fill={e.stroke}
+          rx={Math.min(6, row * 0.14)}
+        />
+        <text
+          x={font * 0.75}
+          y={row * 0.5 + font * 0.34}
+          fontWeight="bold"
+          fontSize={font}
+          fill="white"
+        >
+          {title}
+        </text>
+        {fields.map((field, i) => (
+          <g key={i}>
+            {!!i && (
+              <path
+                d={`M0 ${row * (i + 1)}H${w}`}
+                stroke={e.stroke}
+                opacity={0.2}
+              />
+            )}
+            <text
+              x={font * 0.75}
+              y={row * (i + 1.5) + font * 0.34}
+              fontSize={font}
+              fontFamily="monospace"
+              fontWeight={/^(PK|FK) /.test(field) ? 600 : 400}
+              fill={e.stroke}
+            >
+              {field}
+            </text>
+          </g>
+        ))}
+      </g>
+    );
+  }
   const left = text || note;
   const inset = note ? 12 : text ? 2 : 8;
   const size = e.font;

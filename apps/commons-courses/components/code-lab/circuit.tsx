@@ -38,7 +38,7 @@ import {
   type Wire,
   type Kind,
   type Project,
-} from "@/lib/code-lab/project";
+} from "../../lib/code-lab/project";
 import {
   position,
   clampPoint,
@@ -48,9 +48,12 @@ import {
   withWiring,
   wireColor,
   type CircuitProject,
-} from "@/lib/code-lab/wiring";
+} from "../../lib/code-lab/wiring";
 import { PartSymbol, PartDesigner } from "./part-designer";
-import { baseKind, type PartDefinition } from "@/lib/code-lab/part-definition";
+import {
+  baseKind,
+  type PartDefinition,
+} from "../../lib/code-lab/part-definition";
 import { HardwareDefs, PartArt, BoardArt } from "./hardware";
 import {
   boardCenter,
@@ -174,7 +177,7 @@ function reading(c: Component, level = 0) {
     case "breadboard":
       return "100 points";
     case "resistor":
-      return "220 Ω";
+      return ((c as Component & { ohms?: number }).ohms ?? 220) + " Ω";
     case "sonar":
       return c.value + " cm";
     case "button":
@@ -285,6 +288,7 @@ export function Circuit({
   focus,
   toggleFocus,
   controls,
+  review,
   mode,
   setMode,
   frozen,
@@ -302,6 +306,14 @@ export function Circuit({
   add: (k: Kind, p?: Point, definition?: PartDefinition) => void;
   focus: boolean;
   controls: React.Ref<ModelControls>;
+  review?: (
+    target: {
+      svg: SVGSVGElement;
+      selected: number;
+      wireIndex: number;
+      selectWire: (index: number) => void;
+    } | null,
+  ) => void;
   toggleFocus: () => void;
   mode: string;
   setMode: (mode: string) => void;
@@ -328,6 +340,14 @@ export function Circuit({
   const wire = selected === -1 ? wires[wireIndex] : undefined,
     center = current.boardAt ?? boardCenter;
   const wirePoints = wire ? route(wire, ends, current) : [];
+  useEffect(() => {
+    review?.(
+      svg.current
+        ? { svg: svg.current, selected, wireIndex, selectWire: chooseWire }
+        : null,
+    );
+    return () => review?.(null);
+  }, [review, selected, wireIndex, mode, zoom, pan]);
   const schematic = mode === "Schematic";
   const width = plane.width / zoom,
     height = plane.height / zoom;
@@ -682,7 +702,10 @@ export function Circuit({
         <HardwareDefs />
       </svg>
       <div className="flex flex-wrap items-center gap-1 border-b border-stone-200 p-2">
-        {["Circuit", "3D", "Schematic", "Parts list"].map((m) => (
+        {(review
+          ? ["Circuit", "Schematic", "Parts list"]
+          : ["Circuit", "3D", "Schematic", "Parts list"]
+        ).map((m) => (
           <button
             key={m}
             aria-pressed={m === mode}
@@ -700,14 +723,16 @@ export function Circuit({
             {m}
           </button>
         ))}
-        <button
-          title={focus ? "Restore panels" : "Expand canvas"}
-          aria-label={focus ? "Restore panels" : "Expand canvas"}
-          className="lab-tool ml-auto hidden lg:block"
-          onClick={toggleFocus}
-        >
-          {focus ? <Minimize size={15} /> : <Maximize size={15} />}
-        </button>
+        {!review && (
+          <button
+            title={focus ? "Restore panels" : "Expand canvas"}
+            aria-label={focus ? "Restore panels" : "Expand canvas"}
+            className="lab-tool ml-auto hidden lg:block"
+            onClick={toggleFocus}
+          >
+            {focus ? <Minimize size={15} /> : <Maximize size={15} />}
+          </button>
+        )}
       </div>
       {mode === "3D" ? (
         <ModelStudio
@@ -732,7 +757,8 @@ export function Circuit({
           {components.map((c, i) => (
             <article key={i} className="border-t border-stone-200 py-3">
               <strong>
-                {i + 1}. {partName(c)}
+                {i + 1}. {partName(c)}{" "}
+                {review && c.kind === "resistor" && reading(c)}
               </strong>
               <div className="mt-1 leading-5 text-stone-500">
                 {wiring(current, i)}
@@ -907,6 +933,7 @@ export function Circuit({
                       ) : (
                         <PartArt
                           kind={c.kind}
+                          ohms={(c as Component & { ohms?: number }).ohms}
                           value={v}
                           schematic={schematic}
                         />
