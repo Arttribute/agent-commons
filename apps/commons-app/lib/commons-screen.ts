@@ -137,6 +137,15 @@ export async function interact(doc: Document, input: ScreenAction, mark: (box: L
     }
     return { ...operate(doc, input, false, false), page };
   }
+  if (input.action === "point" || input.action === "highlight") {
+    const number = /^(?:line\s*[:#]?\s*|l|#)?(\d{1,6})$/i.exec(input.target?.trim() ?? "")?.[1];
+    const sheet = number && doc.querySelector("[data-code-lines]");
+    if (sheet && !sheet.querySelector(`[data-line="${number}"]`)) {
+      sheet.dispatchEvent(new CustomEvent("commons:reveal-line", { detail: Number(number) }));
+      await delay(100);
+      if (!current()) return failure("The page changed.");
+    }
+  }
   const found = app ? await previewAction(app, input, false) : undefined;
   const target = found?.box ? found : operate(doc, input, false, false);
   if (!target.box || !current()) return failure(target.ok ? "No longer visible." : target.message);

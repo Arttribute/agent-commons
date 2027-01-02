@@ -46,9 +46,9 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     const selected = items.filter(({ el }) => !/^show (source|preview)$/i.test(el.getAttribute("aria-label") ?? "") &&
         el.matches('[aria-pressed=true],[aria-selected=true],[aria-current=page]'))
       .map(({ name }) => ("Selected: " + name).slice(0,120)).slice(0, 6);
-    const lineCount = sandbox ? 0 : scope.querySelectorAll("[data-line]").length;
+    const lineCount = sandbox ? 0 : Number(scope.querySelector("[data-code-lines]")?.getAttribute("data-code-lines")) || scope.querySelectorAll("[data-line]").length;
     const source = lineCount ? [`Source view, ${lineCount} lines. Highlight by number, e.g. Line 1.`] : [];
-    const names = [...new Set([...source, ...headings.map(h => h.name), ...selected, ...output, ...items.map(row => row.name)])];
+    const names = [...new Set([...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
@@ -88,7 +88,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   }
   if (matches.length !== 1) return fail(matches.length ? "Several items match. Ask which one." : "That label is unavailable here.");
   const { el, name } = matches[0];
-  if (!commit) el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+  if (!commit) el.scrollIntoView({ behavior: "instant", block: !sandbox && el.dataset?.line ? "center" : "nearest", inline: "nearest" });
   const { x, y, width, height } = el.getBoundingClientRect();
   const box = { x, y, width, height };
   if (!width || !height) return fail("The item is no longer visible.");

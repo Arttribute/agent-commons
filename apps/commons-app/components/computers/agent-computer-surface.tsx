@@ -36,8 +36,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import { Button } from "@/components/ui/button";
 import { PresentationButton } from "@/components/mcp/meeting-presenter";
 import { Input } from "@/components/ui/input";
@@ -1246,29 +1245,7 @@ function CodeEditor({ content, name, theme }: { content: string; name: string; t
   const dark = theme === "dark";
   return (
     <div className="h-full overflow-auto">
-      <SyntaxHighlighter
-        language={prismLanguage(name)}
-        style={dark ? oneDark : oneLight}
-        showLineNumbers
-        wrapLongLines={false}
-        customStyle={{
-          margin: 0,
-          padding: "12px 16px",
-          background: "transparent",
-          fontSize: 12,
-          lineHeight: "20px",
-          minHeight: "100%",
-        }}
-        lineNumberStyle={{
-          minWidth: "2.5em",
-          paddingRight: "1em",
-          opacity: dark ? 0.35 : 0.4,
-          userSelect: "none",
-        }}
-        codeTagProps={{ style: { fontFamily: "var(--font-mono, ui-monospace, monospace)" } }}
-      >
-        {content || " "}
-      </SyntaxHighlighter>
+      <CodeView code={content} path={name} language={prismLanguage(name)} dark={dark} />
     </div>
   );
 }
