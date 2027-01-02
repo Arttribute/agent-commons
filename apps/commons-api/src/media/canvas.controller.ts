@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { RateLimit, resolveCallerId, type ApiKeyPrincipal } from '~/modules/auth';
 import { designAction } from './design-action';
@@ -38,10 +38,39 @@ export class CanvasController {
 
   @Post('designs')
   @RateLimit({ limit: 30, windowMs: 60_000, keyStrategy: 'user' })
-  saveDesign(@Req() request: Request, @Body() body: {fileId?:string; design:unknown}) {
-    return designAction({action:body.fileId==null?'create':'edit', fileId:body.fileId, design:body.design}, {
-      principal:requester(request), files:this.files, canvas:this.canvas,
-    });
+  saveDesign(
+    @Req() request: Request,
+    @Body() body: { fileId?: string; design: unknown },
+  ) {
+    const actor = (request as Request & { principal?: ApiKeyPrincipal }).principal;
+    const caller = requester(request);
+    // The app authenticates the browser, then delegates the session owner with
+    // a scoped service credential. Never accept an owner from the design body.
+    const delegated =
+      actor?.principalType === 'service' &&
+      actor.principalId !== caller.principalId &&
+      (actor.scopes?.includes('agents:write') ||
+        actor.scopes?.includes('legacy:delegate'));
+    if (
+      !actor ||
+      actor.projectId ||
+      (actor.principalType !== 'user' && !delegated) ||
+      typeof caller.principalId !== 'string' ||
+      !caller.principalId.trim()
+    )
+      throw new ForbiddenException('A signed-in owner is required.');
+    return designAction(
+      {
+        action: body.fileId == null ? 'create' : 'edit',
+        fileId: body.fileId,
+        design: body.design,
+      },
+      {
+        principal: { ...caller, principalType: 'user' },
+        files: this.files,
+        canvas: this.canvas,
+      },
+    );
   }
 
   @Post('projects/open')
