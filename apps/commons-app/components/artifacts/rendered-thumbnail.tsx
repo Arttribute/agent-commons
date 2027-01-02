@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { desktopApiFetch } from "@/lib/desktop-api-fetch";
 import {
   designKind,
+  thumbnailViewport,
   type ArtifactPreview,
   type ArtifactRef,
 } from "@/lib/artifacts";
@@ -97,7 +98,8 @@ export function RenderedThumbnail({
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [frame, setFrame] = useState<{ html: string } | { image: string }>();
-  const [width, setWidth] = useState(0);
+  const [bounds, setBounds] = useState<DOMRectReadOnly>();
+  const viewport = bounds && thumbnailViewport(bounds.width, bounds.height);
   const { fileId, name } = item;
   useEffect(() => {
     const node = ref.current;
@@ -105,7 +107,7 @@ export function RenderedThumbnail({
     const observer = new IntersectionObserver(([e]) =>
       setVisible(e.isIntersecting),
     );
-    const size = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    const size = new ResizeObserver(([e]) => setBounds(e.contentRect));
     observer.observe(node);
     size.observe(node);
     return () => {
@@ -163,7 +165,7 @@ export function RenderedThumbnail({
           className="size-full object-contain p-1"
           src={frame.image}
         />
-      ) : frame && "html" in frame && width > 0 ? (
+      ) : frame && "html" in frame && viewport ? (
         <iframe
           tabIndex={-1}
           title="Application thumbnail"
@@ -174,12 +176,9 @@ export function RenderedThumbnail({
           srcDoc={frame.html}
           className="pointer-events-none absolute left-0 top-0 origin-top-left border-none bg-[#fff]"
           style={{
-            width: 1100,
-            height: Math.max(
-              660,
-              (1100 * (ref.current?.clientHeight ?? 192)) / width,
-            ),
-            transform: "scale(" + width / 1100 + ")",
+            width: viewport.width,
+            height: viewport.height,
+            transform: "scale(" + viewport.scale + ")",
           }}
         />
       ) : (

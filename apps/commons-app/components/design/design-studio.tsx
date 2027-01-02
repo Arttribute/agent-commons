@@ -270,9 +270,9 @@ function Editor({
     }
     setError("");
     setHistory((h) =>
-      JSON.stringify(h.design) === JSON.stringify(next)
+      JSON.stringify(h.design) === JSON.stringify(result.data)
         ? h
-        : { past: [...h.past.slice(-49), h.design], design: next, future: [] },
+        : { past: [...h.past.slice(-49), h.design], design: result.data, future: [] },
     );
   }, []);
   const modelProject = useMemo<Project | undefined>(

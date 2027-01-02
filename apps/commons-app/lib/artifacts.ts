@@ -88,6 +88,13 @@ const extensions: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
 };
 
+/** Keep the complete app viewport inside the card, including on wide grids. */
+export function thumbnailViewport(width: number, height: number) {
+  if (width <= 0 || height <= 0) return;
+  const scale = Math.min(width / 1100, height / 660);
+  return { width: width / scale, height: height / scale, scale };
+}
+
 export function designKind(name?: string) {
   return name?.match(/\.(model|circuit|cad|sketch|firmware)\.json$/i)?.[1]?.toLowerCase();
 }
