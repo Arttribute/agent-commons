@@ -24,6 +24,7 @@ import {
   airfield,
   type FlightView,
 } from "../../../commons-courses/components/code-lab/flight-scene";
+import { flightWiring } from "@/lib/electronics";
 import "./flight-studio.css";
 
 type Props = {
@@ -43,7 +44,7 @@ const axes: [Axis, string, number, number, string][] = [
 ];
 function configure(design: ModelDesign, spec: FlightSpec) {
   try {
-    return { f: airframe(design, spec) };
+    return { f: airframe(design, spec, flightWiring(design)) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Check the assembly." };
   }
@@ -59,7 +60,15 @@ export default function FlightStudio({ design, exit, change }: Props) {
           Editor
         </button>
         <strong>Flight</strong>
-        <span className="flight-muted">Simulation only</span>
+        <span className="flight-muted" data-commons-simulation="virtual">
+          {result.f?.fault
+            ? "Check circuit · " +
+              result.f.enabled.filter(Boolean).length +
+              "/" +
+              result.f.enabled.length +
+              " motors linked · untrimmed launch"
+            : "Simulation only"}
+        </span>
       </div>
       {result.f ? (
         <Simulator

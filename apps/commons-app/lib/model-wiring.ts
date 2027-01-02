@@ -1,3 +1,4 @@
+import { attachmentError, sockets } from "./electronics.ts";
 import type { ModelDesign } from "./designs.ts";
 export type Lead = NonNullable<ModelDesign["links"]>[number];
 export type LayoutPoint = { x: number; y: number };
@@ -18,6 +19,8 @@ export function wireModel(d: ModelDesign, lead: Lead, remove = false) {
     if (!d.items.some((p) => p.contacts?.some((c) => c.id === id)))
       throw Error("Port no longer available.");
   }
+  const reason = attachmentError(sockets(d), lead.from, lead.to, links);
+  if (reason) throw Error(reason);
   return { ...d, links: [...links, lead] };
 }
 
@@ -55,6 +58,20 @@ export function layoutWiring(d: ModelDesign, reference: Lead[], focus = -1) {
       pending.delete(i);
     }
   }
+  // Place independent supplies next to their loads, keeping cables
+  // from crossing intermediate boards. Respect the receiving pin order.
+  const firstPin = (n: number) => {
+    const edge = visible.find((e) => e.i === n);
+    if (!edge) return 0;
+    return d.items[edge.j].contacts?.findIndex((c) => c.id === edge.to) ?? 0;
+  };
+  for (const { index } of nodes) {
+    if (visible.some((e) => e.j === index)) continue;
+    const next = visible
+      .filter((e) => e.i === index)
+      .map((e) => rank.get(e.j)!);
+    if (next.length) rank.set(index, Math.max(0, Math.min(...next) - 1));
+  }
   const columns = Array.from(
     { length: Math.max(0, ...rank.values()) + 1 },
     (_, i) => nodes.filter((n) => rank.get(n.index) === i),
@@ -62,12 +79,24 @@ export function layoutWiring(d: ModelDesign, reference: Lead[], focus = -1) {
   const plugs = new Map<string, LayoutPoint>();
   const boxes = columns.flatMap((column, col) => {
     // Prefer rows closest to parent plugs to minimise crossing.
+    const sharedTarget =
+      column.length > 1 &&
+      visible.some((e) =>
+        column.every((b) =>
+          visible.some((other) => other.j === e.j && other.i === b.index),
+        ),
+      );
     const row = (n: number) =>
-      visible
-        .filter((e) => e.j === n)
-        .reduce((acc, e) => acc + (plugs.get(e.from)?.y ?? 0), 0) /
-      Math.max(1, visible.filter((e) => e.j === n).length);
-    column.sort((a, b) => row(a.index) - row(b.index));
+      sharedTarget
+        ? firstPin(n)
+        : visible
+            .filter((e) => e.j === n)
+            .reduce((acc, e) => acc + (plugs.get(e.from)?.y ?? 0), 0) /
+          Math.max(1, visible.filter((e) => e.j === n).length);
+    column.sort(
+      (a, b) =>
+        row(a.index) - row(b.index) || firstPin(a.index) - firstPin(b.index),
+    );
     const blocks = column.map((node) => {
       const left = node.ports.filter(
         (id) =>

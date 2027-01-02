@@ -80,6 +80,7 @@ export type PanelProps = {
 };
 export default function ModelStudio({
   workshop,
+  inhibited,
   playMotion,
   sonarInput,
   flight,
@@ -98,6 +99,7 @@ export default function ModelStudio({
   ask,
 }: {
   stride?: boolean;
+  inhibited?: ReadonlySet<number>;
   playMotion?: (active: boolean) => void;
   sonarInput?: (i: number, cm: number) => void;
   flight?: () => void;
@@ -443,7 +445,9 @@ export default function ModelStudio({
       spread,
       hidden,
       isolate: isolated,
-      angles,
+      angles: inhibited?.size
+        ? angles?.map((v, id) => (inhibited.has(id) ? 0 : v))
+        : angles,
       inside,
       reportCut,
       sectionAxis,
@@ -486,6 +490,7 @@ export default function ModelStudio({
     spread,
     hidden,
     isolated,
+    inhibited,
     angles,
     inside,
     section,
@@ -979,12 +984,15 @@ export default function ModelStudio({
             return (
               <label key={h.id} className="flex gap-2 items-center">
                 <span data-commons-simulation="virtual">
-                  {label} {angles[h.id]}
-                  {unit}
+                  {label}{" "}
+                  {inhibited?.has(h.id)
+                    ? " · offline"
+                    : String(angles[h.id]) + unit}
                 </span>
                 <input
                   type="range"
                   data-mechanism-control=""
+                  disabled={inhibited?.has(h.id)}
                   aria-label={label}
                   className="w-24"
                   min={h.effect === "spin" ? 0 : -(h.limit ?? 90)}

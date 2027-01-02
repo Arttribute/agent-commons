@@ -39,7 +39,7 @@ const types = [
     key: "model",
     icon: Box,
     blank: "Empty workplane",
-    examples: ["stride", "kestrel", "swift", "vento", "rover"],
+    examples: ["stride", "kestrel", "swift", "vento", "rover", "servoBench"],
   },
   {
     key: "circuit",

@@ -28,6 +28,17 @@ function collider(item: ModelItem, index: number) {
           Math.min(x, y, z) * 0.96,
         )
       : 0;
+  const circular =
+    !item.detail &&
+    (item.shape === "wheel" && y === z
+      ? 0
+      : (item.shape === "cylinder" ||
+            item.shape === "tube" ||
+            item.shape === "ring") &&
+          x === z
+        ? 1
+        : -1);
+  const core = half.clone().subScalar(round);
   const axis = new T.Vector3();
   const actuator =
     item.motion?.effect !== "glow" && item.motion ? item.motion : item.hinge;
@@ -49,6 +60,7 @@ function collider(item: ModelItem, index: number) {
       return z * c + Math.sqrt((x * a) ** 2 + (y * b) ** 2);
     }
     if (!item.detail) {
+      if (item.shape === "wheel") return x * a + Math.hypot(y * b, z * c);
       if (item.shape === "ball" || item.shape === "lens")
         return Math.sqrt((x * a) ** 2 + (y * b) ** 2 + (z * c) ** 2);
       if (
@@ -70,6 +82,8 @@ function collider(item: ModelItem, index: number) {
     slide,
     actuator,
     extent,
+    circular,
+    core,
     radius: half.length(),
     path: [] as number[],
     omega: 0,
@@ -100,7 +114,22 @@ function gap(a: Body, b: Body, f: Frame[], g: Frame[], tolerance: number) {
       cross.crossVectors(u, v);
       if (cross.lengthSq() > 1e-12 && clear(cross.normalize())) return true;
     }
-  return false;
+  // An ellipsoid approaching a rounded edge can be separated even when
+  // all box axes overlap. A candidate normal from the nearest core point
+  // still has to pass the same swept support test as every other axis.
+  function closest(body: Body, other: Body) {
+    const { center, axes } = f[body.index];
+    cross.subVectors(f[other.index].center, center);
+    for (let k = 0; k < 3; k++) {
+      const r = body.core.getComponent(k);
+      cross.addScaledVector(
+        axes[k],
+        -T.MathUtils.clamp(cross.dot(axes[k]), -r, r),
+      );
+    }
+    return cross.lengthSq() > 1e-12 && clear(cross.normalize());
+  }
+  return closest(a, b) || closest(b, a);
 }
 
 export type Contact = {
@@ -110,7 +139,7 @@ export type Contact = {
   relative: number[];
   overlap?: boolean;
 };
-type Pair = { a: Body; b: Body; relative: number[] };
+type Pair = { a: Body; b: Body; relative: number[]; preload?: number };
 const epsilon = 0.002; // mm, numerical contact tolerance
 
 // Values are local rotations (radians, unwrapped) or carriage travel (mm).
@@ -205,6 +234,60 @@ export function contactSweep(items: ModelItem[]) {
             );
           };
           if (mounted(a) && mounted(b)) continue;
+          // An axially symmetric solid rotating about its own centreline
+          // occupies exactly the same volume throughout the rotation.
+          const invariant = (n: Body) => {
+            if (n.circular === false || n.circular < 0) return false;
+            const radial = rest[n.index].center.clone().sub(pivot);
+            radial.addScaledVector(axis, -axis.dot(radial));
+            return (
+              radial.length() <= epsilon &&
+              Math.abs(axis.dot(rest[n.index].axes[n.circular])) > 1 - 1e-10
+            );
+          };
+          if (invariant(a) || invariant(b)) continue;
+        } else if (
+          relative.length > 1 &&
+          relative.every((i) => !bodies[i].slide)
+        ) {
+          // Concentric gimbal stages rotate about one fixed point.
+          const centerOf = (n: Body) =>
+            n.pivot.clone().applyMatrix4(rest[n.index].matrix);
+          const pivot = centerOf(joint);
+          const seated = (n: Body) => {
+            const local = pivot
+              .clone()
+              .applyMatrix4(rest[n.index].matrix.clone().invert());
+            return n.item.size.every(
+              (s, k) => Math.abs(local.getComponent(k)) <= s / 2 + epsilon,
+            );
+          };
+          if (
+            seated(a) &&
+            seated(b) &&
+            relative.every(
+              (i) => centerOf(bodies[i]).distanceTo(pivot) <= epsilon,
+            )
+          )
+            continue;
+        }
+        // A gripped test ball may start with a small pad preload. Keep the
+        // existing seat depth as a hard limit, never permit further closure.
+        const ball = [a, b].find(
+          (n) => n.item.layer === "fixture" && n.item.shape === "ball",
+        );
+        if (ball) {
+          let lo = 0,
+            hi = Math.min(...ball.item.size) * 0.025;
+          if (gap(a, b, rest, rest, -hi - epsilon)) {
+            for (let n = 0; n < 14; n++) {
+              const mid = (lo + hi) / 2;
+              if (gap(a, b, rest, rest, -mid)) hi = mid;
+              else lo = mid;
+            }
+            pairs.push({ a, b, relative, preload: hi });
+            continue;
+          }
         }
         overlaps.push({ a, b, relative });
         continue;
@@ -263,7 +346,8 @@ export function contactSweep(items: ModelItem[]) {
             max * delta.length()
         )
           continue;
-        if (!gap(a, b, f, g, extra - epsilon)) candidates.push(pair);
+        if (!gap(a, b, f, g, extra - epsilon - (pair.preload ?? 0)))
+          candidates.push(pair);
       }
       if (!candidates.length) return false;
       if (depth >= 21) {
@@ -288,6 +372,13 @@ export function jointGuard(nodes: Node[]) {
   const items = nodes.map((n) => n.part);
   const sweep = contactSweep(items);
   const held = nodes.map(() => 0);
+  const drives = items.map(({ hinge, motion }, i) =>
+    motion
+      ? motion.signal + ":" + motion.channel
+      : hinge
+        ? "hinge:" + hinge.id
+        : "fixed:" + i,
+  );
   const joints = nodes.map((n) => {
     const m = n.part.motion;
     const h = m && m.effect !== "glow" ? m : n.part.hinge;
@@ -317,36 +408,48 @@ export function jointGuard(nodes: Node[]) {
       kick[i] = Math.abs(v * decay) < 0.02 ? 0 : v * decay;
       return held[i] + v * 0.045 * (1 - decay);
     });
-    const hit = sweep(held, next);
     const targets = new Map<number, number>();
-    const fraction = hit?.fraction ?? 1;
-    const rebound = hit && !reduce && (hit.a !== last?.a || hit.b !== last.b);
-    for (let i = 0; i < held.length; i++) {
-      const dx = next[i] - held[i];
-      held[i] += dx * fraction;
-      const h = items[i].hinge;
-      if (hit && hit.relative.includes(i)) {
-        const speed = dx / Math.max(dt, 0.001);
-        const slide = (items[i].motion ?? h)?.effect === "slide";
-        const max = slide ? 180 : 8;
-        kick[i] =
-          rebound && Math.abs(speed) > max * 0.04
-            ? -0.22 * T.MathUtils.clamp(speed, -max, max)
-            : 0;
-        if (h && h.effect !== "spin" && h.gain !== 0 && dx !== 0) {
-          const v =
-            (slide ? held[i] : T.MathUtils.radToDeg(held[i])) / (h.gain ?? 1);
-          // Round toward the last safe side of contact for slider readback.
-          targets.set(
-            h.id,
-            (dx * (h.gain ?? 1) > 0
-              ? Math.floor(v * 100)
-              : Math.ceil(v * 100)) / 100,
-          );
+    let first: Contact | undefined;
+    // Only the chain that struck something stops. Sweep the other axes
+    // again from the contact pose, including any newly stationary bodies.
+    for (;;) {
+      const hit = sweep(held, next);
+      first ??= hit;
+      const fraction = hit?.fraction ?? 1;
+      const stopped = new Set(
+        hit?.relative.filter((i) => next[i] !== held[i]).map((i) => drives[i]),
+      );
+      const rebound = hit && !reduce && (hit.a !== last?.a || hit.b !== last.b);
+      for (let i = 0; i < held.length; i++) {
+        const dx = next[i] - held[i];
+        held[i] += dx * fraction;
+        const h = items[i].hinge;
+        if (hit && stopped.has(drives[i])) {
+          next[i] = held[i];
+          const speed = dx / Math.max(dt, 0.001);
+          const slide = (items[i].motion ?? h)?.effect === "slide";
+          const max = slide ? 180 : 8;
+          kick[i] =
+            rebound && Math.abs(speed) > max * 0.04
+              ? -0.22 * T.MathUtils.clamp(speed, -max, max)
+              : 0;
+          if (h && h.effect !== "spin" && h.gain !== 0 && dx !== 0) {
+            const v =
+              (slide ? held[i] : T.MathUtils.radToDeg(held[i])) / (h.gain ?? 1);
+            // Round toward the last safe side of contact for slider readback.
+            targets.set(
+              h.id,
+              (dx * (h.gain ?? 1) > 0
+                ? Math.floor(v * 100)
+                : Math.ceil(v * 100)) / 100,
+            );
+          }
         }
+        joints[i]?.write(held[i]);
       }
-      joints[i]?.write(held[i]);
+      if (!hit) break;
     }
+    const hit = first;
     const bouncing = kick.some((v) => v !== 0);
     if (hit || !bouncing) last = hit;
     return { hit, bouncing, targets };

@@ -66,7 +66,16 @@ function fraction(points?: number[][]) {
     ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs)))
   );
 }
-export function airframe(model: Model3D, spec: FlightSpec) {
+export type AircraftWiring = {
+  motor: boolean[];
+  controls: { side: number; drive: number; source: number }[];
+  requireSurfaces: boolean;
+};
+export function airframe(
+  model: Model3D,
+  spec: FlightSpec,
+  wiring?: AircraftWiring,
+) {
   const quad = spec.type === "quad",
     remote = remoteParts(model);
   const mass = spec.massG / 1000;
@@ -177,7 +186,32 @@ export function airframe(model: Model3D, spec: FlightSpec) {
   const hover =
     100 * Math.sqrt((mass * gravity) / (rotors.length * spec.thrustN));
   const inv = inertia.clone().invert();
+  const enabled = rotors.map((_, i) => wiring?.motor[i] ?? true);
+  function channel(id: number, side = 0) {
+    if (!wiring || quad || id === 1) return id;
+    const servos = wiring.controls.filter((c) => c.drive === id);
+    if (!servos.length && !wiring.requireSurfaces) return id;
+    const split =
+      (id === 2 || id === 5) && (wiring.requireSurfaces || servos.length > 1);
+    return (
+      servos.find((c) => !split || c.side === Math.sign(side))?.source ?? 0
+    );
+  }
+  const fault =
+    enabled.includes(false) ||
+    !!wiring?.controls.some((c) => c.source !== c.drive) ||
+    (!!wiring?.requireSurfaces &&
+      [2, 3, 4, 5].some((i) => !channel(i, 1) || !channel(i, -1)));
+  const source = model.items.map((p, i) =>
+    !p.hinge || remote.has(i)
+      ? (p.hinge?.id ?? 0)
+      : channel(p.hinge.id, worldMatrix(model, i).elements[12]),
+  );
   return {
+    enabled,
+    source,
+    channel,
+    fault,
     quad,
     spec,
     remote,
@@ -229,7 +263,9 @@ export function launch(f: Frame, mode: Launch) {
     pilot,
     time: 0,
     energy: f.spec.energyWh * 3600,
-    motors: f.rotors.map(() => (pilot.powerLoss ? 0 : pilot.throttle / 100)),
+    motors: f.rotors.map((_, i) =>
+      pilot.powerLoss || !f.enabled[i] ? 0 : pilot.throttle / 100,
+    ),
     thrust: 0,
     power: 0,
     lift: 0,
@@ -266,7 +302,18 @@ export function advance(f: Frame, s: FlightState) {
   s.power = 0;
   s.thrust = 0;
   s.lift = 0;
-  const { pitch, roll, yaw } = pilot;
+  const inputs = [
+    0,
+    pilot.throttle,
+    pilot.roll,
+    pilot.pitch,
+    pilot.yaw,
+    pilot.flaps,
+  ];
+  const directed = (id: number, side = 0) => inputs[f.channel(id, side)] ?? 0;
+  const pitch = directed(3),
+    roll = pilot.roll,
+    yaw = directed(4);
   const base = clamp(pilot.throttle / 100, 0, 1);
   const euler = new Euler().setFromQuaternion(q, "YXZ");
   // Virtual stabilizer. Mix desired body torques across measured rotor arms.
@@ -294,7 +341,7 @@ export function advance(f: Frame, s: FlightState) {
           spec.thrustN
         : 0;
     const speed =
-      pilot.powerLoss || pilot.failed === i || s.energy <= 0
+      !f.enabled[i] || pilot.powerLoss || pilot.failed === i || s.energy <= 0
         ? 0
         : Math.sqrt(clamp(base * base + mix, 0, 1));
     const n = s.motors[i] + (speed - s.motors[i]) * (1 - Math.exp(-dt / 0.085));
@@ -324,7 +371,6 @@ export function advance(f: Frame, s: FlightState) {
   } else {
     const stall = degToRad(spec.stallDeg ?? 14);
     const pitchAngle = degToRad(pitch),
-      rollAngle = degToRad(roll),
       rudder = degToRad(yaw);
     const panel = (r: V, area: number, tail: boolean, flap: number) => {
       const u = local(r),
@@ -365,7 +411,8 @@ export function advance(f: Frame, s: FlightState) {
           cp,
           wing.area * 0.5,
           false,
-          0.65 * degToRad(pilot.flaps) + Math.sign(cp.x) * rollAngle * 0.75,
+          0.65 * degToRad(directed(5, cp.x)) +
+            Math.sign(cp.x) * degToRad(directed(2, cp.x)) * 0.75,
         );
       }
     }
@@ -429,7 +476,7 @@ export function advance(f: Frame, s: FlightState) {
 // only runs at launch and never holds the aircraft in place during flight.
 export function trimmed(f: Frame, mode: Launch) {
   const s = launch(f, mode);
-  if (f.quad || mode !== "Cruise") return s;
+  if (f.fault || f.quad || mode !== "Cruise") return s;
   let roll = 0;
   function sample(alpha: number, throttle: number, pitch: number) {
     const a = launch(f, "Cruise");

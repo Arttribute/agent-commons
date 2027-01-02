@@ -390,3 +390,130 @@ test("Walking reads real link lengths, limits and sole geometry. Alterations can
   knee.hinge.axis = "y";
   assert.equal(measureLegs(model), undefined);
 });
+
+import { flightWiring, resolveParts, traceElectronics } from "./electronics.ts";
+import { makeServoBench } from "../../commons-api/src/media/electronic-parts.ts";
+
+test("aircraft propulsion and surfaces actually depend on the cable graph", () => {
+  const m = makeKestrel(),
+    plane = () => airframe(m, m.flight, flightWiring(m));
+  assert.equal(plane().fault, false);
+  m.links = m.links.filter((w) => w.from !== "AIL1");
+  assert.equal(plane().channel(2, -1), 0);
+  assert.equal(plane().channel(2, 1), 2);
+  m.links = m.links.filter((w) => w.from !== "PWR");
+  const f = plane(),
+    s = trimmed(f, "Cruise");
+  for (let i = 0; i < 100; i++) advance(f, s);
+  assert.equal(s.thrust, 0);
+  assert.equal(s.power, 0);
+  assert.equal(f.channel(3), 0);
+  const q = makeSwift();
+  q.links = q.links.filter((w) => w.to !== "M3");
+  const g = airframe(q, q.flight, flightWiring(q)),
+    u = trimmed(g, "Hover");
+  for (let i = 0; i < 90; i++) advance(g, u);
+  assert.equal(u.motors[1], 0);
+  assert.ok(u.motors[0] > 0);
+  assert.ok(u.pos.y < 8);
+});
+test("servo bench needs independent power, a complete I²C pair and return", () => {
+  const d = makeServoBench(),
+    base = d.links;
+  assert.equal(traceElectronics(d).active.size, 8);
+  for (const broken of base) {
+    d.links = base.filter((w) => w !== broken);
+    assert.equal(
+      traceElectronics(d).disabled.size,
+      broken.to.match(/^S\d/) ? 1 : 4,
+      broken.from,
+    );
+  }
+  d.links = base.map((w) => (w.from === "CH0" ? { ...w, from: "CH12" } : w));
+  assert.equal(traceElectronics(d).channels.get(4), 13);
+  const legacy = resolveParts(makeKestrel());
+  assert.equal(traceElectronics(legacy).active.size, 10);
+});
+
+import {
+  electronicsFiles,
+  insertModule,
+  subsetModel,
+} from "./module-library.ts";
+import { template } from "../../commons-courses/lib/code-lab/model.ts";
+import { makeStriker } from "../../commons-api/src/media/striker.ts";
+
+test("Fitted propeller shafts, concentric sticks, gripper pads and rolling axles permit useful travel", () => {
+  for (const d of [
+    makeKestrel(),
+    makeSwift(),
+    template("rover"),
+    makeStriker().model,
+  ]) {
+    const sweep = contactSweep(d.items);
+    const drive = d.items.map(({ motion: m, hinge: h }) => {
+      if (h) return (h.gain ?? 1) * (h.effect === "spin" ? 6.29 : 0.025);
+      if (m?.effect === "spin") return 2 * Math.PI;
+      if (m?.signal !== "servo") return 0;
+      if (m.effect === "slide") return (m.travel * 32) / 180;
+      return (
+        ((m.reverse ? -1 : 1) * [-24, 18, 32, 36][m.channel] * Math.PI) / 180
+      );
+    });
+    assert.equal(sweep([], drive), undefined, d.name);
+    assert.equal(sweep(drive, []), undefined, d.name);
+  }
+});
+test("A hard stop holds its own coupled drive without freezing unrelated joints", () => {
+  const slide = (y, id) =>
+    body("carriage", [0, y, 0], [1, 1, 1], {
+      hinge: { id, axis: "x", effect: "slide" },
+    });
+  const nodes = [
+    slide(0, 1),
+    slide(4, 1),
+    slide(8, 2),
+    body("wall", [5, 0, 0], [1, 1, 1]),
+  ].map(makeObject);
+  const guard = jointGuard(nodes);
+  for (const n of nodes.slice(0, 3)) n.joint.position.x = 10;
+  assert.ok(guard(0.05, true).hit);
+  near(nodes[0].joint.position.x, 4, 0.003);
+  near(nodes[1].joint.position.x, nodes[0].joint.position.x);
+  near(nodes[2].joint.position.x, 10);
+});
+test("Reusable circuits keep internal nets and pin labels without joining the original", () => {
+  const d = makeServoBench(),
+    src = JSON.stringify(d);
+  const module = subsetModel(
+    d,
+    d.items.map((_, i) => i),
+    "Workbench",
+  );
+  const copy = designSchema.parse(insertModule(d, module));
+  assert.equal(JSON.stringify(d), src);
+  const network = traceElectronics(copy);
+  assert.equal(network.active.size, 16);
+  assert.equal(network.ports.size, 2 * traceElectronics(d).ports.size);
+  assert.equal(network.bindings.length, 4);
+  const unplug = wireModel(copy, d.links[1], true);
+  assert.equal(traceElectronics(unplug).active.size, 11);
+  assert.throws(
+    () => wireModel(unplug, { from: "DC", to: "CH9" }),
+    /Different connector/,
+  );
+  assert.throws(() => wireModel(unplug, { from: "CH4", to: "S1" }), /occupied/);
+  const asset = subsetModel(d, [0, 1], "Pair");
+  assert.equal(asset.links.length, 4);
+  const kit = electronicsFiles(copy);
+  assert.match(kit["electronic-parts.csv"], /pololu.com\/product\/2818/);
+  assert.match(kit["terminals.csv"], /PWM 0/);
+  const { boxes } = layoutWiring(d, d.links);
+  assert.ok(
+    boxes.find((b) => b.index === 0).y < boxes.find((b) => b.index === 2).y,
+  );
+  assert.equal(
+    boxes.find((b) => b.index === 0).x,
+    boxes.find((b) => b.index === 2).x,
+  );
+});

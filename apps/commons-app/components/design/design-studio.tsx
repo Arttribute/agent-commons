@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import EngineeringStudio from "./engineering-studio";
 import WindTunnel from "./wind-tunnel";
+import { traceElectronics, resolveParts } from "@/lib/electronics";
 import ModelWiring from "./model-wiring";
 import StrideField from "./stride-field";
 import FlightStudio from "./flight-studio";
@@ -299,6 +300,81 @@ function Editor({
           },
     );
   }, []);
+  const studio = useRef<HTMLElement>(null);
+  const step = useCallback(
+    (redo: boolean) => {
+      if (busy) return;
+      setHistory((h) => {
+        if (redo)
+          return h.future.length
+            ? {
+                past: [...h.past, h.design],
+                design: h.future[0],
+                future: h.future.slice(1),
+              }
+            : h;
+        return h.past.length
+          ? {
+              past: h.past.slice(0, -1),
+              design: h.past.at(-1)!,
+              future: [h.design, ...h.future],
+            }
+          : h;
+      });
+      setError("");
+      play(false);
+    },
+    [busy],
+  );
+
+  useEffect(() => {
+    const root = studio.current;
+    if (!root) return;
+    const doc = root.ownerDocument;
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.isComposing ||
+        !(e.metaKey || e.ctrlKey)
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && (key !== "y" || !e.ctrlKey || e.shiftKey)) return;
+      const el = e.target as HTMLElement | null;
+      // A canvas click often places focus on body. Leave native text history
+      // alone, especially in firmware, chat and property inputs.
+      if (
+        !root?.getClientRects().length ||
+        doc.querySelector("[aria-modal=true]") ||
+        (el &&
+          el !== doc.body &&
+          (!root.contains(el) ||
+            el.isContentEditable ||
+            el.closest(
+              "textarea,[role=textbox],.monaco-editor,.cm-editor,input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=color])",
+            )))
+      )
+        return;
+      if (
+        el === doc.body &&
+        doc.querySelectorAll(".design-studio").length !== 1
+      )
+        return;
+      e.preventDefault();
+      step(key === "y" || e.shiftKey);
+    }
+    doc.addEventListener("keydown", shortcut);
+    return () => doc.removeEventListener("keydown", shortcut);
+  }, [step]);
+
+  const inhibited = useMemo(
+    () =>
+      design.kind === "model"
+        ? traceElectronics(resolveParts(design)).disabled
+        : undefined,
+    [design],
+  );
   const modelProject = useMemo<Project | undefined>(
     () =>
       design.kind !== "model"
@@ -362,6 +438,7 @@ function Editor({
             : CircuitBoard;
   return (
     <section
+      ref={studio}
       className="design-studio code-lab relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-stone-800 shadow-sm"
       aria-label={names[design.kind]}
     >
@@ -439,14 +516,9 @@ function Editor({
             disabled={!past.length || busy}
             title="Undo"
             aria-label="Undo"
-            onClick={() => {
-              setHistory({
-                past: past.slice(0, -1),
-                design: past.at(-1)!,
-                future: [design, ...future],
-              });
-              setError("");
-            }}
+            data-commons-details=""
+            aria-keyshortcuts="Meta+Z Control+Z"
+            onClick={() => step(false)}
           >
             <Undo2 size={15} />
           </button>
@@ -454,14 +526,9 @@ function Editor({
             disabled={!future.length || busy}
             aria-label="Redo"
             title="Redo"
-            onClick={() => {
-              setHistory({
-                past: [...past, design],
-                design: future[0],
-                future: future.slice(1),
-              });
-              setError("");
-            }}
+            data-commons-details=""
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+            onClick={() => step(true)}
           >
             <Redo2 size={15} />
           </button>
@@ -470,7 +537,9 @@ function Editor({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button aria-label="Export design">
-                <Download size={14} /> Export <ChevronDown size={12} />
+                <Download size={14} />{" "}
+                <span className="design-wide">Export</span>{" "}
+                <ChevronDown size={12} />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -494,10 +563,12 @@ function Editor({
         {!local && (
           <button
             className="design-save"
+            aria-label="Save version"
             disabled={busy || !dirty}
             onClick={() => void save()}
           >
-            {busy && <Loader2 className="animate-spin" size={14} />}Save version
+            {busy && <Loader2 className="animate-spin" size={14} />}Save
+            <span className="design-wide"> version</span>
           </button>
         )}
       </div>
@@ -511,7 +582,7 @@ function Editor({
       )}
       <div className="relative flex flex-col flex-1 min-h-0" inert={busy}>
         {mode === "wiring" && design.kind === "model" ? (
-          <ModelWiring design={design} change={change} />
+          <ModelWiring local={local} design={design} change={change} />
         ) : mode === "pitch" &&
           design.kind === "model" &&
           design.rig === "stride-v1" ? (
@@ -538,6 +609,7 @@ function Editor({
         ) : modelProject ? (
           <ModelStudio
             project={modelProject}
+            inhibited={inhibited}
             initialSignals={signals}
             wiring={
               modelProject.model?.items.length
