@@ -4,7 +4,7 @@ import { useCallback, createContext, useContext, useEffect, useRef, useState, ty
 import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Loader2, MousePointer2, X } from "lucide-react";
 import { changedCanvas, createdAnnotation } from "@/lib/chat-controls";
 import { cn } from "@/lib/utils";
-import { allowed, frameDocument, interact, routeFor, screenContext, validId, waitForPage } from "@/lib/commons-screen";
+import { allowed, frameDocument, interact, pageMatches, routeFor, screenContext, validId, waitForPage } from "@/lib/commons-screen";
 import type { LocationBox, ScreenAction, ScreenReply } from "@/lib/screen-surface";
 
 type Request = { requestId: string; sessionId: string; agentId: string; action: ScreenAction };
@@ -55,7 +55,10 @@ export function ChatWorkspace({ children, sessionId, scope }: { children: ReactN
     setPage({ path, token });
     const active = () => mounted.current && generation.current === token;
     const doc = await waitForPage(() => frame.current, path, active);
-    if (active() && doc) setTitle(String(screenContext(doc).pageTitle));
+    if (active() && doc) {
+      lastPath.current = doc.location.pathname;
+      setTitle(String(screenContext(doc).pageTitle));
+    }
     else if (active()) setProblem("Couldn’t verify this page. You can retry or go back to chat.");
     return doc;
   }, []);
@@ -115,7 +118,7 @@ export function ChatWorkspace({ children, sessionId, scope }: { children: ReactN
       if (action.action === "open" || action.action === "back") {
         const path = action.action === "back" ? history.current.pop() : routeFor(action);
         if (!path) return { ok: false, message: "Choose a supported page or close to return to chat." };
-        if (doc?.location.pathname !== path) doc = await open(path, action.action === "back");
+        if (!doc || !pageMatches(path, doc.location.pathname)) doc = await open(path, action.action === "back");
       } else if (!frame.current && allowed(location.pathname)) doc = document;
       if (!doc || !live()) return { ok: false, message: "Could not confirm the page. Open it first or check access." };
       const token = generation.current;

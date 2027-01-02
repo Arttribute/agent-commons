@@ -7,6 +7,10 @@ export const destinations = {
   settings: "/settings", usage: "/usage", developers: "/developers",
 };
 const paths = new Set(Object.values(destinations));
+const pageNames: Record<string,string> = {
+  [destinations.tools]: "Tools", [destinations.skills]: "Skills", [destinations.apps]: "Apps",
+  [destinations.createAgent]: "New agent", [destinations.settings]: "Settings", [destinations.developers]: "Developers",
+};
 const details = { agent: "/studio/agents/", artifact: "/library/", project: "/projects/" };
 export const validId = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
 export function routeFor({ destination: name, id }: ScreenAction) {
@@ -18,7 +22,7 @@ export function routeFor({ destination: name, id }: ScreenAction) {
 }
 
 export function allowed(path: string) {
-  return paths.has(path) || /^\/(?:studio\/(?:agents|skills|tools|tasks|customize\/skills)|library|projects|spaces)\/[a-zA-Z0-9_-]{1,128}$/.test(path);
+  return paths.has(path) || /^\/(?:studio\/(?:agents|skills|tools|tasks|customize\/skills)|library|projects|spaces|apps)\/[a-zA-Z0-9_-]{1,128}$/.test(path);
 }
 
 export type ViewerBridge = {
@@ -44,7 +48,7 @@ export function screenContext(doc: Document) {
   const pathname = doc.location.pathname;
   const viewer = doc.defaultView?.commonsViewer;
   const heading = doc.querySelector("main h1, h1")?.textContent?.trim();
-  const pageTitle = (heading || doc.title || pathname).slice(0,140);
+  const pageTitle = (pageNames[pathname] || heading || doc.title || pathname).slice(0,140);
   const itemId = pathname.split("/")[2];
   if (pathname.startsWith("/library/") && validId(itemId))
     return { pathname, pageTitle, routeName: "Library preview", activeLibraryItemId: itemId, ...viewer?.context };
@@ -54,18 +58,25 @@ export function screenContext(doc: Document) {
 export const delay = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 const failure = (message: string) => ({ ok: false, message });
 
+// On wide screens the Agents index automatically selects the current
+// Copilot. No other redirect may satisfy an open request.
+export function pageMatches(path: string, actual: string) {
+  return path === actual || (path === destinations.agents && /^\/studio\/agents\/[a-zA-Z0-9_-]+$/.test(actual)
+    && actual !== destinations.createAgent);
+}
+
 // Verify that React actually loaded the Library viewer for the requested
 // file. An HTTP 200 can also be a redirect, sign-in page or error shell.
 export async function waitForPage(frame: () => HTMLIFrameElement | null, path: string, current: () => boolean) {
   const end = Date.now() + 18500;
   while (Date.now() < end && current()) {
     const doc = frameDocument(frame());
-    if (doc?.location.pathname === path && doc.readyState !== "loading") {
+    if (doc && pageMatches(path, doc.location.pathname) && doc.readyState !== "loading") {
       const viewer = doc.defaultView?.commonsViewer;
-      if (path.startsWith("/library/") ? !!viewer?.context.activeLibraryItemId :
-        doc.querySelector("main h1,main button,main [role=tab],main a[href],h1,[data-commons-ready]")) {
+      if (path.startsWith("/library/") ? viewer?.context.activeLibraryItemId === path.split("/")[2] :
+        doc.querySelector("main h1,main button,main [role=tab],main a[href],h1,h2,[data-commons-ready]")) {
         await delay(340);
-        if (current() && frameDocument(frame()) === doc && doc.location.pathname === path) return doc;
+        if (current() && frameDocument(frame()) === doc && pageMatches(path, doc.location.pathname)) return doc;
       }
     }
     await delay(125);
@@ -75,16 +86,32 @@ export async function waitForPage(frame: () => HTMLIFrameElement | null, path: s
 export async function interact(doc: Document, input: ScreenAction, mark: (box: LocationBox) => void, current: () => boolean): Promise<ScreenReply> {
   const context = screenContext(doc);
   const page = String(context.pageTitle).slice(0,140);
-  const preview = doc.querySelector<HTMLIFrameElement>("[data-commons-preview] iframe[srcdoc]");
+  const inspectPage = ["inspect", "open", "back"].includes(input.action);
+  const inline = () => doc.querySelector<HTMLIFrameElement>("[data-commons-preview] iframe[srcdoc]");
+  const until = Date.now() + 1900;
+  while (doc.querySelector('[data-commons-preview="html"]') && !inline()?.getBoundingClientRect().width &&
+    Date.now() < until && current()) await delay(100);
+  if (!current()) return failure("The page changed.");
+  const preview = inline();
   const app = preview && preview.getBoundingClientRect().width ? preview : null;
   const inspect = { action: "inspect" } as const;
   const snapshot = async () => {
     const ui = operate(doc, inspect, false, false).controls ?? [];
-    const embedded = app ? (await previewAction(app, inspect, false)).controls ?? [] : [];
-    return [...new Set([...embedded, ...ui])].slice(0,55);
+    const embedded = app ? await previewAction(app, inspect, false) : undefined;
+    const controls = [...new Set([...(embedded?.controls ?? []), ...ui])].slice(0,55);
+    return { controls, responsive: embedded?.ok };
   };
-  if (input.action === "inspect" || input.action === "open" || input.action === "back")
-    return { ok: true, message: input.action === "inspect" ? "Inspecting the current page." : "Opened alongside this chat.", page, controls: await snapshot() };
+  if (inspectPage) {
+    const { controls, responsive } = await snapshot();
+    if (!current()) return failure("The page changed.");
+    let message = input.action === "inspect" ? "Inspecting the current page." : "Opened alongside this chat.";
+    if (doc.querySelector("[data-commons-preview-error]"))
+      message = "Library item open, but its preview is unavailable. Inspect the source before attempting to interact.";
+    else if (responsive) message = "The app preview is open and responding. Verify individual actions.";
+    else if (doc.querySelector("[data-commons-preview]"))
+      message = "Library item open. The embedded app did not confirm readiness. Inspect again or check the source.";
+    return { ok: true, message, page, controls };
+  }
   if (input.action === "scroll") {
     if (app) {
       const result = await previewAction(app, input, false);
@@ -102,5 +129,5 @@ export async function interact(doc: Document, input: ScreenAction, mark: (box: L
   const result = found?.box && app ? await previewAction(app, input, true) : operate(doc, input, true, false);
   if (!result.ok) return failure(result.message);
   await delay(360);
-  return { ok: true, message: result.message, page, controls: current() ? await snapshot() : [] };
+  return { ok: true, message: result.message, page, controls: current() ? (await snapshot()).controls : [] };
 }

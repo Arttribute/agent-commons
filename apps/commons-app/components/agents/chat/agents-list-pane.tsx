@@ -199,6 +199,7 @@ export function AgentsListPane({
                 <li key={agent.agentId}>
                   <Link
                     href={`/studio/agents/${encodeURIComponent(agent.agentId)}`}
+                    aria-label={agent.name}
                     aria-current={selected ? "page" : undefined}
                     className={cn(
                       "flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors",

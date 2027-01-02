@@ -30,7 +30,13 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   const items = candidates(controls);
   if (input.action === "inspect") {
     const headings = candidates("h1,h2,h3,[role=heading]").slice(0, 8);
-    const names = [...new Set([...headings,...items].map(row => row.name))];
+    // A counter or result often changes without changing the button label.
+    // Only collect short output from the isolated draft, never page copy or form values.
+    const output = sandbox ? candidates('output,[role=status],p,span,strong,div')
+      .filter(({ el, name }) => !el.closest(controls + ',form') && el.childElementCount === 0 &&
+        (el.tagName !== 'DIV' || /^.{0,24}\d{1,10}.{0,12}$/.test(name)))
+      .slice(0, 10) : [];
+    const names = [...new Set([...headings,...output,...items].map(row => row.name))];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
@@ -47,6 +53,8 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   if (!target) return fail("Choose a visible control.");
   const pointing = input.action === "point" || input.action === "highlight";
   let matches = items.filter(row => row.name.toLowerCase() === target);
+  if (!matches.length && !sandbox && /^(calendar|board|list|grid)$/.test(target))
+    matches = items.filter(row => row.name.toLowerCase() === target + " view");
   if (!matches.length && pointing) {
     const text = candidates("h1,h2,h3,h4,li,p,span,td,th,label,pre,code,figcaption,strong");
     matches = text.filter(row => row.name.toLowerCase() === target);
@@ -70,9 +78,9 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     if (link) {
       if (sandbox || link.target && link.target !== "_self" || link.hasAttribute("download")) return manual();
       const url = new URL(link.href, doc.baseURI);
-      if (url.origin !== view.location.origin || url.search || !/^\/(?:studio\/(?:agents|tasks|customize|tools|skills)|library|projects|spaces|knowledge|usage)(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(url.pathname)) return manual();
-    } else if (!sandbox && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup]') &&
-        !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|zoom in|zoom out|show more|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
+      if (url.origin !== view.location.origin || url.search || !/^\/(?:studio\/(?:agents|tasks|customize|tools|skills)|library|projects|spaces|knowledge|usage|apps)(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(url.pathname)) return manual();
+    } else if (!sandbox && !el.matches('summary,[role=tab],[aria-expanded],[aria-haspopup],[data-commons-details]') &&
+        !/^(preview|source|code|notes|files|overview|activity|back|next|previous|details|list|grid|(?:calendar|board|list|grid) view|view options|all tasks|active|search agents|close search|zoom in|zoom out|show more|close|search|filter|filters|expand|collapse|interact|settings|personalization)$/i.test(name)) return manual();
     if (el.matches('input,textarea,select') && !el.matches('input[type=checkbox],input[type=radio]')) return manual();
     el.click();
     return { ok: true, message: "Clicked " + name + ". Inspect the result before reporting any change." };

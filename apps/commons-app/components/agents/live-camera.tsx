@@ -100,7 +100,7 @@ export function CameraPreview({ camera, compact }: { camera: Camera; compact?: b
   const button = "grid size-8 place-items-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-white";
   return <div className={cn("relative z-10 mx-auto aspect-video w-full max-w-[min(100%,46dvh)] shrink-0 overflow-hidden rounded-2xl bg-black text-white shadow-card",
     compact && "max-md:max-w-[min(100%,25dvh)]",
-    expanded ? "md:max-w-[min(100%,80dvh)]" : "md:absolute md:bottom-full md:right-1 md:mb-1 md:w-[min(12rem,48%)]")}>
+    expanded ? "md:max-w-[min(100%,80dvh)]" : "md:mr-0 md:w-[min(12rem,48%,27dvh)]")}>
     <video ref={video} muted autoPlay playsInline aria-label="Your camera" className={cn("size-full object-contain", front && "-scale-x-100")} />
     <div className="absolute right-1.5 top-1.5 flex gap-1">
       <button type="button" aria-label="Switch camera" className={cn(button, "md:hidden")} onClick={() => void start(!front)}><SwitchCamera className="size-4" /></button>

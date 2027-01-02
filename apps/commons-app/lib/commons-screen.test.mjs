@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowed, routeFor } from "./commons-screen.ts";
+import { allowed, interact, pageMatches, routeFor } from "./commons-screen.ts";
 import { operate } from "./screen-surface.ts";
 
 test("limits screen navigation to supported internal pages and canonical identifiers", () => {
@@ -15,6 +15,25 @@ test("limits screen navigation to supported internal pages and canonical identif
     assert.equal(open("agent", path), undefined);
   }
   for (const dest of ["__proto__", "constructor", "artifact", "project", "agent"]) assert.equal(open(dest), undefined);
+});
+
+test("recognizes only the Agents index redirect and internal app links", () => {
+  assert.equal(allowed("/apps/my-camp"), true);
+  assert.equal(allowed("/apps/../../oauth"), false);
+  assert.equal(pageMatches("/studio/agents", "/studio/agents/agent-1"), true);
+  assert.equal(pageMatches("/studio/agents", "/studio/agents/create"), false);
+  assert.equal(pageMatches("/studio/agents/1", "/studio/agents/2"), false);
+  assert.equal(pageMatches("/library", "/login"), false);
+});
+
+test("opening a file never claims its unavailable preview is working", async () => {
+  const doc = { location: { pathname: "/library/d94d0724-43c6-4d8d-9e96-235d4763a4e0" },
+    title: "Counter", defaultView: {}, querySelector: s => s === "[data-commons-preview-error]" ? {} : null,
+    querySelectorAll: () => [] };
+  const reply = await interact(doc, { action: "open" }, () => {}, () => true);
+  assert.equal(reply.page, "Counter");
+  assert.match(reply.message, /preview is unavailable/);
+  assert.equal((await interact(doc, { action: "inspect" }, () => {}, () => false)).ok, false);
 });
 
 test("requires one visible, uncovered control and leaves sensitive changes to the owner", () => {
@@ -40,4 +59,10 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   doc.elementFromPoint = () => null;
   assert.equal(click(true).ok,false);
   assert.equal(clicks,1);
+  doc.elementFromPoint = () => el;
+  el.innerText = "Calendar view";
+  assert.equal(operate(doc, { action: "click", target: "Calendar" }, true, false).ok, true);
+  el.innerText = "Approve";
+  assert.equal(click(true,false).ok, false);
+  assert.equal(clicks,2);
 });

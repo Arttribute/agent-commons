@@ -43,10 +43,12 @@ export function CodeStage(props: StageProps) {
   const interactive = preview.interactivePreview;
   if (!interactive || interactive.type === "unavailable") {
     return (
-      <StageMessage
-        title="The live preview is not available"
-        detail={interactive?.type === "unavailable" ? interactive.error : "Open the source to read the code."}
-      />
+      <div className="contents" data-commons-preview-error>
+        <StageMessage
+          title="The live preview is not available"
+          detail={interactive?.type === "unavailable" ? interactive.error : "Open the source to read the code."}
+        />
+      </div>
     );
   }
   return <CompiledPreview {...props} preview={preview} />;
@@ -96,7 +98,7 @@ function CompiledPreview({
   };
 
   return (
-    <div ref={outer} data-commons-preview className="relative h-full w-full">
+    <div ref={outer} data-commons-preview={interactive.type} className="relative h-full w-full">
       {box && (
         <div
           className="absolute overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-stone-900/5"
