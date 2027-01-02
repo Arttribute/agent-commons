@@ -49,6 +49,19 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
   const shape = new T.CylinderGeometry(0.83, 0.83, 1, 6);
   const up = new T.Vector3(0, 1, 0),
     delta = new T.Vector3();
+  const white = new T.Color(0xffffff);
+  const pin = new T.SphereGeometry(2.9, 14, 10);
+  const ink = new T.MeshBasicMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const ends = [new T.Mesh(pin, ink), new T.Mesh(pin, ink)];
+  for (const bead of ends) {
+    bead.renderOrder = 12;
+    bead.visible = false;
+    group.add(bead);
+  }
   const paths = routes(model, wires).map(({ a, b, w, i }) => {
     const material = new T.MeshBasicMaterial({
       color: colors[w.color ?? "yellow"],
@@ -64,14 +77,25 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
       point = new T.Vector3(),
       last = new T.Vector3();
     const curve = new T.QuadraticBezierCurve3(start, bend, end);
-    return (owner: number) => {
-      const focus = owner === -1 || owner === a.index || owner === b.index;
-      material.opacity = focus ? 1 : 0.11;
-      if (material.transparent === focus) material.needsUpdate = true;
-      material.transparent = !focus;
-      material.depthWrite = focus;
+    return (owner: number, trace?: Wire) => {
+      const isolated = trace === w;
+      const focus = trace
+        ? isolated
+        : owner === -1 || owner === a.index || owner === b.index;
+      material.opacity = focus ? 1 : trace ? 0.045 : 0.11;
+      const solid = focus && !isolated;
+      if (material.transparent === solid) material.needsUpdate = true;
+      material.transparent = !solid;
+      material.depthWrite = solid;
+      material.depthTest = !isolated;
       start.fromArray(a.offset).applyMatrix4(nodes[a.index].body.matrixWorld);
       end.fromArray(b.offset).applyMatrix4(nodes[b.index].body.matrixWorld);
+      if (isolated) {
+        ink.color.copy(material.color).lerp(white, 0.24);
+        ends[0].position.copy(start);
+        ends[1].position.copy(end);
+        ends[0].visible = ends[1].visible = true;
+      }
       const width = Math.min(1, start.distanceTo(end) / 50);
       bend.lerpVectors(start, end, 0.5);
       bend.x += ((i % 5) - 2) * 5 * width;
@@ -82,7 +106,14 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
         curve.getPoint((k + 1) / segments.length, point);
         delta.subVectors(point, last);
         s.position.lerpVectors(last, point, 0.5);
-        const thickness = focus ? (owner >= 0 ? 1.45 : 1) : 0.6;
+        s.renderOrder = isolated ? 11 : 0;
+        const thickness = isolated
+          ? 1.85
+          : focus
+            ? owner >= 0
+              ? 1.45
+              : 1
+            : 0.6;
         s.scale.set(thickness, delta.length() + 0.08, thickness);
         s.quaternion.setFromUnitVectors(up, delta.normalize());
         s.visible = delta.lengthSq() > 0;
@@ -90,7 +121,13 @@ export function harness(model: Model3D, nodes: Node[], wires: Wire[]) {
       });
     };
   });
-  return { group, update: (owner: number) => paths.forEach((f) => f(owner)) };
+  return {
+    group,
+    update(owner: number, trace?: Wire) {
+      ends[0].visible = ends[1].visible = false;
+      paths.forEach((f) => f(owner, trace));
+    },
+  };
 }
 
 // Change just this part's meshes. Hiding a cover must never hide an attached

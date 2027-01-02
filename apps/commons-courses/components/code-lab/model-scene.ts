@@ -34,6 +34,7 @@ export type SceneState = {
   inspect?: (inside: boolean, section?: number) => void;
   point?: (index: number, at: Triple) => void;
   wires?: Wire[];
+  trace?: Wire;
   section?: number;
   edit: (index: number, patch: Partial<ModelItem>) => void;
 };
@@ -74,6 +75,12 @@ export function createScene(canvas: HTMLCanvasElement) {
   const model = new T.Group();
   const outline = new T.Box3Helper(new T.Box3(), 0xe97919);
   outline.visible = false;
+  (outline.material as T.LineBasicMaterial).setValues({
+    depthTest: false,
+    transparent: true,
+    depthWrite: false,
+  });
+  outline.renderOrder = 8;
   scene.add(outline);
   const grid = new T.GridHelper(1800, 180, 0x99adb8, 0xbecfd6);
   const mat = grid.material as T.LineBasicMaterial;
@@ -152,28 +159,57 @@ export function createScene(canvas: HTMLCanvasElement) {
     camera.updateProjectionMatrix();
     request();
   }
-  function fit(view: View = "Home", selection = false) {
+  function fit(
+    view: View | "Harness" = "Home",
+    selection = false,
+    mount?: number,
+  ) {
     model.updateMatrixWorld(true);
-    const box = new T.Box3().setFromObject(
-      selection ? (parts[state.selected]?.root ?? model) : model,
-      true,
-    );
+    // Frame the two parts at the mounting interface. Including the entire
+    // moving branch can push the actual contact out to the edge of the view.
+    const child = parts[state.selected];
+    const parent = mount === undefined ? undefined : parts[mount];
+    const envelope = (o: (typeof parts)[number]) => {
+      const half = new T.Vector3(...o.part.size).multiplyScalar(0.5);
+      return new T.Box3(half.clone().negate(), half).applyMatrix4(
+        o.body.matrixWorld,
+      );
+    };
+    const box =
+      parent && child
+        ? envelope(parent).union(envelope(child))
+        : new T.Box3().setFromObject(
+            selection ? (child?.root ?? model) : model,
+            true,
+          );
     const center = box.getCenter(new T.Vector3());
     const size = box.getSize(new T.Vector3());
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
     const span = Math.max(selection ? 12 : 45, size.length());
     height =
-      (box.isEmpty() ? 125 : span * 1.14) / Math.min(1, Math.max(0.25, aspect));
+      (box.isEmpty() ? 125 : span * (parent ? 1.65 : 1.14)) /
+      Math.min(1, Math.max(0.25, aspect));
     const direction =
-      view === "Back"
-        ? [0, 0, -1]
-        : view === "Top"
-          ? [0, 1, 0.0001]
-          : view === "Front"
-            ? [0, 0, 1]
-            : view === "Right"
-              ? [1, 0, 0]
-              : [0.75, size.y > size.x * 1.4 ? 0.43 : 0.87, 1.36];
+      parent && child
+        ? [
+            center.x < 0 ? -1 : 1,
+            parent.body.matrixWorld.elements[13] <
+            child.body.matrixWorld.elements[13]
+              ? -0.46
+              : 0.46,
+            center.z < 0 ? -0.52 : 0.52,
+          ]
+        : view === "Harness"
+          ? [1, 0.45, 0.52]
+          : view === "Back"
+            ? [0, 0, -1]
+            : view === "Top"
+              ? [0, 1, 0.0001]
+              : view === "Front"
+                ? [0, 0, 1]
+                : view === "Right"
+                  ? [1, 0, 0]
+                  : [0.75, size.y > size.x * 1.4 ? 0.43 : 0.87, 1.36];
     camera.position
       .fromArray(direction)
       .normalize()
@@ -295,7 +331,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     if (orbit.autoRotate) orbit.update(dt);
     if (leads && state.inside) {
       model.updateMatrixWorld(true);
-      leads.update(state.owner ?? -1);
+      leads.update(state.owner ?? -1, state.trace);
     }
     const selected = state.reviewed && parts[state.selected];
     outline.visible = !!selected;
@@ -528,6 +564,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     handle.rotationSnap = state.snap ? Math.PI / 12 : null;
     handle.scaleSnap = state.snap ? 0.05 : null;
     grid.visible = state.grid;
+    mat.opacity = state.inside ? 0.12 : 0.53;
     request();
   }
   function drop(index: number) {

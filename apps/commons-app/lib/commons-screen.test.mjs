@@ -132,3 +132,21 @@ test("describes the available source lines without including source contents", (
   const result = operate(doc, { action: "inspect" }, false, false);
   assert.deepEqual(result.controls, ["Source view, 2 lines. Highlight by number, e.g. Line 1."]);
 });
+
+test("the Studio trace selector exposes eligible terminal names and the active choice only", () => {
+  const label = "Trace connections";
+  const select = {
+    getClientRects: () => [{}], closest: () => null, tagName: "SELECT",
+    getAttribute: key => key === "aria-label" ? label : null,
+    matches: s => s.startsWith(".design-studio select"),
+    options: ["A1 · Uno", "M2 · Grip", "test@example.org", "Private", "123456789012"].map(
+      (textContent, i) => ({ textContent, selected: i === 1, closest: () => i === 3 ? {} : null })),
+  };
+  const doc = { defaultView: { getComputedStyle: () => ({ visibility: "visible" }) },
+    querySelector: () => null, querySelectorAll: s => s.startsWith("button,") ? [select] : [] };
+  const inspect = sandbox => operate(doc, { action: "inspect" }, false, sandbox).controls;
+  assert.deepEqual(inspect(false), ["Tracing M2 · Grip", "Trace option A1 · Uno", label]);
+  assert.deepEqual(inspect(true), [label]);
+  select.matches = () => false;
+  assert.deepEqual(inspect(false), [label]);
+});
