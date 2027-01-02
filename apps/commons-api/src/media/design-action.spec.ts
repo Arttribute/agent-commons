@@ -521,6 +521,7 @@ test.each([
       (files.createTextFile.mock.calls as any)[0][0].content,
     );
     if (d.kind !== 'model') throw Error('Missing aircraft');
+    expect(d.items.filter((p) => p.device?.kind === 'motor')).toHaveLength(n);
     expect(d.items.filter((p) => p.flightRole === 'propeller')).toHaveLength(n);
     expect(d.items.some((p) => p.flightRole === 'remote')).toBe(true);
     expect(
@@ -582,4 +583,18 @@ test('engineering studies compute without writing, and attach only when saving',
   expect(
     parseDesign((files.createTextFile.mock.calls as any)[0][0].content),
   ).toMatchObject({ kind: 'model', study: { kind: 'aero' } });
+});
+test('controller bench saves editable ports, supply ratings and channel mapping', async () => {
+  const { action, files } = stub();
+  await action({ action: 'create', template: 'servo-bench' });
+  const d = parseDesign((files.createTextFile.mock.calls as any)[0][0].content);
+  if (d.kind !== 'model') throw Error('Expected a model');
+  expect(d.items.filter((p) => p.device?.kind === 'servo')).toHaveLength(4);
+  expect(d.items[1].contacts?.filter((c) => c.role === 'pwm')).toHaveLength(16);
+  expect(d.links).toHaveLength(10);
+  expect(() =>
+    patchDesign(d, [
+      { index: 1, set: { device: { kind: 'driver', drive: 0 } } },
+    ]),
+  ).toThrow();
 });

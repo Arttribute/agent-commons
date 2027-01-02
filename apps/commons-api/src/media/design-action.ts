@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { studies, evaluate } from './engineering';
+import { electronicModel, makeServoBench } from './electronic-parts';
 import { makeVento } from './vento';
 import { makeKestrel, makeSwift } from './kestrel';
 import { makeStride } from './stride';
@@ -73,9 +74,16 @@ export const designTool = {
         },
         template: {
           type: 'string',
-          enum: ['striker', 'stride', 'kestrel', 'swift', 'vento'],
+          enum: [
+            'striker',
+            'stride',
+            'kestrel',
+            'swift',
+            'vento',
+            'servo-bench',
+          ],
           description:
-            'For create ONLY with a name and no design argument. vento is an original open-wheel racing car for wind tunnel studies, swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
+            'For create ONLY with a name and no design argument. servo-bench is an editable XIAO ESP32S3 Sense camera controller and PCA9685 board with logic, independent DC supply and four FS90 servos. Use Circuit to inspect or save modules. vento is an original open-wheel racing car for wind tunnel studies, swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
         },
         name: {
           type: 'string',
@@ -91,6 +99,7 @@ export const designTool = {
             'model: items:[{name,shape,color:"#RRGGBB",position:[x,y,z],size:[w,h,d],rotation:[x,y,z],parent?}]. Y up, centers, degrees. Each size 0.01..500, position +/-500. Optional parent is one-based and coordinates then relative. Shapes box, round (rounded box), ball (sphere), dome (flat bottom, curved top), cylinder, cone, tube, ring, tag (key tag), lens (light sphere), extrusion. For custom flat parts use extrusion plus outline:[[x,z],...] of 3 to 64 corners in perimeter order, no crossings or repeated last point. The outline is fitted to width and depth and extruded vertically to height. Use head, arm, wheel and leg only for robot assemblies. For moving hinges use pivot:[x,y,z] relative to part center and motion.neutral:0.5 for servo center. Optional layer cover/frame/equipment/fixture. Model contacts:[{id:"0.SIG",offset:[x,y,z]}] bind each actual terminal once to a point on a part for live 3D wiring. Use an accurate shape and keep names current after edits. Optional bevel, metal 0..1. Max 200. Optional motion:{signal:"led"|"motor"|"servo"|"dial"|"button"|"sonar"|"buzzer",channel:0,effect:"spin"|"glow"|"slide"|"swing",axis:"x"|"y"|"z",reverse:false}. Channel is the zero-based occurrence of the same signal. For ground vehicles face +Z. Put drive:true inside motor spin motion on powered wheels and choose the local axle axis. Place wheels at ground level. For sensor feedback in a running circuit use sonar and link drive channels to motor outputs. Distinguish a virtual steering or avoidance aid from the firmware.',
             'Use real dimensions in mm. Solids include their interior. For hollow parts set wallMm explicitly on circular tube [D,length,D] or open-bottom hemispherical dome [D,D/2,D], 0.01 <= wallMm < D/2. Omit for a solid dome. A tube without wallMm has a bore 70% of outer diameter. Ask about material, process, loads and tolerances when relevant. Flag thin sections and distinguish assumed print targets from validated limits.',
             'For any original articulated model add hinge:{id:1,axis:"z",label:"Grip",effect:"turn",limit:35,gain:1} to each moving part, plus pivot:[x,y,z] in local mm. Children follow. Reuse id 1..20 on multiple parts for coupled motion. Negative gain reverses it. First member names the control and sets symmetric range 1..180, or spin 0..100. Effects turn degrees, spin percent or slide mm. No motion field on these parts. Mark purchased parts layer equipment. For routed internal links use unique contacts e.g. [{id:"CAM",offset:[0,0,0]}] per part plus top-level links:[{from:"CAM",to:"USB",color:"red"}].',
+            'For model electronics use Circuit, Components, Test, Undo or Redo via workInCommons to work on the current draft. Save version only when requested. Use Save module to keep a reusable component or circuit. Optional item.device {kind,part?,volts?,amps?,drive?} with kind battery/supply/controller/receiver/flight/esc/motor/servo/driver/sensor/camera/hub/switch and drive 1..20 for actuator joint ID or rotor slot. Contacts may add pin (label), channel 1..20 and role. Supported cable pairs dcOut-dcIn (includes return), plus-vcc, minus-ground, logic-logicIn, sda-sda, scl-scl, data-dataIn, pwm-servo (3 pin), bec-throttle (ESC powers receiver), phases-motor, branch-esc (includes power). A matching route does not verify current, fit, safety or hardware. Never invent SKUs or seller availability.',
             'For custom flight modelling, orient +Y up and +Z forward in mm, give each part an optional massG and assign flightRole to propeller hubs at thrust centres (one plane, four quad), main wing planforms (wing), horizontal tail (tail), vertical fin (fin) and detached transmitter root (remote). Channel IDs 1 throttle, 2 roll, 3 pitch, 4 yaw, 5 flap. Add top-level flight:{type:"plane"|"quad",massG,thrustN per motor,powerW per motor,energyWh,cgOffset?:[dx,dy,dz] in mm from calculated centre,liftSlope?,stallDeg?,drag?,pitchSpeed?}. Use template kestrel or swift to start. All parameters are unverified assumptions until measured.',
             'cad: entities:[{type,x,y,layer?,color?,...}]. XY, Y up. line and dimension end at x2,y2 (dimension offset optional). rect lower-left width,height. circle radius. arc radius,start,end degrees CCW. text text,height. polyline points:[[x,y],...],closed (omit x,y).',
             'circuit: board uno or pico, components:[{kind,x?,y?,ohms?}], wires:[{from,to,color?}]. Normalized positions x 0.48..0.88, y 0.15..0.85. Resistors use ohms. Board D0-D13 A0-A5 5V or Pico GP0-GP22 GP26-GP28, both 3V3 GND. Wire from board or component terminal to another, e.g. D13 to 0.1, 0.2 to 1.A, 1.K to GND. Parts and terminals: resistor 1 2, led A K, button 1A 1B 2A 2B, dial VCC WIPER GND, servo VCC SIG GND (optional servoProfile fs90), separate regulated 5V supply VCC GND (wire servo power to supply and share ground with board), buzzer or motor + -, sonar VCC TRIG ECHO GND (Uno), breadboard A1 through J10. Up to 16 components and 64 wires. Virtual layouts only.',
@@ -162,7 +171,7 @@ const argsSchema = z
     summary: z.string().trim().max(500).optional(),
     format: z.string().toLowerCase().max(8).optional(),
     template: z
-      .enum(['striker', 'stride', 'kestrel', 'swift', 'vento'])
+      .enum(['striker', 'stride', 'kestrel', 'swift', 'vento', 'servo-bench'])
       .optional(),
     name: z.string().trim().min(1).max(50).optional(),
     study: z.unknown().optional(),
@@ -399,17 +408,19 @@ export async function designAction(
           : previous && changes !== undefined
             ? patchDesign(previous, changes)
             : parseDesign(
-                template === 'vento'
-                  ? makeVento(name)
-                  : template === 'swift'
-                    ? makeSwift(name)
-                    : template === 'kestrel'
-                      ? makeKestrel(name)
-                      : template === 'stride'
-                        ? makeStride(name)
-                        : template
-                          ? makeStriker(name)
-                          : custom,
+                template === 'servo-bench'
+                  ? makeServoBench(name)
+                  : template === 'vento'
+                    ? makeVento(name)
+                    : template === 'swift'
+                      ? electronicModel(makeSwift(name))
+                      : template === 'kestrel'
+                        ? electronicModel(makeKestrel(name))
+                        : template === 'stride'
+                          ? makeStride(name)
+                          : template
+                            ? makeStriker(name)
+                            : custom,
               )
         : previous!;
   const current = study ? parseDesign({ ...result, study }) : result;
@@ -447,6 +458,7 @@ export async function designAction(
     count: items.length,
     ...(current.kind === 'model' &&
       (current.rig ||
+        current.items.some((p) => p.device) ||
         current.items.some((p) => p.hinge) ||
         current.items.length > 25) && {
         kit: current.rig,
@@ -473,6 +485,11 @@ export async function designAction(
           current.rig !== 'stride-v1'
             ? 'Use workInCommons with Real scale, Transparent, Inside, Parts, Build. For articulated designs click Controls then fill by exact control label and inspect the virtual readouts. Control tuples [part index, ID, label, effect, limit, gain]. First per ID is the driver. Controls show kinematics only. If flight is present use Flight to simulate. No physical operation.'
             : 'Articulated joints. Use workInCommons Transparent, Inside or Explode, Poses (Wave, Squat, Kick, Grasp, Stand), Build and Load check. Poses are kinematic. Load estimates are not finite element analyses or physical verification. Links are functional cable guides. No live motor control.',
+        devices: current.items.flatMap((p, i) =>
+          p.device
+            ? [[i, p.device, p.contacts?.map((c) => [c.id, c.role, c.channel])]]
+            : [],
+        ),
         parts: current.items.map((p, i) => [i, p.name, p.parent, p.hinge?.id]),
         links: current.links,
       }),
