@@ -592,6 +592,30 @@ test('controller bench saves editable ports, supply ratings and channel mapping'
   expect(d.items.filter((p) => p.device?.kind === 'servo')).toHaveLength(4);
   expect(d.items[1].contacts?.filter((c) => c.role === 'pwm')).toHaveLength(16);
   expect(d.links).toHaveLength(10);
+  const edited = patchDesign(d, [
+    { index: 4, set: { diagramOffset: [-150, 75] } },
+  ]);
+  expect(edited).toMatchObject({
+    items: expect.arrayContaining([
+      expect.objectContaining({
+        position: d.items[4].position,
+        diagramOffset: [-150, 75],
+      }),
+    ]),
+  });
+  const partial = parseDesign({
+    ...d,
+    links: [{ ...d.links![6], openPins: [2] }],
+  });
+  expect(partial).toMatchObject({ links: [{ openPins: [2] }] });
+  for (const invalid of [[0], [1, 1], [5], [2.5], [-1]]) {
+    expect(() =>
+      parseDesign({ ...d, links: [{ ...d.links![6], openPins: invalid }] }),
+    ).toThrow();
+  }
+  expect(() =>
+    patchDesign(d, [{ index: 1, set: { diagramOffset: [-10001, 0] } }]),
+  ).toThrow();
   expect(() =>
     patchDesign(d, [
       { index: 1, set: { device: { kind: 'driver', drive: 0 } } },

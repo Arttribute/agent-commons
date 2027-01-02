@@ -192,6 +192,13 @@ const part = z
       .strict()
       .optional(),
     layer: z.enum(['cover', 'frame', 'equipment', 'fixture']).optional(),
+    // Diagram offsets are separate from the assembly's physical pose in mm.
+    diagramOffset: z
+      .tuple([
+        z.number().min(-10000).max(10000),
+        z.number().min(-10000).max(10000),
+      ])
+      .optional(),
     device: z
       .object({
         kind: z.enum([
@@ -509,7 +516,23 @@ export const designSchema = z
         .strict()
         .optional(),
       rig: z.enum(['stride-v1', 'kestrel-v1', 'swift-v1']).optional(),
-      links: z.array(wire).max(64).optional(),
+      links: z
+        .array(
+          wire.extend({
+            // 1-based conductor numbers in a keyed model harness. Old cables
+            // with no list are connected throughout. Uno / Pico wires stay atomic.
+            openPins: z
+              .array(z.number().int().min(1).max(4))
+              .max(4)
+              .refine(
+                (pins) => new Set(pins).size === pins.length,
+                'Each open conductor must be listed once.',
+              )
+              .optional(),
+          }),
+        )
+        .max(64)
+        .optional(),
     }),
     z
       .object({
