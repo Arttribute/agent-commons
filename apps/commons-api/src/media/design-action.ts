@@ -3,6 +3,8 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import { studies, evaluate } from './engineering';
+import { makeVento } from './vento';
 import { makeKestrel, makeSwift } from './kestrel';
 import { makeStride } from './stride';
 import { makeStriker } from './striker';
@@ -13,6 +15,7 @@ import type { MediaPrincipal } from './media.types';
 import {
   designName,
   designSchema,
+  studySchema,
   designTarget,
   exportFormats,
   type Design,
@@ -37,6 +40,7 @@ export const designTool = {
             'highlight',
             'export',
             'assemble',
+            'study',
           ],
         },
         fileId: {
@@ -59,11 +63,19 @@ export const designTool = {
           description:
             'Highlight or inspect inside the 3D assembly in a circuit.',
         },
+        study: {
+          type: 'string',
+          description:
+            'Engineering analysis JSON {kind,inputs:{}}. Use action study for a calculation only. Omit inputs to inspect defaults and units. Use with edit to attach to the open design or create to save with new geometry. Fields by kind: ' +
+            Object.entries(studies)
+              .map(([k, m]) => k + '(' + Object.keys(m.fields).join(',') + ')')
+              .join(' '),
+        },
         template: {
           type: 'string',
-          enum: ['striker', 'stride', 'kestrel', 'swift'],
+          enum: ['striker', 'stride', 'kestrel', 'swift', 'vento'],
           description:
-            'For create ONLY with a name and no design argument. swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
+            'For create ONLY with a name and no design argument. vento is an original open-wheel racing car for wind tunnel studies, swift is a quadcopter study with a paired transmitter. kestrel is an editable RC aircraft study with a paired transmitter and interactive throttle, roll, pitch, yaw and flaps in Controls. stride is a full-body humanoid with 20 joints, internal electronics and mounting parts, poses, printable parts, load estimates and routing guides. Use for detailed 3D humanoids. striker is a tabletop humanoid kit with four servos, gripper, kick leg, range/motion, host camera, internal assembly, simulated Uno firmware and downloadable build pack. Fixed support, supervised prototype.',
         },
         name: {
           type: 'string',
@@ -137,6 +149,7 @@ const argsSchema = z
       'highlight',
       'export',
       'assemble',
+      'study',
     ]),
     fileId: id.optional(),
     modelId: id.optional(),
@@ -146,8 +159,11 @@ const argsSchema = z
     wire: z.number().int().min(0).max(63).optional(),
     summary: z.string().trim().max(500).optional(),
     format: z.string().toLowerCase().max(8).optional(),
-    template: z.enum(['striker', 'stride', 'kestrel', 'swift']).optional(),
+    template: z
+      .enum(['striker', 'stride', 'kestrel', 'swift', 'vento'])
+      .optional(),
     name: z.string().trim().min(1).max(50).optional(),
+    study: z.unknown().optional(),
     design: z.unknown().optional(),
     changes: z.unknown().optional(),
   })
@@ -276,6 +292,39 @@ export async function designAction(
     throw new ForbiddenException('A signed-in owner is required.');
   const ownerId = principal.principalId;
   const agentId = principal.actorId;
+  const checked =
+    parsed.data.study === undefined
+      ? undefined
+      : studySchema.safeParse(decode(parsed.data.study));
+  if (checked && !checked.success)
+    return fail('Choose a supported study kind and numeric inputs.');
+  const study = checked?.data;
+  const runStudy = (config: NonNullable<typeof study>) => {
+    try {
+      const method = studies[config.kind];
+      const { metrics, inputs, notes } = evaluate(config);
+      return {
+        kind: config.kind,
+        inputs,
+        metrics,
+        notes,
+        assumptions: method.description,
+        source: method.source,
+        fields: method.fields,
+      };
+    } catch (e) {
+      return fail(
+        e instanceof Error ? e.message : 'Check the engineering inputs.',
+      );
+    }
+  };
+  if (action === 'study') {
+    if (!study || fileId || design || changes || template)
+      return fail('Supply only a study for a calculation.');
+    return { study: runStudy(study), saved: false };
+  }
+  if (study && action !== 'create' && action !== 'edit')
+    return fail('Use study, create or edit.');
   const source = action === 'create' ? undefined : (fileId ?? run.activeId);
   if (action === 'create' && (fileId || changes))
     fail('Use edit for an existing design.');
@@ -331,24 +380,29 @@ export async function designAction(
     });
   }
   const write = action === 'create' || action === 'edit';
-  const current =
+  const result =
     action === 'assemble'
       ? await combine()
       : write
-        ? previous && changes !== undefined
-          ? patchDesign(previous, changes)
-          : parseDesign(
-              template === 'swift'
-                ? makeSwift(name)
-                : template === 'kestrel'
-                  ? makeKestrel(name)
-                  : template === 'stride'
-                    ? makeStride(name)
-                    : template
-                      ? makeStriker(name)
-                      : design,
-            )
+        ? previous && study && !design && !changes
+          ? previous
+          : previous && changes !== undefined
+            ? patchDesign(previous, changes)
+            : parseDesign(
+                template === 'vento'
+                  ? makeVento(name)
+                  : template === 'swift'
+                    ? makeSwift(name)
+                    : template === 'kestrel'
+                      ? makeKestrel(name)
+                      : template === 'stride'
+                        ? makeStride(name)
+                        : template
+                          ? makeStriker(name)
+                          : design,
+              )
         : previous!;
+  const current = study ? parseDesign({ ...result, study }) : result;
   if (previous && previous.kind !== current.kind)
     fail('Create a new design to change disciplines.');
   const allowed = exportFormats(current);
@@ -378,6 +432,7 @@ export async function designAction(
     fail('Inspect the design and use one valid index.');
   const details = {
     designKind: current.kind,
+    ...(current.study && { study: runStudy(current.study) }),
     formats: allowed,
     count: items.length,
     ...(current.kind === 'model' &&

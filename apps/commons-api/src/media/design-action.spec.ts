@@ -508,3 +508,32 @@ test('custom actuations and cable routes survive independent revisions', () => {
     links: [link],
   });
 });
+
+test('engineering studies compute without writing, and attach only when saving', async () => {
+  const { action, files } = stub();
+  await expect(
+    action({
+      action: 'study',
+      study: { kind: 'feeder', inputs: { power: 100, pf: 0.8 } },
+    }),
+  ).resolves.toMatchObject({
+    saved: false,
+    study: { metrics: { 'Apparent power · kVA': 125 } },
+  });
+  expect(files.createTextFile).not.toHaveBeenCalled();
+  await expect(
+    action({ action: 'study', study: { kind: 'beam', inputs: { depth: 0 } } }),
+  ).rejects.toThrow(/Depth/);
+  await expect(
+    action({
+      action: 'study',
+      study: { kind: 'thermal', inputs: { typo: 1 } },
+    }),
+  ).rejects.toThrow(/Unknown field/);
+  await expect(
+    action({ action: 'create', template: 'vento' }),
+  ).resolves.toMatchObject({ study: { kind: 'aero' } });
+  expect(
+    parseDesign((files.createTextFile.mock.calls as any)[0][0].content),
+  ).toMatchObject({ kind: 'model', study: { kind: 'aero' } });
+});

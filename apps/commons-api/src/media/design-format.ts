@@ -388,7 +388,33 @@ const firmware = z
   .string()
   .max(20000)
   .refine((s) => !s.includes('\0'));
-const base = { version: z.literal(1).default(1), name: title };
+export const studySchema = z
+  .object({
+    kind: z.enum([
+      'road',
+      'rail',
+      'aero',
+      'beam',
+      'column',
+      'feeder',
+      'hydro',
+      'thermal',
+      'solar',
+    ]),
+    inputs: z
+      .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,24}$/),
+        z.number().finite().min(-1e9).max(1e9),
+      )
+      .refine((o) => Object.keys(o).length <= 20)
+      .default({}),
+  })
+  .strict();
+const base = {
+  version: z.literal(1).default(1),
+  name: title,
+  study: studySchema.optional(),
+};
 export const designSchema = z
   .discriminatedUnion('kind', [
     z
