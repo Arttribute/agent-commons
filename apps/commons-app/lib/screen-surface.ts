@@ -54,13 +54,14 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     // The 3D inspector lists mapped parts. Expose those labels so a spoken
     // selection can use the exact part name, without reading other forms.
     const trace = sandbox ? [] : items.flatMap(({ el }) => {
-      if (el.tagName !== "SELECT" || !el.matches('.design-studio select[aria-label="Trace connections"]')) return [];
+      if (el.tagName !== "SELECT" || !el.matches('.design-studio select:is([aria-label="Trace connections"],[aria-label="Joint"],[aria-label="Select shape"])')) return [];
+      const joint=el.getAttribute("aria-label")==="Joint", shape=el.getAttribute("aria-label")==="Select shape";
       return Array.from((el as HTMLSelectElement).options)
         .filter(o => !o.disabled && !o.hidden && !o.closest(privateField))
         .map(o => ({ text: clean(o.textContent), selected: o.selected }))
         .filter(o => o.text && o.text.length <= 90 && !sensitive.test(o.text) && !/\d{12}/.test(o.text))
-        .sort((a,b) => Number(b.selected) - Number(a.selected)).slice(0,12)
-        .map(o => (o.selected ? "Tracing " : "Trace option ") + o.text);
+        .sort((a,b) => Number(b.selected) - Number(a.selected)).slice(0,shape?1:joint?8:9)
+        .map(o => (shape?"Part: ":joint?(o.selected?"Joint: ":"Joint option "):(o.selected ? "Tracing " : "Trace option ")) + o.text);
     });
     const names = [...new Set([...sim, ...trace, ...source, ...headings.map(h => h.name), ...selected, ...output, ...items.filter(row => sandbox || !row.el.matches("[data-code-fold]")).map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
@@ -113,8 +114,9 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   const manual = () => fail("I pointed it out. This control needs your own click or the dedicated tool.");
   const virtual = !sandbox && !!el.closest('.design-studio [data-commons-bench="virtual"]') && el.tagName === "BUTTON" &&
     /^(Run simulation|Stop simulation|Arm|Disarm|Target|Grip|Lift|Lower|Release|Kick|Wave)$/.test(name);
-  const trace = !sandbox && el.matches('.design-studio select[aria-label="Trace connections"]');
-  if ((guarded.test(name) && !virtual) || el.closest('form') && !el.matches('input[type=search]')) return manual();
+  const trace = !sandbox && el.tagName === "SELECT" && !!el.closest(".design-studio") &&
+    ["Trace connections","Select shape","Joint","Camera view","Print volume","Print colors"].includes(name);
+  if ((guarded.test(name) && !virtual && !trace) || el.closest('form') && !el.matches('input[type=search]')) return manual();
   if (input.action === "click") {
     const link = el.closest("a");
     if (link) {
@@ -129,10 +131,33 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
   }
   const value = input.value;
   if (typeof value !== "string" || value.length > 600 || sensitive.test(value) || /\d{12}/.test(value)) return manual();
+  if (!sandbox && input.action === "fill" && el.matches('.design-studio .design-trace input[type=number][data-study-input]') && /^-?\d{1,10}(\.\d{1,9})?$/.test(value)) {
+    const field = el as HTMLInputElement;
+    if (!field.min || !field.max || Number(value)<Number(field.min) || Number(value)>Number(field.max)) return fail("Outside the study range.");
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")?.set?.call(el,value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return {ok:true, message:name + " set to " + field.value};
+  }
+  if (!sandbox && input.action === "fill" && el.matches('.design-studio .design-trace input[type=range]') &&
+      (["Section depth","Shell opacity","Exploded distance","Joint angle"].includes(name)||el.hasAttribute("data-mechanism-control")) && /^-?\d{1,3}(\.\d{1,2})?$/.test(value)) {
+    const slider = el as HTMLInputElement;
+    if (Number(value) < Number(slider.min) || Number(value) > Number(slider.max)) return fail("Outside the slider range.");
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el,value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return { ok: true, message: name + " set to " + slider.value };
+  }
   if (input.action === "select" && (sandbox || trace) && el.tagName === "SELECT") {
     const field = el as HTMLSelectElement;
     const option = Array.from(field.options).find(o => !o.disabled && clean(o.textContent) === value);
-    if (!option) return fail("No matching option.");
+    if (!option) {
+      if(trace){
+        const options=Array.from(field.options).map(o=>clean(o.textContent)).filter(o=>o&&o.length<=90&&!sensitive.test(o)&&!/[0-9]{12}/.test(o))
+        const fragments=value.toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>1)
+        const near=options.filter(o=>fragments.some(t=>o.toLowerCase().includes(t))).slice(0,8)
+        return fail("Choose an exact option. "+(near.length?near:options.slice(0,6)).join(", "))
+      }
+      return fail("No matching option.");
+    }
     field.value = option.value;
     field.dispatchEvent(new Event("change", { bubbles: true }));
     return { ok: field.value === option.value, message: "Selected " + option.label.slice(0,80) };

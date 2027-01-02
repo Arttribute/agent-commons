@@ -104,6 +104,42 @@ export const itemSchema = z
       .min(3)
       .max(64)
       .optional(),
+    detail: z
+      .enum([
+        "sleeve",
+        "plate",
+        "mask",
+        "strut",
+        "sole",
+        "busX",
+        "busY",
+        "busZ",
+        "micro",
+        "hub",
+        "pcb",
+        "processor",
+        "battery",
+        "optic",
+        "range",
+        "grip",
+        "cap",
+      ])
+      .optional(),
+    massG: z.number().finite().positive().max(1e5).optional(),
+    flightRole: z
+      .enum(["wing", "tail", "fin", "propeller", "remote"])
+      .optional(),
+    hinge: z
+      .object({
+        id: z.number().int().min(1).max(20),
+        axis: z.enum(["x", "y", "z"]),
+        label: z.string().trim().min(1).max(26).optional(),
+        effect: z.enum(["turn", "spin", "slide"]).optional(),
+        gain: z.number().finite().min(-5).max(5).optional(),
+        limit: z.number().int().min(1).max(180).optional(),
+      })
+      .strict()
+      .optional(),
     layer: z.enum(["cover", "frame", "equipment", "fixture"]).optional(),
     contacts: z
       .array(

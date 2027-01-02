@@ -317,6 +317,178 @@ export function Properties({
         </div>
       ) : (
         <div className="space-y-2">
+          {demo && (
+            <div className="space-y-2">
+              <label className="block font-medium">
+                Linked control
+                <select
+                  className="model-field"
+                  aria-label="Linked control"
+                  value={part.hinge?.id ?? 0}
+                  onChange={(e) =>
+                    edit({
+                      motion: undefined,
+                      hinge: Number(e.target.value)
+                        ? {
+                            axis: "x",
+                            ...part.hinge,
+                            id: Number(e.target.value),
+                          }
+                        : undefined,
+                    })
+                  }
+                >
+                  <option value={0}>None</option>
+                  {Array.from({ length: 20 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      Channel {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {part.hinge && (
+                <>
+                  <input
+                    className="model-field"
+                    aria-label="Control name"
+                    placeholder={part.name}
+                    defaultValue={part.hinge.label}
+                    maxLength={26}
+                    onBlur={(e) =>
+                      edit({
+                        hinge: {
+                          ...part.hinge!,
+                          label: e.target.value.trim() || undefined,
+                        },
+                      })
+                    }
+                  />
+                  <div className="flex gap-1">
+                    <select
+                      className="model-field"
+                      aria-label="Movement"
+                      value={part.hinge.effect ?? "turn"}
+                      onChange={(e) =>
+                        edit({
+                          hinge: {
+                            ...part.hinge!,
+                            effect: e.target.value as "turn" | "spin" | "slide",
+                          },
+                        })
+                      }
+                    >
+                      <option value="turn">Turn</option>
+                      <option value="spin">Spin</option>
+                      <option value="slide">Slide</option>
+                    </select>
+                    <select
+                      className="model-field"
+                      aria-label="Axis"
+                      value={part.hinge.axis}
+                      onChange={(e) =>
+                        edit({
+                          hinge: {
+                            ...part.hinge!,
+                            axis: e.target.value as "x" | "y" | "z",
+                          },
+                        })
+                      }
+                    >
+                      {axes.map((axis) => (
+                        <option key={axis} value={axis}>
+                          {axis.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["limit", "gain"] as const).map((k) => (
+                      <label key={k}>
+                        {k === "gain" ? "Gain" : "Limit"}
+                        <input
+                          type="number"
+                          step="any"
+                          className="model-field"
+                          key={part.hinge?.[k]}
+                          defaultValue={
+                            part.hinge?.[k] ?? (k === "gain" ? 1 : 90)
+                          }
+                          onBlur={(e) => {
+                            const n = e.currentTarget.valueAsNumber;
+                            if (!Number.isFinite(n)) return;
+                            edit({
+                              hinge: {
+                                ...part.hinge!,
+                                [k]:
+                                  k === "gain"
+                                    ? Math.max(-5, Math.min(5, n))
+                                    : Math.max(1, Math.min(180, Math.round(n))),
+                              },
+                            });
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <h4>Pivot from centre · mm</h4>
+                  <div className="grid grid-cols-3 gap-1">
+                    {axes.map((axis, i) => (
+                      <Measure
+                        key={axis}
+                        label={"Pivot " + axis.toUpperCase()}
+                        value={pivot[i]}
+                        min={-500}
+                        max={500}
+                        change={(n) => {
+                          const v: Triple = [...pivot];
+                          v[i] = n;
+                          edit({ pivot: v });
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <p>
+                    Parts sharing this channel move together. Use a negative
+                    gain to reverse one. The first part sets the range.
+                  </p>
+                </>
+              )}
+              <details>
+                <summary>Flight properties</summary>
+                <label>
+                  Part mass · g
+                  <input
+                    className="model-field"
+                    type="number"
+                    placeholder="Estimate"
+                    defaultValue={part.massG}
+                    min={0.01}
+                    max={1e5}
+                    onBlur={(e) => {
+                      const n = e.target.valueAsNumber;
+                      edit({ massG: n > 0 && n <= 1e5 ? n : undefined });
+                    }}
+                  />
+                </label>
+                <select
+                  className="model-field"
+                  aria-label="Flight role"
+                  value={part.flightRole ?? ""}
+                  onChange={(e) =>
+                    edit({
+                      flightRole: (e.target.value ||
+                        undefined) as ModelItem["flightRole"],
+                    })
+                  }
+                >
+                  <option value="">Structure</option>
+                  {["wing", "tail", "fin", "propeller", "remote"].map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </details>
+            </div>
+          )}
           <label className="block font-medium">
             Motion
             <select
@@ -342,6 +514,7 @@ export function Properties({
                     ? kind
                     : (first ?? kind);
                 edit({
+                  hinge: undefined,
                   motion: motion
                     ? { ...motion, effect }
                     : bind(

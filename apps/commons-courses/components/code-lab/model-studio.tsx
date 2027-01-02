@@ -48,6 +48,8 @@ import {
   extractPart,
 } from "../../lib/code-lab/assembly";
 import { Properties } from "./model-properties";
+import type { Setting } from "./model-setting";
+import { postures, poseAngles } from "./model-inspection";
 import { terminalOwner } from "./model-harness";
 import { createScene, type Tool, type View } from "./model-scene";
 import "./model-studio.css";
@@ -64,7 +66,20 @@ export type ModelControls = {
   save: (format: "model" | "glb" | "stl") => Promise<void>;
 };
 
+export type Panel = "Parts" | "Build" | "Load check";
+export type PanelProps = {
+  panel: Panel;
+  model: Model3D;
+  selected: number;
+  pick: (i: number) => void;
+  close: () => void;
+  isolate: (i: number) => void;
+  edit: (i: number) => void;
+};
 export default function ModelStudio({
+  workshop,
+  flight,
+  stride,
   controls,
   review,
   project,
@@ -75,6 +90,9 @@ export default function ModelStudio({
   paused,
   ask,
 }: {
+  stride?: boolean;
+  flight?: () => void;
+  workshop?: (props: PanelProps) => React.ReactNode;
   controls?: React.Ref<ModelControls>;
   review?: (view: ModelReview | null) => void;
   project: Project;
@@ -131,7 +149,75 @@ export default function ModelStudio({
   useEffect(() => isolate(undefined), [inside, selected]);
   const mountIndex = (part?.parent ?? 0) - 1;
   const mount = model.items[mountIndex];
-  const inspecting = inside || section !== undefined;
+  const [transparent, opacity] = useState<number>();
+  const [spread, explode] = useState<number>();
+  const [hidden, hide] = useState<number[]>([]);
+  const [isolated, solo] = useState(-1);
+  const [setting, setSetting] = useState<Setting>();
+  const [panel, open] = useState<Panel>();
+  const [pose, poseName] = useState<keyof typeof postures>();
+  const [angles, setAngles] = useState<number[]>();
+  const [joint, tune] = useState(13);
+  const joints = useMemo(
+    () =>
+      model.items
+        .filter((p) => p.hinge)
+        .sort((a, b) => a.hinge!.id - b.hinge!.id),
+    [model],
+  );
+  const channels = Array.from(
+    new Map(
+      joints
+        .slice()
+        .reverse()
+        .map((p) => [p.hinge!.id, p.hinge!]),
+    ).values(),
+  ).reverse();
+  const viewActive =
+    !!setting ||
+    inside ||
+    section !== undefined ||
+    transparent !== undefined ||
+    spread !== undefined ||
+    isolated >= 0;
+  const inspecting = viewActive || !!angles || !!panel;
+  function resetInspection() {
+    setSetting(undefined);
+    opacity(undefined);
+    explode(undefined);
+    hide([]);
+    solo(-1);
+    setInside(false);
+    setSection(undefined);
+    setAngles(undefined);
+    poseName(undefined);
+    open(undefined);
+    isolate(undefined);
+  }
+  const focusPart = (i: number) => {
+    solo(-1);
+    select(i);
+    if (
+      model.items[i]?.layer === "equipment" &&
+      !setting &&
+      transparent === undefined
+    )
+      setInside(true);
+    hide((prev) => prev.filter((j) => j !== i));
+    requestAnimationFrame(() => scene.current?.review.focus(i));
+  };
+  const home = () => requestAnimationFrame(() => scene.current?.fit());
+  const setPose = (name?: keyof typeof postures) => {
+    poseName(name);
+    setAngles(name ? poseAngles(name) : undefined);
+  };
+  useEffect(() => {
+    if (!part && isolated >= 0) solo(-1);
+  }, [part, isolated]);
+  useEffect(() => {
+    hide([]);
+    solo(-1);
+  }, [model.items.length]);
   const contactLabel = (id: string) => {
     const [idx, port] = id.split(".");
     const c = project.components[Number(idx)];
@@ -216,9 +302,17 @@ export default function ModelStudio({
   }, [review]);
   useEffect(() => {
     scene.current?.update({
+      inspecting,
       reviewed: !!review,
+      setting,
+      transparent,
+      spread,
+      hidden,
+      isolate: isolated,
+      angles,
       inside,
       inspect: (enabled, depth) => {
+        resetInspection();
         setInside(enabled);
         setSection(depth);
       },
@@ -244,6 +338,13 @@ export default function ModelStudio({
   }, [
     model,
     review,
+    inspecting,
+    setting,
+    transparent,
+    spread,
+    hidden,
+    isolated,
+    angles,
     inside,
     section,
     owner,
@@ -462,6 +563,55 @@ export default function ModelStudio({
         </Popover>
         {review && (
           <>
+            {flight && (
+              <button
+                className="model-control model-add"
+                data-commons-details=""
+                onClick={flight}
+              >
+                Flight
+              </button>
+            )}
+            <button
+              className={"model-control " + (setting ? "model-add" : "")}
+              data-commons-details=""
+              aria-pressed={!!setting}
+              disabled={!model.items.length}
+              onClick={() => {
+                if (setting) {
+                  setSetting(undefined);
+                  return;
+                }
+                solo(-1);
+                setSection(undefined);
+                explode(undefined);
+                setInside(false);
+                opacity(undefined);
+                select(-1);
+                setSetting(
+                  Math.max(...(scene.current?.dimensions() ?? [])) > 420
+                    ? "Room"
+                    : "Desk",
+                );
+              }}
+            >
+              Real scale
+            </button>
+            <button
+              className={
+                "model-control " +
+                (transparent !== undefined ? "model-add" : "")
+              }
+              data-commons-details=""
+              aria-pressed={transparent !== undefined}
+              onClick={() => {
+                setInside(false);
+                solo(-1);
+                opacity(transparent === undefined ? 0.17 : undefined);
+              }}
+            >
+              Transparent
+            </button>
             <button
               className={"model-control " + (inside ? "model-add" : "")}
               data-commons-details=""
@@ -469,6 +619,9 @@ export default function ModelStudio({
               aria-pressed={inside}
               title="See inside and trace wiring"
               onClick={() => {
+                setSetting(undefined);
+                opacity(undefined);
+                solo(-1);
                 setInside(!inside);
                 select(-1);
                 if (!inside && project.wires?.length)
@@ -480,14 +633,78 @@ export default function ModelStudio({
             </button>
             <button
               data-commons-details=""
+              className={
+                "model-control " + (spread !== undefined ? "model-add" : "")
+              }
+              aria-pressed={spread !== undefined}
+              onClick={() => {
+                solo(-1);
+                setSetting(undefined);
+                if (spread === undefined) {
+                  setSection(undefined);
+                  setInside(false);
+                  opacity(undefined);
+                  select(-1);
+                }
+                explode(spread === undefined ? 0.72 : undefined);
+              }}
+            >
+              Explode
+            </button>
+            <button
+              data-commons-details=""
               aria-pressed={section !== undefined}
               className={
                 "model-control " + (section !== undefined ? "model-add" : "")
               }
-              onClick={() => setSection(section === undefined ? 50 : undefined)}
+              onClick={() => {
+                setSetting(undefined);
+                setSection(section === undefined ? 50 : undefined);
+              }}
             >
               Section
             </button>
+            {!!joints.length && (
+              <button
+                data-commons-details=""
+                className={"model-control " + (angles ? "model-add" : "")}
+                aria-pressed={!!angles}
+                onClick={() => {
+                  if (angles) setPose();
+                  else {
+                    solo(-1);
+                    open(undefined);
+                    explode(undefined);
+                    setSection(undefined);
+                    setInside(false);
+                    opacity(undefined);
+                    setPose("Stand");
+                    home();
+                  }
+                }}
+              >
+                {stride ? "Poses" : "Controls"}
+              </button>
+            )}
+            {workshop &&
+              (["Parts", "Load check", "Build"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  className={
+                    "model-control " + (panel === mode ? "model-add" : "")
+                  }
+                  data-commons-details=""
+                  aria-pressed={panel === mode}
+                  onClick={() => {
+                    open(panel === mode ? undefined : mode);
+                    solo(-1);
+                    setPose();
+                    home();
+                  }}
+                >
+                  {mode}
+                </button>
+              ))}
           </>
         )}
         <div className="ml-auto flex items-center">
@@ -505,68 +722,70 @@ export default function ModelStudio({
           >
             <Magnet size={15} />
           </IconButton>
-          <Popover
-            align="end"
-            className="w-64 p-1"
-            trigger={({ toggle }) => (
-              <button
-                onClick={toggle}
-                className="model-control"
-                aria-label="Export model"
-                title="Export model"
-              >
-                <Download size={15} />
-                <span className="model-wide">Export</span>
-              </button>
-            )}
-          >
-            {({ close }) => (
-              <>
-                <MenuItem
-                  onClick={() => {
-                    close();
-                    download();
-                  }}
-                  description="Reopen in the studio or a circuit."
+          {!(review && standalone) && (
+            <Popover
+              align="end"
+              className="w-64 p-1"
+              trigger={({ toggle }) => (
+                <button
+                  onClick={toggle}
+                  className="model-control"
+                  aria-label="Export model"
+                  title="Export model"
                 >
-                  Editable model · JSON
-                </MenuItem>
-                {part && (
+                  <Download size={15} />
+                  <span className="model-wide">Export</span>
+                </button>
+              )}
+            >
+              {({ close }) => (
+                <>
                   <MenuItem
                     onClick={() => {
                       close();
-                      download(extractPart(model, selected));
+                      download();
                     }}
-                    description="Include its attached pieces and motion."
+                    description="Reopen in the studio or a circuit."
                   >
-                    Selected part · JSON
+                    Editable model · JSON
                   </MenuItem>
-                )}
-                {model.items.length > 0 && (
-                  <>
+                  {part && (
                     <MenuItem
                       onClick={() => {
                         close();
-                        void exportFile("glb");
+                        download(extractPart(model, selected));
                       }}
-                      description="Current pose and colors."
+                      description="Include its attached pieces and motion."
                     >
-                      3D scene · GLB
+                      Selected part · JSON
                     </MenuItem>
-                    <MenuItem
-                      onClick={() => {
-                        close();
-                        void exportFile("stl");
-                      }}
-                      description="Check the shells and dimensions in your slicer before printing."
-                    >
-                      Print mesh · STL (mm)
-                    </MenuItem>
-                  </>
-                )}
-              </>
-            )}
-          </Popover>
+                  )}
+                  {model.items.length > 0 && (
+                    <>
+                      <MenuItem
+                        onClick={() => {
+                          close();
+                          void exportFile("glb");
+                        }}
+                        description="Current pose and colors."
+                      >
+                        3D scene · GLB
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
+                          close();
+                          void exportFile("stl");
+                        }}
+                        description="Check the shells and dimensions in your slicer before printing."
+                      >
+                        Print mesh · STL (mm)
+                      </MenuItem>
+                    </>
+                  )}
+                </>
+              )}
+            </Popover>
+          )}
         </div>
       </div>
       {error && (
@@ -574,115 +793,298 @@ export default function ModelStudio({
           {error}
         </p>
       )}
-      {review && inspecting && (
+      {review && angles && !stride && (
         <div className="design-bar design-trace border-t">
-          {section !== undefined && (
-            <>
-              <span>Cut</span>
-              <input
-                aria-label="Section depth"
-                className="w-28"
-                type="range"
-                value={section}
-                min={0}
-                max={100}
-                onChange={(e) => setSection(Number(e.target.value))}
-              />
-              <span>{section}%</span>
-            </>
-          )}
-          {inside && model.items.some((p) => p.contacts?.length) && (
-            <>
-              <select
-                aria-label="Trace connections"
-                value={owner}
-                onChange={(e) => {
-                  const i = Number(e.target.value);
-                  select(i);
-                  scene.current?.fit(
-                    model.items[i]?.contacts?.some((c) => c.id.endsWith(".SIG"))
-                      ? "Harness"
-                      : "Back",
-                  );
-                }}
-              >
-                <option value={-1}>All connections</option>
-                {model.items.map((p, i) =>
-                  p.contacts?.length ? (
-                    <option key={i} value={i}>
-                      {p.name}
-                    </option>
-                  ) : null,
-                )}
-              </select>
-              {trace?.length ? (
-                trace.map(({ wire: w, ready }, i) => {
-                  const ends =
-                    contactLabel(w.from) + " ↔ " + contactLabel(w.to);
-                  return (
-                    <button
-                      key={i}
-                      data-commons-details=""
-                      aria-label={ready ? "Trace " + ends : "Unmapped " + ends}
-                      aria-pressed={activeLead === w}
-                      disabled={!ready}
-                      title={
-                        ready
-                          ? "Isolate this wire and both terminals"
-                          : "Assign both wiring points in Assembly"
-                      }
-                      onClick={() => isolate(activeLead === w ? undefined : w)}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ background: colors[w.color ?? "yellow"] }}
-                      />
-                      <span className="font-mono">{ends}</span>
-                      {!ready && " · Unmapped"}
-                    </button>
-                  );
-                })
-              ) : (
-                <span>
-                  {ports
-                    ? "No wires attached"
-                    : "Wire guides · select a part to trace"}
+          {channels.map((h) => {
+            const unit =
+              h.effect === "spin" ? "%" : h.effect === "slide" ? " mm" : "°";
+            const label =
+              h.label ||
+              joints.find((p) => p.hinge!.id === h.id)?.name ||
+              "Axis " + h.id;
+            return (
+              <label key={h.id} className="flex gap-2 items-center">
+                <span data-commons-simulation="virtual">
+                  {label} {angles[h.id]}
+                  {unit}
                 </span>
-              )}
-            </>
-          )}
-          {mount && (
-            <button
-              data-commons-details=""
-              onClick={() => {
-                scene.current?.fit("Home", true, mountIndex);
-                select(mountIndex);
-              }}
-            >
-              {part.layer === "fixture" ? "Parent" : "Mounted on"} {mount.name}
-            </button>
-          )}
-          {part && (
-            <button
-              data-commons-details=""
-              onClick={() => scene.current?.review.focus(selected)}
-            >
-              Focus
-            </button>
-          )}
-          <button
-            className="ml-auto"
-            onClick={() => {
-              setInside(false);
-              setSection(undefined);
-              select(-1);
-              scene.current?.fit();
-            }}
-          >
-            Done
+                <input
+                  type="range"
+                  data-mechanism-control=""
+                  aria-label={label}
+                  className="w-24"
+                  min={h.effect === "spin" ? 0 : -(h.limit ?? 90)}
+                  max={h.limit ?? 90}
+                  value={angles[h.id]}
+                  onChange={(e) => {
+                    const a = angles.slice();
+                    a[h.id] = Number(e.target.value);
+                    setAngles(a);
+                  }}
+                />
+              </label>
+            );
+          })}
+          <button data-commons-details="" onClick={() => setPose("Stand")}>
+            Neutral
+          </button>
+          <button data-commons-details="" onClick={() => setPose()}>
+            Exit controls
           </button>
         </div>
       )}
+      {review && angles && stride && (
+        <div className="design-bar design-trace border-t">
+          {(Object.keys(postures) as (keyof typeof postures)[]).map((key) => (
+            <button
+              data-commons-details=""
+              key={key}
+              aria-pressed={pose === key}
+              onClick={() => setPose(key)}
+            >
+              {key}
+            </button>
+          ))}
+          <select
+            aria-label="Joint"
+            value={joint}
+            onChange={(e) => tune(+e.currentTarget.value)}
+          >
+            {joints.map((p) => (
+              <option key={p.name} value={p.hinge!.id}>
+                {p.name.replace(/ hub$/, "")}
+              </option>
+            ))}
+          </select>
+          <input
+            type="range"
+            aria-label="Joint angle"
+            min={-140}
+            max={140}
+            value={angles[joint]}
+            onChange={(e) => {
+              const a = angles.slice();
+              a[joint] = +e.target.value;
+              setAngles(a);
+              poseName(undefined);
+            }}
+          />
+          <span data-commons-simulation="virtual">
+            Joint {joint} · {angles[joint]}° · Kinematic preview
+          </span>
+          <button data-commons-details="" onClick={() => setPose()}>
+            Exit poses
+          </button>
+        </div>
+      )}
+      {review &&
+        (viewActive || !!hidden.length || (!!part && !angles && !panel)) && (
+          <div className="design-bar design-trace border-t">
+            {setting && (
+              <>
+                {(["Desk", "Room"] as const).map((s) => (
+                  <button
+                    key={s}
+                    data-commons-details=""
+                    aria-pressed={setting === s}
+                    onClick={() => setSetting(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+                <span data-commons-simulation="virtual">
+                  {scene.current?.dimensions().join(" × ")} mm ·{" "}
+                  {setting === "Room"
+                    ? "67 mm ball · 2.05 m sofa"
+                    : "96 mm mug · A4 notebook"}
+                </span>
+              </>
+            )}
+            {transparent !== undefined && (
+              <>
+                <span>Opacity</span>
+                <input
+                  type="range"
+                  aria-label="Shell opacity"
+                  min="4"
+                  max="85"
+                  value={Math.round(transparent * 100)}
+                  onChange={(e) => opacity(+e.currentTarget.value / 100)}
+                />
+                <span>{Math.round(transparent * 100)}%</span>
+              </>
+            )}
+            {spread !== undefined && (
+              <>
+                <span>Spacing</span>
+                <input
+                  type="range"
+                  aria-label="Exploded distance"
+                  min="0"
+                  max="120"
+                  value={Math.round(spread * 100)}
+                  onChange={(e) => explode(+e.currentTarget.value / 100)}
+                />
+                <span data-commons-simulation="virtual">
+                  Exploded {Math.round(spread * 100)}%
+                </span>
+              </>
+            )}
+            {part && (
+              <>
+                <button
+                  data-commons-details=""
+                  aria-pressed={isolated >= 0}
+                  onClick={() => {
+                    setSetting(undefined);
+                    if (isolated >= 0) home();
+                    solo(isolated >= 0 ? -1 : selected);
+                  }}
+                >
+                  Isolate
+                </button>
+                <button
+                  data-commons-details=""
+                  onClick={() => {
+                    hide([...hidden, selected]);
+                    solo(-1);
+                    select(-1);
+                  }}
+                >
+                  Hide
+                </button>
+                {inspecting && (
+                  <button
+                    data-commons-details=""
+                    onClick={() => {
+                      resetInspection();
+                      home();
+                    }}
+                  >
+                    Edit part
+                  </button>
+                )}
+              </>
+            )}
+            {!!hidden.length && (
+              <button data-commons-details="" onClick={() => hide([])}>
+                Show hidden ({hidden.length})
+              </button>
+            )}
+            {section !== undefined && (
+              <>
+                <span>Cut</span>
+                <input
+                  aria-label="Section depth"
+                  className="w-28"
+                  type="range"
+                  value={section}
+                  min={0}
+                  max={100}
+                  onChange={(e) => setSection(Number(e.target.value))}
+                />
+                <span>{section}%</span>
+              </>
+            )}
+            {inside && model.items.some((p) => p.contacts?.length) && (
+              <>
+                <select
+                  aria-label="Trace connections"
+                  value={owner}
+                  onChange={(e) => {
+                    const i = Number(e.target.value);
+                    select(i);
+                    scene.current?.fit(
+                      model.items[i]?.contacts?.some((c) =>
+                        c.id.endsWith(".SIG"),
+                      )
+                        ? "Harness"
+                        : "Back",
+                    );
+                  }}
+                >
+                  <option value={-1}>All connections</option>
+                  {model.items.map((p, i) =>
+                    p.contacts?.length ? (
+                      <option key={i} value={i}>
+                        {p.name}
+                      </option>
+                    ) : null,
+                  )}
+                </select>
+                {trace?.length ? (
+                  trace.map(({ wire: w, ready }, i) => {
+                    const ends =
+                      contactLabel(w.from) + " ↔ " + contactLabel(w.to);
+                    return (
+                      <button
+                        key={i}
+                        data-commons-details=""
+                        aria-label={
+                          ready ? "Trace " + ends : "Unmapped " + ends
+                        }
+                        aria-pressed={activeLead === w}
+                        disabled={!ready}
+                        title={
+                          ready
+                            ? "Isolate this wire and both terminals"
+                            : "Assign both wiring points in Assembly"
+                        }
+                        onClick={() =>
+                          isolate(activeLead === w ? undefined : w)
+                        }
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ background: colors[w.color ?? "yellow"] }}
+                        />
+                        <span className="font-mono">{ends}</span>
+                        {!ready && " · Unmapped"}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <span>
+                    {ports
+                      ? "No wires attached"
+                      : "Wire guides · select a part to trace"}
+                  </span>
+                )}
+              </>
+            )}
+            {mount && (
+              <button
+                data-commons-details=""
+                onClick={() => {
+                  scene.current?.fit("Home", true, mountIndex);
+                  select(mountIndex);
+                }}
+              >
+                {part.layer === "fixture" ? "Parent" : "Mounted on"}{" "}
+                {mount.name}
+              </button>
+            )}
+            {part && (
+              <button
+                data-commons-details=""
+                onClick={() => scene.current?.review.focus(selected)}
+              >
+                Focus
+              </button>
+            )}
+            <button
+              className="ml-auto"
+              data-commons-details=""
+              onClick={() => {
+                resetInspection();
+                select(-1);
+                home();
+              }}
+            >
+              Done
+            </button>
+          </div>
+        )}
       <div className="model-workplane">
         <div className="model-viewport">
           <canvas
@@ -710,7 +1112,12 @@ export default function ModelStudio({
                 className="absolute inset-0 w-full opacity-0"
                 aria-label="Select shape"
                 value={part ? selected : -1}
-                onChange={(e) => select(Number(e.target.value))}
+                onChange={(e) => {
+                  const i = Number(e.target.value);
+                  select(i);
+                  if (isolated >= 0) solo(i);
+                  if (i >= 0) hide((l) => l.filter((k) => k !== i));
+                }}
               >
                 <option value={-1}>All shapes</option>
                 {model.items.map((p, i) => (
@@ -787,6 +1194,31 @@ export default function ModelStudio({
             </div>
           </div>
         </div>
+        {panel &&
+          workshop?.({
+            panel,
+            model,
+            selected,
+            pick: focusPart,
+            close: () => {
+              resetInspection();
+              home();
+              select(-1);
+            },
+            isolate: (i) => {
+              setSetting(undefined);
+              select(i);
+              if (["processor", "pcb"].includes(model.items[i].detail ?? ""))
+                requestAnimationFrame(() => scene.current?.review.focus(i));
+              solo(i);
+              hide([]);
+            },
+            edit: (i) => {
+              resetInspection();
+              select(i);
+              home();
+            },
+          })}
         {part && !inspecting && (
           <Properties
             key={selected}

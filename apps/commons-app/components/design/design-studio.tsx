@@ -15,7 +15,14 @@ import {
   Redo2,
   ChevronDown,
   Loader2,
+  ChartSpline,
+  Wind,
+  ArrowLeft,
 } from "lucide-react";
+import EngineeringStudio from "./engineering-studio";
+import WindTunnel from "./wind-tunnel";
+import FlightStudio from "./flight-studio";
+import Workshop from "./workshop";
 import ModelStudio, {
   type ModelReview,
   type ModelControls,
@@ -248,6 +255,15 @@ function Editor({
   const { past, design, future } = history;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"editor" | "studies" | "wind" | "flight">(
+    "editor",
+  );
+  const [studySeed, seed] =
+    useState<import("../../../commons-api/src/media/engineering").Study>();
+  const showEditor = () => {
+    seed(undefined);
+    setMode("editor");
+  };
   const [playing, play] = useState(false);
   const [model, setModel] = useState<ModelReview | null>(null);
   const [sheet, setSheet] = useState<SheetReview | null>(null);
@@ -272,7 +288,11 @@ function Editor({
     setHistory((h) =>
       JSON.stringify(h.design) === JSON.stringify(result.data)
         ? h
-        : { past: [...h.past.slice(-49), h.design], design: result.data, future: [] },
+        : {
+            past: [...h.past.slice(-49), h.design],
+            design: result.data,
+            future: [],
+          },
     );
   }, []);
   const modelProject = useMemo<Project | undefined>(
@@ -284,14 +304,29 @@ function Editor({
             code: "",
             components: [],
             model: { name: design.name, items: design.items },
+            wires: design.links,
           },
     [design],
   );
   const updateModel = useCallback(
     (p: Project) => {
-      if (p.model) change({ kind: "model", version: 1, ...p.model });
+      if (!p.model || design.kind !== "model") return;
+      const ids = new Set(
+        p.model.items.flatMap((part) => part.contacts?.map((t) => t.id) ?? []),
+      );
+      change({
+        kind: "model",
+        version: 1,
+        ...p.model,
+        study: design.study,
+        flight: p.model.items.some((part) => part.flightRole)
+          ? design.flight
+          : undefined,
+        rig: p.model.items.some((part) => part.hinge) ? design.rig : undefined,
+        links: design.links?.filter((l) => ids.has(l.from) && ids.has(l.to)),
+      });
     },
-    [change],
+    [change, design],
   );
   async function save() {
     if (busy || !dirty || local) return;
@@ -337,7 +372,42 @@ function Editor({
           </span>
         )}
         <div className="ml-auto flex items-center gap-0.5">
-          {design.kind === "model" && (
+          {mode !== "editor" && mode !== "flight" && (
+            <button data-commons-details="" onClick={showEditor}>
+              <ArrowLeft size={14} />
+              Editor
+            </button>
+          )}
+          {design.kind === "model" && design.items.length > 0 && (
+            <button
+              data-commons-details=""
+              aria-label="Wind tunnel"
+              title="Wind tunnel"
+              aria-pressed={mode === "wind"}
+              onClick={() => {
+                play(false);
+                setMode(mode === "wind" ? "editor" : "wind");
+              }}
+            >
+              <Wind size={15} />
+              <span className="design-wide">Wind tunnel</span>
+            </button>
+          )}
+          <button
+            data-commons-details=""
+            title="Studies"
+            aria-label="Studies"
+            aria-pressed={mode === "studies"}
+            onClick={() => {
+              play(false);
+              seed(undefined);
+              setMode(mode === "studies" ? "editor" : "studies");
+            }}
+          >
+            <ChartSpline size={15} />
+            <span className="design-wide">Studies</span>
+          </button>
+          {mode === "editor" && design.kind === "model" && !design.rig && (
             <button
               aria-label={playing ? "Pause motion" : "Preview motion"}
               title={playing ? "Pause motion" : "Preview motion"}
@@ -378,7 +448,7 @@ function Editor({
             <Redo2 size={15} />
           </button>
         </div>
-        {design.kind !== "model" && (
+        {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button aria-label="Export design">
@@ -395,12 +465,14 @@ function Editor({
                     )
                   }
                 >
-                  {formatLabels[f]}
+                  {f === "zip" && design.kind === "model"
+                    ? "Build files · ZIP"
+                    : formatLabels[f]}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
+        }
         {!local && (
           <button
             className="design-save"
@@ -420,9 +492,39 @@ function Editor({
         </p>
       )}
       <div className="relative flex flex-col flex-1 min-h-0" inert={busy}>
-        {modelProject ? (
+        {mode === "studies" ? (
+          <EngineeringStudio
+            initial={studySeed}
+            key={JSON.stringify(design.study)}
+            design={design}
+            change={change}
+          />
+        ) : mode === "wind" &&
+          design.kind === "model" &&
+          design.items.length ? (
+          <WindTunnel
+            design={design}
+            study={(v) => {
+              seed(v);
+              setMode("studies");
+            }}
+          />
+        ) : design.kind === "model" && design.flight && mode === "flight" ? (
+          <FlightStudio design={design} change={change} exit={showEditor} />
+        ) : modelProject ? (
           <ModelStudio
             project={modelProject}
+            stride={design.kind === "model" && design.rig === "stride-v1"}
+            flight={
+              design.kind === "model" && design.flight
+                ? () => setMode("flight")
+                : undefined
+            }
+            workshop={
+              design.kind === "model"
+                ? (props) => <Workshop {...props} design={design} />
+                : undefined
+            }
             change={updateModel}
             values={empty}
             active={playing}

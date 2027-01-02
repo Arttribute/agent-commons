@@ -1,10 +1,17 @@
 import { designSchema, type SketchDesign, type Design } from "./designs.ts";
 
+// Normalize optional properties exactly as they round-trip through Library.
+const parseStarter = (value: Design) =>
+  designSchema.parse(JSON.parse(JSON.stringify(value)));
 export const starts = {
   sketch: ["Sketchbook", "Freehand, notes and diagrams"],
   erd: ["Entity relationship diagram", "Tables, keys and links"],
   flow: ["Flowchart", "Steps and decisions"],
   model: ["3D model", "Build on a workplane"],
+  kestrel: ["Kestrel RC plane", "Paired transmitter and fixed-wing flight"],
+  vento: ["Vento racer", "Open wheels, downforce and a wind tunnel"],
+  swift: ["Swift quadcopter", "Four rotors, controller and flight"],
+  stride: ["Stride humanoid", "20 joints, sensors and a removable shell"],
   rover: ["Rover assembly", "Explore a 14-part model"],
   circuit: ["Circuit", "Arduino Uno or Pico"],
   striker: ["Striker robot", "Four servos, range, gripper and build plans"],
@@ -110,10 +117,32 @@ export async function starter(start: Start, title?: string): Promise<Design> {
         name,
         sketch: boardItems(start),
       });
+    case "vento": {
+      const { makeVento } = await import(
+        "../../commons-api/src/media/vento.ts"
+      );
+      return parseStarter(makeVento(name));
+    }
+    case "kestrel":
+    case "swift": {
+      const { makeKestrel, makeSwift } = await import(
+        "../../commons-api/src/media/kestrel.ts"
+      );
+      return parseStarter(
+        start === "kestrel" ? makeKestrel(name) : makeSwift(name),
+      );
+    }
+    case "stride": {
+      const { makeStride } = await import(
+        "../../commons-api/src/media/stride.ts"
+      );
+      return parseStarter(makeStride(name));
+    }
     case "model":
     case "rover": {
-      const { template } =
-        await import("../../commons-courses/lib/code-lab/model.ts");
+      const { template } = await import(
+        "../../commons-courses/lib/code-lab/model.ts"
+      );
       return designSchema.parse({
         kind: "model",
         ...template(start === "rover" ? "rover" : "blank"),
@@ -181,8 +210,9 @@ export async function starter(start: Start, title?: string): Promise<Design> {
         wires: [],
       });
     case "striker": {
-      const { makeStriker } =
-        await import("../../commons-api/src/media/striker.ts");
+      const { makeStriker } = await import(
+        "../../commons-api/src/media/striker.ts"
+      );
       return designSchema.parse(makeStriker(name));
     }
     case "blink":

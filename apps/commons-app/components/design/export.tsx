@@ -141,8 +141,9 @@ export async function exportBlob(input: Design, format: string) {
   if (d.kind === "sketch") {
     if (format === "drawio")
       return new Blob([drawio(d)], { type: "application/xml" });
-    const { sketchFile } =
-      await import("../../../commons-courses/components/code-lab/sketch-art");
+    const { sketchFile } = await import(
+      "../../../commons-courses/components/code-lab/sketch-art"
+    );
     return sketchFile(d.sketch, format === "png" ? "png" : "svg");
   }
   if (
@@ -150,6 +151,10 @@ export async function exportBlob(input: Design, format: string) {
     (d.kind === "circuit" && (format === "ino" || format === "py"))
   )
     return new Blob([d.code ?? ""], { type: "text/plain;charset=utf-8" });
+  if (d.kind === "model" && (format === "3mf" || format === "zip")) {
+    const { modelPack } = await import("@/lib/model-pack");
+    return modelPack(d, format);
+  }
   if (format === "zip" && d.kind === "circuit" && d.model) {
     const { buildPack } = await import("@/lib/striker-pack");
     return buildPack(d, circuitVector(d));
@@ -157,8 +162,9 @@ export async function exportBlob(input: Design, format: string) {
   const assembly =
     d.kind === "model" ? d : d.kind === "circuit" ? d.model : undefined;
   if (assembly && (format === "stl" || format === "glb")) {
-    const { exportModel } =
-      await import("../../../commons-courses/components/code-lab/model-files");
+    const { exportModel } = await import(
+      "../../../commons-courses/components/code-lab/model-files"
+    );
     return exportModel(assembly, format === "stl" ? "stl" : "glb");
   }
   if (d.kind === "model") throw Error("Choose STL or GLB for this model.");
