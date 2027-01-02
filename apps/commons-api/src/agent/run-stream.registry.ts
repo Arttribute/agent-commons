@@ -503,7 +503,7 @@ export class RunStreamRegistry implements OnModuleDestroy, OnModuleInit {
     const emitted = { ...event, runId, seq: entry.seq } as RunStreamEvent;
     // Screens are only for currently connected owners. Keep them out of
     // the replay buffer, durable event log and resumed conversations.
-    if (event.stage === 'browser_check') {
+    if (event.stage === 'browser_check' || event.stage === 'chat_screen') {
       entry.screens.next(emitted);
       return;
     }
