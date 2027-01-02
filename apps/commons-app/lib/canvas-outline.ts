@@ -1,6 +1,22 @@
 /** Coordinates are fractions of the artifact, independent of its rendered size. */
 export type CanvasPoint = { x: number; y: number };
 const MAX_POINTS = 768;
+export const NOTE_WIDTH = 320;
+
+/** Prefer the side of the mark with room for the editor. On a phone, put
+ * it below or above so lifting a finger doesn't cover what was drawn. */
+export function outlineAnchor(
+  box: { left: number; top: number; right: number; bottom: number },
+  width: number, height: number,
+) {
+  const gap = 12;
+  const top = Math.max(gap, box.top - gap);
+  if (width - box.right >= NOTE_WIDTH + 2 * gap) return { x: box.right + gap, y: top };
+  if (box.left >= NOTE_WIDTH + 2 * gap) return { x: box.left - NOTE_WIDTH - gap, y: top };
+  const x = (box.left + box.right - NOTE_WIDTH) / 2;
+  const below = height - box.bottom;
+  return { x, y: below >= 132 || below > box.top ? box.bottom + gap : box.top - 132 };
+}
 
 export function isOutline(value: unknown): value is CanvasPoint[] {
   return Array.isArray(value) && value.length >= 3 && value.length <= MAX_POINTS &&

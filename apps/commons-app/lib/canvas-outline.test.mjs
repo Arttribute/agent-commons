@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishOutline, insideOutline, isOutline } from './canvas-outline.ts';
+import { finishOutline, insideOutline, isOutline, NOTE_WIDTH, outlineAnchor } from './canvas-outline.ts';
+
+test('positions the note alongside the outline and uses vertical space on mobile', () => {
+  const box = { left: 420, top: 210, right: 610, bottom: 370 };
+  assert.ok(outlineAnchor(box, 1200, 800).x > box.right);
+  assert.ok(outlineAnchor(box, 720, 800).x + NOTE_WIDTH < box.left);
+  const phone = { ...box, left: 12, right: 344 };
+  assert.ok(outlineAnchor(phone, 360, 760).y > box.bottom);
+  assert.ok(outlineAnchor(phone, 360, 420).y + 100 < box.top);
+});
 
 test('keeps concave corners and excludes content outside the marked shape', () => {
   const points = [[0,0], [.3,0], [.75,0], [.75,.2], [.2,.2], [.2,.9], [0,.9], [0,0]]

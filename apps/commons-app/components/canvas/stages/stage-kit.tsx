@@ -12,7 +12,7 @@ import { MessageSquarePlus } from "lucide-react";
 import type { CanvasAnnotation } from "@/lib/canvas";
 import type { ArtifactPreview } from "@/lib/artifacts";
 import type { CanvasViewerState } from "@/stores/canvas-store";
-import { finishOutline, type CanvasPoint } from "@/lib/canvas-outline";
+import { finishOutline, outlineAnchor, type CanvasPoint } from "@/lib/canvas-outline";
 import { cn } from "@/lib/utils";
 import {
   clamp01,
@@ -96,7 +96,10 @@ export function NoteMarkers({
         const open = (event: React.MouseEvent) => {
           event.stopPropagation();
           const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-          onOpenNote(note, { x: box.right + 8, y: box.top });
+          const outline = event.currentTarget.parentElement?.querySelector("polygon")?.getBoundingClientRect();
+          onOpenNote(note, outline
+            ? outlineAnchor(outline, window.innerWidth, window.innerHeight)
+            : { x: box.right + 8, y: box.top });
         };
         return (
           <span key={note.annotationId} className="pointer-events-none">
@@ -204,8 +207,16 @@ export function SpatialLayer({
     }
     reset();
     if (!region) return;
-    if (region.points) setDraft(region);
-    onRegion(region, { x: event.clientX + 12, y: event.clientY - 12 });
+    if (region.points) {
+      setDraft(region);
+      const left = box.left + box.width * region.x;
+      const top = box.top + box.height * region.y;
+      onRegion(region, outlineAnchor({
+        left, top, right: left + box.width * region.width, bottom: top + box.height * region.height,
+      }, window.innerWidth, window.innerHeight));
+    } else {
+      onRegion(region, { x: event.clientX + 12, y: event.clientY - 12 });
+    }
   }
 
   return (
