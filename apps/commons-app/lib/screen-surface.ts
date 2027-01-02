@@ -33,12 +33,22 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     // A counter or result often changes without changing the button label.
     // Only collect short output from the isolated draft, never page copy or form values.
     const output = sandbox ? candidates('output,[role=status],p,span,strong,div')
-      .filter(({ el, name }) => !el.closest(controls + ',form') && el.childElementCount === 0 &&
-        (el.tagName !== 'DIV' || /^.{0,24}\d{1,10}.{0,12}$/.test(name)))
+      .filter(({ el }) => !el.closest(controls + ',form,[contenteditable]') && el.childElementCount === 0)
+      .map(({ el, name }) => {
+        // A named output can keep its accessible label ("Count") while its
+        // visible value changes. Never read .value or send hidden form text.
+        const text = clean(el.innerText);
+        if (!text || (el.tagName === "DIV" && !/^.{0,24}\d{1,10}.{0,12}$/.test(text))) return "";
+        return text === name ? text : name + ": " + text;
+      })
+      .filter(text => text && text.length <= 120 && !sensitive.test(text) && !/\d{12}/.test(text))
       .slice(0, 10) : [];
-    const selected = items.filter(({ el }) => el.matches('[aria-pressed=true],[aria-selected=true],[aria-current=page]'))
+    const selected = items.filter(({ el }) => !/^show (source|preview)$/i.test(el.getAttribute("aria-label") ?? "") &&
+        el.matches('[aria-pressed=true],[aria-selected=true],[aria-current=page]'))
       .map(({ name }) => ("Selected: " + name).slice(0,120)).slice(0, 6);
-    const names = [...new Set([...headings.map(h => h.name), ...selected, ...output.map(o => o.name), ...items.map(row => row.name)])];
+    const lineCount = sandbox ? 0 : scope.querySelectorAll("[data-line]").length;
+    const source = lineCount ? [`Source view, ${lineCount} lines. Highlight by number, e.g. Line 1.`] : [];
+    const names = [...new Set([...source, ...headings.map(h => h.name), ...selected, ...output, ...items.map(row => row.name)])];
     return { ok: true, message: "Visible headings and controls", controls: names.slice(0, 55) };
   }
   if (input.action === "scroll") {
@@ -59,7 +69,7 @@ export function operate(doc: Document, input: ScreenAction, commit: boolean, san
     matches = items.filter(row => row.name.toLowerCase() === target + " view");
   if (!matches.length && pointing && !sandbox) {
     // Use a line number rather than sending source content back into chat.
-    const number = /^line (\d{1,6})$/.exec(target)?.[1];
+    const number = /^(?:line\s*[:#]?\s*|l|#)?(\d{1,6})$/.exec(target)?.[1];
     if (number) matches = Array.from(scope.querySelectorAll<HTMLElement>("[data-line]"))
       .filter(el => el.dataset.line === number && visible(el)).map(el => ({ el, name: target }));
   }

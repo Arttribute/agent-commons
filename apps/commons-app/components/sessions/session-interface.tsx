@@ -326,6 +326,41 @@ export default function SessionInterfaceImproved({
     scrollToBottom(true);
   }, [messages.length, scrollToBottom]);
 
+  // When a page opens beside chat, the same messages rewrap into a taller
+  // column. Keep the latest turn in sight unless the reader scrolled back.
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const thread = scrollRef.current;
+    const viewport = thread?.closest<HTMLElement>("[data-radix-scroll-area-viewport]");
+    if (!thread || !viewport || !hasMessages || typeof ResizeObserver === "undefined") return;
+    let width = viewport.clientWidth;
+    let height = viewport.clientHeight;
+    let following = true;
+    let contentHeight = thread.offsetHeight;
+    const remember = () => {
+      if (viewport.clientWidth === width && viewport.clientHeight === height && thread.offsetHeight === contentHeight)
+        following = viewport.scrollHeight - viewport.scrollTop - height < 64;
+    };
+    const observer = new ResizeObserver(() => {
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
+      const resized = width !== viewport.clientWidth || height !== viewport.clientHeight;
+      const grew = thread.offsetHeight > contentHeight;
+      width = viewport.clientWidth;
+      height = viewport.clientHeight;
+      contentHeight = thread.offsetHeight;
+      // A live browser card can arrive without a new message or text delta.
+      if (following && (resized || (grew && thread.querySelector("[data-live-browser-check]"))))
+        viewport.scrollTop = viewport.scrollHeight;
+    });
+    viewport.addEventListener("scroll", remember);
+    observer.observe(viewport);
+    observer.observe(thread);
+    return () => {
+      viewport.removeEventListener("scroll", remember);
+      observer.disconnect();
+    };
+  }, [hasMessages, sessionId]);
+
   // Scroll during streaming with throttling
   useEffect(() => {
     if (isStreaming && lastMessageContent) {

@@ -90,3 +90,29 @@ test("requires one visible, uncovered control and leaves sensitive changes to th
   assert.equal(operate(doc, { action: "click", target: "Line 14" }, true, false).ok, false);
   assert.equal(clicks,4);
 });
+
+test("reports the current named result only in an isolated preview, excluding private and editable text", () => {
+  const result = (name, text, editable = false) => ({
+    getClientRects: () => [{}], childElementCount: 0, tagName: "OUTPUT", innerText: text,
+    getAttribute: k => k === "aria-label" ? name : null,
+    closest: s => editable && s.includes("[contenteditable]") ? {} : null,
+    get value() { throw new Error("Do not inspect form values"); },
+  });
+  const counter = result("Count", "0");
+  const results = [counter, result("Address", "private@example.org"), result("Secret", "hidden"),
+    result("Payment", "1234567890123456"), result("Draft", "private", true)];
+  const doc = { defaultView: { getComputedStyle: () => ({ visibility: "visible" }) },
+    querySelector: () => null, querySelectorAll: s => s.startsWith("output,") ? results : [] };
+  const inspect = sandbox => operate(doc, { action: "inspect" }, false, sandbox).controls;
+  assert.deepEqual(inspect(false), []);
+  assert.deepEqual(inspect(true), ["Count: 0"]);
+  counter.innerText = "1";
+  assert.deepEqual(inspect(true), ["Count: 1"]);
+});
+
+test("describes the available source lines without including source contents", () => {
+  const doc = { defaultView: {}, querySelector: () => null,
+    querySelectorAll: s => s === "[data-line]" ? [{ innerText: "code" }, {}] : [] };
+  const result = operate(doc, { action: "inspect" }, false, false);
+  assert.deepEqual(result.controls, ["Source view, 2 lines. Highlight by number, e.g. Line 1."]);
+});
