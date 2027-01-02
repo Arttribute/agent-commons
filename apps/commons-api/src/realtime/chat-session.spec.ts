@@ -1,4 +1,5 @@
 import { of } from 'rxjs';
+import { VOICE_CAMERA } from '~/agent/chat-actions';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { randomUUID } from 'node:crypto';
@@ -193,6 +194,7 @@ describe('Commons voice messages in session history', () => {
     ];
     const request = {
       task: 'task1',
+      cameraFrame: 'data:image/jpeg;base64,/9j/' + 'A'.repeat(32000),
       uiContext: { activeLibraryItemId: item, timeZone: 'Africa/Nairobi' },
     };
     const watch = jest.fn();
@@ -215,6 +217,9 @@ describe('Commons voice messages in session history', () => {
       { who: 'user', from: 100, to: 800, text: 'Summarize this every day.' },
     ];
     await (service as any).publish(row.id, 'task1', turns);
+    await expect(service.action(principal, row.id, {
+      ...request, uiContext: { canvasViewer: { notes: 'x'.repeat(16001) } },
+    })).rejects.toThrow('Invalid voice action');
     await expect(
       service.action(principal, row.id, { ...request, text: 'forged' }),
     ).rejects.toThrow();
@@ -229,6 +234,8 @@ describe('Commons voice messages in session history', () => {
     expect(watch.mock.calls).toEqual([[], [screen]]);
     const replay = await service.action(principal, row.id, request, watch);
     expect(JSON.stringify(replay)).not.toContain(screen.image);
+    expect(JSON.stringify(replay)).not.toContain(request.cameraFrame);
+    expect(runAgent.mock.calls[0][0][VOICE_CAMERA]).toBe(request.cameraFrame);
     expect(watch).toHaveBeenCalledTimes(2);
     expect(runAgent).toHaveBeenCalledTimes(1);
     expect(runAgent).toHaveBeenCalledWith(

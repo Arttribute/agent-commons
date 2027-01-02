@@ -376,7 +376,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   async action(owner: Project, id: string, body: unknown, progress?: (screen?: unknown) => void) {
     const parsed = actionRequest.safeParse(body);
-    if (!parsed.success || JSON.stringify(body).length > 16000)
+    // The ephemeral JPEG has its own validated limit. Keep the smaller
+    // budget for all metadata, including any fields stripped by the parser.
+    if (!parsed.success || JSON.stringify(body).length - (parsed.data.cameraFrame?.length ?? 0) > 16000)
       throw new BadRequestException('Invalid voice action');
     const input = parsed.data;
     // The browser and supervisor receive the same provider event on separate
