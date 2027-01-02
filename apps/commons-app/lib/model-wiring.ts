@@ -110,24 +110,38 @@ export function layoutWiring(d: ModelDesign, reference: Lead[], focus = -1) {
         ...node,
         left,
         right,
-        h: Math.max(102, Math.max(left.length, right.length) * 26 + 42),
+        h: Math.max(116, Math.max(left.length, right.length) * 26 + 44),
       };
     });
-    let y = -(blocks.reduce((h, b) => h + b.h + 36, 0) - 36) / 2;
+    let y = -(blocks.reduce((h, b) => h + b.h + 68, 0) - 68) / 2;
     return blocks.map((b) => {
       const x = col * 296 + 45;
       const origin = y;
       for (const side of [b.left, b.right])
         side.forEach((id, k) =>
           plugs.set(side === b.left && b.right.includes(id) ? "in:" + id : id, {
-            x: x + (side === b.left ? 0 : 206),
-            y: origin + b.h / 2 + 13 + (k - (side.length - 1) / 2) * 26,
+            x: x + (side === b.left ? 13 : 193),
+            y: origin + b.h / 2 + (k - (side.length - 1) / 2) * 26,
           }),
         );
-      y += b.h + 36;
+      y += b.h + 68;
       return { ...b, x, y: origin };
     });
   });
   const h = 2 * Math.max(100, ...boxes.map((b) => b.y + b.h)) + 76;
+  // Manual moves are measured in diagram units. They never change assembly
+  // positions or the underlying automatic layout, even while dragging.
+  for (const b of boxes) {
+    const [dx, dy] = b.part.diagramOffset ?? [0, 0];
+    b.x += dx;
+    b.y += dy;
+    for (const [side, ports] of [b.left, b.right].entries()) {
+      for (const id of ports) {
+        const q = plugs.get(!side && b.right.includes(id) ? "in:" + id : id)!;
+        q.x += dx;
+        q.y += dy;
+      }
+    }
+  }
   return { modules, boxes, plugs, h, w: columns.length * 296 };
 }

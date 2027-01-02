@@ -7,7 +7,6 @@ import {
   roleNames,
   attachmentError,
   mates,
-  type Part,
 } from "@/lib/electronics";
 import {
   Focus,
@@ -33,95 +32,8 @@ import {
 import { strideCircuit } from "@/lib/stride-circuit";
 import "./model-wiring.css";
 
-function Symbol({ part, signal }: { part: Part; signal?: number }) {
-  const kind = part.detail,
-    device = part.device?.kind;
-  if (
-    device === "servo" ||
-    device === "motor" ||
-    device === "driver" ||
-    device === "receiver" ||
-    device === "esc" ||
-    device === "controller" ||
-    device === "flight" ||
-    device === "camera" ||
-    device === "supply" ||
-    device === "battery"
-  )
-    return <BoardIcon part={part} signal={signal} />;
-  const motor = kind?.startsWith("bus") || kind === "micro";
-  const battery = kind === "battery";
-  return (
-    <svg width="65" height="48" viewBox="0 0 65 48" aria-hidden="true">
-      <rect
-        x="2"
-        y="4"
-        width="61"
-        height="40"
-        rx="5"
-        fill={motor ? "#313d50" : battery ? "#edb943" : "#0d8175"}
-      />
-      {[7, 58].map((x) =>
-        [9, 39].map((y) => (
-          <circle key={x + "-" + y} cx={x} cy={y} r="2" fill="#dae5df" />
-        )),
-      )}
-      {motor || kind === "optic" ? (
-        <>
-          <circle cx="32" cy="24" r="16" fill="#151c27" />
-          <circle
-            cx="32"
-            cy="24"
-            r={motor ? 13 : 10}
-            fill={motor ? "#cdd8df" : "#355875"}
-          />
-          <circle cx="32" cy="24" r="5" fill="#17222d" />
-          <circle cx="29" cy="22" r="1.5" fill="white" />
-        </>
-      ) : kind === "range" ? (
-        [18, 47].map((cx) => (
-          <circle
-            key={cx}
-            cx={cx}
-            cy={24}
-            r={11}
-            fill="#394454"
-            stroke="#dbe3ea"
-            strokeWidth="4"
-          />
-        ))
-      ) : battery ? (
-        <path d="M17 24h8m-4-4v8m18-4h8" stroke="#111" strokeWidth="2" />
-      ) : (
-        <>
-          <rect x="15" y="13" width="21" height="19" rx="2" fill="#222b37" />
-          {[12, 26].map((y) => (
-            <rect
-              key={y}
-              x="43"
-              y={y}
-              width="19"
-              height="10"
-              rx="1"
-              fill="#bdcacf"
-            />
-          ))}
-          {Array.from({ length: 9 }, (_, i) => (
-            <rect
-              key={i}
-              x={12 + i * 3.4}
-              y={36}
-              width={2}
-              height={6}
-              fill="#edbc55"
-            />
-          ))}
-        </>
-      )}
-    </svg>
-  );
-}
-
+import { Hardware, BenchDefs } from "./wiring-hardware";
+import { conductorList, pinChanged } from "@/lib/model-conductors";
 type Props = {
   local?: boolean;
   design: ModelDesign;
@@ -173,10 +85,34 @@ export default function ModelWiring({ design, change, local }: Props) {
     [port, enter] = useState("");
   const [focus, filter] = useState(-1);
   const drag = useRef<
-    | { x: number; y: number; port?: string; pan: LayoutPoint; moved?: boolean }
+    | {
+        x: number;
+        y: number;
+        part?: number;
+        port?: string;
+        pan: LayoutPoint;
+        moved?: boolean;
+      }
     | undefined
   >(undefined);
-  const [base] = useState<Lead[]>(() => reference(d));
+  // Keep the last observed route of each unplugged lead visible for reattachment.
+  // A repatch supersedes the previous route at either terminal.
+  const [base, remember] = useState<Lead[]>(() => reference(d));
+  useEffect(() => {
+    if (d.rig === "stride-v1") return;
+    remember((previous) => {
+      const next = d.links ?? [];
+      const retained = previous.filter(
+        (w) =>
+          live.ports.has(w.from) &&
+          live.ports.has(w.to) &&
+          !next.some((t) =>
+            [t.from, t.to].some((p) => p === w.from || p === w.to),
+          ),
+      );
+      return [...retained, ...next];
+    });
+  }, [d, live]);
   const circuit = useMemo(
     () => (d.rig === "stride-v1" ? strideCircuit(d) : undefined),
     [d],
@@ -187,7 +123,19 @@ export default function ModelWiring({ design, change, local }: Props) {
   );
   const known = new Map(intact.map((w) => [keyOf(w), w] as const));
   const links = new Map(all.map((w) => [keyOf(w), w]));
-  const graph = [...intact, ...all.filter((w) => !known.has(keyOf(w)))];
+  const graph = [
+    ...intact
+      .map((w) => links.get(keyOf(w)) ?? w)
+      .filter(
+        (w) =>
+          circuit ||
+          links.has(keyOf(w)) ||
+          !all.some((t) =>
+            [t.from, t.to].some((p) => p === w.from || p === w.to),
+          ),
+      ),
+    ...all.filter((w) => !known.has(keyOf(w))),
+  ];
   const subset = graph.filter((w) => {
     if (!circuit || page === 5) return true;
     const motor = /^M(\d+)P?$/.exec(w.to);
@@ -213,7 +161,76 @@ export default function ModelWiring({ design, change, local }: Props) {
       ? { ...w, from: w.to, to: w.from }
       : w;
   });
-  const { boxes, plugs, w, h } = layoutWiring(data, wired, focus);
+  const [placement, place] = useState<{
+    index: number;
+    offset: [number, number];
+  }>();
+  const [hover, highlight] = useState<string>();
+  const layout = placement
+    ? {
+        ...data,
+        items: data.items.map((p, i) =>
+          placement.index === i ? { ...p, diagramOffset: placement.offset } : p,
+        ),
+      }
+    : data;
+  const { boxes, plugs, w, h } = layoutWiring(layout, wired, focus);
+  function inspect(i: number) {
+    filter(i === focus ? -1 : i);
+    fit();
+    cancel();
+  }
+  function placeOffset(
+    index: number,
+    dx: number,
+    dy: number,
+  ): [number, number] {
+    const old = d.items[index].diagramOffset ?? [0, 0];
+    const clamp = (v: number) =>
+      Math.min(10000, Math.max(-10000, Math.round(v)));
+    return [clamp(old[0] + dx), clamp(old[1] + dy)];
+  }
+  function locate(index: number, offset: [number, number]) {
+    change({
+      ...d,
+      items: d.items.map((p, i) =>
+        i === index ? { ...p, diagramOffset: offset } : p,
+      ),
+    });
+  }
+  function nearest(e: React.PointerEvent) {
+    const q = here(e);
+    let best: LayoutPoint | undefined,
+      id: string | undefined,
+      r = Math.min(
+        25,
+        Math.max(11, (e.pointerType === "touch" ? 24 : 14) / factor),
+      );
+    for (const [key, p] of plugs) {
+      const distance = Math.hypot(p.x - q.x, p.y - q.y);
+      if (distance < r) {
+        r = distance;
+        id = key.replace(/^in:/, "");
+        best = p;
+      }
+    }
+    return { id, point: best ?? q };
+  }
+  function hoverEnd(e: React.PointerEvent) {
+    const { id, point } = nearest(e);
+    highlight(id);
+    aim(point);
+  }
+  function fitLayout() {
+    if (!boxes.length) return fit();
+    const minX = Math.min(...boxes.map((b) => b.x)) - 40,
+      maxX = Math.max(...boxes.map((b) => b.x)) + 246;
+    const minY = Math.min(...boxes.map((b) => b.y)) - 50,
+      maxY = Math.max(...boxes.map((b) => b.y + b.h)) + 50;
+    const s = Math.min(1.38, size.w / (maxX - minX), size.h / (maxY - minY));
+    scale(s / Math.min(1.38, size.w / w, size.h / h));
+    move({ x: ((w - minX - maxX) * s) / 2, y: (-(minY + maxY) * s) / 2 });
+  }
   useEffect(() => {
     if (focus >= 0 && !d.items[focus]?.contacts?.length) {
       filter(-1);
@@ -221,6 +238,7 @@ export default function ModelWiring({ design, change, local }: Props) {
     }
     if (selected && !graph.some((w) => keyOf(w) === selected)) pick(undefined);
     pen(undefined);
+    highlight(undefined);
     aim(undefined);
     say("");
   }, [d]);
@@ -229,9 +247,12 @@ export default function ModelWiring({ design, change, local }: Props) {
     y = size.h / 2 + pan.y;
   const cable = graph.find((w) => keyOf(w) === selected);
   const connected = !!selected && links.has(selected);
+  const cores = cable ? conductorList(cable, live.ports, circuit) : [];
   const pins = circuit?.wires.filter((p) => selected === plugKey(p.from, p.to));
   const lost = circuit?.channels.filter((c) => c.open.length);
   function cancel() {
+    place(undefined);
+    highlight(undefined);
     pick(undefined);
     pen(undefined);
     aim(undefined);
@@ -264,9 +285,37 @@ export default function ModelWiring({ design, change, local }: Props) {
       say((e as Error).message);
     }
   }
+  function movingLead(id: string) {
+    if (
+      circuit ||
+      !live.ports.get(id)?.role ||
+      live.ports.get(id)?.role === "bus"
+    )
+      return;
+    return all.find((w) => w.from === id || w.to === id);
+  }
+  function matchTarget(from: string, id: string) {
+    if (from === id) return false;
+    if (circuit) return known.has(plugKey(id, from));
+    const wire = movingLead(from);
+    if (!wire) return !attachmentError(live.ports, from, id, d.links);
+    const far = wire.from === from ? wire.to : wire.from;
+    return (
+      id === far ||
+      !attachmentError(
+        live.ports,
+        far,
+        id,
+        all.filter((w) => w !== wire),
+      )
+    );
+  }
   function terminal(id: string, from = start) {
+    highlight(undefined);
     if (!from) {
       cancel();
+      const linked = all.filter((w) => w.from === id || w.to === id);
+      if (linked.length === 1) pick(keyOf(linked[0]));
       pen(id);
       return;
     }
@@ -279,6 +328,26 @@ export default function ModelWiring({ design, change, local }: Props) {
       cancel();
       pick(key);
       return;
+    }
+    // Drag an occupied endpoint onto another compatible terminal to
+    // repatch the far end in a single undoable operation.
+    if (!circuit) {
+      const wire = movingLead(from);
+      if (wire) {
+        const next = {
+          ...wire,
+          from: wire.from === from ? id : wire.from,
+          to: wire.to === from ? id : wire.to,
+        };
+        try {
+          change(wireModel(wireModel(d, wire, true), next));
+          cancel();
+          pick(keyOf(next));
+        } catch (err) {
+          say((err as Error).message);
+        }
+        return;
+      }
     }
     patch(known.get(key) ?? { from, to: id, color });
   }
@@ -382,6 +451,7 @@ export default function ModelWiring({ design, change, local }: Props) {
   const src = start && plugs.get(start);
   return (
     <section className="model-studio" aria-label="Wiring editor">
+      <BenchDefs />
       {dialog !== undefined && (
         <ElectronicLibrary
           mode={dialog}
@@ -475,6 +545,20 @@ export default function ModelWiring({ design, change, local }: Props) {
             Port
           </button>
         )}
+        {d.items.some((p) => p.diagramOffset) && (
+          <button
+            data-commons-details=""
+            onClick={() => {
+              change({
+                ...d,
+                items: d.items.map((p) => ({ ...p, diagramOffset: undefined })),
+              });
+              fit();
+            }}
+          >
+            Auto layout
+          </button>
+        )}
         <div className="ml-auto flex wire-zoom">
           <button
             data-commons-details=""
@@ -483,7 +567,11 @@ export default function ModelWiring({ design, change, local }: Props) {
           >
             <Minus size={14} />
           </button>
-          <button data-commons-details="" aria-label="Fit wiring" onClick={fit}>
+          <button
+            data-commons-details=""
+            aria-label="Fit wiring"
+            onClick={fitLayout}
+          >
             <Focus size={14} />
           </button>
           <button
@@ -618,12 +706,15 @@ export default function ModelWiring({ design, change, local }: Props) {
           }
           if (e.button || !e.isPrimary) return;
           const el = (e.target as Element).closest<HTMLElement>("[data-port]");
-          if ((e.target as Element).closest("[data-lead],[data-module]"))
-            return;
+          if ((e.target as Element).closest("[data-lead]")) return;
+          const index = (e.target as Element).closest<HTMLElement>(
+            "[data-module]",
+          )?.dataset.module;
           drag.current = {
             x: e.clientX,
             y: e.clientY,
             pan,
+            part: index !== undefined ? +index : undefined,
             port: el?.dataset.port,
           };
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -644,7 +735,7 @@ export default function ModelWiring({ design, change, local }: Props) {
           }
           const g = drag.current;
           if (!g) {
-            if (start) aim(here(e));
+            if (start) hoverEnd(e);
             return;
           }
           const dx = e.clientX - g.x,
@@ -653,7 +744,12 @@ export default function ModelWiring({ design, change, local }: Props) {
           g.moved = true;
           if (g.port) {
             pen(g.port);
-            aim(here(e));
+            hoverEnd(e);
+          } else if (g.part !== undefined) {
+            place({
+              index: g.part,
+              offset: placeOffset(g.part, dx / factor, dy / factor),
+            });
           } else move({ x: g.pan.x + dx, y: g.pan.y + dy });
         }}
         onPointerLeave={(e) => {
@@ -673,12 +769,22 @@ export default function ModelWiring({ design, change, local }: Props) {
           drag.current = undefined;
           if (!g) return;
           if (g.port) {
-            const socket = document
-              .elementFromPoint(e.clientX, e.clientY)
-              ?.closest<HTMLElement>("[data-port]")?.dataset.port;
+            const socket = nearest(e).id;
             if (!g.moved) terminal(g.port);
             else if (socket) terminal(socket, g.port);
             else cancel();
+          } else if (g.part !== undefined) {
+            place(undefined);
+            if (!g.moved) inspect(g.part);
+            else
+              locate(
+                g.part,
+                placeOffset(
+                  g.part,
+                  (e.clientX - g.x) / factor,
+                  (e.clientY - g.y) / factor,
+                ),
+              );
           } else if (!g.moved) cancel();
         }}
       >
@@ -706,18 +812,51 @@ export default function ModelWiring({ design, change, local }: Props) {
               <strong>{part.name}</strong>
               <button
                 className="wire-face"
-                data-module=""
+                data-module={index}
                 data-commons-details=""
                 aria-label={"Inspect " + part.name + " " + (index + 1)}
-                title="Trace this component"
-                onClick={() => {
-                  filter(focus === index ? -1 : index);
-                  fit();
-                  cancel();
+                title="Drag to move · Click to trace"
+                onClick={(e) => {
+                  if (e.detail === 0) inspect(index);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    ![
+                      "ArrowUp",
+                      "ArrowDown",
+                      "ArrowLeft",
+                      "ArrowRight",
+                    ].includes(e.key)
+                  )
+                    return;
+                  e.preventDefault();
+                  const n = e.shiftKey ? 24 : 4;
+                  locate(
+                    index,
+                    placeOffset(
+                      index,
+                      e.key === "ArrowLeft"
+                        ? -n
+                        : e.key === "ArrowRight"
+                          ? n
+                          : 0,
+                      e.key === "ArrowUp" ? -n : e.key === "ArrowDown" ? n : 0,
+                    ),
+                  );
                 }}
               >
-                <Symbol
+                <Hardware
                   part={part}
+                  height={h}
+                  powered={live.active.has(index) && (!test || source)}
+                  pads={[left, right].flatMap((side, k) =>
+                    side.map((id) => {
+                      const p = plugs.get(
+                        !k && right.includes(id) ? "in:" + id : id,
+                      )!;
+                      return { id, x: p.x - x, y: p.y - y, right: k === 1 };
+                    }),
+                  )}
                   signal={
                     test &&
                     source &&
@@ -727,23 +866,19 @@ export default function ModelWiring({ design, change, local }: Props) {
                       : undefined
                   }
                 />
-                {part.device && (
+              </button>
+              {part.device &&
+                (test || focus === index || !live.active.has(index)) && (
                   <small>
                     {test && !source ? "Power off" : live.reason(index)}
                   </small>
                 )}
-              </button>
               {[left, right].map((side, k) =>
                 side.map((id) => {
                   const inPort = !k && right.includes(id);
                   const point = plugs.get(inPort ? "in:" + id : id)!;
                   const active = id === start;
-                  const match =
-                    start &&
-                    id !== start &&
-                    (circuit
-                      ? known.has(plugKey(id, start))
-                      : !attachmentError(live.ports, start, id, d.links));
+                  const match = start && matchTarget(start, id);
                   const wired = all.some((w) =>
                     inPort ? w.to === id : w.from === id || w.to === id,
                   );
@@ -755,15 +890,16 @@ export default function ModelWiring({ design, change, local }: Props) {
                       data-commons-details=""
                       aria-label={"Port " + id + (inPort ? " input" : "")}
                       className={k ? "wire-right" : "wire-left"}
-                      style={{ top: point.y - y }}
+                      style={{ top: point.y - y, left: point.x - x }}
                       aria-pressed={active}
                       data-match={match || undefined}
                       data-open={!wired || undefined}
+                      data-hover={hover === id || undefined}
                       onClick={(e) => {
                         if (e.detail === 0) terminal(id);
                       }}
                     >
-                      {id}
+                      <span>{id}</span>
                     </button>
                   );
                 }),
@@ -810,8 +946,16 @@ export default function ModelWiring({ design, change, local }: Props) {
                   <path
                     d={path}
                     strokeWidth={4}
-                    strokeDasharray={link ? undefined : "6 8"}
-                    stroke={link ? colors[link.color ?? "blue"] : "#a7a9af"}
+                    strokeDasharray={
+                      link ? (link.openPins?.length ? "9 5" : undefined) : "6 8"
+                    }
+                    stroke={
+                      link?.openPins?.length
+                        ? "#ca643a"
+                        : link
+                          ? colors[link.color ?? "blue"]
+                          : "#a7a9af"
+                    }
                   />
                 </g>
               );
@@ -830,6 +974,44 @@ export default function ModelWiring({ design, change, local }: Props) {
           <p className="p-6">Add a named port to two parts to start wiring.</p>
         )}
       </div>
+      {cable && connected && cores.length > 1 && (
+        <div
+          className="design-bar border-t wire-cores"
+          role="group"
+          aria-label="Connector pins"
+        >
+          <span>
+            {cable.from} ↔ {cable.to}
+          </span>
+          {cores.map((pin, i) => {
+            const joined = !cable.openPins?.includes(i + 1);
+            return (
+              <button
+                key={i}
+                data-commons-details=""
+                aria-label={(joined ? "Disconnect " : "Connect ") + pin.name}
+                title={pin.source + " → " + pin.target}
+                aria-pressed={joined}
+                onClick={() =>
+                  change({
+                    ...d,
+                    links: all.map((w) =>
+                      keyOf(w) === selected ? pinChanged(w, i + 1, !joined) : w,
+                    ),
+                  })
+                }
+              >
+                {joined ? <Plug size={13} /> : <Unplug size={13} />} {pin.name}
+              </button>
+            );
+          })}
+          <span data-commons-simulation="virtual">
+            {cable.openPins?.length
+              ? cable.openPins.length + " open"
+              : "All connected"}
+          </span>
+        </div>
+      )}
       <div className="design-bar border-t">
         <select
           aria-label="Cable"
@@ -843,7 +1025,7 @@ export default function ModelWiring({ design, change, local }: Props) {
           {subset.map((w) => (
             <option key={keyOf(w)} value={keyOf(w)}>
               {w.from} ↔ {w.to}
-              {links.has(keyOf(w)) ? "" : " · open"}
+              {links.has(keyOf(w)) && !w.openPins?.length ? "" : " · open"}
             </option>
           ))}
         </select>
@@ -933,181 +1115,20 @@ export default function ModelWiring({ design, change, local }: Props) {
         )}
         {pins?.length
           ? " · " +
-            pins.map((w) => w.a + " → " + w.b + " (" + w.net + ")").join(" · ")
+            pins
+              .map(
+                (w) =>
+                  w.a +
+                  " → " +
+                  w.b +
+                  " (" +
+                  w.net +
+                  (w.ok ? "" : " · open") +
+                  ")",
+              )
+              .join(" · ")
           : ""}
       </div>
     </section>
-  );
-}
-
-function BoardIcon({ part, signal = 0 }: { part: Part; signal?: number }) {
-  const { kind } = part.device!;
-  const driver = kind === "driver" || kind === "receiver";
-  const power = kind === "battery" || kind === "supply";
-  const motor = kind === "motor",
-    servo = kind === "servo";
-  const cam = kind === "camera" || part.device?.part === "XIAO ESP32S3 Sense";
-  const pins = driver
-    ? kind === "driver"
-      ? 16
-      : 7
-    : kind === "flight"
-      ? 4
-      : kind === "esc"
-        ? 3
-        : 7;
-  return (
-    <svg
-      width="88"
-      height="54"
-      viewBox="0 0 88 54"
-      fill="none"
-      aria-hidden="true"
-    >
-      {power ? (
-        <>
-          <rect x="6" y="7" width="69" height="40" rx="7" fill={part.color} />
-          <rect x="6" y="7" width="7" height="40" rx="3" fill="#192233" />
-          <path d="M75 19h12m-12 15h12" stroke="#172b41" strokeWidth="4" />
-          <path d="M75 19h12" stroke="#ea6944" strokeWidth="4" />
-          <rect x="19" y="13" width="42" height="28" rx="3" fill="#fee0a2" />
-          <path fill="#302e25" d="M39 17h9l-5 8h7L37 38l3-10h-7z" />
-        </>
-      ) : servo || motor ? (
-        <>
-          <rect x="2" y="19" width="84" height="16" rx="3" fill="#667481" />
-          <circle cx="7" cy="27" r="2" fill="#0d1823" />
-          <circle cx="81" cy="27" r="2" fill="#0d1823" />
-          <rect
-            x={servo ? 12 : 22}
-            y="5"
-            width={servo ? 64 : 44}
-            height="44"
-            rx={servo ? 6 : 22}
-            fill={servo ? "#263754" : "#202429"}
-          />
-          {!servo &&
-            Array.from({ length: 12 }, (_, i) => (
-              <rect
-                key={i}
-                x="42"
-                y="8"
-                width="4"
-                height="9"
-                rx="1.8"
-                fill="#ed914b"
-                transform={"rotate(" + i * 30 + " 44 27)"}
-              />
-            ))}
-          <g transform={"rotate(" + signal * (servo ? 0.6 : 1.8) + " 44 27)"}>
-            <circle cx="44" cy="27" r={servo ? 11 : 9} fill="#f0f3ee" />
-            <rect x="40" y="1" width="8" height="28" rx="4" fill="#f0f3ee" />
-            <circle cx="44" cy="27" r="4" fill="#161e2e" />
-            <circle cx="44" cy="6" r="1.6" fill="#1b2635" />
-          </g>
-        </>
-      ) : (
-        <>
-          <rect
-            x="4"
-            y="4"
-            width="80"
-            height="46"
-            rx="4"
-            fill={
-              driver
-                ? "#174c98"
-                : cam
-                  ? "#184c44"
-                  : kind === "esc"
-                    ? "#273140"
-                    : "#0e786e"
-            }
-          />
-          {[9, 79].map((x) =>
-            [9, 45].map((y) => (
-              <circle
-                key={x + "-" + y}
-                cx={x}
-                cy={y}
-                r="2.25"
-                stroke="#e5d498"
-                strokeWidth="1.2"
-                fill="#112f3a"
-              />
-            )),
-          )}
-          {Array.from({ length: pins }, (_, i) => {
-            const x = 14 + (i * 60) / pins;
-            return (
-              <g key={i}>
-                <path
-                  d={"M" + x + " 39V30L44 17"}
-                  stroke="#71bcb6"
-                  strokeWidth=".7"
-                />
-                {[0, 1, 2].map((j) => (
-                  <rect
-                    key={j}
-                    x={x}
-                    y={36 + j * 3.7}
-                    width="2.6"
-                    height="2.6"
-                    rx=".5"
-                    fill={["#ffd666", "#f38752", "#c5dddf"][j]}
-                  />
-                ))}
-              </g>
-            );
-          })}
-          {cam ? (
-            <>
-              <rect x="27" y="6" width="34" height="30" rx="4" fill="#132328" />
-              <circle
-                cx="44"
-                cy="21"
-                r="12"
-                stroke="#a0b7bd"
-                strokeWidth="1.5"
-                fill="#091629"
-              />
-              <circle cx="44" cy="21" r="8" fill="#23496c" />
-              <circle cx="41" cy="18" r="3" fill="#acddee" />
-            </>
-          ) : (
-            <>
-              <rect x="31" y="9" width="28" height="21" rx="1" fill="#141e2c" />
-              {Array.from({ length: 7 }, (_, i) => (
-                <path
-                  key={i}
-                  d={"M" + (34 + i * 3.5) + " 7v4m0 17v4"}
-                  stroke="#d3e0de"
-                  strokeWidth="2"
-                />
-              ))}
-              <rect
-                x="13"
-                y="10"
-                width="12"
-                height="14"
-                rx="1"
-                fill="#4bb49b"
-              />
-              <circle cx="19" cy="15" r="3" fill="#0c4643" />
-              <circle cx="19" cy="21" r="2" fill="#0c4643" />
-              <rect
-                x="64"
-                y="15"
-                width="19"
-                height="12"
-                rx="2"
-                fill="#b9c9d7"
-              />
-              <rect x="77" y="15" width="7" height="12" rx="1" fill="#e2e9ec" />
-            </>
-          )}
-        </>
-      )}
-    </svg>
   );
 }

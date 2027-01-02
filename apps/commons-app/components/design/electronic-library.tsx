@@ -27,6 +27,32 @@ import {
   radioParts,
 } from "../../../commons-api/src/media/electronic-parts";
 
+import { Hardware } from "./wiring-hardware";
+import { layoutWiring } from "@/lib/model-wiring";
+
+function Preview({ asset }: { asset: ModelDesign }) {
+  const { boxes, plugs } = layoutWiring(asset, asset.links ?? []);
+  const b = boxes.find((b) => b.index === 0);
+  if (!b) return null;
+  const { left, right, x, y, h, part } = b;
+  const scale = Math.min(48 / 206, 40 / h);
+  return (
+    <span className="wire-preview" aria-hidden="true">
+      <span style={{ transform: `scale(${scale})` }}>
+        <Hardware
+          part={part}
+          height={h}
+          powered={false}
+          pads={[left, right].flat().map((id) => {
+            const p = plugs.get(id)!;
+            return { id, x: p.x - x, y: p.y - y, right: right.includes(id) };
+          })}
+        />
+      </span>
+    </span>
+  );
+}
+
 const bench = makeServoBench();
 const catalog = [
   bench,
@@ -448,6 +474,7 @@ export function ElectronicLibrary({
                   disabled={busy}
                   onClick={() => submit(x.asset)}
                 >
+                  {typeof x.asset !== "string" && <Preview asset={x.asset} />}
                   <span>
                     {x.label}
                     <small>{x.detail}</small>

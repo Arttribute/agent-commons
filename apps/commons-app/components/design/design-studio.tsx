@@ -22,6 +22,7 @@ import {
 import EngineeringStudio from "./engineering-studio";
 import WindTunnel from "./wind-tunnel";
 import { traceElectronics, resolveParts } from "@/lib/electronics";
+import { strideCircuit } from "@/lib/stride-circuit";
 import ModelWiring from "./model-wiring";
 import StrideField from "./stride-field";
 import FlightStudio from "./flight-studio";
@@ -368,13 +369,15 @@ function Editor({
     return () => doc.removeEventListener("keydown", shortcut);
   }, [step]);
 
-  const inhibited = useMemo(
-    () =>
-      design.kind === "model"
-        ? traceElectronics(resolveParts(design)).disabled
-        : undefined,
-    [design],
-  );
+  const inhibited = useMemo(() => {
+    if (design.kind !== "model") return;
+    const disabled = traceElectronics(resolveParts(design)).disabled;
+    if (design.rig === "stride-v1") {
+      for (const joint of strideCircuit(design).channels)
+        if (joint.open.length) disabled.add(joint.id);
+    }
+    return disabled;
+  }, [design]);
   const modelProject = useMemo<Project | undefined>(
     () =>
       design.kind !== "model"
