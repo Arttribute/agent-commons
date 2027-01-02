@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { CodeView } from "@/components/code/code-view";
 import { cn } from "@/lib/utils";
 
 interface CodeBlockProps {
@@ -25,7 +26,6 @@ export default function CodeBlock({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const codeLines = code.trim().split("\n");
 
   return (
     <div
@@ -48,24 +48,7 @@ export default function CodeBlock({
           <span>{copied ? "Copied!" : "Copy"}</span>
         </button>
       </div>
-      <div className="p-4 overflow-x-auto">
-        <pre className="font-mono text-sm">
-          {showLineNumbers ? (
-            <code>
-              {codeLines.map((line, i) => (
-                <div key={i} className="table-row">
-                  <span className="table-cell text-right pr-4 select-none text-zinc-600">
-                    {i + 1}
-                  </span>
-                  <span className="table-cell">{line || " "}</span>
-                </div>
-              ))}
-            </code>
-          ) : (
-            <code>{code}</code>
-          )}
-        </pre>
-      </div>
+      <CodeView code={code} language={language} numbers={showLineNumbers} dark />
     </div>
   );
 }

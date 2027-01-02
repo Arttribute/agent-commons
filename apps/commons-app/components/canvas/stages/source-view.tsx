@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import { useAppearance } from '@/context/AppearanceContext';
 import { FileCode2 } from "lucide-react";
 import type { CanvasAnnotation } from "@/lib/canvas";
@@ -49,9 +48,7 @@ export function SourceView({
     const target = note ? noteTarget(note) : undefined;
     if (target?.type !== "source") return;
     setActivePath(target.file);
-    window.setTimeout(() => {
-      code.current?.querySelector(`[data-line="${target.lineStart}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-    }, 60);
+
   }, [focusedNoteId, notes]);
 
   const fileNotes = useMemo(
@@ -78,16 +75,19 @@ export function SourceView({
     return <div className="flex h-full items-center justify-center text-xs text-stone-500">No source is available.</div>;
   }
 
+  const focusedNote = notes.find(note => note.annotationId === focusedNoteId);
+  const focused = focusedNote && noteTarget(focusedNote);
   const addNote = () => {
     if (!selection) return;
     const lineOf = (node: Node) =>
-      Number((node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-line]")?.dataset.line);
-    let start = lineOf(selection.range.startContainer);
-    let end = lineOf(selection.range.endContainer);
+      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-line]");
+    const first = lineOf(selection.range.startContainer);
+    let last = lineOf(selection.range.endContainer);
+    if (last && last !== first && selection.range.endOffset === 0)
+      last = last.previousElementSibling as HTMLElement | null;
+    const start = Number(first?.dataset.sourceStart);
+    const end = Number(last?.dataset.sourceEnd);
     if (!start || !end) return;
-    if (end < start) [start, end] = [end, start];
-    // A selection that ends at the very start of a line does not include it.
-    if (end > start && selection.range.endOffset === 0) end -= 1;
     const lines = active.content.split("\n");
     onDraft({
       kind: "comment",
@@ -104,9 +104,9 @@ export function SourceView({
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-card">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl sm:flex-row border border-stone-200/80 bg-white shadow-card">
       {files.length > 1 && (
-        <nav aria-label="Source files" className="w-52 shrink-0 overflow-y-auto overscroll-contain border-r border-stone-100 py-2">
+        <nav aria-label="Source files" className="flex shrink-0 overflow-x-auto overscroll-contain border-b border-stone-100 py-1 sm:block sm:w-[30%] sm:max-w-52 sm:overflow-y-auto sm:border-b-0 sm:border-r sm:py-2">
           {files.map((file) => {
             const count = notes.filter((note) => {
               const target = noteTarget(note);
@@ -118,9 +118,11 @@ export function SourceView({
                 type="button"
                 onClick={() => setActivePath(file.path)}
                 className={cn(
-                  "flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-[11px] text-stone-500 hover:bg-stone-50 hover:text-stone-900",
+                  "flex max-w-52 shrink-0 items-center gap-2 px-3 py-1.5 text-left font-mono text-[11px] sm:w-full text-stone-500 hover:bg-stone-50 hover:text-stone-900",
                   file.path === active.path && "bg-stone-100 text-stone-900",
                 )}
+                data-commons-details
+                aria-pressed={file.path === active.path}
                 title={file.path}
               >
                 <FileCode2 className="h-3.5 w-3.5 shrink-0 text-stone-400" />
@@ -131,40 +133,24 @@ export function SourceView({
           })}
         </nav>
       )}
-      <div ref={code} className="relative min-w-0 flex-1 overflow-auto overscroll-contain">
-        <SyntaxHighlighter
+      <div ref={code} className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
+        <CodeView
+          source
+          code={active.content}
+          path={active.path}
           language={languageFor(active.path)}
-          style={resolvedTheme === 'dark' ? oneDark : oneLight}
-          showLineNumbers
-          wrapLines
-          lineProps={(line: number) => {
-            const note = notedLines.get(line);
-            return {
-              "data-line": line,
-              style: {
-                display: "block",
-                background: note
-                  ? note.annotationId === focusedNoteId
-                    ? "rgba(252, 211, 77, 0.45)"
-                    : note.status === "resolved"
-                      ? "rgba(214, 211, 209, 0.3)"
-                      : "rgba(253, 224, 71, 0.28)"
-                  : undefined,
-              },
-            } as React.HTMLAttributes<HTMLElement>;
+          dark={resolvedTheme === "dark"}
+          className="pb-24"
+          focusedLine={focused?.type === "source" && focused.file === active.path ? focused.lineStart : undefined}
+          lineColor={({ start, end }) => {
+            for (let line = start; line <= end; line++) {
+              const note = notedLines.get(line);
+              if (note) return note.annotationId === focusedNoteId
+                ? "rgba(252, 211, 77, 0.45)"
+                : note.status === "resolved" ? "rgba(214, 211, 209, 0.3)" : "rgba(253, 224, 71, 0.28)";
+            }
           }}
-          customStyle={{
-            margin: 0,
-            minHeight: "100%",
-            padding: "16px 16px 120px 0",
-            background: "transparent",
-            fontSize: "12px",
-            lineHeight: "1.7",
-          }}
-          lineNumberStyle={{ color: "#a8a29e", minWidth: "3.2em", paddingRight: "1em", userSelect: "none" }}
-        >
-          {active.content}
-        </SyntaxHighlighter>
+        />
         <SourceNoteMarkers
           container={code}
           notes={fileNotes}
@@ -194,14 +180,16 @@ function SourceNoteMarkers({
   const [positions, setPositions] = useState<Array<{ note: CanvasAnnotation; top: number }>>([]);
   useEffect(() => {
     const root = container.current;
-    if (!root) return;
+    if (!root || !notes.length) { setPositions([]); return; }
     const measure = () => {
       const base = root.getBoundingClientRect().top - root.scrollTop;
+      const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-source-start]"));
       setPositions(
         notes.flatMap((note) => {
           const target = noteTarget(note);
           if (target?.type !== "source") return [];
-          const line = root.querySelector(`[data-line="${target.lineStart}"]`);
+          const line = rows.find(row =>
+            Number(row.dataset.sourceStart) <= target.lineStart && Number(row.dataset.sourceEnd) >= target.lineStart);
           if (!line) return [];
           return [{ note, top: line.getBoundingClientRect().top - base }];
         }),
@@ -210,8 +198,12 @@ function SourceNoteMarkers({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    return () => observer.disconnect();
-  }, [container, notes]);
+    const sheet = root.querySelector("[data-code-sheet]");
+    if (sheet) observer.observe(sheet);
+    const layout = new MutationObserver(measure);
+    if (sheet) layout.observe(sheet, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-formatted"] });
+    return () => { observer.disconnect(); layout.disconnect(); };
+  }, [container, notes, focusedNoteId]);
   return (
     <>
       {positions.map(({ note, top }) => (

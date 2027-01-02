@@ -27,8 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import { useAppearance } from '@/context/AppearanceContext';
 import { ArtifactIcon } from "./artifact-icon";
 import {
@@ -525,23 +524,23 @@ function ArtifactSource({ preview }: { preview: ArtifactPreview }) {
   const [activePath, setActivePath] = useState(
     preview.codeProject?.entryFile || files[0]?.path || preview.name,
   );
-  const active = files.find((file) => file.path === activePath);
+  const active = files.find((file) => file.path === activePath) ?? files[0];
   const content =
     active?.content ?? preview.content ?? preview.textPreview ?? "";
   const language = codeLanguage(active?.path || preview.name);
 
   return (
-    <div className="flex min-h-0 flex-1 bg-stone-50">
+    <div className="flex min-h-0 flex-1 flex-col bg-stone-50 sm:flex-row">
       {files.length ? (
-        <aside className="w-44 shrink-0 overflow-y-auto border-r border-stone-200 bg-white py-2">
+        <aside className="flex shrink-0 overflow-x-auto border-b border-stone-200 bg-white py-1 sm:block sm:w-44 sm:overflow-y-auto sm:border-b-0 sm:border-r sm:py-2">
           {files.map((file) => (
             <button
               key={file.path}
               type="button"
               onClick={() => setActivePath(file.path)}
               className={cn(
-                "block w-full truncate px-3 py-1.5 text-left font-mono text-[11px] text-stone-500 hover:bg-stone-50 hover:text-stone-900",
-                activePath === file.path &&
+                "block max-w-52 shrink-0 truncate px-3 py-1.5 text-left font-mono text-[11px] sm:w-full text-stone-500 hover:bg-stone-50 hover:text-stone-900",
+                active?.path === file.path &&
                   "bg-stone-100 font-medium text-stone-900",
               )}
             >
@@ -552,23 +551,7 @@ function ArtifactSource({ preview }: { preview: ArtifactPreview }) {
       ) : null}
       <div className="min-w-0 flex-1 overflow-auto">
         {content ? (
-          <SyntaxHighlighter
-            language={language}
-            style={resolvedTheme === 'dark' ? oneDark : oneLight}
-            showLineNumbers
-            wrapLongLines={false}
-            customStyle={{
-              margin: 0,
-              minHeight: "100%",
-              padding: "20px",
-              background: "rgb(var(--surface-stone-50))",
-              fontSize: "12px",
-              lineHeight: "1.65",
-            }}
-            lineNumberStyle={{ color: "#a8a29e", minWidth: "2.6em" }}
-          >
-            {content}
-          </SyntaxHighlighter>
+          <CodeView code={content} path={active?.path ?? preview.name} language={language} dark={resolvedTheme === "dark"} />
         ) : (
           <CenteredMessage message="No source is available for this artifact." />
         )}

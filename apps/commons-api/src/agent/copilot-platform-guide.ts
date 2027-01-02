@@ -1,6 +1,7 @@
 export type CopilotUiContext = {
   desktopMode?: 'cloud';
   chatActions?: boolean;
+  screenActions?: boolean;
   activeLibraryItemId?: string;
   pathname?: string;
   pageTitle?: string;

@@ -278,6 +278,7 @@ export function MediaStage({
           )}
           <SpatialLayer
             tool={tool}
+            onDrawStart={pause}
             disabled={!canAnnotate}
             onPoint={(point, anchor) => {
               pause();

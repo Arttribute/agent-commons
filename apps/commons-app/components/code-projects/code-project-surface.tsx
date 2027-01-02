@@ -19,8 +19,7 @@ import {
   Github,
   X,
 } from "lucide-react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -228,10 +227,14 @@ export function CodeProjectSurface({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className={cn("flex min-h-0 flex-1", view === "code" && "max-sm:flex-col")}>
         {view === "code" ? (
           <>
-            <nav className="flex w-56 shrink-0 flex-col border-r border-white/[0.07] bg-zinc-900/40">
+            <select aria-label="Source file" value={activeFile?.path ?? ""} onChange={event => setActivePath(event.target.value)}
+              className="mx-2 my-1.5 h-8 shrink-0 rounded-md border border-white/10 bg-zinc-900 px-2 font-mono text-xs sm:hidden">
+              {project?.files.map(file => <option key={file.path} value={file.path}>{file.path}</option>)}
+            </select>
+            <nav className="hidden w-56 shrink-0 flex-col sm:flex border-r border-white/[0.07] bg-zinc-900/40">
               <div className="flex h-8 items-center border-b border-white/[0.07] px-3 text-[10px] font-medium uppercase text-zinc-500">
                 Explorer
               </div>
@@ -256,8 +259,8 @@ export function CodeProjectSurface({
                 </div>
               </ScrollArea>
             </nav>
-            <div className="flex min-w-0 flex-1 flex-col bg-zinc-950">
-              <div className="flex h-8 items-center border-b border-white/[0.07] bg-zinc-900/40 px-3 font-mono text-[11px] text-zinc-300">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-zinc-950">
+              <div className="hidden h-8 shrink-0 sm:flex items-center border-b border-white/[0.07] bg-zinc-900/40 px-3 font-mono text-[11px] text-zinc-300">
                 {activeFile?.path ?? "Select a file"}
                 {activeFile && (
                   <span className="ml-auto text-[10px] text-zinc-600">
@@ -380,31 +383,7 @@ function ViewButton({
 
 function ProjectCode({ file, theme }: { file: CodeProjectFile; theme: "light" | "dark" }) {
   return (
-    <SyntaxHighlighter
-      language={languageOf(file.path)}
-      style={theme === "dark" ? oneDark : oneLight}
-      showLineNumbers
-      wrapLongLines={false}
-      customStyle={{
-        margin: 0,
-        padding: "14px 18px",
-        minHeight: "100%",
-        background: "transparent",
-        fontSize: 12,
-        lineHeight: "20px",
-      }}
-      lineNumberStyle={{
-        minWidth: "2.5em",
-        paddingRight: "1em",
-        opacity: 0.3,
-        userSelect: "none",
-      }}
-      codeTagProps={{
-        style: { fontFamily: "var(--font-mono, ui-monospace, monospace)" },
-      }}
-    >
-      {file.content || " "}
-    </SyntaxHighlighter>
+    <CodeView code={file.content} path={file.path} language={languageOf(file.path)} dark={theme === "dark"} />
   );
 }
 

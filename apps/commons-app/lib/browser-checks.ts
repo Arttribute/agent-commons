@@ -52,7 +52,7 @@ export function appendFrame(checks: BrowserCheck[], frame: BrowserFrame, session
 
 // Only the private voice endpoint sends this event stream. It ends with
 // the same result envelope as the original JSON polling endpoint.
-export async function voiceResult(response: Response, watch: (value: unknown) => void) {
+export async function voiceResult(response: Response, watch: (value: unknown) => void, screen?: (value: unknown) => void) {
   if (!response.headers.get("Content-Type")?.includes("text/event-stream")) return response.json();
   if (!response.body) throw new Error("Missing response");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -69,6 +69,7 @@ export async function voiceResult(response: Response, watch: (value: unknown) =>
         if (!line.startsWith("data:")) continue;
         const event = JSON.parse(line.slice(5));
         if (event.error) throw new Error("Could not verify the action");
+        if (event.screenRequest) screen?.(event.screenRequest);
         if (event.browserCheck) watch(event.browserCheck);
         if (event.data) return event;
       }

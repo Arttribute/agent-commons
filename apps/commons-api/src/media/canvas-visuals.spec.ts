@@ -36,6 +36,18 @@ describe('CanvasVisualsService pictures', () => {
     expect(Math.max(whole.width!, whole.height!)).toBe(1024);
   });
 
+  it('shows the agent the actual freehand contour inside the bounds', async () => {
+    const image = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#ffffff' } }).png().toBuffer();
+    const visuals = await outlined(image, {
+      x: 0.1, y: 0.1, width: 0.8, height: 0.8,
+      points: [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.1, y: 0.9 }],
+    });
+    const raw = await sharp(Buffer.from(visuals[0].url.split(',')[1], 'base64')).raw().toBuffer();
+    const blue = (x: number, y: number) => raw[(y * 200 + x) * 3 + 2];
+    expect(blue(100, 100)).toBeLessThan(150);
+    expect(blue(180, 100)).toBeGreaterThan(240);
+  });
+
   it('marks a point without a close-up', async () => {
     const image = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#000000' } }).png().toBuffer();
     const visuals = await outlined(image, { x: 0.5, y: 0.5 });

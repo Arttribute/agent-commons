@@ -1,9 +1,11 @@
 "use client";
 
+import { ChatSourcesDialog } from "./chat-sources";
 import { PrivateInput } from "@/components/ui/private-input";
 import type { VoiceContext } from "@/lib/chat-controls";
 import { receiveBrowserFrame } from "@/stores/browser-check-store";
 import { createPortal } from "react-dom";
+import { useChatScreen } from "@/components/agents/chat-workspace";
 import { HandsFreeButton, useHandsFreeDock, type VoiceAgent } from "@/components/agents/hands-free-chat";
 
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +21,7 @@ import {
   FolderOpen,
   Globe2,
   HardDriveUpload,
+  History as ChatHistory,
   LibraryBig,
   Loader2,
   Mic,
@@ -223,6 +226,7 @@ export default function ChatInputBox({
   variant?: "default" | "compact";
 }) {
   const { mode } = useWorkspaceMode();
+  const screen = useChatScreen();
   const dock = useHandsFreeDock();
   const inVoice = Boolean(dock);
   const local = mode === "private-local";
@@ -239,6 +243,7 @@ export default function ChatInputBox({
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [sourceAgent, setSourceAgent] = useState<string>();
   const [knowledgeSpaces, setKnowledgeSpaces] = useState<
     KnowledgeSpaceOption[]
   >([]);
@@ -511,11 +516,13 @@ export default function ChatInputBox({
       const content =
         payload?.content ?? payload?.data?.content ?? accumulatedRef.current;
       finalizeStreamingMessage(content, payload?.metadata, activeRunSessionRef.current);
+      screen?.refresh(payload?.metadata?.toolCalls);
       previewAtSend.current?.(payload?.metadata?.toolCalls);
       previewAtSend.current = undefined;
       markCompleted(payload?.sessionId ?? activeRunSessionRef.current);
       notifySessionsChanged({ sessionId: payload?.sessionId ?? activeRunSessionRef.current, title: payload?.title });
       if (payload?.sessionId && payload.sessionId !== sessionId) {
+        screen?.handoff(payload.sessionId);
         onSessionCreated?.(payload.sessionId, payload.title ?? "");
       }
     },
@@ -620,6 +627,11 @@ export default function ChatInputBox({
       }
     },
     onToolProgress: (event) => {
+      if (event.stage === "chat_screen") {
+        if (event.toolName === "workInCommons" && agentId)
+          screen?.request(event.payload?.screenRequest, { id: agentId, name: voiceAgent?.name }, activeRunSessionRef.current);
+        return;
+      }
       if (event.stage === "browser_check") {
         const frame = receiveBrowserFrame(event.payload?.browserCheck, agentId, activeRunSessionRef.current);
         if (frame) upsertStreamingActivity({
@@ -955,7 +967,7 @@ export default function ChatInputBox({
         uiContext: local ? uiContext : {
           pathname: window.location.pathname, pageTitle: document.title,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, locale: navigator.language,
-          ...uiContext, ...(window.agentCommonsDesktop ? { desktopMode: "cloud" as const } : {}),
+          ...(screen?.context(uiContext) ?? uiContext), ...(window.agentCommonsDesktop ? { desktopMode: "cloud" as const } : {}),
         },
         messages: [{
           role: "user",
@@ -1193,6 +1205,7 @@ export default function ChatInputBox({
     setWorkspaceRemoved(true);
   };
 
+  const canChooseSources = !local && screen && agentId;
   const attachMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1212,7 +1225,8 @@ export default function ChatInputBox({
       <DropdownMenuContent
         align="start"
         side="top"
-        className="w-72"
+        collisionPadding={8}
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto"
       >
         <DropdownMenuItem onSelect={openFilePicker}>
           <HardDriveUpload className="mr-2 h-4 w-4" />
@@ -1285,6 +1299,11 @@ export default function ChatInputBox({
             )}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {canChooseSources && (
+          <DropdownMenuItem onSelect={() => setSourceAgent(canChooseSources)}>
+            <ChatHistory className="mr-2 size-4" />Past chat access
+          </DropdownMenuItem>
+        )}
         {local && <DropdownMenuCheckboxItem checked={webSearchEnabled} onCheckedChange={(checked) => { void setChatWebSearch(checked === true); }}>
           <Globe2 className="mr-2 h-4 w-4" />
           <span>Web search</span>
@@ -1398,6 +1417,9 @@ export default function ChatInputBox({
           event.target.value = "";
         }}
       />
+      {canChooseSources && sourceAgent === agentId && (
+        <ChatSourcesDialog key={sourceAgent} agentId={canChooseSources} onClose={() => setSourceAgent(undefined)} />
+      )}
       <LibraryPickerDialog
         open={libraryOpen}
         onOpenChange={setLibraryOpen}
@@ -1969,6 +1991,10 @@ function describeToolTitle(
 ) {
   const verb =
     status === "running" ? "Using" : status === "failed" ? "Failed" : "Used";
+  if (toolName === "workInCommons")
+    return status === "running" ? "Working on your screen" : status === "failed" ? "Screen action failed" : "Screen action finished";
+  if (toolName === "listUserChats" || toolName === "readUserChat")
+    return status === "running" ? "Checking past chats" : status === "failed" ? "Couldn’t check past chats" : "Checked past chats";
   if (toolName === "readUploadedFile")
     return status === "running"
       ? "Reading uploaded file"

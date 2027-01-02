@@ -1,5 +1,6 @@
 "use client";
 
+import { insideWorkspace } from "@/lib/commons-screen";
 import { HandsFreeChat } from "@/components/agents/hands-free-chat";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -154,6 +155,7 @@ function CanvasChatInner() {
 
   const setDockInset = useCanvasStore((state) => state.setDockInset);
   useEffect(() => {
+    if (insideWorkspace()) return;
     setChatInset(mode === "panel" ? width + 24 : 0);
     setDockInset(mode === "composer" ? 470 : mode === "bubble" ? 76 : 0);
   }, [mode, setChatInset, setDockInset, width]);
@@ -225,6 +227,13 @@ function CanvasChatInner() {
     };
   }, [attached, context, pathname]);
 
+  useEffect(() => {
+    if (!uiContext || !insideWorkspace()) return;
+    const bridge = { context: uiContext, update: bumpRevision };
+    window.commonsViewer = bridge;
+    return () => { if (window.commonsViewer === bridge) delete window.commonsViewer; };
+  }, [uiContext, bumpRevision]);
+
   const begin = useCallback(
     async (value: ComposerLaunch, existingSessionId?: string) => {
       if (!agent) return;
@@ -289,7 +298,7 @@ function CanvasChatInner() {
     setMode("composer");
   };
 
-  if (!context || !agent) return null;
+  if (!context || !agent || insideWorkspace()) return null;
 
   const noteChips = attached.length > 0 && (
     <div className="flex flex-wrap gap-1.5 px-3 pt-3">
@@ -337,7 +346,7 @@ function CanvasChatInner() {
   if (mode === "composer") {
     return (
       <div className="fixed bottom-5 right-5 z-40 w-[min(440px,calc(100vw-2.5rem))]">
-        <HandsFreeChat scope={`${workspaceMode}:${agent.agentId}:${sessionId}`} className="h-[min(42rem,calc(100dvh-2.5rem))] rounded-2xl border border-border bg-background shadow-floating">
+        <HandsFreeChat sessionId={sessionId} scope={`${workspaceMode}:${agent.agentId}:${sessionId}`} className="h-[min(42rem,calc(100dvh-2.5rem))] rounded-2xl border border-border bg-background shadow-floating">
         <div className="mb-2 flex items-center justify-between gap-2">
           <ProjectChip projects={projects} projectId={projectId} onChange={(next) => void changeProject(next)} />
           <div className="flex items-center gap-1">

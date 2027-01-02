@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type { Tool } from "@/types/tool";
+import { startChatConnection, connectionMessage, returnedConnection } from "@/lib/chat-connection";
 import { setupItem, type ToolCatalogItem } from "@/lib/tools/catalog";
 import { CreateToolDialog } from "@/components/tools/create-tool-dialog";
 import { EditToolDialog } from "@/components/tools/management/edit-tool-dialog";
@@ -141,6 +142,8 @@ function ToolRow({
   return (
     <div
       role="button"
+      aria-label={item.displayName}
+      data-commons-details
       tabIndex={0}
       onClick={() => onSelect(item)}
       onKeyDown={(event) => {
@@ -353,7 +356,8 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
   );
 }
 
-function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCatalogItem; agents: ToolCatalogItem[]; initialAgentId?: string }) {
+type ChatAuthorization = { sessionId: string; authorize: (scopes: string[]) => Promise<void> };
+function AccountAndAgentAccess({ item, agents, initialAgentId, chat }: { chat?: ChatAuthorization; item: ToolCatalogItem; agents: ToolCatalogItem[]; initialAgentId?: string }) {
   const [agentId, setAgentId] = useState(initialAgentId ?? "");
   if (["oauth:x", "oauth:instagram"].includes(item.id)) {
     return (
@@ -368,7 +372,7 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
       </div>
     );
   }
-  const account = <ScopePermissions item={item} returnUrl={initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
+  const account = <ScopePermissions item={item} onAuthorize={chat?.authorize} returnUrl={chat ? "/sessions/" + chat.sessionId : initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
   if (directApp(item) || item.id === "google:meet") {
     return <div className="space-y-3">
@@ -401,6 +405,7 @@ function AccountAndAgentAccess({ item, agents, initialAgentId }: { item: ToolCat
 }
 
 function ToolDetailsDialog({
+  chat,
   initialAgentId,
   item,
   agents,
@@ -408,6 +413,7 @@ function ToolDetailsDialog({
   onOpenChange,
   onAction,
 }: {
+  chat?: ChatAuthorization;
   initialAgentId?: string;
   item: ToolCatalogItem | null;
   agents: ToolCatalogItem[];
@@ -442,7 +448,7 @@ function ToolDetailsDialog({
           {!isOauth && <p className="text-sm text-muted-foreground">{item.description}</p>}
 
           {isOauth ? (
-            <AccountAndAgentAccess key={item.id} item={item} agents={agents} initialAgentId={initialAgentId} />
+            <AccountAndAgentAccess chat={chat} key={item.id} item={item} agents={agents} initialAgentId={initialAgentId} />
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant="secondary" className="text-xs">
@@ -486,7 +492,17 @@ function ToolDetailsDialog({
 
 /** The same Studio dialogs are mounted only after a person opens the card.
  * No account details, credentials or decisions flow back to the chat. */
-export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending }: Setup) {
+export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending, sessionId }: Setup & { sessionId?: string }) {
+  const [notice, setNotice] = useState("");
+  function acknowledge(ok: boolean) {
+    setNotice("Checking access…");
+    void connectionMessage(catalogId, agentId, ok).then(setNotice);
+  }
+  useEffect(() => {
+    if (!sessionId) return;
+    const result = returnedConnection(sessionId, agentId, catalogId);
+    if (result !== undefined) void connectionMessage(catalogId, agentId, result).then(setNotice);
+  }, [sessionId, agentId, catalogId]);
   const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -513,6 +529,7 @@ export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending }: Set
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Icon size={18} />}
         Set up {setupNames[catalogId]} <ChevronRight className="size-4 text-muted-foreground" />
       </Button>
+      {notice && <p role="status" className="mt-2 max-w-md text-sm leading-relaxed">{notice}</p>}
       {inboxReadPending && (
         <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
           Gmail inbox access is awaiting Google verification. Your agent can’t read or summarize emails yet, even with a schedule.
@@ -533,7 +550,12 @@ export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending }: Set
               ? <MeetingSettings agentId={selection} template={state.item} />
               : <AgentMcpSection key={selection} agentId={selection} template={state.item} />)}
           </section>
-        : <ToolDetailsDialog {...state} initialAgentId={agentId} open onOpenChange={open => !open && close()} onAction={close} />)}
+        : <ToolDetailsDialog {...state} initialAgentId={agentId} chat={sessionId ? { sessionId, authorize: async scopes => {
+            setNotice("");
+            try { await startChatConnection(state.item, sessionId, agentId, scopes, acknowledge); }
+            catch { acknowledge(false); }
+            close();
+          } } : undefined} open onOpenChange={open => !open && close()} onAction={close} />)}
     </div>
   );
 }

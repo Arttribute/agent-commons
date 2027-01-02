@@ -201,6 +201,7 @@ export function PluginFrame({
 
   useEffect(() => {
     ready.current = false;
+    if (iframe.current) delete iframe.current.dataset.commonsReady;
     rpcLimiter.current = createPluginRpcLimiter();
   }, [frame?.src]);
 
@@ -217,6 +218,7 @@ export function PluginFrame({
       if (!message || typeof message !== "object") return;
       if (message.type === "commons:ready") {
         ready.current = true;
+        if (iframe.current) iframe.current.dataset.commonsReady = "true";
         sendContext(true);
         return;
       }

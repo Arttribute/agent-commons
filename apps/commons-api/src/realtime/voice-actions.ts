@@ -9,8 +9,10 @@ export const actionRequest = z
     task: z.string().min(1).max(128),
     draftId: uuid.optional(),
     workspaceId: z.string().max(150).optional(),
+    cameraFrame: z.string().max(240000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/).optional(),
     uiContext: z
       .object({
+        screenActions: z.boolean().optional(),
         pathname: z.string().max(500).optional(),
         routeName: z.string().max(150).optional(),
         pageTitle: z.string().max(500).optional(),
@@ -39,6 +41,7 @@ export type Pending = {
   running?: boolean;
 };
 export type VoiceAnswer = {
+  sessionId?: string;
   task: string;
   after: number;
   text: string;

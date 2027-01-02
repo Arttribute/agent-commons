@@ -1,3 +1,4 @@
+import { permittedChat } from '~/session/chat-sources';
 import type { SetupConnector } from '~/agent/copilot-connectors';
 import { createHash } from "node:crypto";
 import { posix } from 'node:path';
@@ -65,6 +66,7 @@ import { currentMediaModel, DEFAULT_OPENAI_IMAGE_MODEL, MEDIA_MODEL_REGISTRY } f
 import { chatHistoryPage } from '~/session/chat-history-page';
 
 type ToolExecutionMetadata = {
+  chatWorkspace?: string;
   agentId?: string;
   sessionId?: string;
   ownerId?: string;
@@ -2316,7 +2318,7 @@ export class CommonToolService {
   }
 
   async listProjectChats(props: { agentId?: string; query?: string; limit?: number; offset?: number }, metadata?: ToolExecutionMetadata) {
-    this.requireToolAgentId(props.agentId, metadata);
+    const reader = this.requireToolAgentId(props.agentId, metadata);
     const projectId = await this.currentProjectForTool(metadata);
     const limit = Number.isFinite(props.limit) ? Math.min(50, Math.max(1, Math.trunc(props.limit!))) : 20;
     const offset = Number.isFinite(props.offset) ? Math.min(10_000, Math.max(0, Math.trunc(props.offset!))) : 0;
@@ -2324,7 +2326,7 @@ export class CommonToolService {
     const pattern = query ? `%${query.replace(/[\\%_]/g, '\\$&')}%` : null;
     const rows = await this.db.select({ sessionId: schema.session.sessionId, title: schema.session.title, history: schema.session.history, updatedAt: schema.session.updatedAt })
       .from(schema.session)
-      .where(and(eq(schema.session.projectId, projectId), sql`lower(${schema.session.initiator}) = lower(${metadata!.ownerId})`, pattern ? sql`(${schema.session.title} ilike ${pattern} escape '\\' or ${schema.session.history}::text ilike ${pattern} escape '\\')` : undefined))
+      .where(and(eq(schema.session.projectId, projectId), permittedChat(reader, metadata!.ownerId!, metadata!.sessionId, metadata!.chatWorkspace), pattern ? sql`(${schema.session.title} ilike ${pattern} escape '\\' or ${schema.session.history}::text ilike ${pattern} escape '\\')` : undefined))
       .orderBy(desc(schema.session.updatedAt))
       .limit(limit + 1)
       .offset(offset);
@@ -2332,7 +2334,7 @@ export class CommonToolService {
   }
 
   async listUserChats(props: { agentId?: string; targetAgentId?: string; query?: string; createdAfter?: string; createdBefore?: string; limit?: number; offset?: number }, metadata?: ToolExecutionMetadata) {
-    this.requireToolAgentId(props.agentId, metadata);
+    const reader = this.requireToolAgentId(props.agentId, metadata);
     if (!metadata?.ownerId) throw new BadRequestException('A signed-in chat owner is required.');
     const limit = Number.isFinite(props.limit) ? Math.min(50, Math.max(1, Math.trunc(props.limit!))) : 20;
     const offset = Number.isFinite(props.offset) ? Math.min(10_000, Math.max(0, Math.trunc(props.offset!))) : 0;
@@ -2348,9 +2350,7 @@ export class CommonToolService {
       projectId: schema.session.projectId, title: schema.session.title, createdAt: schema.session.createdAt,
       updatedAt: schema.session.updatedAt, firstRequest: sql<string>`coalesce((select left(message->>'content', 300) from jsonb_array_elements(case when jsonb_typeof(${schema.session.history}) = 'array' then ${schema.session.history} else '[]'::jsonb end) message where message->>'role' in ('human','user') limit 1), '')` })
       .from(schema.session)
-      .where(and(sql`lower(${schema.session.initiator}) = lower(${metadata.ownerId})`,
-        eq(schema.session.initiatorType, 'web'),
-        sql`exists (select 1 from agent where agent.agent_id = ${schema.session.agentId})`,
+      .where(and(permittedChat(reader, metadata.ownerId, metadata.sessionId, metadata.chatWorkspace),
         props.targetAgentId ? eq(schema.session.agentId, props.targetAgentId) : undefined,
         pattern ? sql`(${schema.session.title} ilike ${pattern} escape '\\' or ${schema.session.history}::text ilike ${pattern} escape '\\')` : undefined,
         after ? sql`${schema.session.createdAt} >= ${after}::timestamptz` : undefined,
@@ -2361,13 +2361,13 @@ export class CommonToolService {
   }
 
   async readUserChat(props: { agentId?: string; targetSessionId: string; offset?: number; contentOffset?: number }, metadata?: ToolExecutionMetadata) {
-    this.requireToolAgentId(props.agentId, metadata);
+    const reader = this.requireToolAgentId(props.agentId, metadata);
     if (!metadata?.ownerId) throw new BadRequestException('A signed-in chat owner is required.');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(props.targetSessionId)) throw new BadRequestException('Choose a valid chat session ID.');
     const [row] = await this.db.select({ sessionId: schema.session.sessionId, agentId: schema.session.agentId,
       projectId: schema.session.projectId, title: schema.session.title, history: schema.session.history })
       .from(schema.session).where(and(eq(schema.session.sessionId, props.targetSessionId),
-        sql`lower(${schema.session.initiator}) = lower(${metadata.ownerId})`)).limit(1);
+        permittedChat(reader, metadata.ownerId, metadata.sessionId, metadata.chatWorkspace))).limit(1);
     if (!row) throw new NotFoundException('That chat is not available in your history.');
     const history = (Array.isArray(row.history) ? row.history : []).filter((message) => ['human', 'user', 'ai', 'assistant'].includes(message.role));
     return { sessionId: row.sessionId, agentId: row.agentId, projectId: row.projectId,
@@ -2375,12 +2375,12 @@ export class CommonToolService {
   }
 
   async readProjectChat(props: { agentId?: string; targetSessionId: string; offset?: number }, metadata?: ToolExecutionMetadata) {
-    this.requireToolAgentId(props.agentId, metadata);
+    const reader = this.requireToolAgentId(props.agentId, metadata);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(props.targetSessionId)) throw new BadRequestException('Choose a project chat session ID.');
     const projectId = await this.currentProjectForTool(metadata);
     const [row] = await this.db.select({ sessionId: schema.session.sessionId, title: schema.session.title, history: schema.session.history })
       .from(schema.session)
-      .where(and(eq(schema.session.sessionId, props.targetSessionId), eq(schema.session.projectId, projectId), sql`lower(${schema.session.initiator}) = lower(${metadata!.ownerId})`))
+      .where(and(eq(schema.session.sessionId, props.targetSessionId), eq(schema.session.projectId, projectId), permittedChat(reader, metadata!.ownerId!, metadata!.sessionId, metadata!.chatWorkspace)))
       .limit(1);
     if (!row) throw new BadRequestException('That chat is not available in this project.');
     const history = (row.history ?? []).filter((message) => ['human', 'user', 'ai', 'assistant'].includes(message.role));

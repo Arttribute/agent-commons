@@ -15,6 +15,7 @@ import {
   quoteForRange,
   rangeForQuote,
 } from "../text-anchor";
+import { CodeView } from "@/components/code/code-view";
 import { SourceView } from "./source-view";
 import {
   NoteMarkers,
@@ -33,7 +34,13 @@ const MARKDOWN_COMPONENTS: Components = {
     // Diagrams render on their own, not inside a code box.
     const child = Array.isArray(children) ? children[0] : children;
     const className = (child as { props?: { className?: string } } | undefined)?.props?.className;
-    return isMermaidFence(className) ? <>{children}</> : <pre {...rest}>{children}</pre>;
+    if (isMermaidFence(className)) return <>{children}</>;
+    const snippet = (child as { props?: { children?: unknown } } | undefined)?.props?.children;
+    if (typeof snippet === "string") {
+      return <CodeView code={snippet} language={className?.replace(/^language-/, "") ?? "text"}
+        className="my-3 rounded-lg bg-stone-50" />;
+    }
+    return <pre {...rest}>{children}</pre>;
   },
   code({ className, children, ...rest }) {
     if (isMermaidFence(className)) {

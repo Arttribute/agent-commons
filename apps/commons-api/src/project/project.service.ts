@@ -1,3 +1,4 @@
+import { permittedChat } from '~/session/chat-sources';
 import {
   BadRequestException,
   Injectable,
@@ -282,7 +283,7 @@ export class ProjectService {
    * chatting agent can read the project's Knowledge Spaces, adding a read
    * grant only where the agent has none so existing grants are never lowered.
    */
-  async buildRunContext(projectId: string | null | undefined, ownerId: string, agentId: string, knowledgeEnabled = true, selectedKnowledgeSpaceIds?: string[]) {
+  async buildRunContext(projectId: string | null | undefined, ownerId: string, agentId: string, knowledgeEnabled = true, selectedKnowledgeSpaceIds?: string[], currentSessionId?: string) {
     if (!projectId || !ownerId) return null;
     const row = await this.db
       .select()
@@ -327,7 +328,7 @@ export class ProjectService {
     const relatedSessions = await this.db
       .select({ sessionId: schema.session.sessionId, title: schema.session.title, history: schema.session.history })
       .from(schema.session)
-      .where(and(eq(schema.session.projectId, projectId), sql`lower(${schema.session.initiator}) = lower(${ownerId})`))
+      .where(and(eq(schema.session.projectId, projectId), permittedChat(agentId, ownerId, currentSessionId)))
       .orderBy(desc(schema.session.updatedAt))
       .limit(12);
     const chatIndex = relatedSessions.filter((session) => session.history?.length).slice(0, 8).map((session) => {

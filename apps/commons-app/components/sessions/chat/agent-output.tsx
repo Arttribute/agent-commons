@@ -3,16 +3,17 @@
 import type React from "react";
 
 import { useEffect, useMemo, useState } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { atomDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { messageTime } from "@/lib/short-time";
+import { spokenReply } from "@/lib/voice-transcript";
 import { messageText } from "@/lib/message-text";
 import { displayActivity } from "@/lib/artifact-activity";
+import { ChatSources } from "./chat-sources";
 import { chatControls, type RegisterDraft } from "@/lib/chat-controls";
 import { SetupRoutines } from "@/components/agents/setup/routines";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
@@ -97,6 +98,7 @@ interface AgentCall {
 interface AgentOutputProps {
   content: string;
   metadata?: {
+    voiceCallId?: string;
     activity?: StreamActivity[];
     durationMs?: number;
     toolCalls?: ToolCall[];
@@ -148,7 +150,8 @@ export default function AgentOutput({
   registerDraft,
 }: AgentOutputProps) {
   // Replies may arrive as content blocks; render their text, never crash.
-  const content = messageText(rawContent);
+  const text = messageText(rawContent);
+  const content = metadata?.voiceCallId ? spokenReply(text) : text;
   const checkId = metadata?.activity?.findLast(a => a.stage === "browser_check")?.payload?.checkId ??
     metadata?.toolCalls?.findLast(c => c.name === "testCodeProject")?.result?.checkId;
   const check = useBrowserCheck(agentId, checkId);
@@ -168,6 +171,11 @@ export default function AgentOutput({
     ...(metadata?.activity ?? []).filter(a => a.status === "completed" && a.toolName)
       .map(a => ({ name: a.toolName!, result: a.payload?.output ?? a.payload?.result ?? ("result" in a ? a.result : undefined), status: "success" })),
   ], [metadata?.activity, metadata?.toolCalls]);
+  const hasHistory = !!agentId && completed.some(call => {
+    if (!["showInChat", "listUserChats", "readUserChat", "listProjectChats", "readProjectChat"].includes(call.name) || call.status === "error") return false;
+    const access = (call.result as { historyAccess?: { agentId: string; sessionId: string } } | undefined)?.historyAccess;
+    return access?.agentId === agentId && (!sessionId || access.sessionId === sessionId);
+  });
   const controls = chatControls(completed, agentId, sessionId);
   const generatedArtifacts = useMemo(
     () =>
@@ -239,7 +247,7 @@ export default function AgentOutput({
     generatedArtifacts.length === 0 &&
     calendarItems.length === 0 &&
     entities.length === 0
-    && controls.length === 0 && setups.length === 0 && connectorReviews.length === 0
+    && !hasHistory && controls.length === 0 && setups.length === 0 && connectorReviews.length === 0
     && resourceApprovals.length === 0
   ) {
     return (
@@ -325,6 +333,7 @@ export default function AgentOutput({
                   {...props}
                 />
               ),
+              pre: ({ children }) => <>{children}</>,
               code({
                 inline,
                 className,
@@ -342,7 +351,7 @@ export default function AgentOutput({
                   language === "javascript" ||
                   language === "typescript";
 
-                return !inline && match ? (
+                return !inline && (match || String(children).includes("\n")) ? (
                   <CodeBlock
                     language={language}
                     code={String(children).replace(/\n$/, "")}
@@ -423,6 +432,7 @@ export default function AgentOutput({
           >
             {content}
           </ReactMarkdown>
+          {mode !== "private-local" && !isStreaming && agentId && hasHistory && <ChatSources key={agentId} agentId={agentId} />}
           {mode !== "private-local" && !isStreaming && controls.map(({ view, draft, agentId, sessionId }) => (
             <div className="not-prose my-2 text-left" key={draft?.id ?? view}>
               <SetupRoutines inline={view} agentId={agentId} sessionId={sessionId} local={false}
@@ -430,7 +440,7 @@ export default function AgentOutput({
             </div>
           ))}
           {mode !== "private-local" && !isStreaming && setups.map(setup => (
-            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} />
+            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} sessionId={sessionId} />
           ))}
           {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {!isStreaming && <ResultCalendar events={calendarItems} />}
@@ -694,6 +704,9 @@ function normalizeActivities(
 function titleForToolCall(name: string, status?: string) {
   const failed = status === "error" || status === "failed";
   if (name === "showCommonsApp") return failed ? "Could not show app" : "Showed an app";
+  if (name === "workInCommons") return failed ? "Couldn’t update the view" : "Checked the screen";
+  if (name === "readUserChat" || name === "listUserChats") return failed ? "Couldn’t check past chats" : "Checked past chats";
+  if (name === "showInChat") return failed ? "Couldn’t open chat options" : "Showed chat options";
   if (name === "listCommonsApps") return "Checked enabled apps";
   if (name === "queryCommonsAppData") return "Read app data";
   if (name === "writeCommonsAppData") return failed ? "Could not update app data" : "Updated app data";
@@ -861,15 +874,7 @@ function CodeBlock({ language, code, children }: CodeBlockProps) {
           )}
         </Button>
       </div>
-      <SyntaxHighlighter
-        style={atomDark}
-        language={language}
-        PreTag="div"
-        className="rounded-b-md"
-        showLineNumbers
-      >
-        {code}
-      </SyntaxHighlighter>
+      <CodeView code={code} language={language} dark className="bg-zinc-950" />
       {children}
     </div>
   );

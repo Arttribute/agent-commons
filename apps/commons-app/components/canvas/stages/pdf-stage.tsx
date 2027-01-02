@@ -1,5 +1,8 @@
 "use client";
 
+import { insideOutline } from "@/lib/canvas-outline";
+import type { NoteRegion } from "../canvas-notes";
+
 import "pdfjs-dist/web/pdf_viewer.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
@@ -292,7 +295,7 @@ function PdfDocument({
 /** Text from the text layer that falls inside a normalized region. */
 function textInside(
   pageElement: Element | null,
-  region: { x: number; y: number; width: number; height: number },
+  region: NoteRegion,
 ) {
   const frame = pageElement?.querySelector(".pdf-page-frame");
   if (!frame) return undefined;
@@ -307,6 +310,7 @@ function textInside(
       cx <= region.x + region.width &&
       cy >= region.y &&
       cy <= region.y + region.height &&
+      (!region.points || insideOutline(region.points, cx, cy)) &&
       span.textContent?.trim()
     ) {
       words.push(span.textContent);

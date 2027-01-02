@@ -24,6 +24,17 @@ describe('private canvas code edits', () => {
     });
     expect(verifier.verify).toHaveBeenCalledWith({ privateHtml: '<main/>' }, undefined, undefined, undefined, undefined);
     expect(storage.put).not.toHaveBeenCalled();
+    await expect(drafts.verify({ projectId: 'code', agentId: 'creator' })).resolves.toEqual({
+      target: 'private-preview', warnings: [], passed: true, checkId: expect.any(String),
+    });
+    expect(verifier.verify).toHaveBeenCalledTimes(2);
+    expect(storage.put).not.toHaveBeenCalled();
+    db.query.codeProject.findFirst.mockResolvedValueOnce({ ...project, latestDeploymentId: 'published' });
+    const published = new CodeProjectService({ query: {
+      ...db.query, codeProjectDeployment: { findFirst: jest.fn().mockResolvedValue(null) },
+    } } as any, builder as any, storage as any, verifier as any, {} as any, {} as any);
+    await expect(published.verify({ projectId: 'code', agentId: 'creator' })).rejects.toThrow('The latest deployment is not ready');
+    expect(verifier.verify).toHaveBeenCalledTimes(2);
   });
   it('only shares draft source for the exact owned item and keeps publishing locked to the original agent', async () => {
     await expect(service.get('creator', 'code')).resolves.toMatchObject(project);

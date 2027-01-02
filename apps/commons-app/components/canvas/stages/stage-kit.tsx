@@ -12,6 +12,7 @@ import { MessageSquarePlus } from "lucide-react";
 import type { CanvasAnnotation } from "@/lib/canvas";
 import type { ArtifactPreview } from "@/lib/artifacts";
 import type { CanvasViewerState } from "@/stores/canvas-store";
+import { finishOutline, outlineAnchor, type CanvasPoint } from "@/lib/canvas-outline";
 import { cn } from "@/lib/utils";
 import {
   clamp01,
@@ -20,6 +21,7 @@ import {
   type NoteDraft,
   type NoteGeometry,
   type NoteTool,
+  type NoteRegion,
 } from "../canvas-notes";
 
 export type StageProps = {
@@ -40,6 +42,32 @@ export type StageProps = {
   /** Source view for code and diagrams. */
   view: "preview" | "source";
 };
+
+function Outline({ points, active, focused, resolved }: {
+  points: CanvasPoint[];
+  active?: boolean;
+  focused?: boolean;
+  resolved?: boolean;
+}) {
+  const Shape = active ? "polyline" : "polygon";
+  return (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+      viewBox="0 0 1 1" preserveAspectRatio="none">
+      <Shape
+        points={points.map(({ x, y }) => `${x},${y}`).join(" ")}
+        fillRule="evenodd"
+        fill="currentColor"
+        fillOpacity={focused ? 0.2 : 0.1}
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+        className={resolved ? "text-stone-400" : focused ? "text-amber-600" : "text-amber-500"}
+      />
+    </svg>
+  );
+}
 
 /** Numbered pins and boxes for spatial notes inside a positioned frame. */
 export function NoteMarkers({
@@ -64,14 +92,18 @@ export function NoteMarkers({
         const focused = note.annotationId === focusedNoteId;
         const resolved = note.status === "resolved";
         const isRegion = typeof geometry.width === "number" && typeof geometry.height === "number";
+        const pin = geometry.points?.reduce((top, p) => p.x - p.y > top.x - top.y ? p : top);
         const open = (event: React.MouseEvent) => {
           event.stopPropagation();
           const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-          onOpenNote(note, { x: box.right + 8, y: box.top });
+          const outline = event.currentTarget.parentElement?.querySelector("polygon")?.getBoundingClientRect();
+          onOpenNote(note, outline
+            ? outlineAnchor(outline, window.innerWidth, window.innerHeight)
+            : { x: box.right + 8, y: box.top });
         };
         return (
           <span key={note.annotationId} className="pointer-events-none">
-            {isRegion && (
+            {geometry.points ? <Outline points={geometry.points} focused={focused} resolved={resolved} /> : isRegion && (
               <span
                 className={cn(
                   "absolute rounded-[3px] border-[1.5px] transition-colors",
@@ -101,8 +133,8 @@ export function NoteMarkers({
                 !isRegion && "-translate-x-0",
               )}
               style={{
-                left: `${(isRegion ? geometry.x + (geometry.width ?? 0) : geometry.x) * 100}%`,
-                top: `${geometry.y * 100}%`,
+                left: `clamp(0px, ${(pin?.x ?? geometry.x + (geometry.width ?? 0)) * 100}%, 100% - 24px)`,
+                top: `max(24px, ${(pin?.y ?? geometry.y) * 100}%)`,
               }}
             >
               {numberOf(note.annotationId)}
@@ -123,27 +155,69 @@ export function SpatialLayer({
   disabled,
   onPoint,
   onRegion,
+  onDrawStart,
   children,
   className,
 }: {
   tool: NoteTool;
   disabled?: boolean;
   onPoint: (point: NoteGeometry, anchor: { x: number; y: number }) => void;
-  onRegion: (region: Required<NoteGeometry>, anchor: { x: number; y: number }) => void;
+  onDrawStart?: () => void;
+  onRegion: (region: NoteRegion, anchor: { x: number; y: number }) => void;
   children?: ReactNode;
   className?: string;
 }) {
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const [draft, setDraft] = useState<Required<NoteGeometry> | null>(null);
-  const drawing = !disabled && (tool === "point" || tool === "region");
+  const drag = useRef<{ id: number; path: CanvasPoint[] } | null>(null);
+  const [draft, setDraft] = useState<NoteRegion | null>(null);
+  const [stroke, setStroke] = useState<CanvasPoint[]>([]);
+  const drawing = !disabled && (tool === "point" || tool === "region" || tool === "freehand");
 
-  const normalized = (event: ReactPointerEvent<HTMLDivElement>) => {
+  function reset() {
+    drag.current = null;
+    setStroke([]);
+    setDraft(null);
+  }
+  useEffect(reset, [tool]);
+
+  function sample(event: ReactPointerEvent<HTMLDivElement>, finish: boolean) {
+    const gesture = drag.current;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    if (!drawing) return reset();
     const box = event.currentTarget.getBoundingClientRect();
-    return {
-      x: clamp01((event.clientX - box.left) / box.width),
-      y: clamp01((event.clientY - box.top) / box.height),
-    };
-  };
+    const point = (e: PointerEvent) => ({
+      x: clamp01((e.clientX - box.left) / box.width),
+      y: clamp01((e.clientY - box.top) / box.height),
+    });
+    const end = point(event.nativeEvent);
+    const start = gesture.path[0];
+    let region: NoteRegion | null;
+    if (tool === "freehand") {
+      for (const e of event.nativeEvent.getCoalescedEvents?.() ?? []) gesture.path.push(point(e));
+      gesture.path.push(end);
+      if (gesture.path.length > 4096) gesture.path = gesture.path.filter((_, i) => i % 2 === 0);
+      if (!finish) return setStroke(gesture.path.slice());
+      region = finishOutline(gesture.path, box.width, box.height);
+    } else {
+      region = {
+        x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+        width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
+      };
+      if (!finish) return setDraft(region);
+      if (region.width < 0.008 || region.height < 0.008) region = null;
+    }
+    reset();
+    if (!region) return;
+    if (region.points) {
+      setDraft(region);
+      const left = box.left + box.width * region.x;
+      const top = box.top + box.height * region.y;
+      onRegion(region, outlineAnchor({
+        left, top, right: left + box.width * region.width, bottom: top + box.height * region.height,
+      }, window.innerWidth, window.innerHeight));
+    } else {
+      onRegion(region, { x: event.clientX + 12, y: event.clientY - 12 });
+    }
+  }
 
   return (
     <div
@@ -153,40 +227,30 @@ export function SpatialLayer({
         className,
       )}
       onPointerDown={(event) => {
-        if (!drawing || event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        const point = normalized(event);
+        if (!drawing || !event.isPrimary || event.button !== 0 || drag.current) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        if (!box.width || !box.height) return;
+        const point = {
+          x: clamp01((event.clientX - box.left) / box.width),
+          y: clamp01((event.clientY - box.top) / box.height),
+        };
+        onDrawStart?.();
         if (tool === "point") {
           onPoint(point, { x: event.clientX + 12, y: event.clientY - 12 });
           return;
         }
-        start.current = point;
-        setDraft({ ...point, width: 0, height: 0 });
-      }}
-      onPointerMove={(event) => {
-        if (!start.current) return;
-        const point = normalized(event);
-        setDraft({
-          x: Math.min(start.current.x, point.x),
-          y: Math.min(start.current.y, point.y),
-          width: Math.abs(point.x - start.current.x),
-          height: Math.abs(point.y - start.current.y),
-        });
-      }}
-      onPointerUp={(event) => {
-        const region = draft;
-        start.current = null;
+        event.currentTarget.setPointerCapture(event.pointerId);
         setDraft(null);
-        if (!region || region.width < 0.008 || region.height < 0.008) return;
-        onRegion(region, { x: event.clientX + 12, y: event.clientY - 12 });
+        drag.current = { id: event.pointerId, path: [point] };
       }}
-      onPointerCancel={() => {
-        start.current = null;
-        setDraft(null);
-      }}
+      onPointerMove={(event) => sample(event, false)}
+      onPointerUp={(event) => sample(event, true)}
+      onPointerCancel={(event) => { if (drag.current?.id === event.pointerId) reset(); }}
+      onLostPointerCapture={(event) => { if (drag.current?.id === event.pointerId) reset(); }}
     >
       {children}
-      {draft && (
+      {stroke.length > 1 && <Outline points={stroke} active />}
+      {draft?.points ? <Outline points={draft.points} /> : draft && (
         <span
           className="pointer-events-none absolute rounded-[3px] border-[1.5px] border-dashed border-stone-900 bg-stone-900/5"
           style={{

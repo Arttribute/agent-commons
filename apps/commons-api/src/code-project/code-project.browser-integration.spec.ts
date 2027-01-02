@@ -62,6 +62,33 @@ describeBrowser('generated Commons app browser integration', () => {
     expect(result.passed).toBe(true);
   });
 
+  it('verifies a standalone HTML draft without requiring a React mount point', async () => {
+    const { html } = await new CodeProjectBuilder().buildInlinePreview({
+      name: 'Static counter',
+      entryFile: 'app/page.tsx',
+      files: [{ path: 'index.html', content: `<!doctype html>
+        <html lang="en"><head><title>Counter</title><style>
+        body { background:white; color:black; font:20px system-ui }
+        </style></head><body><main><h1>Counter</h1>
+        <output id="count" aria-label="Count">0</output>
+        <button id="add">Add one</button><button id="clear">Clear</button></main>
+        <script>
+          const n = document.querySelector('#count');
+          document.querySelector('#add').onclick = () => n.textContent = String(+n.textContent + 1);
+          document.querySelector('#clear').onclick = () => n.textContent = '0';
+        </script></body></html>` }],
+    });
+    const result = await new CodeProjectVerifier().verify({ privateHtml: html }, [
+      { type: 'click', selector: '#add' }, { type: 'expectText', text: '1' },
+      { type: 'click', selector: '#clear' }, { type: 'expectText', text: '0' },
+    ]);
+    expect(result.actionErrors).toEqual([]);
+    expect(result.qualityErrors).toEqual([]);
+    expect(result.checks).toHaveLength(3);
+    expect(result.checks.every(check => check.passed)).toBe(true);
+    expect(result.passed).toBe(true);
+  });
+
   it('builds and verifies native page and widget surfaces in the opaque Commons host', async () => {
     const builder = new CodeProjectBuilder();
     const verifier = new CodeProjectVerifier();

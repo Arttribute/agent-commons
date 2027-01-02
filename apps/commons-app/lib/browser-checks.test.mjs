@@ -48,3 +48,15 @@ test("voice shows the browser before completion and supports split events and po
     headers: { "Content-Type": "text/event-stream" },
   }), assert.fail));
 });
+
+
+test("only live action events can request a screen operation, independently of browser test captures", async () => {
+  const request = { action: { action: "open", destination: "library" }, requestId: "live" };
+  const result = { data: { task: "test", toolCalls: [{ result: { screenRequest: { requestId: "replayed" } } }] } };
+  const body = [{ screenRequest: request }, result].map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
+  const seen = [];
+  const response = new Response(body, { headers: { "content-type": "text/event-stream" } });
+  assert.deepEqual(await voiceResult(response, assert.fail, event => seen.push(event)), result);
+  assert.deepEqual(await voiceResult(Response.json(result), assert.fail, assert.fail), result);
+  assert.deepEqual(seen,[request]);
+});

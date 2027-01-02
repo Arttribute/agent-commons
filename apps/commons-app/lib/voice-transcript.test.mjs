@@ -37,6 +37,15 @@ test("blocked captions stay out of the transcript and interrupted replies are ma
   ]), [{ role: "user", text: "Where are we?" }, { role: "assistant", text: "We were…" }]);
 });
 
+test("the spoken lead-in and the answer stay separate in live and reopened chats", () => {
+  const content = "Let me look.I see it.Projects is open. Try https://docs.Example or `a.Test`";
+  const expected = "Let me look. I see it. Projects is open. Try https://docs.Example or `a.Test`";
+  assert.equal(voiceLines([{ who: "agent", text: content }])[0].text, expected);
+  assert.equal(chatLines([{ role: "ai", content, metadata: { voiceCallId: "A" } }])[0].text, expected);
+  assert.equal(chatLines([{ role: "ai", content }])[0].text, content);
+  assert.equal(voiceLines([{ who: "user", text: content }])[0].text, content);
+});
+
 test("new captions follow the bottom and leave people reading history in place", () => {
   assert.equal(nearLatest({ scrollHeight: 1200, clientHeight: 400, scrollTop: 798.5 }), true);
   assert.equal(nearLatest({ scrollHeight: 1200, clientHeight: 400, scrollTop: 300 }), false);

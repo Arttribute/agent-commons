@@ -4,6 +4,21 @@ import { CodeProjectBuilder } from './code-project.builder';
 describe('CodeProjectBuilder', () => {
   const builder = new CodeProjectBuilder();
 
+  it.each(['index.html', 'app/page.tsx'])('previews a static draft with entry %s in isolation', async entryFile => {
+    const { html } = await builder.buildInlinePreview({
+      name: 'Counter', entryFile, files: [
+        { path: 'index.html', content: '<html><head><link href="style.css" rel="stylesheet"></head><body><button>Increment</button><script src="counter.js"></script></body></html>' },
+        { path: 'style.css', content: 'button{color:teal}' },
+        { path: 'counter.js', content: 'window.clicks=0' },
+      ],
+    });
+    expect(html).toContain('Content-Security-Policy');
+    expect(html).toContain('<button>Increment</button>');
+    expect(html).toContain('button{color:teal}');
+    expect(html).toContain('window.clicks=0');
+    expect(html).not.toContain('src="counter.js"');
+  });
+
   describe('image preloads', () => {
     const files = (page: string) => [
       { path: 'app/page.tsx', content: page },

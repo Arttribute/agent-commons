@@ -14,7 +14,7 @@ import { sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { filter, lastValueFrom, tap, type Observable } from 'rxjs';
-import { VOICE_TURN } from '~/agent/chat-actions';
+import { VOICE_TURN, VOICE_CAMERA } from '~/agent/chat-actions';
 import {
   actionRequest,
   pendingRequest,
@@ -376,7 +376,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   async action(owner: Project, id: string, body: unknown, progress?: (screen?: unknown) => void) {
     const parsed = actionRequest.safeParse(body);
-    if (!parsed.success || JSON.stringify(body).length > 16000)
+    // The ephemeral JPEG has its own validated limit. Keep the smaller
+    // budget for all metadata, including any fields stripped by the parser.
+    if (!parsed.success || JSON.stringify(body).length - (parsed.data.cameraFrame?.length ?? 0) > 16000)
       throw new BadRequestException('Invalid voice action');
     const input = parsed.data;
     // The browser and supervisor receive the same provider event on separate
@@ -462,7 +464,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       input.draftId,
     );
     const answer: VoiceAnswer = {
-      task,
+      sessionId, task,
       after: current.to,
       at: Date.now(),
       text: 'I couldn’t verify the result. Please check before trying again.',
@@ -483,7 +485,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
               workspaceId: input.workspaceId,
               stream: false,
               [VOICE_TURN]: true,
-              uiContext: { ...input.uiContext, chatActions: true },
+              [VOICE_CAMERA]: input.cameraFrame,
+              uiContext: { ...input.uiContext, chatActions: true, screenActions: !!progress && input.uiContext.screenActions === true },
               knowledgeMode: input.knowledgeMode,
               knowledgeSpaceIds: input.knowledgeSpaceIds,
               computerRequest: input.computer ? { enabled: true } : undefined,
@@ -494,6 +497,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             })
             .pipe(
               tap((event) => {
+                if (event.type === 'toolProgress' && event.stage === 'chat_screen' &&
+                    event.toolName === 'workInCommons' && event.payload?.screenRequest)
+                  progress?.({ screenRequest: event.payload.screenRequest });
                 if (event.type === 'toolProgress' && event.stage === 'browser_check' &&
                     event.toolName === 'testCodeProject' && event.payload?.browserCheck) {
                   progress?.(event.payload.browserCheck);

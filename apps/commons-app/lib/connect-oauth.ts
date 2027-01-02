@@ -6,7 +6,8 @@ export async function connectOAuth(
   providerKey: string,
   scopes: string[] | undefined,
   label: string,
-  returnUrl: string
+  returnUrl: string,
+  target: Window = window,
 ) {
   const response = await fetch("/api/oauth/connect", {
     method: "POST",
@@ -24,7 +25,7 @@ export async function connectOAuth(
   }
   const url = new URL(result.authorizationUrl);
   if (url.protocol !== "https:") throw new Error("The provider returned an invalid authorization URL.");
-  window.sessionStorage.setItem("oauthReturnUrl", safeInternalReturnUrl(returnUrl));
-  window.sessionStorage.setItem("oauthProviderLabel", label);
-  window.location.assign(url.href);
+  target.sessionStorage.setItem("oauthReturnUrl", safeInternalReturnUrl(returnUrl));
+  target.sessionStorage.setItem("oauthProviderLabel", label);
+  target.location.assign(url.href);
 }

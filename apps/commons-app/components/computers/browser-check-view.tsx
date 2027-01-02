@@ -64,7 +64,7 @@ export function BrowserCheckView({ check, panel, initialStep }: { check: Browser
   const jump = (i: number) => setPin(i >= last ? undefined : Math.max(i, 0));
   const status = live ? "Live" : latest.state === "passed" ? "Passed" : "Check failed";
   const view = (large: boolean) => (
-    <div aria-label="Agent computer browser test" role="region"
+    <div aria-label="Agent computer browser test" role="region" data-live-browser-check={live || undefined}
       className={cn("not-prose flex min-w-0 flex-col overflow-hidden bg-background text-left text-foreground",
         large ? "h-full min-h-0" : "mx-auto my-3 w-full max-w-xl rounded-xl border border-border shadow-sm")}>
       <div className={cn("flex shrink-0 items-center gap-2 border-b border-border py-1 pl-3 pr-1 text-xs", large && "min-h-12 pr-12")}>

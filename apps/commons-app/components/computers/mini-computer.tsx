@@ -1,11 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import {
-  oneDark,
-  oneLight,
-} from "react-syntax-highlighter/dist/esm/styles/prism";
+import { CodeView } from "@/components/code/code-view";
 import {
   ChevronLeft,
   ChevronRight,
@@ -388,31 +384,7 @@ function EditorFace({
         </span>
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <SyntaxHighlighter
-          language={languageOf(name)}
-          style={dark ? oneDark : oneLight}
-          showLineNumbers
-          wrapLongLines={false}
-          customStyle={{
-            margin: 0,
-            padding: "8px 10px",
-            minHeight: "100%",
-            background: "transparent",
-            fontSize: 10,
-            lineHeight: "17px",
-          }}
-          lineNumberStyle={{
-            minWidth: "2.3em",
-            paddingRight: "0.8em",
-            opacity: 0.3,
-            userSelect: "none",
-          }}
-          codeTagProps={{
-            style: { fontFamily: "var(--font-mono, ui-monospace, monospace)" },
-          }}
-        >
-          {visibleCode}
-        </SyntaxHighlighter>
+        <CodeView code={visibleCode} path={name} language={languageOf(name)} dark={dark} className="h-full overflow-auto text-[10px]" />
         {live && visibleChars < scene.code.length && (
           <span className="absolute bottom-2 right-2 h-3 w-1.5 animate-pulse bg-indigo-300" />
         )}

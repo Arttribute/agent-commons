@@ -1,5 +1,6 @@
 "use client";
 
+import { CodeView } from "@/components/code/code-view";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Copy, Check } from "lucide-react";
@@ -20,7 +21,7 @@ export function CodeBlock({ language, code }: CodeBlockProps) {
 
   return (
     <div className="relative">
-      <div className="absolute right-2 top-2">
+      <div className="absolute right-2 top-2 z-10">
         <Button
           variant="ghost"
           size="icon"
@@ -35,9 +36,7 @@ export function CodeBlock({ language, code }: CodeBlockProps) {
           <span className="sr-only">Copy code</span>
         </Button>
       </div>
-      <pre className="bg-muted p-4 rounded-md overflow-x-auto font-mono text-sm">
-        <code>{code}</code>
-      </pre>
+      <CodeView code={code} language={language} className="rounded-md bg-muted pr-9" />
     </div>
   );
 }

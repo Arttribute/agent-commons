@@ -1,6 +1,10 @@
 "use client";
 
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import CodeBlock from "@/components/sessions/chat/code-block";
+import { ChatWorkspace, useChatScreen } from "./chat-workspace";
+import { CameraButton, CameraPreview, useLiveCamera } from "./live-camera";
 import { useVoiceActions } from "@/hooks/use-voice-actions";
 import { BrowserCheckView, BrowserTestReview } from "@/components/computers/browser-check-view";
 import { useBrowserCheck } from "@/stores/browser-check-store";
@@ -53,14 +57,21 @@ export function useHandsFreeDock() {
 
 /** The chat column owns the microphone. Keep the text composer mounted so
  * drafts, pending uploads, scroll position and the selected agent survive. */
-export function HandsFreeChat({ children, scope, className }: {
-  children: ReactNode; scope?: string; className?: string;
-}) {
+type ChatProps = { children: ReactNode; scope?: string; className?: string; sessionId?: string };
+export function HandsFreeChat(props: ChatProps) {
+  return <ChatWorkspace scope={props.scope} sessionId={props.sessionId}>
+    <ConversationHost {...props} />
+  </ChatWorkspace>;
+}
+
+function ConversationHost({ children, scope, className }: ChatProps) {
+  const screen = useChatScreen();
   const pathname = usePathname();
   const { mode } = useWorkspaceMode();
   const { getSessionMessages, setSessionHistory, activateSession } = useAgentContext();
   const voice = useLiveCall();
   const { stop } = voice;
+  const camera = useLiveCamera(voice.on);
   const actions = useVoiceActions(voice.on, voice.muted);
   const [active, setActive] = useState<Conversation>();
   const [node, setNode] = useState<HTMLDivElement | null>(null);
@@ -108,7 +119,7 @@ export function HandsFreeChat({ children, scope, className }: {
         if (!result.ticket) throw new Error(result.error);
         return result.ticket;
       },
-      task: (id, task, signal) => void actions.task(id, task, signal, agentId, sessionId, target.readContext?.()),
+      task: (id, task, signal) => void actions.task(id, task, signal, agentId, sessionId, target.readContext?.(), target.agent.name, camera.snapshot),
       close: (id) => {
         const result = sync(id, sessionId);
         attempt.closing = { id, result };
@@ -124,6 +135,7 @@ export function HandsFreeChat({ children, scope, className }: {
     setSaving(true);
     // stop synchronously releases the microphone and starts close once. An
     // automatic end may already have done both before the user sends text.
+    camera.stop();
     stop();
     const closing = attempt.closing;
     const saved = closing ? await (saveError ? sync(closing.id, active.sessionId) : closing.result) : null;
@@ -135,7 +147,10 @@ export function HandsFreeChat({ children, scope, className }: {
       return false;
     }
     current.current = null;
-    if (saved && !active.sessionId) activateSession(saved.sessionId);
+    if (saved && !active.sessionId) {
+      screen?.handoff(saved.sessionId);
+      activateSession(saved.sessionId);
+    }
     if (saved && !sending && active.onSaved) {
       // Keep the launcher locked until the destination chat owns the
       // composer. An immediate Enter here must not create a second session.
@@ -161,8 +176,9 @@ export function HandsFreeChat({ children, scope, className }: {
     node,
     leave,
     saving,
-    controls: <VoiceControls voice={voice} leave={exit} saving={saving} saveError={saveError}
-      retry={() => saveError ? void leave() : begin(active)} />,
+    controls: <>{voice.on && !saving && voice.state !== "connecting" && <CameraButton camera={camera} />}
+    <VoiceControls voice={voice} leave={exit} saving={saving} saveError={saveError}
+      retry={() => saveError ? void leave() : begin(active)} /></>,
   } : null;
 
   return (
@@ -170,8 +186,8 @@ export function HandsFreeChat({ children, scope, className }: {
     <HandsFree.Provider value={{ begin, trigger, dock }}>
       <div className={active ? "hidden" : "contents"}>{children}</div>
       {active && (
-        <VoiceSession actions={actions} conversation={active} voice={voice} leave={exit} saving={saving} saveError={saveError}
-          className={className} dockRef={setNode} />
+        <VoiceSession camera={camera} actions={actions} conversation={active} voice={voice} leave={exit} saving={saving} saveError={saveError}
+          className={screen?.active ? undefined : className} dockRef={setNode} />
       )}
     </HandsFree.Provider>
     </BrowserTestReview>
@@ -193,12 +209,28 @@ export function HandsFreeButton({ disabled, primary, ...target }: Target & { dis
   );
 }
 
+// Keep the same emphasis and snippets when switching modes. A transcript
+// should never fetch a remote image or start navigation by itself.
+const transcriptParts: Components = {
+  img: ({ alt }) => <>{alt}</>,
+  a: ({ children }) => <>{children}</>,
+  pre: ({ children }) => <>{children}</>,
+  code: ({ className, children }) => {
+    const value = String(children);
+    const language = /language-([\w+-]+)/.exec(className ?? "")?.[1];
+    if (!language && !value.includes("\n")) return <code className="rounded bg-muted px-1 text-[.9em]">{value}</code>;
+    return <CodeBlock language={language || "text"} code={value.replace(/\n$/, "")} />;
+  },
+};
+
 const Lines = memo(function Lines({ lines, name }: { lines: VoiceLine[]; name: string }) {
   return lines.map(({ role, text }, index) => (
-    <p key={index} className={cn("w-fit whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base",
-      role === "user" ? "ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-indigo-100 px-4 py-2.5 dark:bg-indigo-950/40" : "max-w-[95%]")}>
-      <span className="sr-only">{role === "user" ? "You" : name} said </span>{text}
-    </p>
+    <div key={index} className={cn("w-fit text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base",
+      role === "user" ? "ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-indigo-100 px-4 py-2.5 dark:bg-indigo-950/40"
+        : "max-w-[95%] space-y-2 [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-5 [&_ul]:pl-5")}>
+      <span className="sr-only">{role === "user" ? "You" : name} said </span>
+      {role === "user" ? text : <ReactMarkdown skipHtml components={transcriptParts}>{text}</ReactMarkdown>}
+    </div>
   ));
 });
 
@@ -233,7 +265,8 @@ function VoiceControls({ voice, leave, retry, saving, saveError }: {
   );
 }
 
-function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, className, actions }: {
+function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, className, actions, camera }: {
+  camera: ReturnType<typeof useLiveCamera>;
   actions: ReturnType<typeof useVoiceActions>;
   saving: boolean; saveError: boolean;
   conversation: Conversation; voice: Voice; leave: () => void; dockRef: (node: HTMLDivElement | null) => void; className?: string;
@@ -243,12 +276,18 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
   const photo = portrait(agent.avatar);
   const transcript = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // Layout, font loading and focus changes can all generate scroll events.
+  // Only detach from live replies when the reader actually navigates back.
+  const interactingUntil = useRef(0);
+  const reading = () => { interactingUntil.current = performance.now() + 1200; };
   const [away, setAway] = useState(false);
   const live = useMemo(() => voiceLines(voice.turns), [voice.turns]);
   const { answers, waiting, error, preview, showPreview } = actions;
   const check = useBrowserCheck(agentId, actions.watching?.id);
   const cards = useMemo(() => cardsByTurn(voice.turns, answers), [answers, voice.turns]);
-  const hasCards = cards.size > 0 || !!check;
+  const pane = useChatScreen();
+  const hasCards = cards.size > 0 || !!check || pane?.active;
+  const cameraOn = !!camera.stream;
   const latestAnswer = answers.at(-1);
   const draftCount = chatControls(latestAnswer?.toolCalls ?? [], agentId, conversation.sessionId)
     .filter(c => c.draft).length;
@@ -260,9 +299,12 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
     follow.current = true;
     setAway(false);
   }
-  useEffect(() => {
+  // Reflow from opening a camera or a page can fire scroll before the
+  // resize observer runs. Pin prior followers before paint, keeping a
+  // reader who intentionally scrolled up in place.
+  useLayoutEffect(() => {
     if (follow.current) latest();
-  }, [live, saveError, voice.error, answers, waiting, error]);
+  }, [live, saveError, voice.error, answers, waiting, error, cameraOn, camera.expanded, hasCards, pane?.active]);
   useEffect(() => {
     const node = transcript.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -280,7 +322,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
         if (preview) showPreview(); else leave();
       }}
       className={cn("relative flex min-h-0 w-full min-w-0 flex-1 flex-col items-center overflow-hidden px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-foreground", className)}>
-      <div className={cn("flex min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3", hasCards ? "h-[23%]" : "h-[51%]")}>
+      <div className={cn("flex min-h-0 w-full shrink-0 flex-col items-center justify-end gap-2 pb-3", hasCards ? "h-[23%]" : cameraOn ? (camera.expanded ? "h-[21%]" : "h-[24%] md:h-[39%]") : "h-[51%]")}>
         <div className="flex h-[66%] max-h-[14.5rem] w-full max-w-[18rem] items-center justify-center">
           {photo ? <AgentAvatar agentId={agentId} name={agent.name} src={photo} size={130} className="!h-auto max-h-full max-w-full aspect-square" />
             : <CharacterCanvas look={look} stage={voice.stage} voice />}
@@ -294,8 +336,20 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
 
       <div className="relative min-h-0 w-full max-w-[46rem] flex-1">
         <div ref={transcript} tabIndex={0} role="log" aria-label="Conversation" aria-live="polite"
-          onScroll={(event) => { follow.current = nearLatest(event.currentTarget); setAway(!follow.current); }}
-          className="h-full space-y-4 overflow-y-auto overscroll-contain px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
+          onWheel={reading} onTouchMove={reading} onPointerDown={reading}
+          onKeyDown={event => {
+            if (["ArrowUp", "PageUp", "Home", " "].includes(event.key)) reading();
+          }}
+          onScroll={event => {
+            const atEnd = nearLatest(event.currentTarget);
+            if (!atEnd && follow.current && performance.now() > interactingUntil.current) {
+              latest();
+              return;
+            }
+            follow.current = atEnd;
+            setAway(!atEnd);
+          }}
+          className="h-full space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] px-2 pb-3 pt-5 [mask-image:linear-gradient(transparent,black_1rem)] focus-visible:outline-ring sm:px-4">
           <div className="space-y-4">
             <Lines lines={history} name={agent.name} />
             {live.flatMap((line, index) => {
@@ -303,7 +357,7 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
               return [
                 <Lines key={index} lines={[line]} name={agent.name} />,
                 ...here.map(answer => (
-                  <AgentOutput key={answer.task} content="" agentId={agentId} sessionId={conversation.sessionId}
+                  <AgentOutput key={answer.task} content="" agentId={agentId} sessionId={answer.sessionId || conversation.sessionId}
                     metadata={{ toolCalls: answer.toolCalls }} onOpenArtifact={showPreview}
                     registerDraft={answer === latestAnswer && draftCount === 1 && voice.on && !voice.muted && !saving && !preview ? actions.register : undefined} />
                 )),
@@ -331,7 +385,8 @@ function VoiceSession({ conversation, voice, leave, saving, saveError, dockRef, 
       {preview && !check && <div className="absolute inset-x-0 top-0 bottom-28 z-10 flex justify-center overflow-hidden bg-background [&>aside]:w-full [&>aside]:min-w-0">
         <ArtifactSurface key={`${preview.fileId}:${preview.refresh ?? 0}`} artifact={preview} onClose={() => showPreview()} />
       </div>}
-      <div className="flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
+      <div className="relative flex w-full max-w-[46rem] shrink-0 flex-col gap-2 pt-3 sm:px-1">
+        <CameraPreview camera={camera} compact={pane?.active} />
         <div ref={dockRef} />
         <p className="text-center text-xs tabular-nums text-muted-foreground">
           {Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, "0")} / 10:00 · {voice.externalVoice ? "Voice, speech and actions use credits" : "Voice and actions use credits"}{!saveError && " · Saves to this chat"}

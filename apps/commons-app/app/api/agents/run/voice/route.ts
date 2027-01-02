@@ -15,6 +15,7 @@ export async function POST(request: Request) {
     id: z.string().uuid(),
     task: z.string().min(1).max(128),
     draftId: z.string().uuid().optional(),
+    cameraFrame: z.string().max(240000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/).optional(),
     uiContext: z.record(z.string(), z.unknown()),
     knowledgeMode: z.enum(["auto", "selected", "off"]).optional(),
     knowledgeSpaceIds: z.array(z.string().uuid()).max(50).optional(),

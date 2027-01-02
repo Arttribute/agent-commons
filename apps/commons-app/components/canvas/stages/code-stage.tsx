@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { assistPreview } from "@/lib/screen-surface";
+import { useRef, useState, useMemo } from "react";
 import {
   COMPILED_VIEWPORT,
   CompiledArtifactFrame,
   type CompiledFrameHandle,
 } from "@agent-commons/ui";
 import "@agent-commons/ui/styles.css";
-import type { InspectedElement } from "../canvas-notes";
+import { insideOutline } from "@/lib/canvas-outline";
+import type { InspectedElement, NoteGeometry } from "../canvas-notes";
 import { SourceView, type SourceFile } from "./source-view";
 import {
   NoteMarkers,
@@ -42,10 +44,12 @@ export function CodeStage(props: StageProps) {
   const interactive = preview.interactivePreview;
   if (!interactive || interactive.type === "unavailable") {
     return (
-      <StageMessage
-        title="The live preview is not available"
-        detail={interactive?.type === "unavailable" ? interactive.error : "Open the source to read the code."}
-      />
+      <div className="contents" data-commons-preview-error>
+        <StageMessage
+          title="The live preview is not available"
+          detail={interactive?.type === "unavailable" ? interactive.error : "Open the source to read the code."}
+        />
+      </div>
     );
   }
   return <CompiledPreview {...props} preview={preview} />;
@@ -69,8 +73,10 @@ function CompiledPreview({
   const viewport = COMPILED_VIEWPORT;
   const box = fitInStage(size, viewport);
   const interactive = preview.interactivePreview!;
+  const html = interactive.type === "html" ? interactive.html : "";
+  const assisted = useMemo(() => html ? assistPreview(html) : html, [html]);
 
-  const inspect = async (area: { x: number; y: number; width?: number; height?: number }) => {
+  const inspect = async (area: NoteGeometry) => {
     setInspecting(true);
     try {
       const result = await frame.current?.inspect({
@@ -80,11 +86,9 @@ function CompiledPreview({
         height: area.height ? area.height * viewport.height : undefined,
       });
       // The note keeps its own geometry; the element's box is not needed.
-      return (result?.elements ?? []).map((element): InspectedElement => {
-        const { rect, ...rest } = element;
-        void rect;
-        return rest;
-      });
+      return (result?.elements ?? [])
+        .filter(({ rect }) => !area.points || insideOutline(area.points, rect.x + rect.width / 2, rect.y + rect.height / 2))
+        .map(({ rect: _rect, ...rest }): InspectedElement => rest);
     } catch {
       return [];
     } finally {
@@ -93,7 +97,7 @@ function CompiledPreview({
   };
 
   return (
-    <div ref={outer} className="relative h-full w-full">
+    <div ref={outer} data-commons-preview={interactive.type} className="relative h-full w-full">
       {box && (
         <div
           className="absolute overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-stone-900/5"
@@ -110,7 +114,7 @@ function CompiledPreview({
             ref={frame}
             preview={
               interactive.type === "html"
-                ? { type: "html", html: interactive.html }
+                ? { type: "html", html: assisted }
                 : interactive.type === "url"
                   ? { type: "url", url: interactive.url }
                   : { type: "unavailable", error: interactive.error }

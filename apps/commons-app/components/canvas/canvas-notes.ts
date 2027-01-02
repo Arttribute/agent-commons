@@ -1,3 +1,4 @@
+import { isOutline, type CanvasPoint } from "@/lib/canvas-outline";
 import type { CanvasAnnotation, CanvasAnnotationKind } from "@/lib/canvas";
 import { formatCanvasTime } from "@/lib/canvas";
 
@@ -68,7 +69,10 @@ export type NoteGeometry = {
   y: number;
   width?: number;
   height?: number;
+  points?: CanvasPoint[];
 };
+
+export type NoteRegion = NoteGeometry & { width: number; height: number };
 
 /** A note being written. `anchor` places the editor on screen. */
 export type NoteDraft = {
@@ -81,7 +85,7 @@ export type NoteDraft = {
   anchor: { x: number; y: number };
 };
 
-export type NoteTool = "interact" | "point" | "region" | "time";
+export type NoteTool = "interact" | "point" | "region" | "freehand" | "time";
 
 export function noteTarget(note: CanvasAnnotation): NoteTarget | undefined {
   const target = (note.metadata as { target?: NoteTarget } | undefined)?.target;
@@ -91,6 +95,7 @@ export function noteTarget(note: CanvasAnnotation): NoteTarget | undefined {
 export function noteGeometry(note: CanvasAnnotation): NoteGeometry | null {
   const geometry = note.geometry as Partial<NoteGeometry> | null | undefined;
   if (typeof geometry?.x !== "number" || typeof geometry?.y !== "number") return null;
+  if (geometry.points && !isOutline(geometry.points)) return null;
   return geometry as NoteGeometry;
 }
 
@@ -102,7 +107,7 @@ export function notePage(note: CanvasAnnotation) {
 /** A short location label for lists and chips, e.g. "Page 3" or "B2:C4". */
 export function noteLocationLabel(note: CanvasAnnotation) {
   const target = noteTarget(note);
-  const parts: string[] = [];
+  const parts: string[] = note.kind === "freehand" ? ["Freehand"] : [];
   if (target && "page" in target && target.page) {
     parts.push(`${target.pageLabel === "slide" ? "Slide" : "Page"} ${target.page}`);
   }
