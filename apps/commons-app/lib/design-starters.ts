@@ -10,6 +10,7 @@ export const starts = {
   model: ["3D model", "Build on a workplane"],
   servoBench: ["Servo bench", "XIAO Sense, PCA9685 and four FS90 servos"],
   kestrel: ["Kestrel RC plane", "Paired transmitter and fixed-wing flight"],
+  ember: ["Ember RC chassis", "Drive, steer and test the four cables"],
   vento: ["Vento racer", "Open wheels, downforce and a wind tunnel"],
   swift: ["Swift quadcopter", "Four rotors, controller and flight"],
   stride: ["Stride humanoid", "20 joints, sensors and a removable shell"],
@@ -118,6 +119,10 @@ export async function starter(start: Start, title?: string): Promise<Design> {
         name,
         sketch: boardItems(start),
       });
+    case "ember": {
+      const { rcChassis } = await import("./rc-chassis.ts");
+      return parseStarter(rcChassis(name));
+    }
     case "vento": {
       const { makeVento } = await import(
         "../../commons-api/src/media/vento.ts"

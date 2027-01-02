@@ -321,9 +321,11 @@ export function traceElectronics(d: ModelDesign) {
     ({ device }) => device.drive && ["motor", "servo"].includes(device.kind),
   );
   const offline = devices.filter(({ i }) => !active.has(i));
-  const disabled = new Set<number>();
+  const motors = new Set<number>(),
+    servos = new Set<number>();
   for (const { i, device } of bindings)
-    if (!active.has(i)) disabled.add(device.drive!);
+    if (!active.has(i))
+      (device.kind === "motor" ? motors : servos).add(device.drive!);
   const channelName = (n: number) => {
     const pins = [...ports.values()].filter((p) => p.channel === n);
     const pwm = pins[0]?.pin?.match(/^PWM \d+\b/)?.[0];
@@ -367,7 +369,9 @@ export function traceElectronics(d: ModelDesign) {
     active,
     powered,
     offline,
-    disabled,
+    disabled: new Set([...motors, ...servos]),
+    motors,
+    servos,
     bindings,
     channelName,
     channels,

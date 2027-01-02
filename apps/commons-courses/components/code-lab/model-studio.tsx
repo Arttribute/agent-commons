@@ -48,7 +48,13 @@ import {
   extractPart,
 } from "../../lib/code-lab/assembly";
 import { Properties } from "./model-properties";
-import { initialDrive, driven, drawPlan, type Rig } from "./model-drive";
+import {
+  initialDrive,
+  driven,
+  drawPlan,
+  driveLimits,
+  type Rig,
+} from "./model-drive";
 import type { Setting } from "./model-setting";
 import { postures, poseAngles } from "./model-inspection";
 import { partialBreak, terminalOwner } from "./model-harness";
@@ -81,6 +87,7 @@ export type PanelProps = {
 export default function ModelStudio({
   workshop,
   inhibited,
+  disabledMotors,
   playMotion,
   sonarInput,
   flight,
@@ -100,6 +107,7 @@ export default function ModelStudio({
 }: {
   stride?: boolean;
   inhibited?: ReadonlySet<number>;
+  disabledMotors?: ReadonlySet<number>;
   playMotion?: (active: boolean) => void;
   sonarInput?: (i: number, cm: number) => void;
   flight?: () => void;
@@ -178,6 +186,13 @@ export default function ModelStudio({
   const instrument = useRef<HTMLSpanElement>(null);
   const traceMap = useRef<HTMLCanvasElement>(null);
   const driving = !!setting && model.items.some(driven);
+  const { stopped, steerLimit } = driveLimits(
+    model.items,
+    disabledMotors,
+    inhibited,
+  );
+  const steer = Math.max(-steerLimit, Math.min(steerLimit, driver.steer));
+  const canAssist = !stopped && steerLimit > 0;
   const sonar = project.components.findIndex((p) => p.kind === "sonar");
   const lastReading = useRef(-1);
   const telemetry = useCallback(
@@ -193,11 +208,15 @@ export default function ModelStudio({
             ? "Contact · " + s.last
             : s.avoiding
               ? "Avoiding"
-              : driver.assist
-                ? "Assist on"
-                : standalone
-                  ? "Manual"
-                  : "Circuit";
+              : stopped
+                ? "Motor offline"
+                : !steerLimit
+                  ? "Steering offline"
+                  : driver.assist
+                    ? "Assist on"
+                    : standalone
+                      ? "Manual"
+                      : "Circuit";
         instrument.current.textContent =
           status +
           "  ·  " +
@@ -212,7 +231,7 @@ export default function ModelStudio({
       }
       if (traceMap.current) drawPlan(traceMap.current, world, car, s, history);
     },
-    [active, sonar, sonarInput, driver.assist, standalone],
+    [active, sonar, sonarInput, driver.assist, standalone, stopped, steerLimit],
   );
   useEffect(() => {
     lastReading.current = -1;
@@ -437,7 +456,17 @@ export default function ModelStudio({
     scene.current?.update({
       inspecting,
       onContact,
-      driver: driving ? driver : undefined,
+      driver: driving
+        ? {
+            ...driver,
+            throttle: stopped ? 0 : driver.throttle,
+            steer,
+            steerLimit,
+            assist: canAssist && driver.assist,
+          }
+        : undefined,
+      disabledMotors,
+      disabledJoints: inhibited,
       telemetry,
       reviewed: !!review,
       setting,
@@ -491,6 +520,11 @@ export default function ModelStudio({
     hidden,
     isolated,
     inhibited,
+    disabledMotors,
+    stopped,
+    steerLimit,
+    canAssist,
+    steer,
     angles,
     inside,
     section,
@@ -1344,6 +1378,17 @@ export default function ModelStudio({
         <div className="design-bar design-trace drive-test border-t">
           {standalone && (
             <>
+              {(stopped || !steerLimit) && (
+                <span data-commons-simulation="virtual">
+                  {[
+                    stopped && "Motor offline",
+                    !steerLimit && "Steering offline",
+                    "Check Circuit",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
               {playMotion && (
                 <button
                   data-commons-details=""
@@ -1358,15 +1403,16 @@ export default function ModelStudio({
                 <input
                   data-mechanism-control=""
                   aria-label="Drive throttle"
+                  disabled={stopped}
                   type="range"
                   min={-100}
                   max={100}
-                  value={driver.throttle * 100}
+                  value={stopped ? 0 : driver.throttle * 100}
                   onChange={(e) =>
                     drive({ ...driver, throttle: +e.target.value / 100 })
                   }
                 />
-                {Math.round(driver.throttle * 100)}%
+                {stopped ? "offline" : Math.round(driver.throttle * 100) + "%"}
               </label>
               <label>
                 Steer
@@ -1374,14 +1420,15 @@ export default function ModelStudio({
                   data-mechanism-control=""
                   aria-label="Steering angle"
                   type="range"
-                  min={-35}
-                  max={35}
-                  value={driver.steer}
+                  disabled={!steerLimit}
+                  min={-steerLimit}
+                  max={steerLimit}
+                  value={steer}
                   onChange={(e) =>
                     drive({ ...driver, steer: +e.target.value, assist: false })
                   }
                 />
-                {driver.steer}°
+                {steerLimit ? steer + "°" : "offline"}
               </label>
               <button
                 data-commons-details=""
@@ -1393,7 +1440,8 @@ export default function ModelStudio({
               </button>
               <button
                 data-commons-details=""
-                aria-pressed={driver.assist}
+                disabled={!canAssist}
+                aria-pressed={canAssist && driver.assist}
                 title="Virtual range and steering aid, independent of firmware"
                 onClick={() =>
                   drive({ ...driver, assist: !driver.assist, steer: 0 })

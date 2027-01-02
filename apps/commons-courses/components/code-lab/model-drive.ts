@@ -26,6 +26,29 @@ export const initialDrive: DriveSettings = {
 };
 export const driven = (item: ModelItem) =>
   !!item.motion?.drive && item.motion.effect === "spin";
+export const steeringJoint = (item: ModelItem) =>
+  item.hinge?.axis === "y" && /steer/i.test(item.hinge.label || "");
+
+// Motor signals count from zero in motion data. Actuator assignments and
+// Joint IDs start at one. Stop the shared drivetrain if a bound wheel
+// loses its power or signal. Unassigned classroom models stay drivable.
+export function driveLimits(
+  items: ModelItem[],
+  motors?: ReadonlySet<number>,
+  joints?: ReadonlySet<number>,
+) {
+  const stopped = items.some(
+    (p) =>
+      driven(p) &&
+      p.motion?.signal === "motor" &&
+      motors?.has(p.motion.channel + 1),
+  );
+  const steerLimit = items.filter(steeringJoint).reduce((limit, p) => {
+    const h = p.hinge!;
+    return joints?.has(h.id) ? 0 : Math.min(limit, h.limit ?? 35);
+  }, 35);
+  return { stopped, steerLimit };
+}
 type Node = ReturnType<typeof makeObject>;
 type Ground = ReturnType<typeof scaleSetting>;
 
@@ -70,10 +93,7 @@ export function drivingRig(
     ],
   };
   const solver = groundMotion(car, world);
-  const steering = nodes.filter(
-    (n) =>
-      n.part.hinge?.axis === "y" && /steer/i.test(n.part.hinge.label || ""),
-  );
+  const steering = nodes.filter((n) => steeringJoint(n.part));
   const history: Pose[] = [];
   let last = 0,
     elapsed = 0;

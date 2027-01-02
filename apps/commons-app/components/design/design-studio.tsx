@@ -379,14 +379,14 @@ function Editor({
     return () => doc.removeEventListener("keydown", shortcut);
   }, [step]);
 
-  const inhibited = useMemo(() => {
+  const interlocks = useMemo(() => {
     if (design.kind !== "model") return;
-    const disabled = traceElectronics(resolveParts(design)).disabled;
+    const { motors, servos: disabled } = traceElectronics(resolveParts(design));
     if (design.rig === "stride-v1") {
       for (const joint of strideCircuit(design).channels)
         if (joint.open.length) disabled.add(joint.id);
     }
-    return disabled;
+    return { joints: disabled, motors };
   }, [design]);
   const modelProject = useMemo<Project | undefined>(
     () =>
@@ -622,7 +622,8 @@ function Editor({
         ) : modelProject ? (
           <ModelStudio
             project={modelProject}
-            inhibited={inhibited}
+            inhibited={interlocks?.joints}
+            disabledMotors={interlocks?.motors}
             initialSignals={signals}
             wiring={() => {
               play(false);

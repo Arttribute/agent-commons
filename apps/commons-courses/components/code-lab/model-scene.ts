@@ -23,6 +23,8 @@ export type Tool = "translate" | "rotate" | "scale";
 export type SceneState = Inspection & {
   inspecting?: boolean;
   driver?: DriveSettings;
+  disabledMotors?: ReadonlySet<number>;
+  disabledJoints?: ReadonlySet<number>;
   onContact?: (label: string, targets: Map<number, number>) => void;
   telemetry?: (rig: Rig) => void;
   setting?: Setting;
@@ -387,7 +389,14 @@ export function createScene(canvas: HTMLCanvasElement) {
       const m = node.part.motion;
       if (!m) continue;
       animated = true;
-      const ratio = state.active
+      const current =
+        state.active &&
+        !(
+          state.preview &&
+          ((m.signal === "motor" && state.disabledMotors?.has(m.channel + 1)) ||
+            (m.signal === "servo" && state.disabledJoints?.has(m.channel + 1)))
+        );
+      const ratio = current
         ? state.preview
           ? m.effect === "spin"
             ? 0.75
@@ -397,7 +406,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       if (rig && m.drive && m.effect === "spin") continue;
       const dir = m.reverse ? -1 : 1;
       const joint = node.joint;
-      if (!state.active) node.angle = 0;
+      if (!current) node.angle = 0;
       joint.rotation.set(0, 0, 0);
       joint.position.copy(node.rest);
       if (m.effect === "spin") {
@@ -410,9 +419,9 @@ export function createScene(canvas: HTMLCanvasElement) {
         }
       } else if (m.effect === "swing") {
         joint.rotation[m.axis] =
-          (state.active ? ratio - (m.neutral ?? 0) : 0) * Math.PI * dir;
+          (current ? ratio - (m.neutral ?? 0) : 0) * Math.PI * dir;
       } else if (m.effect === "slide") {
-        if (state.active)
+        if (current)
           joint.position[m.axis] +=
             (ratio - (m.neutral ?? 0)) * dir * (m.travel ?? 30);
       } else

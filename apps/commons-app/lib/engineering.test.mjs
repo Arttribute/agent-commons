@@ -640,3 +640,56 @@ test("serial bus requires a single live host and distinct addresses, validates a
   assert.equal(traceElectronics(chain).active.size, 6);
   assert.equal(traceElectronics(wireModel(chain, lead, true)).active.size, 4);
 });
+import { rcChassis } from "./rc-chassis.ts";
+import { driveLimits } from "../../commons-courses/components/code-lab/model-drive.ts";
+test("RC signal loss interlocks the correct channel and steering obeys the hardware stop in manual and assist modes", () => {
+  const m = designSchema.parse(rcChassis());
+  const sweep = contactSweep(m.items);
+  for (const s of [1, -1])
+    assert.equal(
+      sweep(
+        [],
+        m.items.map((p) =>
+          p.hinge?.id === 2
+            ? (s * 22 * Math.PI) / 180
+            : p.motion?.drive
+              ? Math.PI * s
+              : 0,
+        ),
+      ),
+      undefined,
+    );
+  const limits = (d) => {
+    const { motors, servos } = traceElectronics(d);
+    return driveLimits(d.items, motors, servos);
+  };
+  assert.deepEqual(limits(m), { stopped: false, steerLimit: 22 });
+  const without = (k) => wireModel(m, m.links[k], true);
+  assert.deepEqual(limits(without(0)), { stopped: true, steerLimit: 0 });
+  assert.deepEqual(limits(without(2)), { stopped: true, steerLimit: 22 });
+  assert.deepEqual(limits(without(3)), { stopped: false, steerLimit: 0 });
+  const car = { width: 180, length: 271, base: 192, radius: 29 };
+  const world = {
+    grip: 0.9,
+    minX: -1000,
+    maxX: 1000,
+    minZ: -1000,
+    maxZ: 1600,
+    blocks: [{ x: 0, z: 484, yaw: 0, halfX: 60, halfZ: 35, name: "Block" }],
+  };
+  for (const assist of [true, false]) {
+    const g = groundMotion(car, world);
+    let max = 0;
+    for (let i = 0; i < 60; i++) {
+      g.advance(1 / 60, {
+        assist,
+        steer: 35,
+        throttle: 1,
+        rpm: 120,
+        steerLimit: 22,
+      });
+      max = Math.max(max, Math.abs(g.state.steer));
+    }
+    near(max, (22 * Math.PI) / 180);
+  }
+});

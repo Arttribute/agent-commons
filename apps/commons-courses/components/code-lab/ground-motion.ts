@@ -28,6 +28,7 @@ export type Driver = {
   steer: number;
   rpm: number;
   assist: boolean;
+  steerLimit?: number; // degrees, zero if the steering actuator is offline
 };
 const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
 const step = 1 / 180;
@@ -180,9 +181,10 @@ export function groundMotion(car: Car, world: Terrain) {
     }
     const reversing = back > 0;
     state.avoiding = reversing || turnTime > 0;
-    const steer = state.avoiding
-      ? (reversing ? -direction : direction) * 32
-      : clamp(d.steer, 35);
+    const steer = clamp(
+      state.avoiding ? (reversing ? -direction : direction) * 32 : d.steer,
+      Math.max(0, Math.min(35, d.steerLimit ?? 35)),
+    );
     if (reversing) back -= step;
     else if (turnTime > 0) turnTime -= step;
     state.steer += clamp(steer * rad - state.steer, step * 180 * rad);
