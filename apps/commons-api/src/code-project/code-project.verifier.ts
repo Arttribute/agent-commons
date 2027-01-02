@@ -336,8 +336,14 @@ export class CodeProjectVerifier {
             timeout: DEFAULT_ACTION_TIMEOUT_MS,
           })
           .catch(() => undefined);
-        await appFrame
-          .locator('#root > *')
+        // A standalone index.html can render directly in body. Do not wait
+        // for a React mount point it never uses, or weaken the checks for
+        // managed builds and previews that do declare a root.
+        const standalone = draft && (await appFrame.locator('#root').count()) === 0;
+        const content = appFrame.locator(standalone
+          ? 'body > :not(script,style,link,template,noscript):visible'
+          : '#root > *');
+        await content
           .first()
           .waitFor({
             state: 'attached',
@@ -373,7 +379,10 @@ export class CodeProjectVerifier {
         const bodyText = (
           (await appFrame.locator('body').innerText()) || ''
         ).trim();
-        const rootChildren = await appFrame.locator('#root > *').count();
+        const renderedChildren = await content.count();
+        if (!renderedChildren || !bodyText) {
+          qualityErrors.push(`${scenario.name}: preview did not render readable content`);
+        }
         const visual = await inspectVisualSurface(appFrame);
         const bridgeCalls = await readBridgeCalls(page);
         const inlineStyles = await appFrame.locator('style').allTextContents();
@@ -487,7 +496,7 @@ export class CodeProjectVerifier {
           status < 300 &&
           !embeddingError &&
           bodyText.length > 0 &&
-          rootChildren > 0 &&
+          renderedChildren > 0 &&
           !visual.horizontalOverflow &&
           (scenario.surface !== 'widget' || !visual.verticalOverflow) &&
           (scenario.surface !== 'widget' ||
