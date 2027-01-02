@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,7 +29,9 @@ import { AgentMcpSection } from "@/components/mcp/agent-mcp-section";
 import { PresetAccess } from "@/components/mcp/preset-access";
 import type { CreateMcpServerRequest } from "@/types/mcp";
 import { McpServersView } from "@/components/mcp/mcp-servers-view";
-import { setupNames, type Setup } from "@/lib/tools/connector-setup";
+import { canUseAction } from "@/lib/agent-setup";
+import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { chatAccessTab, setupNames, type Setup } from "@/lib/tools/connector-setup";
 import { connectorBrand } from "@/lib/brand-icons";
 import { ToolIcon } from "@/components/tools/catalog/tool-icon";
 import { ActionGroups, AgentAction, type ApprovalMode } from "@/components/tools/catalog/agent-action";
@@ -298,7 +300,9 @@ type AgentAssignment = {
   approvalMode?: ApprovalMode | null;
 };
 
-function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogItem }) {
+function AgentApprovals({ agentId, item, onSave }: {
+  agentId: string; item: ToolCatalogItem; onSave?: (saved: boolean) => void;
+}) {
   const endpoint = `/api/agents/${encodeURIComponent(agentId)}/tools`;
   const [assignments, setAssignments] = useState<AgentAssignment[]>();
   const [busy, setBusy] = useState("");
@@ -319,6 +323,7 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
   const save = async (toolId: string, approvalMode: ApprovalMode, entry?: AgentAssignment) => {
     setError("");
     setBusy(toolId);
+    onSave?.(false);
     try {
       const response = await fetch(entry ? `/api/agents/tools/${entry.id}` : endpoint, {
         method: entry ? "PATCH" : "POST",
@@ -329,8 +334,9 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
       if (!response.ok || data?.toolId !== toolId ||
           (data.isEnabled ? data.approvalMode : "never") !== approvalMode) throw new Error();
       setAssignments((list) => [...(list ?? []).filter((row) => row.toolId !== toolId), data]);
+      onSave?.(true);
     } catch {
-      setError("Couldn’t save this change. Reopen the app to check the current permission.");
+      setError("Couldn’t confirm this change. Reopen the card to check the current permission.");
     } finally {
       setBusy("");
     }
@@ -356,9 +362,27 @@ function AgentApprovals({ agentId, item }: { agentId: string; item: ToolCatalogI
   );
 }
 
-type ChatAuthorization = { sessionId: string; authorize: (scopes: string[]) => Promise<void> };
+type ChatAuthorization = {
+  sessionId?: string;
+  authorize: (scopes: string[]) => Promise<void>;
+  saveStatus: (name: string, saved: boolean) => void;
+  done: () => void;
+};
 function AccountAndAgentAccess({ item, agents, initialAgentId, chat }: { chat?: ChatAuthorization; item: ToolCatalogItem; agents: ToolCatalogItem[]; initialAgentId?: string }) {
   const [agentId, setAgentId] = useState(initialAgentId ?? "");
+  const target = chat && initialAgentId ? agents.find(row => row.agent?.agentId === initialAgentId)?.agent : undefined;
+  const [tab, setTab] = useState<string>(() => chatAccessTab(item, target?.agentId));
+  const [saved, setSaved] = useState(false);
+  const [disabledScopes, setDisabled] = useState(item.disabledScopes ?? []);
+  const approvalItem = { ...item, disabledScopes };
+  const needsAccess = target && item.category === "google_workspace" &&
+    item.tools?.some(tool => !canUseAction(approvalItem, tool));
+  const permissionSaved = (scope: string, enabled: boolean) => {
+    setDisabled(old => enabled ? old.filter(key => key !== scope) : [...new Set([...old, scope])]);
+    if (target && enabled && (item.grantedScopes?.includes(scope) || item.coveredScopes?.includes(scope))) {
+      setTab("agent");
+    }
+  };
   if (["oauth:x", "oauth:instagram"].includes(item.id)) {
     return (
       <div className="space-y-3">
@@ -372,7 +396,8 @@ function AccountAndAgentAccess({ item, agents, initialAgentId, chat }: { chat?: 
       </div>
     );
   }
-  const account = <ScopePermissions item={item} onAuthorize={chat?.authorize} returnUrl={chat ? "/sessions/" + chat.sessionId : initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
+  const account = <ScopePermissions item={item} onAuthorize={chat?.authorize} onPermissionSaved={target ? permissionSaved : undefined}
+    returnUrl={chat?.sessionId ? "/sessions/" + chat.sessionId : initialAgentId ? `/studio/agents/${initialAgentId}?section=tools&app=${encodeURIComponent(item.id)}` : `/studio/tools?app=${encodeURIComponent(item.id)}`} title="Account permissions" />;
   const hubspot = item.authProviderKey === "hubspot_mcp" && item.status === "connected";
   if (directApp(item) || item.id === "google:meet") {
     return <div className="space-y-3">
@@ -383,22 +408,38 @@ function AccountAndAgentAccess({ item, agents, initialAgentId, chat }: { chat?: 
   }
   if (!item.tools?.length && !hubspot) return account;
   return (
-    <Tabs defaultValue="account" className="min-w-0">
+    <Tabs value={tab} onValueChange={setTab} className="min-w-0">
       <TabsList className="mb-2 grid w-full grid-cols-2">
         <TabsTrigger value="account">Account access</TabsTrigger>
         <TabsTrigger value="agent">Agent approvals</TabsTrigger>
       </TabsList>
       <TabsContent value="account">{account}</TabsContent>
       <TabsContent value="agent" className="space-y-2">
-        <Label htmlFor="approval-agent">Choose an agent</Label>
-        <select id="approval-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)}
-          className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm">
-          <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
-          {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
-        </select>
+        {target ? (
+          <div className="flex min-w-0 items-center gap-2 pt-1">
+            <AgentAvatar agentId={target.agentId} name={target.name} src={target.avatar} size={30} />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{target.name}</span>
+            <span role="status" className="text-xs text-muted-foreground">{saved ? "Saved" : "Only this agent"}</span>
+          </div>
+        ) : <>
+          <Label htmlFor="approval-agent">Choose an agent</Label>
+          <select id="approval-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)}
+            className="h-9 w-full rounded-lg border border-border bg-background px-2 text-sm">
+            <option value="">{agents.length ? "Select an agent" : "Create an agent first"}</option>
+            {agents.map(({ agent }) => agent && <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+          </select>
+        </>}
+        {needsAccess && (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {item.pendingScopes?.length
+              ? "You can save approvals now. Actions under Google review stay unavailable until verification."
+              : "Some actions still need permission in Account access before this agent can use them."}
+          </p>
+        )}
         {agentId && (hubspot
           ? <AgentMcpSection key={agentId} agentId={agentId} template={item} />
-          : <AgentApprovals key={agentId} agentId={agentId} item={item} />)}
+          : <AgentApprovals key={agentId} agentId={agentId} item={approvalItem}
+              onSave={target ? saved => { setSaved(saved); chat?.saveStatus(target.name, saved); } : undefined} />)}
       </TabsContent>
     </Tabs>
   );
@@ -483,6 +524,7 @@ function ToolDetailsDialog({
                 {item.actionLabel}
               </Button>
             )}
+            {chat && isOauth && <Button type="button" size="sm" onClick={chat.done}>Done</Button>}
           </div>
         </div>
       </DialogContent>
@@ -494,22 +536,28 @@ function ToolDetailsDialog({
  * No account details, credentials or decisions flow back to the chat. */
 export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending, sessionId }: Setup & { sessionId?: string }) {
   const [notice, setNotice] = useState("");
+  const noticeVersion = useRef(0);
   function acknowledge(ok: boolean) {
-    setNotice("Checking access…");
-    void connectionMessage(catalogId, agentId, ok).then(setNotice);
+    if (ok) void open(true);
+    else {
+      noticeVersion.current++;
+      setNotice("I couldn’t confirm the " + setupNames[catalogId] + " connection. You can try again here.");
+    }
   }
   useEffect(() => {
     if (!sessionId) return;
     const result = returnedConnection(sessionId, agentId, catalogId);
-    if (result !== undefined) void connectionMessage(catalogId, agentId, result).then(setNotice);
+    if (result !== undefined) acknowledge(result);
   }, [sessionId, agentId, catalogId]);
   const [state, setState] = useState<{ item: ToolCatalogItem; agents: ToolCatalogItem[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [selection, setSelection] = useState(agentId ?? "");
   const Icon = connectorBrand(catalogId)?.icon ?? PlugZap;
-  async function open() {
-    if (busy) return;
+  async function open(afterSignIn = false) {
+    if (busy && !afterSignIn) return;
+    const version = ++noticeVersion.current;
+    if (afterSignIn) setNotice("Checking access…");
     setBusy(true);
     setFailed(false);
     try {
@@ -519,8 +567,16 @@ export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending, sessi
       const item = setupItem(items, catalogId);
       const agents = items.filter(row => row.agent?.agentId);
       if (!item || (!item.mcpTemplate && item.connectionMode !== "oauth") || (agentId && !agents.some(row => row.agent?.agentId === agentId))) throw new Error();
-      setState({ item, agents });
-    } catch { setFailed(true); } finally { setBusy(false); }
+      if (version !== noticeVersion.current) return;
+      if (!afterSignIn || chatAccessTab(item, agentId) === "agent") setState({ item, agents });
+      if (afterSignIn) {
+        const message = await connectionMessage(catalogId, agentId, item);
+        if (version === noticeVersion.current) setNotice(message);
+      }
+    } catch {
+      if (afterSignIn) setNotice("I couldn’t verify the connection. Open the card to try again.");
+      else setFailed(true);
+    } finally { setBusy(false); }
   }
   const close = () => setState(undefined);
   return (
@@ -550,12 +606,25 @@ export function ConnectorSetupCard({ catalogId, agentId, inboxReadPending, sessi
               ? <MeetingSettings agentId={selection} template={state.item} />
               : <AgentMcpSection key={selection} agentId={selection} template={state.item} />)}
           </section>
-        : <ToolDetailsDialog {...state} initialAgentId={agentId} chat={sessionId ? { sessionId, authorize: async scopes => {
+        : <ToolDetailsDialog {...state} initialAgentId={agentId} chat={{
+          sessionId,
+          done: close,
+          saveStatus: (name, saved) => {
+            noticeVersion.current++;
+            setNotice(saved ? `Saved ${setupNames[catalogId]} approvals for ${name}.` : "");
+          },
+          authorize: async scopes => {
             setNotice("");
+            if (!sessionId) {
+              setNotice("Finish this chat turn, then reopen the card to connect.");
+              close();
+              return;
+            }
             try { await startChatConnection(state.item, sessionId, agentId, scopes, acknowledge); }
             catch { acknowledge(false); }
             close();
-          } } : undefined} open onOpenChange={open => !open && close()} onAction={close} />)}
+          },
+        }} open onOpenChange={open => !open && close()} onAction={close} />)}
     </div>
   );
 }

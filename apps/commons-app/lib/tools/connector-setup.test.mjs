@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connectorSetups, customizeToolsUrl, setupNames } from "./connector-setup.ts";
+import { chatAccessTab, connectorSetups, customizeToolsUrl, setupNames } from "./connector-setup.ts";
 import { buildToolCatalog } from "./catalog.ts";
 
 test("Copilot can open only built-in catalog forms and cannot prefill secrets or grants", () => {
@@ -12,6 +12,21 @@ test("Copilot can open only built-in catalog forms and cannot prefill secrets or
   ]), [{ catalogId: "channel:discord", agentId }]);
   const catalog = buildToolCatalog({ providers: [], connections: [], staticTools: [], userTools: [], mcpServers: [], agents: [], workflows: [] });
   for (const key of Object.keys(setupNames)) assert.ok(catalog.some(item => item.id === key), key);
+});
+
+test("in-chat access opens the specific agent after linking, without enabling any action", () => {
+  const item = { connectionMode: "oauth", category: "google_workspace", tools: [{ name: "search" }], status: "available" };
+  assert.equal(chatAccessTab(item, "agent-1"), "account");
+  const identity = { ...item, oauthConnectionId: "google" };
+  assert.equal(chatAccessTab(identity, "agent-1"), "account");
+  assert.equal(chatAccessTab({ ...identity, pendingScopes: ["gmail.readonly"] }, "agent-1"), "agent");
+  const linked = { ...identity, status: "connected" };
+  assert.equal(chatAccessTab(linked), "account");
+  assert.equal(chatAccessTab(linked, "agent-1"), "agent");
+  assert.equal(chatAccessTab({ ...linked, category: "oauth" }, "agent-1"), "agent");
+  assert.equal(chatAccessTab({ ...linked, tools: [] }, "agent-1"), "account");
+  assert.equal(chatAccessTab({ ...linked, status: "needs_configuration" }, "agent-1"), "account");
+  assert.deepEqual(item.tools, [{ name: "search" }]);
 });
 
 test("the Gmail card explains pending inbox access only when that permission is blocked", () => {

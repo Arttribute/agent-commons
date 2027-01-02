@@ -1,6 +1,6 @@
 import { canRequestInboxSummary } from "./agent-setup";
 import { connectOAuth } from "./connect-oauth";
-import { setupItem, type ToolCatalogItem } from "./tools/catalog";
+import type { ToolCatalogItem } from "./tools/catalog";
 import { setupNames, type Setup } from "./tools/connector-setup";
 
 const pendingKey = "commons:pending-chat-connection";
@@ -97,14 +97,10 @@ export function returnedConnection(sessionId: string, agentId: string | undefine
   } catch { sessionStorage.removeItem(resultKey); }
 }
 
-export async function connectionMessage(id: Setup["catalogId"], agentId: string | undefined, success: boolean) {
+export async function connectionMessage(id: Setup["catalogId"], agentId: string | undefined, item: ToolCatalogItem) {
   const name = setupNames[id];
-  if (!success) return `I couldn’t confirm the ${name} connection. You can try again here.`;
   try {
-    const response = await fetch("/api/tools/catalog", { cache: "no-store" });
-    if (!response.ok) throw new Error();
-    const item = setupItem((await response.json()).items, id);
-    if (!item || (!item.oauthConnectionId && item.status !== "connected")) throw new Error();
+    if (!item.oauthConnectionId && item.status !== "connected") throw new Error();
     if (id === "google:gmail" && item.pendingScopes?.includes("https://www.googleapis.com/auth/gmail.readonly"))
       return "Google is linked. Reading your inbox is still waiting for Google verification.";
     const scopes = new Set([...(item.grantedScopes ?? []), ...(item.coveredScopes ?? [])]);
