@@ -440,7 +440,7 @@ export default function AgentOutput({
             </div>
           ))}
           {mode !== "private-local" && !isStreaming && setups.map(setup => (
-            <ConnectorSetupCard key={setup.catalogId + setup.agentId} {...setup} sessionId={sessionId} />
+            <ConnectorSetupCard key={setup.catalogId + (setup.agentId ?? agentId)} {...setup} agentId={setup.agentId ?? agentId} sessionId={sessionId} />
           ))}
           {mode !== "private-local" && !isStreaming && connectorReviews.map((id) => <ConnectorReview key={id} id={id} />)}
           {!isStreaming && <ResultCalendar events={calendarItems} />}

@@ -1,3 +1,15 @@
+import type { ToolCatalogItem } from "./catalog";
+
+// A linked Google identity alone doesn't grant Gmail access. Owners can
+// still configure the agent's choices while Google reviews an action.
+export function chatAccessTab(item: ToolCatalogItem, agentId?: string) {
+  if (!agentId || item.connectionMode !== "oauth" ||
+      (!item.tools?.length && item.authProviderKey !== "hubspot_mcp")) return "account";
+  const pending = item.category === "google_workspace" && item.oauthConnectionId &&
+    item.pendingScopes?.length && item.status === "available";
+  return item.status === "connected" || pending ? "agent" : "account";
+}
+
 // Copilot may select a built-in setup form. It cannot supply a URL, scopes,
 // credentials or an approval choice. All options come from the signed-in UI.
 export const setupNames = {
