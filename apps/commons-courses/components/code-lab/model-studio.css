@@ -130,6 +130,26 @@
   width: 78px;
   accent-color: #137b72;
 }
+.model-contact {
+  position: absolute;
+  bottom: 11px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(60%, 470px);
+  width: max-content;
+  padding: 6px 12px;
+  background: #342418ed;
+  color: #fff2d9;
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+}
+@container (max-width:550px) {
+  .model-contact {
+    bottom: 50px;
+    max-width: 90%;
+  }
+}
 .model-meter {
   position: absolute;
   top: 46px;

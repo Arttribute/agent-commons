@@ -1,3 +1,4 @@
+import { jointGuard } from "./model-contact";
 import { drivingRig, type Rig, type DriveSettings } from "./model-drive";
 import { sectionOverlay, probeCut, type CutAxis } from "./model-section";
 import { scaleSetting, type Setting } from "./model-setting";
@@ -22,6 +23,7 @@ export type Tool = "translate" | "rotate" | "scale";
 export type SceneState = Inspection & {
   inspecting?: boolean;
   driver?: DriveSettings;
+  onContact?: (label: string, targets: Map<number, number>) => void;
   telemetry?: (rig: Rig) => void;
   setting?: Setting;
   model: Model3D;
@@ -140,6 +142,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     lane,
     handle.getHelper(),
   );
+  let guard: ReturnType<typeof jointGuard> | undefined;
   let parts: ReturnType<typeof makeObject>[] = [];
   let state: SceneState;
   let tick = 0;
@@ -354,11 +357,12 @@ export function createScene(canvas: HTMLCanvasElement) {
     const dt = playing && last ? Math.min((now - last) / 1000, 0.065) : 0;
     last = playing ? now : 0;
     elapsed += dt;
-    const moving = articulate(
+    const frameTime = Math.min(0.07, Math.max(0.001, (now - tick) / 1000));
+    let moving = articulate(
       parts,
       state.angles,
-      Math.min(0.07, Math.max(0.016, (now - tick) / 1000)),
-      reduced.matches,
+      frameTime,
+      reduced.matches || !state.angles,
     );
     tick = now;
     if (!rig) model.position.y = 0;
@@ -397,8 +401,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       joint.rotation.set(0, 0, 0);
       joint.position.copy(node.rest);
       if (m.effect === "spin") {
-        node.angle =
-          (node.angle + dt * dir * ratio * 2 * Math.PI) % (2 * Math.PI);
+        node.angle = node.angle + dt * dir * ratio * 2 * Math.PI;
         joint.rotation[m.axis] = node.angle;
         if (m.drive) {
           const diameter = node.part.size[m.axis === "y" ? 2 : 1];
@@ -421,6 +424,19 @@ export function createScene(canvas: HTMLCanvasElement) {
             .multiplyScalar(state.active ? 0.22 + ratio * 0.78 : 1);
         }
     }
+    if (state.angles || (state.active && animated)) {
+      guard ??= jointGuard(parts);
+      const { hit, targets, bouncing } = guard(frameTime, reduced.matches);
+      if (hit) {
+        const names = parts[hit.a].part.name + " · " + parts[hit.b].part.name;
+        state.onContact?.(
+          (hit.overlap ? "Overlap at rest" : "Contact") + " · " + names,
+          targets,
+        );
+        moving = false;
+      }
+      moving ||= bouncing;
+    } else guard = undefined;
     if (rig && state.driver) {
       const { s, delta, output } = rig.drive(
         dt,
@@ -689,6 +705,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       next.selected >= 0 ? "part " + (next.selected + 1) : "";
     if (previous?.model.items !== state.model.items) {
       handle.detach();
+      guard = undefined;
       const old = parts;
       for (const node of old) node.root.removeFromParent();
       parts = state.model.items.map((item, i) =>

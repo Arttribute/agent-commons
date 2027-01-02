@@ -88,10 +88,10 @@ export function appearance(
 
 export const postures = {
   Stand: {},
-  Wave: { 13: -89, 14: 41, 15: -75, 16: -12, 17: 8 },
+  Wave: { 13: -89, 14: 41, 15: -75, 16: -12, 17: -8 },
   Squat: { 3: -32, 4: 64, 5: -32, 9: -32, 10: 64, 11: -32, 13: -69, 16: -69 },
-  Kick: { 3: -48, 4: 13, 5: 18, 9: 0, 13: 26, 16: -53, 14: -22, 17: 22 },
-  Grasp: { 13: -31, 15: -58, 16: -31, 18: -58, 19: 24, 20: -24 },
+  Kick: { 3: -48, 4: 13, 5: 18, 9: 0, 13: 26, 16: -53, 14: 22, 17: -22 },
+  Grasp: { 13: -31, 15: -58, 16: -31, 18: -58, 19: 21, 20: -21 },
 } satisfies Record<string, Record<number, number>>;
 export function poseAngles(name: keyof typeof postures) {
   const targets: Record<number, number> = postures[name];
@@ -111,7 +111,7 @@ export function articulate(
     if (h.effect === "spin" && angles && value) {
       if (!reduce) {
         node.joint.rotation[h.axis] =
-          (node.joint.rotation[h.axis] + dt * value * 0.16) % (Math.PI * 2);
+          node.joint.rotation[h.axis] + dt * value * 0.16;
         moving = true;
       }
       continue;

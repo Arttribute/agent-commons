@@ -1,3 +1,9 @@
+import {
+  pivotOf,
+  type Model3D,
+  type ModelItem,
+} from "../../lib/code-lab/model.ts";
+import { contactSweep } from "./model-contact.ts";
 // Millimetres, seconds and radians. The gait is position controlled. The
 // ball is a free body, advanced at fixed steps independently of rendering.
 export type Point = { x: number; y: number; z: number };
@@ -46,24 +52,169 @@ export function locateBall(pixels: Uint8Array, eye: Point) {
   };
 }
 
-export function legAngles(body: Point, foot: Point, side: number) {
-  const dx = foot.x - body.x - side * 36,
-    dz = foot.z - body.z;
-  const down = 297 + body.y - foot.y;
+// Measure the neutral skeleton in model coordinates. A supported biped has
+// two upright six-axis legs, with a level sole below the final roll joint.
+// Unsupported axes and broken chains cannot produce a meaningful gait.
+export function measureLegs(model: Model3D) {
+  const { items } = model;
+  const ancestors = (p: ModelItem) => {
+    const path = [p];
+    while (p.parent) {
+      p = items[p.parent - 1];
+      path.push(p);
+    }
+    return path;
+  };
+  function center(p: ModelItem) {
+    const xyz = at();
+    for (const q of ancestors(p)) {
+      xyz.x += q.position[0];
+      xyz.y += q.position[1];
+      xyz.z += q.position[2];
+    }
+    return xyz;
+  }
+  function measure(start: number) {
+    const chain = Array.from({ length: 6 }, (_, i) =>
+      items.filter((p) => p.hinge?.id === start + i),
+    );
+    if (
+      chain.some(
+        (parts, i) =>
+          parts.length !== 1 || parts[0].hinge!.axis !== "yzxxxz"[i],
+      )
+    )
+      return;
+    const joints = chain.map((v) => v[0]),
+      last = joints[5];
+    const path = ancestors(last);
+    if (
+      path.some(
+        (p) =>
+          p.rotation.some((x) => x !== 0) ||
+          p.motion ||
+          (p.hinge &&
+            (!joints.includes(p) ||
+              (p.hinge.effect && p.hinge.effect !== "turn") ||
+              !(p.hinge.gain ?? 1))),
+      )
+    )
+      return;
+    if (
+      path
+        .filter((p) => p.hinge)
+        .reverse()
+        .some((p, i) => p !== joints[i]) ||
+      joints.some((p) => !path.includes(p))
+    )
+      return;
+    const pivots = joints.map((p) => {
+      const c = center(p),
+        [x, y, z] = pivotOf(p);
+      return at(c.x + x, c.y + y, c.z + z);
+    });
+    const [, roll, hip, knee, ankle, end] = pivots;
+    if (
+      pivots.some(
+        (p, i) =>
+          Math.abs(p.x - roll.x) > 0.01 ||
+          Math.abs(p.z - roll.z) > 0.01 ||
+          (i > 0 && p.y >= pivots[i - 1].y),
+      )
+    )
+      return;
+    const pads = items.filter(
+      (p) => p.detail === "sole" && ancestors(p).includes(last),
+    );
+    if (
+      !pads.length ||
+      pads.some((p) =>
+        ancestors(p).some(
+          (q) =>
+            q.rotation.some((x) => x !== 0) ||
+            q.motion ||
+            (q.hinge && !joints.includes(q)),
+        ),
+      )
+    )
+      return;
+    const low = at(Infinity, Infinity, Infinity),
+      high = at(-Infinity, -Infinity, -Infinity);
+    for (const p of pads) {
+      const c = center(p);
+      (["x", "y", "z"] as const).forEach((k, i) => {
+        low[k] = Math.min(low[k], c[k] - p.size[i] / 2);
+        high[k] = Math.max(high[k], c[k] + p.size[i] / 2);
+      });
+    }
+    if (
+      high.y >= end.y ||
+      Math.abs(low.y) > 0.01 ||
+      low.x >= end.x ||
+      high.x <= end.x ||
+      low.z > end.z ||
+      high.z < end.z
+    )
+      return;
+    return {
+      x: roll.x,
+      z: roll.z,
+      thigh: hip.y - knee.y,
+      shin: knee.y - ankle.y,
+      down: roll.y - end.y,
+      fixed: roll.y - hip.y + ankle.y - end.y,
+      left: low.x - end.x,
+      right: high.x - end.x,
+      heel: low.z - end.z,
+      toe: high.z - end.z,
+      height: high.y - low.y,
+    };
+  }
+  const a = measure(1),
+    b = measure(7);
+  if (!a || !b || a.x + a.left <= b.x + b.right || Math.abs(a.z - b.z) > 0.01)
+    return;
+  return [a, b];
+}
+type Leg = NonNullable<ReturnType<typeof measureLegs>>[number];
+
+export function legAngles(body: Point, foot: Point, leg: Leg) {
+  const dx = foot.x - body.x - leg.x,
+    dz = foot.z - body.z - leg.z;
+  const down = leg.down + body.y - foot.y;
   const roll = Math.atan2(dx, down);
-  const dy = Math.hypot(down, dx) - 93;
-  const half = Math.acos(clamp(Math.hypot(dy, dz) / 204, 0, 1));
-  const hip = -Math.atan2(dz, dy) - half;
-  return [0, roll, hip, 2 * half, -hip - 2 * half, -roll].map(
+  const dy = Math.hypot(down, dx) - leg.fixed;
+  const reach = Math.hypot(dy, dz),
+    a = leg.thigh,
+    b = leg.shin;
+  if (dy <= 0 || reach > a + b + 1e-6 || reach <= Math.abs(a - b)) return;
+  const bend = Math.acos(
+    clamp((reach * reach - a * a - b * b) / (2 * a * b), -1, 1),
+  );
+  const hip =
+    -Math.atan2(dz, dy) -
+    Math.atan2(b * Math.sin(bend), a + b * Math.cos(bend));
+  return [0, roll, hip, bend, -hip - bend, -roll].map(
     (v) => (v * 180) / Math.PI,
   );
 }
 export type Observation = { x: number; z: number };
-export function football(startX = 120, startZ = 895) {
+export function football(model: Model3D, startX = 120, startZ = 895) {
+  const measured = measureLegs(model);
+  if (!measured)
+    throw new Error(
+      "Check the hip, knee and ankle axes and level sole geometry.",
+    );
+  const legs = measured;
+  const stride = Math.min(...legs.map((l) => l.thigh + l.shin));
+  const scale = stride / 204;
+  const sweep = contactSweep(model.items);
+  let accepted: number[] = [];
+  const inset = legs[0].x - legs[1].x;
   const ball = at(startX, radius, startZ),
     velocity = at(),
-    body = at(0, -15, 0);
-  const feet = [at(36), at(-36)];
+    body = at(0, -15 * scale, 0);
+  const feet = legs.map((l) => at(l.x, 0, l.z));
   const angles = Array<number>(21).fill(0);
   const s = {
     ball,
@@ -88,41 +239,71 @@ export function football(startX = 120, startZ = 895) {
     coast = 0,
     seen = 0;
   const other = (i: number) => 1 - i;
-  const offset = (i: number) => (i === 0 ? 36 : -36);
+  const offset = (i: number) => legs[i].x;
+  const approach = (i: number) => radius + legs[i].toe + 49 * scale;
   function plan(a: Observation) {
     if (kick < 0) kick = a.x >= 0 ? 0 : 1;
     const endX = a.x - offset(kick),
-      endZ = a.z - 171;
+      endZ = a.z - approach(kick);
     const anchor = feet[other(swing)];
     const from = { ...feet[swing] };
     const targetX = anchor.x - offset(other(swing));
     const to = at(
-      clamp(endX, targetX - 23, targetX + 23) + offset(swing),
+      clamp(endX, targetX - 23 * scale, targetX + 23 * scale) + offset(swing),
       0,
-      clamp(endZ, anchor.z - 18, anchor.z + 69),
+      clamp(endZ, anchor.z - 18 * scale, anchor.z + 69 * scale),
     );
     // Separate the feet during a side step. Move the leading leg first.
-    if ((to.x - anchor.x) * Math.sign(offset(swing)) < 72)
-      to.x = anchor.x + 2 * offset(swing);
+    if ((to.x - anchor.x) * (swing === 0 ? 1 : -1) < inset)
+      to.x = anchor.x + offset(swing) - offset(other(swing));
     return { from, to, root: { ...body } };
   }
   function pose() {
     for (const i of [0, 1]) {
-      const q = legAngles(body, feet[i], i === 0 ? 1 : -1);
+      const q = legAngles(body, feet[i], legs[i]);
+      if (!q) return "Outside leg reach";
       angles.splice(1 + i * 6, 6, ...q);
       const arm = 13 + i * 3;
-      angles[arm] = clamp((feet[i].z - body.z) * 0.34, -33, 33);
+      angles[arm] = clamp(
+        ((feet[i].z - body.z - legs[i].z) * 0.34) / scale,
+        -33,
+        33,
+      );
       angles[arm + 1] = i === 0 ? 14 : -14;
       angles[arm + 2] = -19;
     }
+    for (const { hinge: h } of model.items) {
+      if (!h) continue;
+      // Invert the joint gear ratio so commanded and rendered angles agree.
+      const input = angles[h.id] / (h.gain ?? 1);
+      if (!Number.isFinite(input) || Math.abs(input) > (h.limit ?? 180))
+        return "Joint limit · " + (h.label || h.id);
+      angles[h.id] = input;
+    }
+    const next = model.items.map(({ hinge: h }) =>
+      h ? (angles[h.id] * (h.gain ?? 1) * Math.PI) / 180 : 0,
+    );
+    const hit = sweep(accepted, next);
+    if (hit)
+      return (
+        "Contact · " + model.items[hit.a].name + " · " + model.items[hit.b].name
+      );
+    accepted = next;
   }
-  pose();
+  const issue = pose();
+  if (issue) {
+    s.phase = issue;
+    s.done = true;
+    angles.fill(0);
+    body.y = 0;
+  }
   function interact(i: number, prev: Point, dt: number) {
-    const f = feet[i];
+    const f = feet[i],
+      pad = legs[i];
     // Axis-aligned sole + pad in the level-foot IK solution.
-    const x = ball.x - clamp(ball.x, f.x - 33, f.x + 33);
-    const y = ball.y - clamp(ball.y, f.y, f.y + 11);
-    const z = ball.z - clamp(ball.z, f.z - 42, f.z + 70);
+    const x = ball.x - clamp(ball.x, f.x + pad.left, f.x + pad.right);
+    const y = ball.y - clamp(ball.y, f.y, f.y + pad.height);
+    const z = ball.z - clamp(ball.z, f.z + pad.heel, f.z + pad.toe);
     const len = Math.hypot(x, y, z);
     if (len >= radius || len < 0.001) return;
     const closing =
@@ -197,8 +378,10 @@ export function football(startX = 120, startZ = 895) {
         return;
       }
     }
-    const prev = feet.map((f) => ({ ...f }));
-    elapsed += dt;
+    const prev = feet.map((f) => ({ ...f })),
+      oldBody = { ...body },
+      oldAngles = angles.slice();
+    elapsed += dt * pace;
     if (strike) {
       const f = feet[kick];
       const u = elapsed;
@@ -206,10 +389,10 @@ export function football(startX = 120, startZ = 895) {
       const back = ease(clamp(u / 0.32, 0, 1)),
         sweep = ease(clamp((u - 0.32) / 0.157, 0, 1)),
         reset = ease(clamp((u - 0.477) / 0.48, 0, 1));
-      f.z = strike.z - 54 * back + 166 * sweep - 112 * reset;
-      f.y = 28 * back + 7 * sweep - 35 * reset;
+      f.z = strike.z + scale * (-54 * back + 166 * sweep - 112 * reset);
+      f.y = scale * (28 * back + 7 * sweep - 35 * reset);
       body.x = strike.x - offset(kick) - offset(kick) * 0.95 * (back - reset);
-      body.y = -15 - 16 * (back - reset);
+      body.y = scale * (-15 - 16 * (back - reset));
       s.phase =
         u < 0.32
           ? "Planting"
@@ -237,22 +420,22 @@ export function football(startX = 120, startZ = 895) {
       const foot = feet[swing],
         stance = feet[other(swing)];
       foot.x = mix(from.x, to.x, p);
-      foot.y = 23 * lift;
+      foot.y = 23 * lift * scale;
       foot.z = mix(from.z, to.z, p);
       body.x = mix(
-        mix(root.x, (to.x + stance.x) / 2, p),
+        mix(root.x, (to.x + stance.x - legs[0].x - legs[1].x) / 2, p),
         stance.x,
         lift * 0.92,
       );
-      body.z = mix(root.z, (to.z + stance.z) / 2, p);
-      body.y = -15 + 4 * lift;
+      body.z = mix(root.z, (to.z + stance.z) / 2 - legs[0].z, p);
+      body.y = scale * (-15 + 4 * lift);
       if (t === 1) {
         step = undefined;
         swing = other(swing);
         elapsed = 0;
         s.steps++;
         const x = aim.x - offset(kick),
-          z = aim.z - 171;
+          z = aim.z - approach(kick);
         if (
           feet.every(
             (f, i) =>
@@ -262,14 +445,24 @@ export function football(startX = 120, startZ = 895) {
           strike = { ...feet[kick] };
       }
     }
+    const blocked = pose();
+    if (blocked) {
+      s.phase = blocked;
+      s.done = true;
+      Object.assign(body, oldBody);
+      feet.forEach((f, i) => Object.assign(f, prev[i]));
+      angles.splice(0, angles.length, ...oldAngles);
+      return;
+    }
     for (const i of [0, 1]) interact(i, prev[i], dt);
     advanceBall(dt);
-    pose();
   }
-  let carry = 0;
+  let carry = 0,
+    pace = 1;
   return {
     s,
-    advance(dt: number, reading?: Observation, range = Infinity) {
+    advance(dt: number, reading?: Observation, range = Infinity, rate = 1) {
+      pace = clamp(rate, 0.25, 1.5);
       carry += dt;
       while (carry >= 1 / 240) {
         tick(1 / 240, reading, range);
